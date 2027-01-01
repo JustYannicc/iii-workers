@@ -11,7 +11,7 @@ import type { IIIWorker } from "iii-effect";
 import type { TestContext } from "vitest";
 
 import type { JobEvent } from "../src/contracts.ts";
-import type { Ran } from "../src/execute.ts";
+import type { Executor, Ran } from "../src/execute.ts";
 import {
   captionsLive,
   detailsLive,
@@ -26,7 +26,7 @@ import { settings } from "../src/settings.ts";
 import type { MediaSettings } from "../src/settings.ts";
 import { statusLive } from "../src/status.ts";
 import { Storage } from "../src/storage.ts";
-import { Tools } from "../src/tools.ts";
+import { Tools, toolsWith } from "../src/tools.ts";
 import type { Reach, Session } from "../src/tools.ts";
 import { Trouble } from "../src/trouble.ts";
 
@@ -97,6 +97,12 @@ export interface World {
   readonly allowPrivateAddresses?: boolean;
   /** MEDIA_CONTAINER_ARGS; the network recognised as held to the internet unless a test says. */
   readonly containerArgs?: readonly string[];
+  /** Exercise the real tools layer and host guard, standing in only for Podman. */
+  readonly guard?: {
+    readonly directory: string;
+    readonly dataDir: string;
+    readonly executor: Executor;
+  };
   /** What iii's web worker does with this host's own addresses; it refuses them unless said. */
   readonly web?: "refuses" | "fetches" | "absent";
   /** Where a request for an address is redirected; none is, unless listed here. */
@@ -204,8 +210,10 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     // Names are not looked up in tests.
     allowPrivateAddresses: world.allowPrivateAddresses ?? true,
     containerArgs: world.containerArgs ?? HELD,
+    guardSocketDir: world.guard?.directory ?? "",
     route: Effect.succeed({ known: true, name: "eth0" }),
-    dataDir: path.join(tmpdir(), `media-test-${process.pid}`),
+    dataDir:
+      world.guard?.dataDir ?? path.join(tmpdir(), `media-test-${process.pid}`),
   });
   // iii's web worker, as status asks it about this host's own addresses.
   const web = implement(webHead, () =>
@@ -230,7 +238,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
         jobsLive,
         storeInMemory(),
         storage,
-        tools,
+        world.guard === undefined ? tools : toolsWith(world.guard.executor),
         Layer.succeed(Redirects, {
           next: (url) => Effect.succeed(world.redirects?.[url.href] ?? null),
         })

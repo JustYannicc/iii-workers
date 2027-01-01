@@ -4,6 +4,7 @@ import { Context, Effect, Layer } from "effect";
 import type { Scope } from "effect";
 
 import { guardFiles } from "./argv.ts";
+import { checkHostGuard } from "./guard-check.ts";
 import { Host } from "./host.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -19,7 +20,7 @@ export class Tools extends Context.Service<
     /**
      * Start a job's containers; they are removed when the scope closes. Waits for a free slot
      * first. The tools' container has no network: every program in it reaches out only through
-     * the job's guard, in a container of its own, or reaches nothing where `reach` is "nothing"
+     * a guard on the host or in a job container, or reaches nothing where `reach` is "nothing"
      * (then there is no guard).
      */
     readonly session: (
@@ -27,7 +28,7 @@ export class Tools extends Context.Service<
     ) => Effect.Effect<Session, Trouble, Scope.Scope>;
     /** Done once what a worker that died left has been removed, or found not to be removable. */
     readonly swept: Effect.Effect<void>;
-    /** Whether the container program and the image are there. */
+    /** Whether the container program, image and link guard are ready. */
     readonly check: Effect.Effect<{
       readonly ready: boolean;
       readonly note: string;
@@ -46,7 +47,14 @@ const makeTools = (run?: Executor) =>
         image: host.mediaImage,
         concurrency: host.concurrency,
         dataDir: host.dataDir,
-        guard: { ...guardFiles, network: host.containerArgs },
+        guard:
+          host.guardSocketDir === ""
+            ? { ...guardFiles, network: host.containerArgs }
+            : {
+                ...guardFiles,
+                socketDir: host.guardSocketDir,
+                check: checkHostGuard(host.guardSocketDir),
+              },
         limits: Effect.provide(settings.get, services).pipe(
           Effect.map(({ cpus, memoryGb, timeoutMinutes }) => ({
             cpus,

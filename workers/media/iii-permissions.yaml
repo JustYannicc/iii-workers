@@ -4,8 +4,9 @@
 # names, or a file in storage, and return what they found. They are allowed without approval, as
 # reader::read is, which calls media::transcript itself. What makes that safe is the worker's
 # guard: links to its host, private networks and tailnet addresses are refused, the tools' container
-# has no network but the job's guard, and the guard's container reaches the internet only where
-# MEDIA_CONTAINER_ARGS holds it there (README, Network; media::status says so in its strict ability). Every redirect is asked through web::fetch, whose own guard
+# has no network, and the guard's network must reach only the internet. The host enforces this
+# for a shared guard (MEDIA_GUARD_SOCKET_DIR), or sets the job guard's network in MEDIA_CONTAINER_ARGS
+# (README, Network). Every redirect is asked through web::fetch, whose own guard
 # refuses them too. The worker's own check is switched off only in its environment
 # (MEDIA_ALLOW_PRIVATE_ADDRESSES), which no caller can change; an operator who sets it, or who
 # leaves the guard's network not held, should take these off this list.
@@ -17,8 +18,7 @@
 # most maxDownloadMb, read from the link's site under the same guard, deleted after keepFileHours.
 # It charges nothing and reaches nobody else (onBehalf: nobody_else), so it is allowed too.
 #
-# media::status reads nothing but whether the container, the image and the storage worker are
-# there. media::on-job is an event: only the worker raises it.
+# media::status checks the container program, image, guard, web and storage workers. media::on-job is an event: only the worker raises it.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
