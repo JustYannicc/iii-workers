@@ -134,12 +134,12 @@ const cases = [
   [
     "listing a request's transitions",
     call(listTransitions, { key: "HELP-12" }),
-    [`GET ${API}/request/HELP-12/transition`],
+    [`GET ${API}/request/HELP-12/transition?limit=25`],
   ],
   [
     "listing a request's approvals",
-    call(listApprovals, { key: "HELP-12" }),
-    [`GET ${API}/request/HELP-12/approval`],
+    call(listApprovals, { key: "HELP-12", limit: 5, start: 5 }),
+    [`GET ${API}/request/HELP-12/approval?limit=5&start=5`],
   ],
   [
     "searching Assets in the site's workspace",

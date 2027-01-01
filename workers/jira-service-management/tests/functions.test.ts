@@ -164,9 +164,10 @@ test("a public reply and an internal note, and public_only leaves the note out",
 test("a request is resolved by its transition, with a comment", async () => {
   const { approved, run, fake } = worker();
   const offered = ok(await run(call(listTransitions, { key: "HELP-1" })));
-  assert.deepEqual(offered.transitions, [
-    { id: "761", name: "Resolve this issue" },
-  ]);
+  assert.deepEqual(offered, {
+    next_start: null,
+    transitions: [{ id: "761", name: "Resolve this issue" }],
+  });
   const moved = ok(
     await approved(transitionRequest, {
       comment: "Fixed.",
@@ -202,6 +203,7 @@ test("an approval is listed and answered once", async () => {
         name: "Manager approval",
       },
     ],
+    next_start: null,
   });
   assert.deepEqual(
     ok(
