@@ -90,7 +90,7 @@ const visit = async (stored: string) => {
       });
       h.kept.set(`${who.site}/${who.account}`, {
         cookies: [],
-        hosts: ["garden.example.com"],
+        hosts: [garden],
         saved_at: "",
         storage: { [garden]: { diary: stored } },
       });
