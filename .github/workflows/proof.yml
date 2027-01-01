@@ -1,0 +1,61 @@
+name: The models of a gateway in OpenCode and pi
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 6262dc1ac5b0a2e00d9cc7aa9d197ae442aa54dc
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: rust }
+          - { test: opencode-server, version: pinned }
+          - { test: opencode-server, version: latest }
+          - { test: agents, version: pinned }
+          - { test: agents, version: latest }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format, lint and test
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+          result=0
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast || result=1
+          exit "$result"
+      - name: Real OpenCode with a local model
+        if: matrix.test == 'opencode-server'
+        working-directory: acp-client
+        run: bash tests/real-opencode-server.sh ${{ matrix.version }}
+      - name: Real pi without its adapter, and both agents over ACP, with a local model
+        if: matrix.test == 'agents'
+        working-directory: acp-client
+        run: bash tests/real-agents.sh ${{ matrix.version }}
