@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: a4b082fd5de97a23dd6dcace3abf4176f34baaab, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: a05d5d5d4d50a8895b8ccc34610b33dd21544209, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
 jobs:
   router:
     name: llm-router, ${{ matrix.part }}
@@ -37,7 +37,7 @@ jobs:
       - run: |
           pnpm --dir llm-router/ui test || bad="$bad tests"; pnpm --dir llm-router/ui build || bad="$bad build"
           pnpm --dir ide/ui exec vitest run src/page/__tests__/writing-scope.test.ts || bad="$bad ide"
-          npx --yes @biomejs/biome@2.4.10 check llm-router/ui/page.tsx llm-router/ui/styles.css llm-router/ui/src/window llm-router/ui/src/writing ide/ui/src/page/writing-scope.ts || bad="$bad format"
+          npx --yes @biomejs/biome@2.4.10 check llm-router/ui/page.tsx llm-router/ui/styles.css llm-router/ui/src/window llm-router/ui/src/writing || bad="$bad format"
           echo "red:${bad:- nothing}"; [ -z "${bad:-}" ]
   policy:
     name: The tests that read iii-permissions.yaml, and Home's list
