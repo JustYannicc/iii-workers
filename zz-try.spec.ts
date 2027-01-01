@@ -955,10 +955,15 @@ test('rowide: beside the IDE, and closing', async ({ page, stack }) => {
     await tab('Pears').hover()
     await tab('Pears').getByRole('button', { name: /^Close / }).click()
     await expect(page.locator('.br-ui-browser')).toHaveCount(0, { timeout: 8_000 })
-    const { chat_panels } = (await stack.invoke('ade::workspace::list', { conversation_id: root })) as { chat_panels: unknown }
-    console.log('TRY open', JSON.stringify(chat_panels))
-    expect(JSON.stringify(chat_panels)).not.toContain('ext:browser')
-    expect(JSON.stringify(chat_panels)).toContain('ext:ide')
+    // The screen changes first, the stored layout a moment later.
+    const gone = Date.now()
+    const stored = async () =>
+      JSON.stringify(((await stack.invoke('ade::workspace::list', { conversation_id: root })) as { chat_panels: unknown }).chat_panels)
+    await expect.poll(stored, { timeout: 8_000, intervals: [50] }).not.toContain('ext:browser')
+    console.log('TRY open', await stored(), `stored ${Date.now() - gone} ms after the screen`)
+    expect(await stored()).toContain('ext:ide')
+    await page.waitForTimeout(1_000)
+    expect(await stored()).not.toContain('ext:browser')
   })
   end()
 })
