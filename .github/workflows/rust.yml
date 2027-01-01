@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "3316", commit: 7c6516ae4c45fef91ff702cf491892ea7179840c }
-          - { what: "3318", commit: c27e5a335f1d2090572a5d4e706fd18fbd452bea }
+          - { what: "3316", commit: 363e55c9d25dfe5a686668fcda490d8d42f9e449 }
+          - { what: "3318", commit: df4cf940ab04832b85c0349733c892f4276bfb10 }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
