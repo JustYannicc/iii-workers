@@ -1,5 +1,5 @@
 // The chat hears about an opening at the next look. Advance notice belongs to follows.
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Result } from "effect";
 import { watching } from "iii-effect-adapters/watch";
 
 import { lessonWatch } from "./contracts/lesson-watch.ts";
@@ -17,15 +17,33 @@ const stateOf = (lesson: Lesson, now: number): LessonState["state"] => {
   return at(lesson.ends) <= now ? "over" : "coming";
 };
 
-const snapshot = (lesson: Lesson, now: number): LessonState => {
+const enrolmentOf = (lesson: Lesson, now: number): LessonState["enrolment"] => {
+  const { how, opens, closes } = lesson.enrolment;
+  if (how !== "enrolment") {
+    return "none";
+  }
+  if (!Number.isFinite(at(opens))) {
+    return "unknown";
+  }
+  if (at(closes) <= now) {
+    return "closed";
+  }
+  return inWindow(lesson, now) ? "open" : "not_yet";
+};
+
+const snapshot = (
+  lesson: Lesson,
+  now: number,
+  before?: LessonState
+): LessonState => {
   const state = stateOf(lesson, now);
+  const { free } = lesson.places;
   return {
     ...placeOf(lesson),
-    enrolment_open:
-      state === "coming" &&
-      lesson.enrolment.how === "enrolment" &&
-      inWindow(lesson, now),
-    free: lesson.places.free,
+    enrolment: state === "coming" ? enrolmentOf(lesson, now) : "closed",
+    free,
+    last_known_full:
+      free === null ? (before?.last_known_full ?? false) : free === 0,
     lesson_id: lesson.id,
     state,
   };
@@ -36,10 +54,12 @@ const news = (told: LessonState, now: LessonState) => {
     return [];
   }
   return [
-    ...(now.enrolment_open && placeFreed(told.free, now.free)
+    ...(now.enrolment === "open" && placeFreed(told.last_known_full, now.free)
       ? ["place_freed"]
       : []),
-    ...(now.enrolment_open && !told.enrolment_open ? ["enrolment_opened"] : []),
+    ...(now.enrolment === "open" && told.enrolment === "not_yet"
+      ? ["enrolment_opened"]
+      : []),
     ...(moved(told, now) ? ["moved"] : []),
   ];
 };
@@ -52,21 +72,38 @@ export const lessonWatching = watching({
       ({ checkEveryMinutes }) => `${checkEveryMinutes} minutes` as const
     )
   ),
-  look: ({ lesson_id }) =>
+  look: ({ lesson_id }, before) =>
     Effect.gen(function* lookAtLesson() {
-      const lesson = yield* fetchLesson(lesson_id).pipe(
-        Effect.mapError((failure) => ({
-          _tag:
-            failure._tag === "AsvzUnavailable"
-              ? "ServiceUnavailable"
-              : failure._tag,
+      const result = yield* Effect.result(fetchLesson(lesson_id));
+      if (Result.isFailure(result)) {
+        const { failure } = result;
+        if (failure._tag === "NoSuchLesson" && before !== undefined) {
+          return {
+            snapshot: {
+              ...before.snapshot,
+              enrolment: "none",
+              free: null,
+              state: "gone",
+            },
+            version: "gone",
+          } as const;
+        }
+        // A guest route refusal happens before ASVZ is asked.
+        const down =
+          failure._tag === "AsvzUnavailable" ||
+          failure._tag === "SessionRefused";
+        return yield* Effect.fail({
+          _tag: down ? "ServiceUnavailable" : failure._tag,
           message: `Cannot read ASVZ lesson ${lesson_id} (${failure._tag})`,
           status: failure._tag === "AsvzRefused" ? failure.status : undefined,
-        }))
-      );
+        });
+      }
       const now = yield* Clock.currentTimeMillis;
       // ASVZ gives no revision. An opening or the end can pass with the same answer.
-      return { snapshot: snapshot(lesson, now), version: String(now) };
+      return {
+        snapshot: snapshot(result.success, now, before?.snapshot),
+        version: String(now),
+      };
     }),
   news,
 });

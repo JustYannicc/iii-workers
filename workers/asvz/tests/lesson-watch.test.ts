@@ -90,6 +90,7 @@ test("a full lesson has a place when the chat comes back, with no polling while 
       Effect.gen(function* away() {
         const first = yield* begin;
         assert.equal(first.snapshot.free, 0);
+        assert.equal(first.snapshot.last_known_full, true);
         at.observers.clear();
         at.change({ participantCount: 59 });
         minutesLater(5);
@@ -98,6 +99,13 @@ test("a full lesson has a place when the chat comes back, with no polling while 
         assert.deepEqual(at.events(), []);
         at.observers.add(ID.watch_id);
         yield* look;
+        assert.equal(at.sent.length, 2);
+        assert.partialDeepStrictEqual(at.events()[0], {
+          ...ID,
+          final_event: false,
+          items: [{ kind: "place_freed" }],
+          snapshot: { enrolment: "open", free: 1, lesson_id: 800_001 },
+        });
         minutesLater(5);
         yield* look;
         assert.deepEqual((yield* status).untold, []);
@@ -105,12 +113,6 @@ test("a full lesson has a place when the chat comes back, with no polling while 
     )
   );
   assert.equal(at.events().length, 1);
-  assert.partialDeepStrictEqual(at.events()[0], {
-    ...ID,
-    final_event: false,
-    items: [{ kind: "place_freed" }],
-    snapshot: { enrolment_open: true, free: 1, lesson_id: 800_001 },
-  });
 });
 
 for (const taken of [false, true]) {
@@ -137,6 +139,7 @@ for (const taken of [false, true]) {
           minutesLater(1);
           at.observers.add(ID.watch_id);
           yield* look;
+          assert.equal(at.sent.length, 3);
           assert.deepEqual((yield* status).untold, []);
           return untold;
         })
@@ -192,6 +195,7 @@ test("a free place after enrolment closed is silent, then cancellation ends the 
         minutesLater(5);
         at.change({ participantCount: 59 });
         yield* look;
+        assert.equal((yield* status).snapshot.enrolment, "closed");
         assert.deepEqual(at.events(), []);
         minutesLater(5);
         at.change({ status: 3, rooms: ["Hall B"] });
@@ -265,16 +269,141 @@ test("a follow found a place while the chat was away, but it was taken before th
         minutesLater(5);
         yield* look;
         yield* call(checkFollowsNow, {});
+        assert.equal(at.sent.length, 3);
         minutesLater(1);
         at.change({ participantCount: 60 });
         at.observers.add(ID.watch_id);
         yield* look;
+        assert.equal(at.sent.length, 4);
+        assert.deepEqual(
+          at.raised.map(({ id }) => id),
+          ["asvz::on-place-freed"]
+        );
         assert.equal((yield* status).snapshot.free, 0);
       })
     )
   );
-  assert.deepEqual(
-    at.raised.map(({ id }) => id),
-    ["asvz::on-place-freed"]
+});
+
+test("a missing count keeps the last known fullness without inventing a count", async () => {
+  const at = watching();
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* counts() {
+        yield* begin;
+        for (const [participantCount, free, full] of [
+          [null, null, true],
+          [59, 1, false],
+          [null, null, false],
+          [58, 2, false],
+        ] as const) {
+          at.change({ participantCount });
+          minutesLater(5);
+          yield* look;
+          const { snapshot } = yield* status;
+          assert.deepEqual(
+            [snapshot.free, snapshot.last_known_full],
+            [free, full]
+          );
+        }
+      })
+    )
   );
+  assert.deepEqual(
+    at.events().map(({ items }) => items.map(({ kind }) => kind)),
+    [["place_freed"]]
+  );
+});
+
+for (const [from, fields] of [
+  ["not_yet", { enrollmentFrom: "2026-12-14T09:03:00+01:00" }],
+  ["unknown", { enrollmentFrom: null }],
+  ["none", { enrollmentEnabled: false }],
+  ["closed", { enrollmentUntil: NOW }],
+] as const) {
+  test(`enrolment from ${from} to open with no closing time`, async () => {
+    const at = watching({ ...fields, participantCount: null });
+    Result.getOrThrow(
+      await at.run(
+        Effect.gen(function* opening() {
+          const first = yield* begin;
+          assert.equal(first.snapshot.enrolment, from);
+          at.change({
+            enrollmentFrom: NOW,
+            enrollmentUntil: null,
+            enrollmentEnabled: true,
+            participantCount: 59,
+          });
+          minutesLater(5);
+          yield* look;
+          assert.equal((yield* status).snapshot.enrolment, "open");
+        })
+      )
+    );
+    assert.deepEqual(
+      at.events().flatMap(({ items }) => items.map(({ kind }) => kind)),
+      from === "not_yet" ? ["enrolment_opened"] : []
+    );
+  });
+}
+
+test("a 404 after a readable lesson ends the watch as gone", async () => {
+  let gone = false;
+  const at = standIn(
+    () => (gone ? { body: null, status: 404 } : ok(lesson())),
+    {
+      observers: () => [{ "input.watch_id": ID.watch_id }],
+    }
+  );
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* removed() {
+        yield* begin;
+        gone = true;
+        minutesLater(10);
+        yield* look;
+        const ended = yield* status;
+        assert.equal(ended.status, "completed");
+        assert.equal(ended.snapshot.state, "gone");
+      })
+    )
+  );
+  assert.equal(at.raised.length, 1);
+  assert.partialDeepStrictEqual(at.raised[0]?.event, {
+    final_event: true,
+    items: [{ kind: "gone" }],
+    snapshot: { state: "gone", free: null, enrolment: "none" },
+    stopped_because: "done",
+  });
+});
+
+test("a guest route outage does not count toward unreadable, even after eight looks", async () => {
+  let down = false;
+  const at = standIn(() => ok(lesson()), {
+    guestRouteDown: () => down,
+    observers: () => [{ "input.watch_id": ID.watch_id }],
+  });
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* outage() {
+        yield* begin;
+        down = true;
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          minutesLater(30);
+          assert.equal((yield* look).looked, 1);
+        }
+        const waiting = yield* status;
+        assert.equal(waiting.status, "active");
+        assert.equal(waiting.health.failures, 0);
+        assert.match(waiting.health.last_error ?? "", /SessionRefused/u);
+        assert.equal(at.sent.length, 1);
+        down = false;
+        minutesLater(30);
+        yield* look;
+        assert.equal((yield* status).health.last_error, undefined);
+      })
+    )
+  );
+  assert.equal(at.sent.length, 2);
+  assert.deepEqual(at.raised, []);
 });

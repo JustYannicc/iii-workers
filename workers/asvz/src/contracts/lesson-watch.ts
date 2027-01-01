@@ -7,21 +7,25 @@ import { LessonId } from "../shapes.ts";
 
 const snapshot = Schema.Struct({
   ends: Schema.String,
-  enrolment_open: Schema.Boolean,
+  enrolment: Schema.Literals(["not_yet", "open", "closed", "unknown", "none"]),
   facilities: Schema.Array(Schema.String),
   free: Schema.NullOr(Schema.Int),
+  last_known_full: Schema.Boolean.annotate({
+    description:
+      "Whether the last known free count was zero. False until a count is known.",
+  }),
   lesson_id: LessonId,
   rooms: Schema.Array(Schema.String),
   starts: Schema.String,
-  state: Schema.Literals(["coming", "cancelled", "over"]),
+  state: Schema.Literals(["coming", "cancelled", "over", "gone"]),
 });
 export type LessonState = typeof snapshot.Type;
 
 export const lessonWatch = defineWatch({
   called: "an ASVZ lesson",
-  doneWhen: "cancelled or over",
+  doneWhen: "cancelled, over or gone",
   kinds:
-    "place_freed (full before, now free with enrolment open), enrolment_opened, moved (time, facility or room), and at the end cancelled or over",
+    "place_freed (full before, now free with enrolment open), enrolment_opened, moved (time, facility or room), and at the end cancelled, over or gone (ASVZ no longer has the lesson)",
   prefix: "asvz::lessons",
   readWith: "asvz::lessons::get",
   snapshot,

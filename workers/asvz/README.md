@@ -93,10 +93,12 @@ For “tell me when a place frees up in this lesson”, use a watch. It reads th
 
 1. Choose a unique `watch_id` and observe `asvz::lessons::on-event` filtered on `input.watch_id`. Wait until the observer is active.
 2. Call `asvz::lessons::watch` with that `watch_id`, `thing: { lesson_id: 800001 }` and a future `expires_at` with its UTC offset, at most 30 days ahead. Read the initial `snapshot` for places already free. An unknown lesson fails with `WatchUnreadable`.
-3. Handle each item in `items` once by its own `event_id`. A `place_freed` means a full lesson had a free place with enrolment open at the look. Check `asvz::lessons::get` before telling someone a place is still free. Other kinds are `enrolment_opened`, `moved` (time, facility or room), and finally `cancelled` or `over`.
+3. Handle each item in `items` once by its own `event_id`. A `place_freed` means the last known count showed a full lesson and a later look found a free place with enrolment open. Missing counts stay `null` in `free`. Only a change from `not_yet` to `open` raises `enrolment_opened`. A change in time, facility or room raises `moved`. The lesson ends the watch when it is `cancelled`, `over` or `gone` (ASVZ no longer has it).
 4. Unless `final_event` is true, observe again before the turn ends. Call `asvz::lessons::watch-status` with the same `watch_id` for the last snapshot, any `untold` items and why the watch ended. This reads stored state. Stop early with `asvz::lessons::unwatch`.
 
-A watch keeps news while its observer is away and checks the lesson again on return. It can miss changes that come and go between looks. After an hour without an observer it stops. Calling `watch` again with the same id counts the returned `untold` items as heard and restarts a stopped watch if the lesson is still on.
+News waits while nobody observes. A place that frees up and goes between two looks is missed. News found just before the chat left can arrive as it was found, even if the place has since gone. **Always read `asvz::lessons::get` before telling someone a place is free.**
+
+After an hour without an observer the watch stops. Its record goes a week after it ends. Calling `watch` again with the same id counts the returned `untold` items as heard and restarts a stopped watch if the lesson is still on.
 
 ### A whole class or advance notice
 

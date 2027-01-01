@@ -22,8 +22,8 @@ export const moved = (before: Place, after: Place) =>
   JSON.stringify(before.facilities) !== JSON.stringify(after.facilities) ||
   JSON.stringify(before.rooms) !== JSON.stringify(after.rooms);
 
-export const placeFreed = (before: number | null, free: number | null) =>
-  before === 0 && (free ?? 0) > 0;
+export const placeFreed = (wasFull: boolean, free: number | null) =>
+  wasFull && (free ?? 0) > 0;
 
 export const inWindow = (lesson: Lesson, now: number, leadMs = 0) =>
   now >= at(lesson.enrolment.opens) - leadMs &&

@@ -50,7 +50,7 @@ ASVZ's terms forbid booking by bots or scripts and allow a suspension for it, an
 - `asvz::registrations::create` — register for a paid course; refuses with `NotOffered`, naming the route it needs
 - `asvz::memberships::renew` — renew, extend or apply for a membership; refuses with `NotOffered`, naming the route it needs
 - `asvz::card::show` — show the card at the entrance; always `NotPossible`
-- `asvz::lessons::watch` — watch one lesson for this chat until it is cancelled or over
+- `asvz::lessons::watch` — watch one lesson for this chat until it is cancelled, over or gone
 - `asvz::lessons::watch-status` — read the last snapshot, untold news and why the watch ended
 - `asvz::lessons::unwatch` — stop the watch without a final event
 - `asvz::lessons::on-event` — changes to the watched lesson or the end of its watch
@@ -65,12 +65,12 @@ ASVZ's terms forbid booking by bots or scripts and allow a suspension for it, an
 
 ## Observing events
 
-For one lesson in this chat, use a watch so news waits while the chat is away.
+For one lesson in this chat, use a watch. News waits while nobody observes. After an hour without an observer the watch stops, and its record goes a week later. A place that frees up and goes between looks is missed.
 
 1. Choose a unique `watch_id`. Observe `asvz::lessons::on-event` filtered on `input.watch_id` for that id. Wait for the observer to be active.
 2. Call `asvz::lessons::watch` with that id, `thing` containing the `lesson_id`, and a future `expires_at` with offset (up to 30 days). Check the initial snapshot for places already free. Remove the observer if starting fails or the lesson is already done.
-3. Handle each entry in `items` once by its `event_id`. For `place_freed`, check `asvz::lessons::get` before reporting availability. A place can go again. The watch also reports `enrolment_opened`, `moved`, `cancelled` and `over`.
-4. Unless `final_event` is true, observe again before ending your turn and call `asvz::lessons::watch-status`. Check `untold` if it ended. After `no_observer` restart with the same id. Skip items already handled.
+3. Handle each entry in `items` once by its `event_id`. News found just before the chat left can arrive as it was found. A place may already be gone. **Always read `asvz::lessons::get` before telling the person a place is free.** The watch reports `place_freed`, `enrolment_opened`, `moved`, `cancelled`, `over` and `gone` (ASVZ no longer has the lesson).
+4. Unless `final_event` is true, observe again before ending your turn and call `asvz::lessons::watch-status`. Check `untold` if it ended. After `no_observer` restart with the same id. Calling `watch` again with that id counts the returned `untold` items as heard. Skip items already handled.
 
 Follow events reach current observers only. Each carries the followed `lesson` (as `asvz::lessons::get` returns it) and `whole_class`.
 

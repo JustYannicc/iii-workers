@@ -89,7 +89,7 @@ export const compare = (
     if (
       !after.cancelled &&
       inWindow(after, now) &&
-      placeFreed(before.places.free, free)
+      placeFreed(before.places.free === 0, free)
     ) {
       const landed = yield* raise(onPlaceFreed, {
         free,
