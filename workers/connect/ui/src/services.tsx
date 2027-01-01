@@ -139,6 +139,24 @@ const withAsking = (
 
 const NOBODY: ReadonlySet<string> = new Set();
 
+const movedService = (
+  lastMcpStart: { id: string } | undefined,
+  filtered: readonly ServiceRow[],
+  listed: readonly ServiceRow[],
+  services: readonly ServiceEntry[] | undefined
+) =>
+  // A blocked start can move its row out of the current tab. Keep the reason here,
+  // without counting an unavailable service as available.
+  lastMcpStart === undefined ||
+  !filtered.some((row) =>
+    row.mcp.some((entry) => entry.id === lastMcpStart.id)
+  ) ||
+  listed.some((row) => row.mcp.some((entry) => entry.id === lastMcpStart.id))
+    ? undefined
+    : services?.find(
+        (entry) => entry.id === lastMcpStart.id && entry.takes === "mcp_client"
+      );
+
 export const Services = ({
   asking = NOBODY,
   panelContext,
@@ -151,6 +169,8 @@ export const Services = ({
   renderMcp,
   renderMcpProblems,
   renderNeeds,
+  renderAfter,
+  empty,
   renderStep,
 }: {
   /** The services with an account that needs its person, ends soon, or has an end that can be done away with. */
@@ -167,6 +187,8 @@ export const Services = ({
   renderMcpProblems?: (visible: readonly ServiceRow[]) => ReactNode;
   /** What is above the services, which can take the person to a row of them. */
   renderNeeds?: (reach: Reach) => ReactNode;
+  renderAfter?: (reach: Reach) => ReactNode;
+  empty?: ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
   const streams = useStreams();
@@ -211,7 +233,14 @@ export const Services = ({
     readonly next?: (() => void) | undefined;
   }>();
   const wantedRow =
-    wanted && rows.find((row) => holdsService(row, wanted.service));
+    wanted &&
+    rows.find(
+      (row) =>
+        holdsService(row, wanted.service) ||
+        row.suites.some((suite) =>
+          suite.services.some(({ id }) => id === wanted.service)
+        )
+    );
   const card = useId();
   // Counts the presses that lead to the list itself, on the Needs attention tab.
   const [toList, setToList] = useState(0);
@@ -320,24 +349,21 @@ export const Services = ({
     asks
   );
   const counts = countsOf(under);
-  // A blocked start can move its row out of the current tab. Keep the reason here,
-  // without counting an unavailable service as available.
-  const moved =
-    lastMcpStart === undefined ||
-    !filtered.some((row) =>
-      row.mcp.some((entry) => entry.id === lastMcpStart.id)
-    ) ||
-    under[tab].some((row) =>
-      row.mcp.some((entry) => entry.id === lastMcpStart.id)
-    )
-      ? undefined
-      : services?.find(
-          (entry) =>
-            entry.id === lastMcpStart.id && entry.takes === "mcp_client"
-        );
+  const moved = movedService(lastMcpStart, filtered, under[tab], services);
+  const above = renderNeeds?.(reach);
+  const below = renderAfter?.(reach);
+  if (empty !== undefined) {
+    return (
+      <>
+        {above}
+        {empty}
+        {below}
+      </>
+    );
+  }
   return (
     <>
-      {renderNeeds?.(reach)}
+      {above}
       <Card id={card}>
         <CardHeader>
           <CardTitle>
@@ -377,6 +403,7 @@ export const Services = ({
             </div>
           </div>
           <Tabs
+            className="min-w-0 flex-col"
             onValueChange={(value) => {
               const found = TABS.find((each) => each.value === value);
               if (found !== undefined) {
@@ -463,6 +490,7 @@ export const Services = ({
           </Tabs>
         </CardContent>
       </Card>
+      {below}
     </>
   );
 };

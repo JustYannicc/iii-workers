@@ -22,6 +22,7 @@ import {
   consoleRuntime,
   events,
   live,
+  noAnswer,
   query,
   requireConnected,
   tabReturn,
@@ -59,6 +60,10 @@ import {
   listSiteIcons,
   siteIconsChanged,
   McpAccountRefused,
+  McpServerRefused,
+  mcpServersAdd,
+  mcpServersRemove,
+  mcpServersDismiss,
   mcpAccountsAdd,
   mcpAccountsChanged,
   mcpAccountsCheck,
@@ -151,6 +156,12 @@ import {
   refusalWords,
   mcpAloud,
 } from "./mcp-accounts.ts";
+import {
+  dismissed,
+  NO_ANSWER,
+  NOT_THROUGH,
+  serverRefusal,
+} from "./mcp-server-words.ts";
 import type { Installation, ToolInUse } from "./page-lists.ts";
 import {
   accountsForPage,
@@ -2071,12 +2082,16 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
  */
 export const signInsUnderWay = Atom.make((get) => {
   get.mount(startSignIn);
+  get.mount(writeServer);
   const goesOn = get(currentWaits).waiting.length > 0;
   // Only then is anything listened for: a page that is closed otherwise asks for nothing more.
   if (goesOn) {
     get.mount(waitState);
   }
-  return goesOn;
+  return (
+    goesOn ||
+    [...get(serverChanges).values()].some((change) => change.busy !== undefined)
+  );
 });
 
 /**
@@ -4105,4 +4120,149 @@ export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
     ),
     Effect.tap(() => mcpLeft(asked))
   )
+);
+
+type ServerPress =
+  | {
+      readonly action: "add";
+      readonly reply: ServerReply;
+      readonly address: PastedOnce;
+      readonly console: string;
+    }
+  | {
+      readonly action: "add";
+      readonly reply: ServerReply;
+      readonly proposal: string;
+      readonly console: string;
+    }
+  | {
+      readonly action: "dismiss";
+      readonly proposal: string;
+      readonly host: string;
+    }
+  | {
+      readonly action: "remove";
+      readonly server: string;
+      readonly revision: string;
+    };
+
+export interface ServerProblem {
+  readonly said: string;
+  readonly service?: string;
+}
+
+export type ServerAdded = typeof mcpServersAdd.output.Type;
+
+// A tab opened for a newly added server is the same one on its row and in each pane.
+export const serverTabOpened = Atom.family((_attempt: string) =>
+  Atom.make(false)
+);
+
+export const serverReply = () => Atom.make<ServerChange>({});
+type ServerReply = ReturnType<typeof serverReply>;
+
+interface ServerChange {
+  readonly busy?: ServerPress["action"];
+  readonly added?: ServerAdded;
+  readonly problem?: ServerProblem;
+}
+
+// The same press in two panes must still send just once. A pasted address never
+// serves as a key: it might have a credential in it.
+export const serverChanges = Atom.make<ReadonlyMap<string, ServerChange>>(
+  new Map()
+);
+export const ADDRESS_FORM = "add/address";
+
+const serverWrite = (press: ServerPress) => {
+  const options: CallOptions = { timeout: WRITE_TIMEOUT };
+  switch (press.action) {
+    case "add": {
+      const input =
+        "proposal" in press
+          ? { proposal: press.proposal, console: press.console }
+          : { address: takeOnce(press.address) ?? "", console: press.console };
+      return call(mcpServersAdd, input, options).pipe(
+        Effect.map((added): ServerChange => ({ added }))
+      );
+    }
+    case "dismiss": {
+      return call(
+        mcpServersDismiss,
+        { proposal: press.proposal },
+        options
+      ).pipe(Effect.as<ServerChange>({}));
+    }
+    case "remove": {
+      return call(
+        mcpServersRemove,
+        { server: press.server, revision: press.revision },
+        options
+      ).pipe(Effect.as<ServerChange>({}));
+    }
+    default: {
+      return press satisfies never;
+    }
+  }
+};
+
+const writeServer = consoleRuntime.fn<{ key: string; press: ServerPress }>()(
+  ({ key, press }) =>
+    Effect.gen(function* write() {
+      const registry = yield* AtomRegistry;
+      const request = serverWrite(press);
+      const result = yield* connectedFirst.pipe(
+        Effect.andThen(() => request),
+        Effect.catch((error) => {
+          if (error instanceof McpServerRefused) {
+            const said = serverRefusal(error.code);
+            const problem =
+              error.code === "known_service" && error.service !== undefined
+                ? { said, service: error.service }
+                : { said };
+            return Effect.succeed<ServerChange>({ problem });
+          }
+          const said =
+            press.action === "add" && noAnswer(error) ? NO_ANSWER : NOT_THROUGH;
+          return Effect.succeed<ServerChange>({ problem: { said } });
+        })
+      );
+      if (press.action === "dismiss" && result.problem === undefined) {
+        registry.set(announce, dismissed(press.host));
+      }
+      const entries = new Map(registry.get(serverChanges));
+      entries.delete(key);
+      if (press.action === "add") {
+        // A later form, or another pane, never inherits this form's answer.
+        registry.set(press.reply, result);
+        if (result.added?.next === "sign_in") {
+          entries.set(`pending/${result.added.server}`, result);
+        }
+      }
+      if (result.problem !== undefined && key !== ADDRESS_FORM) {
+        entries.set(key, result);
+      }
+      registry.set(serverChanges, entries);
+      // Even a lost answer or a refusal can leave a row to finish.
+      registry.refresh(mcpAccountRows);
+    }),
+  { concurrent: true }
+);
+
+export const changeServer = Atom.writable(
+  () => null,
+  (ctx, press: ServerPress) => {
+    let key = ADDRESS_FORM;
+    if ("proposal" in press) {
+      key = press.proposal;
+    } else if (press.action === "remove") {
+      key = `remove/${press.server}`;
+    }
+    const entries = ctx.get(serverChanges);
+    if (entries.get(key)?.busy !== undefined) {
+      return;
+    }
+    ctx.set(serverChanges, new Map(entries).set(key, { busy: press.action }));
+    ctx.set(writeServer, { key, press });
+  }
 );

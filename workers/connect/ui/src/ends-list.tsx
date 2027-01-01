@@ -8,9 +8,12 @@ import {
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
+import { useState } from "react";
 
 import { endsLines } from "./ends-words.ts";
 import type { EndsAccount, EndsLine } from "./ends-words.ts";
+import { McpProposals } from "./mcp-proposals.tsx";
+import type { Proposals } from "./mcp-proposals.tsx";
 import { AccountDetails } from "./one-flow/covered.tsx";
 
 /** The button of a line: a link where it leads to a page of the provider's. */
@@ -55,6 +58,7 @@ export const EndsList = ({
   onMore,
   onRenew,
   onShow,
+  proposals,
 }: {
   /** Every account of the page: a name is shown only where its service has several. */
   accounts: readonly EndsAccount[];
@@ -63,17 +67,28 @@ export const EndsList = ({
   onRenew: (account: EndsAccount) => void;
   /** Goes to the account's row. */
   onShow: (account: EndsAccount) => void;
+  proposals?: Proposals | undefined;
 }) => {
   const lines = endsLines(accounts);
-  if (lines.length === 0) {
+  // Keep a focus target when the last proposal goes.
+  const [returning, setReturning] = useState(false);
+  const empty = lines.length === 0 && (proposals?.rows.length ?? 0) === 0;
+  if (empty && !returning) {
     return null;
   }
   const more = lines.length - MOST;
   return (
-    <Card>
+    <Card
+      onBlur={(event) => {
+        if (event.target.tagName === "H2") {
+          setReturning(false);
+        }
+      }}
+      className={empty ? "sr-only focus-within:not-sr-only" : undefined}
+    >
       <CardHeader>
         <CardTitle>
-          <h2>Needs you</h2>
+          <h2 tabIndex={-1}>Needs you</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -115,6 +130,14 @@ export const EndsList = ({
               />
             </li>
           ))}
+          {proposals !== undefined && (
+            <McpProposals
+              {...proposals}
+              onDismiss={() => {
+                setReturning(true);
+              }}
+            />
+          )}
         </ul>
         {more > 0 && (
           <Button

@@ -1,18 +1,23 @@
-// The row of a server set up on the console's own MCP page: connect signs it in and out, and tries
-// it again, with the settings it has. That page owns its edits and its approval, so nothing here
-// replaces an entry, and every call names the revision the row showed.
-import { Button } from "console-blocks/ui/button";
-import { useAtomRefresh, useAtomSet } from "iii-effect-ui/react";
+// A manual server keeps its own settings. Only an entry added here can be removed
+// here. Every change names the revision the person saw.
+import { useAtomRefresh, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { OpenSettings } from "../add-server.tsx";
 import { openly } from "../called.ts";
 import { GENERIC, SaidHere } from "../failure-words.ts";
-import { openInTab } from "../mcp-accounts.ts";
+import { CONNECTS_WITHIN_MS, openInTab } from "../mcp-accounts.ts";
 import type { ManualAccount, McpServiceShown } from "../mcp-accounts.ts";
 import type { useMcpProblems } from "../mcp-problems.tsx";
+import { ASKS, FAILED_START, removalQuestion } from "../mcp-server-words.ts";
 import type { OpenTab, Panels } from "../sign-in-tab.ts";
-import { manageMcpAccount, mcpAccountRows } from "../state.ts";
+import {
+  changeServer,
+  serverChanges,
+  manageMcpAccount,
+  mcpAccountRows,
+} from "../state.ts";
 import { AccountUses } from "./account-uses.tsx";
 import { FlowRow } from "./flow-row.tsx";
 import { nextFlow, opened } from "./flow.ts";
@@ -26,6 +31,7 @@ import { missedNow } from "./mcp-proof.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
 import { CancelledError, usePresses } from "./press.ts";
+import { ServerSignIn } from "./server-sign-in.tsx";
 
 interface Open {
   readonly flow: Flow;
@@ -37,41 +43,8 @@ interface Open {
   readonly over?: true;
 }
 
-/**
- * How long a client may take from the end of a sign-in until it connects with it: it fetches the
- * token first. While it is connecting nothing is counted, since it gives that up by itself.
- */
-const CONNECTS_WITHIN_MS = 20_000;
-
-export const ManualFlow = ({
-  account,
-  logo,
-  now,
-  openingSettings,
-  openTab,
-  panels,
-  problems,
-  shown,
-}: {
-  readonly account: ManualAccount;
-  readonly logo: ReactNode;
-  readonly now: number;
-  /** Says that the person leaves for the settings, so the page reads again when they are back. */
-  readonly openingSettings: () => void;
-  readonly openTab: OpenTab;
-  readonly panels: Panels | undefined;
-  readonly problems: ReturnType<typeof useMcpProblems>;
-  readonly shown: McpServiceShown;
-}) => {
-  const { actions, revision, server } = account;
-  const manage = useAtomSet(manageMcpAccount(server), { mode: "promise" });
-  const readAgain = useAtomRefresh(mcpAccountRows);
-  const [busy, setBusy] = useState(false);
-  // When a check asked for here was not made.
-  const [missed, setMissed] = useState<number>();
+const useManualWait = (account: ManualAccount) => {
   const [open, setOpen] = useState<Open>();
-  const [menu, setMenu] = useState<AccountMenuEntry>();
-  const presses = usePresses();
   if (open !== undefined && !open.seen && account.pending) {
     setOpen({ ...open, seen: true });
   }
@@ -88,6 +61,113 @@ export const ManualFlow = ({
       clearTimeout(timer);
     };
   }, [hasEnded]);
+  return [open, setOpen] as const;
+};
+
+const ManualDetails = ({
+  account,
+  off,
+  openTab,
+  openingSettings,
+  panels,
+}: {
+  readonly account: ManualAccount;
+  readonly off: boolean;
+  readonly openTab: OpenTab;
+  readonly openingSettings: () => void;
+  readonly panels: Panels | undefined;
+}) => {
+  const { server } = account;
+  const changes = useAtomValue(serverChanges);
+  const pending = changes.get(`pending/${server}`)?.added;
+  const removal = changes.get(`remove/${server}`);
+  return (
+    <>
+      {account.added_here === true &&
+        account.pending &&
+        pending?.next === "sign_in" && (
+          <ServerSignIn
+            account={account}
+            added={pending}
+            locked={off}
+            openTab={openTab}
+          />
+        )}
+      {account.asks_every_time === true && <p>{ASKS}</p>}
+      {removal?.problem !== undefined && (
+        <p role="alert">{removal.problem.said}</p>
+      )}
+      {/* That page has nothing for another worker's either. */}
+      {panels !== undefined && account.owner === undefined && (
+        <div>
+          <OpenSettings
+            disabled={off}
+            openingSettings={openingSettings}
+            panels={panels}
+            server={server}
+          />
+        </div>
+      )}
+    </>
+  );
+};
+
+const useManualMenu = (revision: string, off: boolean) => {
+  const [selected, setSelected] = useState<{
+    entry: AccountMenuEntry;
+    revision: string;
+  }>();
+  const menu = selected?.revision === revision ? selected.entry : undefined;
+  const setMenu = (entry: AccountMenuEntry) => {
+    setSelected({ entry, revision });
+  };
+  return {
+    menu: menu === "remove" && off ? undefined : menu,
+    setMenu,
+    closeMenu: () => {
+      setSelected(undefined);
+    },
+  };
+};
+
+export const ManualFlow = ({
+  account,
+  locked,
+  logo,
+  now,
+  openingSettings,
+  openTab,
+  panels,
+  problems,
+  shown,
+}: {
+  readonly account: ManualAccount;
+  readonly locked: boolean;
+  readonly logo: ReactNode;
+  readonly now: number;
+  /** Says that the person leaves for the settings, so the page reads again when they are back. */
+  readonly openingSettings: () => void;
+  readonly openTab: OpenTab;
+  readonly panels: Panels | undefined;
+  readonly problems: ReturnType<typeof useMcpProblems>;
+  readonly shown: McpServiceShown;
+}) => {
+  const { actions, revision, server } = account;
+  const manage = useAtomSet(manageMcpAccount(server), { mode: "promise" });
+  const readAgain = useAtomRefresh(mcpAccountRows);
+  const [managing, setManaging] = useState(false);
+  const remove = useAtomSet(changeServer);
+  const changes = useAtomValue(serverChanges);
+  const removal = changes.get(`remove/${server}`);
+  const busy = managing || removal?.busy !== undefined;
+  const off = busy || locked;
+  const cannotSignIn = off || !actions.includes("sign_in");
+  const host = account.added_here === true ? account.host : undefined;
+  // When a check asked for here was not made.
+  const [missed, setMissed] = useState<number>();
+  const [open, setOpen] = useManualWait(account);
+  const { menu, setMenu, closeMenu } = useManualMenu(revision, off);
+  const presses = usePresses();
   const service = manualServiceFrom(shown, account, panels !== undefined);
   const listed = manualAccountFrom(
     account,
@@ -112,7 +192,7 @@ export const ManualFlow = ({
 
   const run = async (step: () => Promise<void>) => {
     problems.report(server);
-    setBusy(true);
+    setManaging(true);
     try {
       await step();
     } catch (error) {
@@ -123,7 +203,7 @@ export const ManualFlow = ({
         );
       }
     }
-    setBusy(false);
+    setManaging(false);
   };
   const signIn = () => {
     const wanted = presses.take();
@@ -136,7 +216,7 @@ export const ManualFlow = ({
         );
         if (authorize_url === undefined || authorize_url === "") {
           throw new SaidHere({
-            message: "The sign-in couldn't be started. Try again in a moment.",
+            message: FAILED_START,
           });
         }
         return authorize_url;
@@ -161,9 +241,7 @@ export const ManualFlow = ({
     problems.report(server);
     setOpen(undefined);
   };
-  const closeMenu = () => {
-    setMenu(undefined);
-  };
+
   return (
     <>
       <FlowRow
@@ -178,18 +256,22 @@ export const ManualFlow = ({
           onClose: close,
           onConnect: signIn,
           onHappen: signIn,
-          onOpenAgain:
-            busy || !actions.includes("sign_in") ? undefined : signIn,
-          saving: busy || !actions.includes("sign_in"),
+          onOpenAgain: cannotSignIn ? undefined : signIn,
+          saving: cannotSignIn,
         }}
         flow={flow}
+        locked={off}
+        beside={host === undefined ? undefined : server}
+        single={account.added_here === true}
         logo={logo}
         now={now}
         onAdd={() => {
           // Its one account is all it has: the button is off.
         }}
         onFix={({ status }) => {
-          if (status.fix?.does === "sign-in") {
+          if (status.fix?.does === "remove") {
+            setMenu("remove");
+          } else if (status.fix?.does === "sign-in") {
             again();
           } else if (actions.includes("reconnect")) {
             reconnect();
@@ -207,31 +289,18 @@ export const ManualFlow = ({
         own={server}
         service={service}
       >
-        {/* That page has nothing for another worker's either. */}
-        {panels !== undefined && account.owner === undefined && (
-          <div>
-            <Button
-              aria-label={`Open settings for ${server}`}
-              disabled={busy}
-              onClick={() => {
-                openingSettings();
-                panels.open({
-                  context: { server },
-                  pageId: "mcp-client-servers",
-                });
-              }}
-              size="sm"
-              variant="outline"
-            >
-              Open settings
-            </Button>
-          </div>
-        )}
+        <ManualDetails
+          account={account}
+          off={off}
+          openTab={openTab}
+          openingSettings={openingSettings}
+          panels={panels}
+        />
         {flow === undefined && problems.renderError(server)}
       </FlowRow>
       {menu !== undefined && (
         <AccountMenu
-          called={openly(server)}
+          called={openly(host ?? server)}
           entry={menu}
           from={service.name}
           limits={noLimits(server)}
@@ -240,12 +309,18 @@ export const ManualFlow = ({
           onRename={() => "Its name is changed in its settings."}
           removal={{
             onRemove: () => {
+              if (account.added_here === true) {
+                remove({ action: "remove", server, revision });
+                return;
+              }
               void run(async () => {
                 await manage({ action: "sign_out", revision });
               });
             },
             says: () =>
-              `This signs ${server} out, and ends a sign-in that is still open. It stays set up on this console's MCP page.`,
+              account.added_here === true
+                ? removalQuestion(host ?? server)
+                : `This signs ${server} out, and ends a sign-in that is still open. It stays set up on this console's MCP page.`,
           }}
           uses={
             <AccountUses

@@ -9,6 +9,7 @@ import type { ListedEnd } from "./ends-accounts.ts";
 import { EndsList } from "./ends-list.tsx";
 import type { EndsAccount } from "./ends-words.ts";
 import { appOf } from "./look.ts";
+import type { Proposals } from "./mcp-proposals.tsx";
 import { EditApp } from "./one-flow/edit-app.tsx";
 import { usePressRow } from "./row-presses.tsx";
 import type { SuiteRow } from "./suites.ts";
@@ -93,6 +94,7 @@ export const NeedsYou = ({
   give,
   locked,
   problems,
+  proposals,
   reach,
   reading,
 }: {
@@ -103,6 +105,7 @@ export const NeedsYou = ({
   locked: (from: ListedEnd["from"]) => boolean;
   /** What the last try of each service said. */
   problems: Readonly<Record<string, string>>;
+  proposals?: Proposals;
   reach: Reach;
   /** Whether a list the accounts come from is being read again. */
   reading: boolean;
@@ -136,6 +139,7 @@ export const NeedsYou = ({
   return (
     <>
       <EndsList
+        proposals={proposals}
         accounts={all.map(({ from, shown }) => ({
           ...shown,
           locked: locked(from),

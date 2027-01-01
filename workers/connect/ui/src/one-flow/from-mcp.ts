@@ -336,10 +336,13 @@ const BLOCKED: Readonly<Record<NonNullable<ManualAccount["blocked"]>, string>> =
 /** The row of a server set up on the console's MCP page: its one account is all it has. */
 export const manualServiceFrom = (
   { id, name }: McpServiceShown,
-  { owner, server }: ManualAccount,
+  { added_here, host, owner, server }: ManualAccount,
   /** Whether this console can open that page from here. */
   opensSettings: boolean
 ): Service => {
+  if (added_here === true) {
+    return { id, kind: "website", name: host ?? name, noDefault: true };
+  }
   const own = opensSettings
     ? "Set up on this console's MCP page. Change it in its settings."
     : `Change the settings for ${server} on this console's MCP page.`;
@@ -430,6 +433,18 @@ const whyNotByHand = (
   return busy ? STILL_BUSY : "This is up to its settings on the MCP page.";
 };
 
+const offeredStatus = (account: ManualAccount, missed: boolean): Status => {
+  const status = manualStatus(account, missed);
+  // A new entry can be left waiting for approval, a sign-in or a key.
+  // A retry must never silently become a read of the list.
+  const noAction =
+    account.added_here === true &&
+    ((status.fix?.does === "retry" && !account.actions.includes("reconnect")) ||
+      (status.fix?.does === "sign-in" && !account.actions.includes("sign_in")));
+  const { fix: _retry, ...withoutRetry } = status;
+  return noAction ? withoutRetry : status;
+};
+
 export const manualAccountFrom = (
   account: ManualAccount,
   /** Whether a call of it is on its way: the next has to wait for it. */
@@ -445,7 +460,9 @@ export const manualAccountFrom = (
       (account.actions.includes("sign_in") ||
         account.actions.includes("reconnect")),
     limits: true,
-    remove: !busy && account.actions.includes("sign_out"),
+    remove:
+      !busy &&
+      (account.added_here === true || account.actions.includes("sign_out")),
     uses: true,
   };
   const cannot = MENU.filter((entry) => offered[entry] !== true);
@@ -453,7 +470,11 @@ export const manualAccountFrom = (
   if (account.blocked !== undefined && account.blocked !== "conflict") {
     about.push(BLOCKED[account.blocked]);
   }
-  if (account.pending && account.owner === undefined) {
+  if (
+    account.pending &&
+    account.owner === undefined &&
+    account.added_here !== true
+  ) {
     about.push("A sign-in is open in another tab. Remove cancels it.");
   }
   return {
@@ -465,7 +486,7 @@ export const manualAccountFrom = (
     whyNot: Object.fromEntries(
       cannot.map((entry) => [entry, whyNotByHand(account, entry, busy)])
     ),
-    status: manualStatus(account, missed),
+    status: offeredStatus(account, missed),
   };
 };
 
