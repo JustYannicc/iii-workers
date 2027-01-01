@@ -1,5 +1,5 @@
-# #3360 with iii's main merged in: oauth's own tests, on a real engine with the real secrets and http, and the repository's tests.
-name: oauth with iii's main
+# oauth and onepassword (iii-hq/workers #3360, #3333) with iii's main merged in: each one's tests, what reads the permissions, and the repository's tests.
+name: own workers with iii's main
 on:
   push:
     branches: ["proof/**"]
@@ -12,85 +12,180 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   oauth:
-    name: "3360 oauth: its tests, end to end too"
+    name: '3360 oauth: its tests, end to end too'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
-      - name: Build the pages
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" secrets http oauth
-      - name: Tests, clippy, format
-        working-directory: oauth
-        run: |
-          cargo test --locked --no-fail-fast
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo fmt -- --check
-      # From here on iii's own CI steps for oauth, word for word.
-      - name: Install pinned iii engine and build secrets and http (oauth)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        working-directory: oauth
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
-          sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          engine_bin=$(command -v iii)
-          [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
-          iii --version
-          for worker in secrets http; do
-            cargo build --locked --manifest-path "../$worker/Cargo.toml" --bin "$worker" --target-dir "$RUNNER_TEMP/workers"
-          done
-          {
-            echo "III_ENGINE_BIN=$engine_bin"
-            echo "III_WORKERS_BIN=$RUNNER_TEMP/workers/debug"
-          } >> "$GITHUB_ENV"
-
-      - name: End to end (oauth)
-        env:
-          III_E2E_REQUIRE: '1'
-        working-directory: oauth
-        run: cargo test --locked --test on_an_engine --test end_to_end
-  repository:
-    name: "3360 oauth: the repository's tests"
+    - name: Get the commit
+      run: |
+        git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 30de4cba1321715f63e3a4ac0b59c700761173ea && git checkout -q FETCH_HEAD
+        git log --oneline -1
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        package-manager-cache: false
+    - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+    - name: Build the pages
+      run: |
+        curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+        bash "$RUNNER_TEMP/pages.sh" secrets http oauth
+    - name: Tests, clippy, format
+      working-directory: oauth
+      run: |
+        cargo test --locked --no-fail-fast
+        cargo clippy --locked --all-targets --all-features -- -D warnings
+        cargo fmt -- --check
+    - name: Install pinned iii engine and build secrets and http (oauth)
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      working-directory: oauth
+      run: |
+        set -euo pipefail
+        curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+        sh /tmp/install-iii.sh
+        export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+        engine_bin=$(command -v iii)
+        [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
+        iii --version
+        for worker in secrets http; do
+          cargo build --locked --manifest-path "../$worker/Cargo.toml" --bin "$worker" --target-dir "$RUNNER_TEMP/workers"
+        done
+        {
+          echo "III_ENGINE_BIN=$engine_bin"
+          echo "III_WORKERS_BIN=$RUNNER_TEMP/workers/debug"
+        } >> "$GITHUB_ENV"
+    - name: End to end (oauth)
+      env:
+        III_E2E_REQUIRE: '1'
+      working-directory: oauth
+      run: cargo test --locked --test on_an_engine --test end_to_end
+  oauth-repository:
+    name: '3360 oauth: the repository''s tests'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: |
-          pip install --quiet pytest pytest-xdist pyyaml
-          pytest -n auto -q .github/scripts/tests
-  policy:
-    name: "3360 oauth: everything that reads iii-permissions.yaml"
+    - name: Get the commit
+      run: |
+        git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 30de4cba1321715f63e3a4ac0b59c700761173ea && git checkout -q FETCH_HEAD
+        git log --oneline -1
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        package-manager-cache: false
+    - run: |
+        pip install --quiet pytest pytest-xdist pyyaml
+        pytest -n auto -q .github/scripts/tests
+  oauth-policy:
+    name: '3360 oauth: everything that reads iii-permissions.yaml'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
-      - name: The policy
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          bash "$RUNNER_TEMP/policy.sh"
-      - name: fp's format and clippy
-        working-directory: fp
-        run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+    - name: Get the commit
+      run: |
+        git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 30de4cba1321715f63e3a4ac0b59c700761173ea && git checkout -q FETCH_HEAD
+        git log --oneline -1
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        package-manager-cache: false
+    - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+    - name: The policy
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+        bash "$RUNNER_TEMP/policy.sh"
+    - name: fp's format and clippy
+      working-directory: fp
+      run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  onepassword:
+    name: '3333 onepassword: the worker on a real engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+    - name: Get the commit
+      run: |
+        git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c66d0e4fbd30246c8b7673c91900e64d8275db23 && git checkout -q FETCH_HEAD
+        git log --oneline -1
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        package-manager-cache: false
+    - name: Install dependencies
+      working-directory: onepassword
+      run: npm install
+    - run: npx --yes @biomejs/biome@2.4.10 ci onepassword
+    - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+      with:
+        toolchain: 1.97.1
+    - name: Install pinned iii engine and build secrets (onepassword)
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+        sh /tmp/install-iii.sh
+        export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+        engine_bin=$(command -v iii)
+        [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
+        iii --version
+        cargo build --locked --manifest-path secrets/Cargo.toml --bin secrets
+        {
+          echo "III_ENGINE_BIN=$engine_bin"
+          echo "III_SECRETS_BIN=$GITHUB_WORKSPACE/secrets/target/debug/secrets"
+          echo "III_E2E_REQUIRE=1"
+        } >> "$GITHUB_ENV"
+    - name: Run tests
+      working-directory: onepassword
+      run: npm test
+    - name: Types and bundle
+      working-directory: onepassword
+      run: npm run typecheck && npm run build:bundle
+  onepassword-policy:
+    name: '${{ matrix.who }}: everything that reads iii-permissions.yaml'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - who: 3333 onepassword
+          at: c66d0e4fbd30246c8b7673c91900e64d8275db23
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - name: Get the commit
+      run: |
+        git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+        git log --oneline -1
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        package-manager-cache: false
+    - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+    - name: The policy
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+        bash "$RUNNER_TEMP/policy.sh"
+  onepassword-repository:
+    name: '${{ matrix.who }}: the repository''s tests'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - who: 3333 onepassword
+          at: c66d0e4fbd30246c8b7673c91900e64d8275db23
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+    - name: Get the commit
+      run: |
+        git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+        git log --oneline -1
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        package-manager-cache: false
+    - run: |
+        pip install --quiet pytest pytest-xdist pyyaml
+        pytest -n auto -q .github/scripts/tests
