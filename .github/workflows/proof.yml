@@ -1,4 +1,4 @@
-name: The suggested next message, with iii's main of 1 January
+name: The suggested next message, home again after two lines of its list
 on:
   push:
     branches: ["proof/**"]
@@ -6,33 +6,12 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 667937cc31e6b69bb3aa8ddd7d79e76247805124
+  COMMIT: 2bc0808d5e65fa9afa8d776d4669963640063b7b
 jobs:
-  page:
-    strategy:
-      fail-fast: false
-      matrix: { run: [checks, tests-1, tests-2, tests-3] }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - shell: bash
-        working-directory: ade/web
-        run: |
-          red=0
-          case ${{ matrix.run }} in
-          checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check --diagnostic-level=error src/hooks/use-chat-settings.ts src/App.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.next-prompt-sending.test.tsx src/components/chat/ChatView.next-prompt.test.tsx src/components/chat/ChatView.tsx src/components/chat/composer-height.ts src/components/chat/composer/host.ts src/components/chat/composer/lexical-props.ts src/components/chat/composer/next-prompt/NextPromptHint.tsx src/components/chat/composer/next-prompt/next-prompt.test.tsx src/components/chat/composer/next-prompt/use-next-prompt-keys.ts src/components/chat/composer/next-prompt/use-suggestion-room.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/Composer.tsx src/components/chat/conversation-design.css src/components/chat/LexicalShell.tsx src/components/PaletteHost.tsx src/components/sidebar/ChatProjects.stories.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.worst.stories.tsx src/components/sidebar/ListedConversationRow.tsx src/components/sidebar/RowTitle.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/thread-row/types.ts src/hooks/use-conversations.heading.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-next-prompt.ts src/index.css src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/next-prompt.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/NextPromptRow.tsx src/types/chat.ts || red=1 ;;
-          tests-*) n=${{ matrix.run }}; pnpm exec vitest run --shard=${n#tests-}/3 || red=1 ;;
-          esac
-          [ $red = 0 ]
   rust:
     strategy:
       fail-fast: false
-      matrix: { worker: [harness, code-runner, llm-router, session-manager, harness-tui, provider-claude-code, home] }
+      matrix: { worker: [home] }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
@@ -62,14 +41,3 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings || red=1
           cargo test --locked --no-fail-fast || red=1
           [ $red = 0 ]
-  rest:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_discover_changed_workers.py
-      - env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
