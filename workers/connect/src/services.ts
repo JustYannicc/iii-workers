@@ -269,6 +269,9 @@ const whyNotKey = (
     }
     return auth.name === undefined ? undefined : say("services.basic-no-name");
   }
+  if (auth.user_is_secret !== undefined) {
+    return say("services.user-secret-basic");
+  }
   if (auth.name === undefined) {
     return say("services.key-needs-name", {
       place: say(

@@ -13,6 +13,7 @@ import {
   manual,
   readCapped,
   scrubAll,
+  secretUser,
 } from "./api.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { callTool, Service } from "./contracts.ts";
@@ -141,7 +142,8 @@ export const exchange = Effect.fn("connect.tools.exchange")(function* exchange(
         most,
         tooLarge
       ),
-      [token]
+      [token],
+      secretUser(service, token)
     );
     return {
       body,

@@ -33,6 +33,8 @@ export const servicesPhrases = {
     "a key iii's browser starts a program with (checked_by.browser) is a key alone, never one sent as basic auth",
   "services.basic-no-name":
     "a key sent as basic auth goes in Authorization; leave name out",
+  "services.user-secret-basic":
+    "only a key sent as basic auth has a user, so user_is_secret goes with basic alone",
   "services.key-needs-name":
     "a key in the {{place}} needs the name it goes under",
   "services.place.header": "header",
