@@ -138,12 +138,16 @@ export const Privacy = Schema.Literals(["private", "unlisted", "public"]);
 export const search = defineFunction({
   ...reads,
   description:
-    "Searches YouTube for videos. Each search is one of the daily_searches setting's (YouTube gives a project 100 a day); past them it fails with QuotaBudgetSpent before anything is sent. Search when the person asks, not in a loop.",
+    "Searches YouTube for videos. Each page counts as one search against daily_searches (YouTube gives a project 100 a day). Past that limit it fails with QuotaBudgetSpent before anything is sent. Search when the person asks, not in a loop.",
   error: Failure,
   id: "youtube::videos::search",
   input: Schema.Struct({
     account,
     channel_id: optional(ChannelId, "Only this channel's videos."),
+    cursor: optional(
+      Schema.String.check(Schema.isPattern(/^\S+$/u)),
+      "Pass next_cursor from the previous page of the same search."
+    ),
     limit: optional(
       Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })),
       "Most to return; the search_results setting (10) unless given."
@@ -158,7 +162,17 @@ export const search = defineFunction({
     ),
     query: Schema.NonEmptyString.annotate({ description: "What to look for." }),
   }),
-  output: Schema.Struct({ items: Schema.Array(Item) }),
+  output: Schema.Struct({
+    items: Schema.Array(Item),
+    left_out: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description:
+        "How many hits on this page lacked a video id or matching video details.",
+    }),
+    next_cursor: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Pass this as cursor for the next page of results, or stop when it is null.",
+    }),
+  }),
 });
 
 export const getVideos = defineFunction({

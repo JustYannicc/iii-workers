@@ -227,6 +227,9 @@ const make = (service: string) => {
       input: Schema.Struct({ account, cursor, limit, since: Instant }),
       output: Schema.Struct({
         account: used,
+        incomplete: incomplete(
+          "Why some releases may be missing even after the last page."
+        ),
         items: Schema.Array(Item),
         next_cursor: NextCursor,
         skipped: optional(

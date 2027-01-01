@@ -50,6 +50,7 @@ export const searchLive = implement(search, (input) =>
         channelId: input.channel_id,
         maxResults: input.limit ?? search_results,
         order: input.order,
+        pageToken: input.cursor,
         part: "snippet",
         publishedAfter:
           input.published_after === undefined
@@ -62,19 +63,27 @@ export const searchLive = implement(search, (input) =>
       // One of the day's searches, from their own bucket, not 100 of the units.
       "searches"
     );
-    const ids = found.items.flatMap((result) => result.id.videoId ?? []);
+    const ids = found.items.flatMap(({ id }) => {
+      const videoId = id?.videoId;
+      return videoId === undefined || videoId === "" ? [] : [videoId];
+    });
     // Search answers carry no length: one more unit for the details of all of them.
     const details = yield* videosById(input.account, ids, concurrency);
+    const items = ids.flatMap((id) => {
+      const video = details.get(id);
+      return video === undefined ? [] : [itemOfVideo(video)];
+    });
+    const left_out = found.items.length - items.length;
     yield* note({
       found: ids.length,
+      left_out,
       searches: 1,
       units: Math.ceil(ids.length / 50),
     });
     return {
-      items: ids.flatMap((id) => {
-        const video = details.get(id);
-        return video === undefined ? [] : [itemOfVideo(video)];
-      }),
+      items,
+      left_out,
+      next_cursor: found.nextPageToken ?? null,
     };
   })
 );

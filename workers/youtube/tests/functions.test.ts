@@ -2,6 +2,7 @@
 // subscribing, and the history only another route reaches.
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -60,6 +61,73 @@ test("search asks for videos, the setting's number unless given, and fills in th
   assert.deepEqual(
     found.items.map(({ duration_seconds, id }) => `${id}:${duration_seconds}`),
     ["v1:120"]
+  );
+  assert.equal(found.left_out, 0);
+  assert.equal(found.next_cursor, null);
+});
+
+test("search carries the page token past hits with no id or matching details", async () => {
+  const { run, sent } = standIn((request) => {
+    if (resourceOf(request) === "search") {
+      return request.query?.pageToken === "next"
+        ? ok(page(["a", "b", "c", "d"].map((videoId) => ({ id: { videoId } }))))
+        : ok(
+            page(
+              [
+                {},
+                { id: { videoId: "" } },
+                { id: { videoId: "gone" } },
+                { id: { videoId: "kept" } },
+              ],
+              "next"
+            )
+          );
+    }
+    return ok(
+      page(
+        request.query?.id === "gone,kept"
+          ? [video("kept")]
+          : ["d", "c", "b", "a"].map((id) => video(id))
+      )
+    );
+  });
+  const input = { limit: 4, query: "music" };
+  const first = success(await run(call(search, input)));
+  assert.equal(first.left_out, 3);
+  assert.deepEqual(
+    first.items.map(({ id }) => id),
+    ["kept"]
+  );
+  assert.equal(first.next_cursor, "next");
+  const last = success(
+    await run(call(search, { ...input, cursor: first.next_cursor }))
+  );
+  assert.deepEqual(sent[2]?.query, { ...sent[0]?.query, pageToken: "next" });
+  assert.deepEqual(
+    last.items.map(({ id }) => id),
+    ["a", "b", "c", "d"]
+  );
+  assert.equal(last.left_out, 0);
+  assert.equal(last.next_cursor, null);
+});
+
+test("a refused search cursor never falls back to the first page", async () => {
+  const accepts = Schema.is(search.input);
+  assert.equal(accepts({ cursor: "", query: "music" }), false);
+  assert.equal(accepts({ cursor: " ", query: "music" }), false);
+  const { run, sent } = standIn({
+    body: { error: { errors: [{ reason: "invalidPageToken" }] } },
+    status: 400,
+  });
+  const refused = await run(
+    call(search, { cursor: "expired", query: "music" })
+  );
+  assert.ok(
+    refused._tag === "Failure" && refused.failure instanceof ServiceRefused
+  );
+  assert.deepEqual(
+    sent.map(({ query }) => query?.pageToken),
+    ["expired"]
   );
 });
 

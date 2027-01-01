@@ -50,7 +50,7 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::list-items::list` | One list's items, and under `problems` what the service left out of them | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::list-items::add`, `watching::list-items::remove` | Change a list in the service itself | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::subscriptions::list` | Channels, streamers, creators and memberships, across services |  |
-| `watching::releases::list` | What came out since a moment from everything followed, newest first |  |
+| `watching::releases::list` | What came out since a moment from everything followed, newest first. Check `problems` even on the last page for skipped sources or missing releases |  |
 | `watching::progress::get`, `watching::progress::set` | Where the person stands in items, in the service; a change is read back (see [What a service was told](#what-a-service-was-told)) | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::watched::set` | Marks an item watched or not in the service, and reads it back | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::history::record` | Keeps a play, or moves one on | `HistoryUnavailable` |
@@ -61,7 +61,7 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::archives::import` | Brings another tracker's plays, ratings and lists in (see [Moving from another tracker](#moving-from-another-tracker)) | `HistoryUnavailable` |
 | `watching::archives::list` | The archives brought in, and how much each holds | `HistoryUnavailable` |
 | `watching::archives::remove` | Deletes for good exactly what an archive brought | `HistoryUnavailable` |
-| `watching::ratings::list` | The person's own ratings kept here, 0 to 10, newest first | `HistoryUnavailable` |
+| `watching::ratings::list` | The person's own ratings kept here, 0 to 10, newest first. Pass `next_offset` as `offset` for the next page, until null | `HistoryUnavailable` |
 | `watching::later::save`, `watching::later::remove` | Keeps a thing of any service for later, with why and a place in the queue; takes it off again (see [Later and what to play next](#later-and-what-to-play-next)) | `HistoryUnavailable` |
 | `watching::later::list` | Everything that waits, across every service, each thing once | `HistoryUnavailable` |
 | `watching::next::list` | A few things to play next, with what is known for choosing | `HistoryUnavailable` |
@@ -237,7 +237,7 @@ A backend with a console page of its own imports its contracts from `watching/ba
 
 `watching::services::list` shows it at once. Record plays with `watching::history::record` as they happen, and serve `history::list` for `watching::history::import`. A list a backend cannot finish in one answer returns `next_cursor`; the layer passes it back as `cursor`.
 
-A backend that could read only a part says so instead of leaving it out silently: `incomplete` (`code` and `reason`) on `lists::list`, `list-items::list`, `subscriptions::list` and `history::list`, and `skipped` on `history::list` for plays the service gives too little to keep, such as no time. The layer passes both on as `problems`.
+A backend that could read only a part says so instead of leaving it out silently: `incomplete` (`code` and `reason`) on `lists::list`, `list-items::list`, `subscriptions::list`, `releases::list` and `history::list`, and `skipped` on `history::list` for plays the service gives too little to keep, such as no time. The layer passes both on as `problems`.
 
 - `providerFailures("<service>")` wraps a handler so connect's failures (`SignInRequired`, `ServiceRefused`, …) reach the layer as `ServiceFailed` with the right `code` and `sign_in_url`; a 429 or 5xx is `unavailable`.
 - `withWatching(implementations, settings?, layer?)` from `watching/testing` serves the layer on a test worker with the history on an in-memory database, so a service's tests call `watching::…` against its real handlers.

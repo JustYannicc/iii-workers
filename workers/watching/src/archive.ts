@@ -157,13 +157,16 @@ const ratingsLive = implement(listRatings, ({ limit = 50, offset = 0 }) =>
     const log = yield* EvlogLogger;
     const sql = yield* SqlClient.SqlClient;
     const found = yield* sql`SELECT item, rating, rated_at FROM watching_ratings
-        ORDER BY rated_ms DESC, archive, rating_key LIMIT ${limit} OFFSET ${offset}`.pipe(
-      Effect.flatMap(decodeRatings),
+        ORDER BY rated_ms DESC, archive, rating_key LIMIT ${limit + 1} OFFSET ${offset}`.pipe(
       Effect.mapError(unavailable)
     );
-    log.set({ watching: { ratings: found.length } });
+    const page = yield* decodeRatings(found.slice(0, limit)).pipe(
+      Effect.mapError(unavailable)
+    );
+    log.set({ watching: { ratings: page.length } });
     return {
-      ratings: found.map(({ item, rated_at, rating }) =>
+      next_offset: found.length > limit ? offset + limit : null,
+      ratings: page.map(({ item, rated_at, rating }) =>
         rated_at === null ? { item, rating } : { item, rated_at, rating }
       ),
     };

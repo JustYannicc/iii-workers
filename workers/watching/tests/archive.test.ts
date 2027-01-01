@@ -119,6 +119,40 @@ test("an export of several people, or a line that does not read, is refused with
   );
 });
 
+test("ratings resume at the first unseen row and stop on an exactly full last page", async () => {
+  const pages = await answer(
+    withGate(),
+    Effect.gen(function* paging() {
+      yield* call(importArchive, {
+        archive,
+        ratings: [1, 2, 3, 4, 5].map((rating) => ({
+          item: { ...plexEpisode, id: String(rating) },
+          key: String(rating),
+          rating,
+        })),
+      });
+      const first = yield* call(listRatings, { limit: 2, offset: 1 });
+      assert.equal(first.next_offset, 3);
+      const last = yield* call(listRatings, {
+        limit: 2,
+        offset: first.next_offset,
+      });
+      const empty = yield* call(listRatings, { offset: 5 });
+      return { empty, first, last };
+    })
+  );
+  assert.deepEqual(
+    pages.first.ratings.map(({ rating }) => rating),
+    [2, 3]
+  );
+  assert.deepEqual(
+    pages.last.ratings.map(({ rating }) => rating),
+    [4, 5]
+  );
+  assert.equal(pages.last.next_offset, null);
+  assert.deepEqual(pages.empty, { next_offset: null, ratings: [] });
+});
+
 test("a dry run counts what the import then does, and a second import changes nothing", async () => {
   const layer = withGate();
   const archived = readRyot(exported());

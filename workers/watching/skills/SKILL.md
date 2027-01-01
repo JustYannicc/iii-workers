@@ -55,7 +55,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::list-items::add` — put an item on one of the person's lists in the service.
 - `watching::list-items::remove` — take an item off one of the person's lists in the service.
 - `watching::subscriptions::list` — channels, streamers, creators and memberships across services.
-- `watching::releases::list` — what came out since a moment from everything followed, newest first.
+- `watching::releases::list` — what came out since a moment from everything followed, newest first. Check `problems` for skipped sources and missing releases even on the last page.
 - `watching::progress::get` — how far the person got in items, as the service keeps it.
 - `watching::progress::set` — set where the person stands in an item, in the service.
 - `watching::watched::set` — mark an item watched or not in the service.
@@ -68,7 +68,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::archives::import` — bring another tracker's plays, ratings and lists in, once, or count what that would do.
 - `watching::archives::list` — the archives brought in, and how much each holds.
 - `watching::archives::remove` — delete exactly what an archive brought; a person's, never an agent's.
-- `watching::ratings::list` — the person's own ratings kept here, 0 to 10.
+- `watching::ratings::list` — the person's own ratings kept here, 0 to 10. Pass `next_offset` as `offset` for the next page, stopping at null.
 - `watching::later::save` — keep a thing of any service for later, with why and a place in the queue.
 - `watching::later::remove` — take a thing off Later and the queue.
 - `watching::later::list` — everything that waits, across every service, each thing once.
