@@ -15,9 +15,9 @@ import {
   accountKey,
   accountsOfStep,
   announce,
+  changeStepAccount,
   heldUnanswered,
   saidOf,
-  stepAccounts,
   stepDisplayName,
 } from "./steps-records.ts";
 import type {
@@ -106,7 +106,7 @@ export const keepStepAnswer = Effect.fnUntraced(function* keepStepAnswer(
 ) {
   const reason = saidOf(REASONS[kind ?? "none"], service);
   const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-  const changed = yield* stepAccounts.modify(
+  const changed = yield* changeStepAccount(
     accountKey(service.id, account),
     (record) => {
       if (heldUnanswered(record) || movedOn(record, asked)) {

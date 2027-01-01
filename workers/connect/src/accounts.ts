@@ -65,7 +65,7 @@ import {
   troubleOf,
   worksWithoutSecret,
 } from "./proof.ts";
-import { collection } from "./records.ts";
+import { collection, presentIn } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
   EARLIER,
@@ -81,6 +81,7 @@ import { choiceAfter, keptChoice } from "./service-choice.ts";
 import { clearSiteIcon, storeRegistration } from "./site-icon-records.ts";
 import { atSite, identityAddress, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
+import { eventIdOf, withStatusId } from "./status-id.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
 
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
@@ -271,6 +272,10 @@ const RecordFields = {
   // it is next read or written. An older connect ignores it: a connect from before ids that
   // rewrites the account drops it, and a new one is made.
   account_id: Schema.optionalKey(Schema.String),
+  // The id of its status, made anew whenever that changes (status-id.ts): what an event about it is
+  // called by. An older connect ignores it, and drops it when it writes the record back: the next
+  // write makes one.
+  status_id: Schema.optionalKey(Schema.String),
   // Which write of a sign-in's grant (its generation, grant.ts) this record was saved with: the
   // grant under the account's name is its own while the two match. An older connect ignores it.
   grant_generation: Schema.optionalKey(Schema.String),
@@ -1589,15 +1594,18 @@ export const findAccountById = Effect.fnUntraced(function* findAccountById(
 
 /**
  * A record as it is written: with its account id, the one it carries, else the one stored before
- * it (a record rebuilt by a sign-in again), else a new one.
+ * it (a record rebuilt by a sign-in again), else a new one; and with the id of its status.
  */
-const withAccountId = (
+const withIds = (
   record: AccountRecord,
   stored?: AccountRecord
 ): AccountRecord =>
-  record.account_id === undefined
-    ? { ...record, account_id: stored?.account_id ?? randomUUID() }
-    : record;
+  withStatusId(
+    record.account_id === undefined
+      ? { ...record, account_id: stored?.account_id ?? randomUUID() }
+      : record,
+    stored
+  );
 
 /** How many times a save goes from replacing to creating and back before it writes as it can. */
 const SAVE_TRIES = 3;
@@ -1614,7 +1622,7 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
   const key = keyOf(record.service, record.account);
   for (let attempt = 0; attempt < SAVE_TRIES; attempt += 1) {
     const replaced = yield* accounts.modify(key, (stored) =>
-      Option.some(withAccountId(record, stored))
+      Option.some(withIds(record, stored))
     );
     if (Option.isSome(replaced)) {
       return;
@@ -1622,7 +1630,7 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
     const held = yield* accounts.read(key);
     if (held._tag === "absent") {
       // Nothing there: created only if nothing came meanwhile, else replaced on the next try.
-      if (yield* accounts.create(key, withAccountId(record))) {
+      if (yield* accounts.create(key, withIds(record))) {
         return;
       }
     } else if (
@@ -1631,7 +1639,7 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
       Option.isNone(yield* accounts.get(key))
     ) {
       // What is stored does not decode, so it holds no id to keep: replaced, as before ids.
-      yield* accounts.set(key, withAccountId(record));
+      yield* accounts.set(key, withIds(record));
       return;
     }
   }
@@ -1640,10 +1648,7 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
     `connect.accounts ${key}: saved without compare-and-set after ${SAVE_TRIES} tries`
   );
   const latest = yield* accounts.get(key);
-  yield* accounts.set(
-    key,
-    withAccountId(record, Option.getOrUndefined(latest))
-  );
+  yield* accounts.set(key, withIds(record, Option.getOrUndefined(latest)));
 });
 
 /** Whether the account stored now is the one a sign-in read: its id, or for a record from before ids its connected_at. */
@@ -1807,16 +1812,14 @@ export const saveRenewal = (
   checked: AccountRecord,
   renewed: Renewed
 ) =>
-  accounts
-    .modify(keyOf(record.service, record.account), (stored) =>
-      stillRenewing(stored, checked, record, renewed)
-        ? Option.some(renewalInto(stored, record, renewed))
-        : Option.none()
-    )
-    .pipe(Effect.map(Option.isSome));
+  modifyAccount(record, (stored) =>
+    stillRenewing(stored, checked, record, renewed)
+      ? Option.some(renewalInto(stored, record, renewed))
+      : Option.none()
+  ).pipe(Effect.map(Option.isSome));
 
 /**
- * A new account's record with its id, made before it is written, so the record a caller keeps is
+ * A new account's record with its ids, made before it is written, so the record a caller keeps is
  * the one stored (and compares equal to it).
  */
 export const withNewAccountId = (
@@ -1824,6 +1827,7 @@ export const withNewAccountId = (
 ): AccountRecord & { readonly account_id: string } => ({
   ...record,
   account_id: record.account_id ?? randomUUID(),
+  status_id: randomUUID(),
 });
 
 /**
@@ -1837,7 +1841,10 @@ export const createAccount = (
     Effect.flatMap((held) =>
       held
         ? Effect.succeed(false)
-        : accounts.create(keyOf(record.service, record.account), record)
+        : accounts.create(
+            keyOf(record.service, record.account),
+            withIds(record)
+          )
     ),
     whileNaming(record.service)
   );
@@ -1880,7 +1887,7 @@ export const saveSignIn = Effect.fnUntraced(function* saveSignIn(
     keyOf(record.service, record.account),
     (stored) =>
       sameAccount(stored, checked)
-        ? Option.some(withAccountId(keepingGiven(record, stored), stored))
+        ? Option.some(withIds(keepingGiven(record, stored), stored))
         : Option.none()
   );
   return Option.isSome(written);
@@ -1911,7 +1918,7 @@ export const modifyAccount = (
   change: (stored: AccountRecord) => Option.Option<AccountRecord>
 ) =>
   accounts.modify(keyOf(record.service, record.account), (stored) =>
-    Option.map(change(stored), (next) => withAccountId(next, stored))
+    Option.map(change(stored), (next) => withIds(next, stored))
   );
 
 /** Accounts already warned of this process: a record that cannot be rewritten says so once. */
@@ -2736,6 +2743,8 @@ const shown = (
       "reason",
       "secret",
       "signed_in_at",
+      // Told by the event alone, as its event_id.
+      "status_id",
       "tools_for",
       "with_account",
       "not_for_account",
@@ -2892,6 +2901,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   yield* tell({
     account: record.account,
     at,
+    event_id: eventIdOf(marked.value.after, "needs_sign_in"),
     message: `${serviceName} (${calledOf(marked.value.after)}) needs you to sign in again. ${reason.text}`,
     reason: reason.text,
     service: record.service,
@@ -2936,16 +2946,21 @@ export const personConflict = (
     : { kind: "already_connected", record: same };
 };
 
-/** Tell the engine an account works. */
+/**
+ * Tell the engine an account works. `record` may be the caller's copy, so the id of its status is
+ * read anew; a read that fails costs only that id, never a sign-in that is saved already.
+ */
 export const announceConnected = Effect.fnUntraced(function* announceConnected(
   name: string,
   record: AccountRecord,
   at: string,
   detail = ""
 ) {
+  const stored = yield* readStoredAccount(record.service, record.account);
   yield* tell({
     account: record.account,
     at,
+    event_id: eventIdOf(presentIn(stored), "connected"),
     message: `${name} (${calledOf(record)}) is connected${detail}.`,
     service: record.service,
     sign_in_url: yield* linkOf(record),

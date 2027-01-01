@@ -10,10 +10,11 @@ import { Announce } from "./accounts.ts";
 import { functionsList, workersList } from "./callees.ts";
 import { AccountStatus } from "./contracts.ts";
 import { displayName } from "./display-name.ts";
-import { collection } from "./records.ts";
+import { collection, presentIn } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import { fromSaying, knowService } from "./said.ts";
 import type { PhraseId, Said } from "./said.ts";
+import { eventIdOf, withStatusId } from "./status-id.ts";
 import { workerSteps } from "./worker-steps.ts";
 
 const StepServiceRecord = Schema.Struct({
@@ -39,6 +40,8 @@ const StepAccountRecord = Schema.Struct({
   reason: Schema.optionalKey(SaidSpec),
   service: Schema.String,
   status: AccountStatus,
+  /** The id of its status (status-id.ts); a record written before it has none until its next write. */
+  status_id: Schema.optionalKey(Schema.String),
   /** What the person calls it on the page, given by Rename; `account` never changes with it. */
   title: Schema.optionalKey(Schema.String),
 });
@@ -90,6 +93,15 @@ export const stepAccounts = collection(
 export const accountKey = (service: string, account: string) =>
   `${service}/${account}`;
 
+/** Changes an account's record by compare-and-set, with the id of its status. */
+export const changeStepAccount = (
+  key: string,
+  change: (stored: StepAccount) => Option.Option<StepAccount>
+) =>
+  stepAccounts.modify(key, (stored) =>
+    Option.map(change(stored), (next) => withStatusId(next, stored))
+  );
+
 /**
  * Writes an account's record from what it held (nothing, when it is new), compare-and-set: a
  * rename that lands meanwhile is read again and kept, never written over.
@@ -99,18 +111,18 @@ export const keepAccount = (
   make: (before: StepAccount | undefined) => StepAccount
 ) =>
   Effect.gen(function* keeping() {
-    const changed = yield* stepAccounts.modify(key, (before) =>
+    const changed = yield* changeStepAccount(key, (before) =>
       Option.some(make(before))
     );
     if (Option.isSome(changed)) {
       return;
     }
-    if (yield* stepAccounts.create(key, make(undefined))) {
+    if (yield* stepAccounts.create(key, withStatusId(make(undefined)))) {
       return;
     }
     // A value no record reads as, or writes that kept coming first: written from what is there now.
-    const now = yield* stepAccounts.get(key);
-    yield* stepAccounts.set(key, make(Option.getOrUndefined(now)));
+    const now = Option.getOrUndefined(yield* stepAccounts.get(key));
+    yield* stepAccounts.set(key, withStatusId(make(now), now));
   });
 
 /** A service signed in by its worker's steps, its name said by connect's phrases from now on. */
@@ -219,13 +231,19 @@ export const announce = (
   service: StepService,
   account: string,
   status: "connected" | "needs_sign_in" | "removed",
-  message: ServicePhrase
+  message: ServicePhrase,
+  /** The record that was removed; any other is read as it is stored now. */
+  removed?: StepAccount
 ) =>
   Effect.gen(function* announcing() {
+    const record =
+      removed ??
+      presentIn(yield* stepAccounts.read(accountKey(service.id, account)));
     const at = new Date(yield* Clock.currentTimeMillis).toISOString();
     yield* (yield* Announce).send({
       account,
       at,
+      event_id: eventIdOf(record, status),
       message: saidOf(message, service).text,
       service: service.id,
       status,

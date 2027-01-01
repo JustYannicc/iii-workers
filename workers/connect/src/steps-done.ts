@@ -12,11 +12,11 @@ import {
   accountKey,
   accountsOfStep,
   announce,
+  changeStepAccount,
   heldUnanswered,
   keepAccount,
   keptNames,
   saidOf,
-  stepAccounts,
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
 import { plain } from "./steps-words.ts";
@@ -117,7 +117,7 @@ const wrongPerson = (service: StepService, account: string) =>
       answered ? "steps.wrong-person" : "steps.wrong-person-unanswered",
       service
     );
-    const changed = yield* stepAccounts.modify(
+    const changed = yield* changeStepAccount(
       accountKey(service.id, account),
       (record) =>
         Option.some({

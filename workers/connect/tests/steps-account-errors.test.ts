@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { call, CallFailed } from "iii-effect";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { keyOf, services, setDefault } from "../src/accounts.ts";
+import { keyOf, services, setDefault, storedAccount } from "../src/accounts.ts";
 import { getAccountLive } from "../src/functions.ts";
 import {
   accountKey,
@@ -97,8 +97,18 @@ test.each([stateSwap.id, stateGet.id])(
     assert.ok(Exit.isSuccess(recovered), String(recovered));
     assert.equal(recovered.value.account, "old");
     assert.ok(recovered.value.account_id !== undefined);
+    const written = await run(
+      storedAccount({ account: "old", service: SERVICE })
+    );
+    assert.ok(Exit.isSuccess(written), String(written));
+    const statusId = Option.getOrUndefined(written.value)?.status_id;
+    assert.ok(statusId !== undefined);
     assert.deepEqual(world.records("connect.accounts"), [
-      { ...old, account_id: recovered.value.account_id },
+      {
+        ...old,
+        account_id: recovered.value.account_id,
+        status_id: statusId,
+      },
     ]);
   }
 );
