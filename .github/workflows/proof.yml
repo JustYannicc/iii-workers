@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git adee0aee06ffd812a79aa4ed1c7e766062bfced9 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 88393ac8d1fe042579324b5b7147b53e1f45446b && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -27,10 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: keys, run: types, commit: adee0aee06ffd812a79aa4ed1c7e766062bfced9 }
-          - { part: keys, run: rest, commit: adee0aee06ffd812a79aa4ed1c7e766062bfced9 }
-          - { part: keys, run: tests-1, commit: adee0aee06ffd812a79aa4ed1c7e766062bfced9 }
-          - { part: keys, run: tests-2, commit: adee0aee06ffd812a79aa4ed1c7e766062bfced9 }
+          - { part: keys, run: types, commit: 88393ac8d1fe042579324b5b7147b53e1f45446b }
+          - { part: keys, run: rest, commit: 88393ac8d1fe042579324b5b7147b53e1f45446b }
+          - { part: keys, run: tests-1, commit: 88393ac8d1fe042579324b5b7147b53e1f45446b }
+          - { part: keys, run: tests-2, commit: 88393ac8d1fe042579324b5b7147b53e1f45446b }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: adee0aee06ffd812a79aa4ed1c7e766062bfced9 }
+          - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: 88393ac8d1fe042579324b5b7147b53e1f45446b }
     name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
