@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 26b64b2d9aa0b0ec35e1969e908dd51ebf3fbe58
+  COMMIT: 7d0daa80298612caf63a439577926082844c5a21
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -28,7 +28,7 @@ jobs:
     steps:
       - run: |
           git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git diff --name-only HEAD~2 HEAD -- ade/web | sed 's#^ade/web/##' | grep -E '\.tsx?$' > "$RUNNER_TEMP/changed"; cat "$RUNNER_TEMP/changed"
+          git diff --name-only HEAD^2 HEAD -- ade/web | sed 's#^ade/web/##' | grep -E '\.tsx?$' > "$RUNNER_TEMP/changed"; cat "$RUNNER_TEMP/changed"
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
