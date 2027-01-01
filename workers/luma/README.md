@@ -16,13 +16,15 @@ Read or watch a public calendar or a city or community Discover page without an 
 
 ```sh
 iii call luma::calendars::events calendar_id=cal-…
-# { "events": [ { "event_id": "evt-…", "name": "…", "start_at": "…", "location": "…", "url": "https://luma.com/…" } ] }
+# { "unreadable_events": { "missing_uid": 0, "unreadable_start": 0 }, "events": [ { "event_id": "evt-…", "name": "…", "start_at": "…", "location": "…", "url": "https://luma.com/…" } ] }
 
 iii call luma::watch::add id=cal-…
 
 iii call luma::calendars::events calendar_id=discplace-…
 iii call luma::watch::add id=discplace-…
 ```
+
+The calendar list counts events it skipped in `unreadable_events`, once each, across the whole feed. An event without a readable start may fall in any date range.
 
 The first look remembers each feed. Later looks raise `luma::on-change` when an event appears, changes or disappears before it starts. Both feeds use `source.kind` of `calendar`. Filter on `source.id` to pick one.
 
@@ -113,7 +115,7 @@ What a person does in Luma's own app, and where each is done here. A host functi
 
 | Through an API: 10 of this worker's, and Luma's MCP server | Through Luma's own pages: 11 | Not possible: 1 |
 | --- | --- | --- |
-| **Luma's MCP server, through `mcp-client`:** resolve a link; search public events by keyword, place and date; the person's own events; an event they manage with its settings, hosts, ticket types and counts; a managed calendar's events; guests (filter, search, one guest's registration and tickets); approve, decline, waitlist; invite; change tickets; create and update events; ticket types, coupons, questions, co-hosts; messages to guests (blasts); calendars, contacts, tags, memberships; the person's profile | `luma::registration::form`: an event's ticket types with their prices and its registration button; no sign-in needed | `luma::account::change`: the account's email, how it signs in, deleting it; only the person does that, in Luma's settings |
+| **Luma's MCP server, through `mcp-client`:** resolve a link; search public events by keyword, place and date; the person's own events; an event they manage with its settings, hosts, ticket types and counts; a managed calendar's events; guests (filter, search, one guest's registration and tickets); approve, decline, waitlist; invite; change tickets; create and update events; ticket types, coupons, questions, co-hosts; messages to guests (blasts); calendars, contacts, tags, memberships; the person's profile | `luma::registration::form`: an event's ticket types with their prices, the number without a readable name (`unreadable_ticket_types`) and its registration button; no sign-in needed | `luma::account::change`: the account's email, how it signs in, deleting it; only the person does that, in Luma's settings |
 | `luma::events::cancel::preview`, `luma::events::cancel`: what cancelling an event would do; cancel it for good, with or without refunds (the server cancels only an event without guests) | `luma::prepare`: get an action ready and stop before the step that acts; returns a quote with what the page shows the person is to approve |  |
 | `luma::guests::add`: put people on the list as Going with a free ticket, no invitation to accept (the server invites; it does not add) | `luma::registration::register`: a free ticket (its price must read as free), or asking to join, with answers to the host's questions by their label |  |
 | `luma::calendars::events`: upcoming events from a public calendar or a city or community Discover feed, without an account | `luma::registration::buy`: a paid ticket, paid with the card or Link saved on Luma; checkout must show exactly the approved total right before the click that pays; a payment that waits for the person (3-D Secure) stops with `NeedsPerson` |  |

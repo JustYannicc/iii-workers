@@ -50,6 +50,15 @@ export const calendarEvents = defineFunction({
     before: optional(Instant, "Only events starting before this."),
     calendar_id: PublicFeedId,
   }),
-  output: Schema.Struct({ events: Schema.Array(FeedEvent) }),
+  output: Schema.Struct({
+    events: Schema.Array(FeedEvent),
+    unreadable_events: Schema.Struct({
+      missing_uid: Schema.Int,
+      unreadable_start: Schema.Int,
+    }).annotate({
+      description:
+        "Events skipped across the whole feed, counted once each for a missing UID or, with a UID, a missing or unreadable start. If any, say the list may be incomplete for the dates asked about.",
+    }),
+  }),
   readOnly: true,
 });

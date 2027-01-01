@@ -4,7 +4,6 @@ import { Clock, Effect, Schema } from "effect";
 import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
 
 import { calendarEvents, FeedUnavailable } from "./contracts.ts";
-import type { FeedEvent } from "./contracts.ts";
 import { isCalendar, parseFeed, within } from "./ics.ts";
 import { feed } from "./service.ts";
 
@@ -44,7 +43,7 @@ const calendarOf = (text: string) =>
       );
 
 /** A public feed's events, or why it could not be read. */
-export const readPublicFeed = (id: string) =>
+const publicCalendar = (id: string) =>
   call(webFetch, {
     headers: { accept: "text/calendar" },
     max_bytes: 5_242_880,
@@ -83,6 +82,10 @@ export const readPublicFeed = (id: string) =>
     })
   );
 
+/** The watch compares only the events it can read. */
+export const readPublicFeed = (id: string) =>
+  publicCalendar(id).pipe(Effect.map(({ events }) => events));
+
 /** The person's own feed: what they host and registered for. */
 export const readMyFeed = (account: string | undefined) =>
   feed
@@ -96,28 +99,21 @@ export const readMyFeed = (account: string | undefined) =>
     .pipe(
       Effect.flatMap(({ base64 }) =>
         calendarOf(Buffer.from(base64, "base64").toString("utf-8"))
-      )
+      ),
+      Effect.map(({ events }) => events)
     );
-
-/** A feed's events in the caller's window, with how many on the wide event. */
-const windowed = <E, R>(
-  read: Effect.Effect<FeedEvent[], E, R>,
-  window: {
-    readonly after?: string | undefined;
-    readonly before?: string | undefined;
-  }
-) =>
-  Effect.gen(function* note() {
-    const events = within(
-      yield* read,
-      window,
-      new Date(yield* Clock.currentTimeMillis)
-    );
-    (yield* EvlogLogger).set({ luma: { events: events.length } });
-    return { events };
-  });
 
 export const calendarEventsLive = implement(
   calendarEvents,
-  ({ calendar_id, ...window }) => windowed(readPublicFeed(calendar_id), window)
+  ({ calendar_id, ...window }) =>
+    Effect.gen(function* reading() {
+      const feedRead = yield* publicCalendar(calendar_id);
+      const events = within(
+        feedRead.events,
+        window,
+        new Date(yield* Clock.currentTimeMillis)
+      );
+      (yield* EvlogLogger).set({ luma: { events: events.length } });
+      return { events, unreadable_events: feedRead.unreadable_events };
+    })
 );
