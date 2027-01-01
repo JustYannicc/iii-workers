@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/n57-picker-three"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - &code
         name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1873028dc8cd9a612e8045488bee91e62ce54fbc && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 703e10aa795367891c0cdfc0c75c78a807af213c && git checkout -q FETCH_HEAD && git log --oneline -1
       - &packages
         name: Packages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
@@ -27,7 +27,7 @@ jobs:
         if: success() || failure()
         working-directory: ade/web
         run: |
-          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 13082aae3ff5d5a6d49b526edb1d199632ea1070
           F=$(git diff --name-only --relative --diff-filter=d FETCH_HEAD HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
           echo "$F" | wc -l; pnpm exec biome format --write $F >/dev/null; echo "--- FORMATTING"; git diff; git checkout -q .; echo "--- END"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $(echo "$F" | grep -v "ui/Select.tsx")
       - name: Words
