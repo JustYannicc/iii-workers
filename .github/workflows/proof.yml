@@ -1,0 +1,47 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        run: [checks, web-1, web-2, web-3, switching]
+    name: ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 75ea492b1a06ee3742738f57f66599e389a2c6e5
+      BASE: 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92
+      RUN: ${{ matrix.run }}
+      FILES: "e2e/stress/workspaces.config.ts e2e/stress/workspaces.spec.ts src/App.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.narrow.test.tsx src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/ModelPicker.selection.test.tsx src/components/chat/ModelPicker.tsx src/components/chat/ProviderSignIn.test.tsx src/components/chat/ProviderSignIn.tsx src/components/chat/background/BackgroundItemView.tsx src/components/chat/use-draft-on-return.test.tsx src/components/chat/use-draft-on-return.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/UndoNotice.test.tsx src/components/sidebar/UndoNotice.tsx src/components/ui/CodeEditor.test.tsx src/components/ui/CodeEditor.tsx src/components/ui/CommandCard.tsx src/components/ui/TerminalCommandLine.tsx src/components/workspace/kept-workspaces.test.tsx src/components/workspace/kept-workspaces.tsx src/hooks/use-theme-on-return.test.tsx src/hooks/use-theme.ts src/lib/browser-list-state.test.tsx src/lib/catalog-forms-on-return.test.tsx src/lib/ui-loader.tsx src/lib/workspace-guards.ts src/pages/Workers/index.tsx src/pages/Workers/settings.tsx src/stress/workspaces-main.tsx src/stress/workspaces-sdk.ts src/types/injectable-ui.ts "
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set -o pipefail
+          case "$RUN" in
+            checks) pnpm exec tsc -b && pnpm lint:design
+              style() { pnpm exec biome check --max-diagnostics=none "$@" > "$RUNNER_TEMP/style.txt" 2>&1 || true; grep -E 'lint/|assist/|format ' "$RUNNER_TEMP/style.txt" | sed -E 's/:[0-9]+:[0-9]+//; s/ +/ /g' | sort; }
+              style $FILES > "$RUNNER_TEMP/mine.txt"; grep -E '^Checked|^Found' "$RUNNER_TEMP/style.txt"
+              git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE"
+              OLD=""; for f in $FILES; do if git cat-file -e "$BASE:ade/web/$f" 2>/dev/null; then git show "$BASE:ade/web/$f" > "$f"; OLD="$OLD $f"; fi; done
+              style $OLD > "$RUNNER_TEMP/base.txt"
+              comm -23 "$RUNNER_TEMP/mine.txt" "$RUNNER_TEMP/base.txt" | tee "$RUNNER_TEMP/new.txt"
+              git checkout -q "$COMMIT" -- . ; for f in $(grep -oE 'src/[^ ]+\.tsx?' "$RUNNER_TEMP/new.txt" | sort -u); do pnpm exec biome check --write "$f" >/dev/null 2>&1 || true; done; git --no-pager diff
+              test ! -s "$RUNNER_TEMP/new.txt" ;;
+            web-*) pnpm exec vitest run --shard="${RUN#web-}/3" 2>&1 | tail -n 300 ;;
+            switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces ;;
+          esac
