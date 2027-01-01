@@ -42,16 +42,34 @@ interface Server {
   readonly account?: string;
   readonly byGuid?: readonly Metadata[];
   readonly byTitle?: readonly Metadata[];
+  readonly moreByTitle?: boolean | number;
+  readonly totalSize?: number;
   readonly servers?: Parameters<typeof reaching>[1];
 }
 
 const look = async (
-  { account = "own", byGuid = [], byTitle = [], servers }: Server,
+  {
+    account = "own",
+    byGuid = [],
+    byTitle = [],
+    moreByTitle,
+    servers,
+    totalSize = byGuid.length,
+  }: Server,
   item: Item = WANTED
 ) => {
   const routes = {
-    "/hubs/search": { MediaContainer: { Hub: [{ Metadata: byTitle }] } },
-    "/library/all": { MediaContainer: { Metadata: byGuid } },
+    "/hubs/search": {
+      MediaContainer: {
+        Hub: [
+          {
+            Metadata: byTitle,
+            ...(moreByTitle !== undefined && { more: moreByTitle }),
+          },
+        ],
+      },
+    },
+    "/library/all": { MediaContainer: { Metadata: byGuid, totalSize } },
   };
   const { run, sent } = withConnect(
     serve(findLive).pipe(Layer.provide(testSettings)),
@@ -73,7 +91,14 @@ const found = async (...given: Parameters<typeof look>) => {
   const { asked, result } = await look(...given);
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { items, looked_in: lookedIn, looked_up: lookedUp } = result.success;
-  return { asked, ids: items.map(({ id }) => id), items, lookedIn, lookedUp };
+  return {
+    asked,
+    ids: items.map(({ id }) => id),
+    items,
+    lookedIn,
+    lookedUp,
+    more: result.success.more,
+  };
 };
 
 test("Plex's id finds it at once, with the day it came out beside the day it was added", async () => {
@@ -89,6 +114,54 @@ test("Plex's id finds it at once, with the day it came out beside the day it was
     [["/library/all", GUID, "1"]]
   );
 });
+
+test("a short id lookup is reported even when a title search follows it", async () => {
+  const hit = await found({ byGuid: [row()], totalSize: 2 });
+  assert.deepEqual([hit.ids, hit.more], [["7"], true]);
+  const miss = await found({
+    byGuid: [row({ guid: `${GUID}0`, Guid: [] })],
+    totalSize: 2,
+  });
+  assert.deepEqual([miss.ids, miss.more], [[], true]);
+  const complete = await found({
+    byGuid: [row({ guid: `${GUID}0`, Guid: [] })],
+  });
+  assert.equal(complete.more, undefined);
+});
+
+test("only a full or cut group of the kind sought can hide another copy", async () => {
+  const wanted = { ...WANTED, external_ids: { imdb: "tt0000007" } };
+  const group = Array.from({ length: 50 }, (_, index) =>
+    row({ Guid: [], ratingKey: String(index + 1) })
+  );
+  const full = await found({ byTitle: group }, wanted);
+  assert.deepEqual([full.ids, full.more], [[], true]);
+  const short = await found({ byTitle: group.slice(1) }, wanted);
+  assert.equal(short.more, undefined);
+  const shows = await found(
+    { byTitle: group.map((each) => ({ ...each, type: "show" })) },
+    wanted
+  );
+  assert.equal(shows.more, undefined);
+});
+
+for (const [moreByTitle, more] of [
+  [true, true],
+  [1, true],
+  [false, undefined],
+  [0, undefined],
+] as const) {
+  test(`a short group with more ${String(moreByTitle)} from Plex`, async () => {
+    const byTitle = Array.from({ length: 20 }, (_, index) =>
+      row({ Guid: [], ratingKey: String(index + 1) })
+    );
+    const cut = await found(
+      { byTitle, moreByTitle },
+      { ...WANTED, external_ids: { imdb: "tt0000007" } }
+    );
+    assert.deepEqual([cut.ids, cut.more], [[], more]);
+  });
+}
 
 test("a longer id that only begins the same is another film", async () => {
   const other = row({

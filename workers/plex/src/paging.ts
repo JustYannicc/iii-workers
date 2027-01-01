@@ -22,6 +22,23 @@ export const nextOf = (
     ? null
     : String(start + got);
 
+/** A collection, show or season can have more children even after a short page. */
+export const childrenPage = (cursor: string | undefined) => {
+  const start = Number(cursor ?? 0);
+  const size = 50;
+  return {
+    query: paging(start, size),
+    next: (page: typeof Page.Type) => {
+      const got = metadataOf(page).length;
+      const { totalSize } = page.MediaContainer;
+      if (totalSize === undefined) {
+        return nextOf(start, got, size);
+      }
+      return got > 0 && start + got < totalSize ? String(start + got) : null;
+    },
+  };
+};
+
 /**
  * The name of the account a call reads through: the one named, or, for a call that named none,
  * the default of the service it read through (the server's, or plex.tv's for the watchlist).

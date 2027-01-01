@@ -11,7 +11,7 @@ import type { Item } from "watching/backend";
 
 import { watchingFailures } from "./failures.ts";
 import { accountUsed, metadataOf, who } from "./paging.ts";
-import { externalIds, Hubs, Page, toItem } from "./plex.ts";
+import { externalIds, Hubs, mayHaveMore, Page, toItem } from "./plex.ts";
 import type { Metadata } from "./plex.ts";
 import { server, serverFor, serversOf, toServer } from "./server.ts";
 import type { PlexServer } from "./server.ts";
@@ -68,17 +68,21 @@ export const findLive = implement(
         const at = yield* serverFor(account);
         const { plex: plexId = "" } = wanted;
         const isKnown = PLEX_ID.test(plexId);
-        const answer = (found: readonly Metadata[]) =>
+        const answer = (found: readonly Metadata[], more: boolean) =>
           Effect.gen(function* answering() {
-            log.set({ plex: { found: found.length, looked_up: isKnown } });
+            log.set({
+              plex: { found: found.length, looked_up: isKnown, more },
+            });
             return {
               account: yield* accountUsed(account, server),
               items: found.map((metadata) => toItem(metadata, at.id)),
               looked_in: yield* lookedIn(account, at),
               looked_up: isKnown,
+              ...(more && { more: true as const }),
             };
           });
 
+        let partial = false;
         if (isKnown) {
           const page = yield* toServer({
             ...who(account),
@@ -90,9 +94,11 @@ export const findLive = implement(
               type,
             },
           }).pipe(server.as(Page));
-          const found = metadataOf(page).filter(isIt);
+          const rows = metadataOf(page);
+          partial = rows.length < (page.MediaContainer.totalSize ?? 0);
+          const found = rows.filter(isIt);
           if (found.length > 0) {
-            return yield* answer(found);
+            return yield* answer(found, partial);
           }
         }
         const hubs = yield* toServer({
@@ -101,10 +107,15 @@ export const findLive = implement(
           path: "/hubs/search",
           query: { includeGuids: 1, limit: MOST_FOUND, query: item.title },
         }).pipe(server.as(Hubs));
-        const rows = (hubs.MediaContainer.Hub ?? []).flatMap(
-          ({ Metadata: each = [] }) => each
+        const groups = hubs.MediaContainer.Hub ?? [];
+        // The limit applies to each group before the comparison by id.
+        const full = mayHaveMore(
+          groups,
+          MOST_FOUND,
+          ({ type: kind }) => kind === item.kind
         );
-        return yield* answer(rows.filter(isIt));
+        const rows = groups.flatMap(({ Metadata: each = [] }) => each);
+        return yield* answer(rows.filter(isIt), partial || full);
       })
     )
 );

@@ -98,6 +98,10 @@ export const howLooked = {
     description:
       "True when it was looked up by an id the service knows things by; false when only its title was searched, which misses it under another title.",
   }),
+  more: optional(
+    Schema.Literal(true),
+    "The search reached a limit, so there may be copies it did not look at."
+  ),
 } as const;
 
 /** Why a part of what was asked for is missing, when the service gave the rest. */

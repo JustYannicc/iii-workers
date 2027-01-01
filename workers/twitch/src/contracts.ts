@@ -13,7 +13,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { accountRemoved } from "removed-accounts/contract";
-import { backendContracts } from "watching/backend";
+import { backendContracts, ServiceFailed } from "watching/backend";
 
 import { service } from "./service.ts";
 import {
@@ -132,10 +132,13 @@ export const watchingHistory = watching.history;
 export const followedStreams = defineFunction({
   description:
     "The channels the person follows that are live on Twitch now, most viewers first, with title, category and viewers.",
-  error: Failure,
+  error: Schema.Union([Failure, ServiceFailed]),
   id: "twitch::streams::followed",
-  input: Schema.Struct({ account, limit: first(2000, 100) }),
-  output: Schema.Struct({ streams: Schema.Array(Stream) }),
+  input: Schema.Struct({ account, cursor, limit: first(2000, 100) }),
+  output: Schema.Struct({
+    next_cursor: NextCursor,
+    streams: Schema.Array(Stream),
+  }),
   readOnly: true,
 });
 

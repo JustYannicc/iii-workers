@@ -9,6 +9,7 @@ import { defineFunction } from "iii-effect/contract";
 import { takesOnly } from "person-approval/line";
 import { backendContracts, Item, providerContracts } from "watching/backend";
 
+import { ContainerCursor } from "./library.contracts.ts";
 import { plexTv } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -186,11 +187,22 @@ export const getItem = defineFunction({
     "One item on the server, with its children for a show or season (seasons, episodes) and where the person stands in it.",
   error: Failure,
   id: "plex::items::get",
-  input: Schema.Struct({ account, id: PlexId }),
+  input: Schema.Struct({
+    account,
+    children_cursor: optional(
+      ContainerCursor,
+      "The next_children_cursor from the previous page of this show's seasons or this season's episodes."
+    ),
+    id: PlexId,
+  }),
   output: Schema.Struct({
     children: Schema.Array(Item),
     finished: Schema.Boolean,
     item: Item,
+    next_children_cursor: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Pass this as children_cursor with the same item for more children, or stop when it is null.",
+    }),
     position_seconds: Schema.Int,
     summary: Schema.optionalKey(Schema.String),
     view_count: Schema.Int,
@@ -215,7 +227,7 @@ export const searchItems = defineFunction({
     items: Schema.Array(Item),
     more: Schema.Boolean.annotate({
       description:
-        "True when the combined matches exceeded the limit or a group reached it and Plex may have more.",
+        "True when the combined matches exceeded the limit, or a group was cut or reached it and Plex may have more.",
     }),
   }),
   readOnly: true,

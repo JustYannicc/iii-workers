@@ -6,6 +6,7 @@ import { ownerOf } from "removed-accounts";
 
 import { WrongChannel } from "./contracts-social.ts";
 import { send } from "./helix.ts";
+import { liveCursor } from "./live-cursor.ts";
 import { service } from "./service.ts";
 import {
   FollowedAnswer,
@@ -145,43 +146,63 @@ export const followedChannels = (
     };
   });
 
-/** Followed channels live now, as Twitch gives them (most viewers first), `most` at most. */
-export const liveStreams = (
-  account: string | undefined,
+/** A partial page is read again. A stream already given can move to another page as viewers change. */
+export const livePage = (
+  account: string,
   userId: string,
-  most = Number.POSITIVE_INFINITY
+  most: number,
+  resume?: { readonly after: string | null; readonly seen: readonly string[] }
 ) =>
   Effect.gen(function* live() {
     const streams: Stream[] = [];
-    const seen = new Set<string>();
-    let cursor: string | undefined;
+    const seen = new Set(resume?.seen);
+    let after = resume?.after ?? null;
+    const asked = new Set([after]);
     for (let page = 0; page < MOST_LIVE_PAGES; page += 1) {
       const answer = yield* get(
         account,
         "/helix/streams/followed",
-        { after: cursor, first: MOST_PER_PAGE, user_id: userId },
+        { after: after ?? undefined, first: MOST_PER_PAGE, user_id: userId },
         Page(StreamAnswer)
       );
-      // Viewers come and go while pages are read, so a stream can show up twice.
       for (const stream of answer.data) {
-        if (!seen.has(stream.id)) {
-          seen.add(stream.id);
-          streams.push(toStream(stream));
+        if (seen.has(stream.id)) {
+          continue;
         }
+        if (streams.length === most) {
+          return { next_cursor: liveCursor(account, after, seen), streams };
+        }
+        seen.add(stream.id);
+        streams.push(toStream(stream));
       }
       const next = nextOf(answer.pagination);
-      // A full page carries a cursor even when nothing follows it.
+      // An empty page, or a cursor this read already asked for, leads nowhere.
+      after = answer.data.length === 0 || asked.has(next) ? null : next;
+      asked.add(after);
+      // A short page with something new ends this read, but Twitch can still give a way to go on.
       if (
-        next === null ||
-        answer.data.length < MOST_PER_PAGE ||
-        streams.length >= most
+        after === null ||
+        (answer.data.length < MOST_PER_PAGE && streams.length > 0) ||
+        streams.length === most
       ) {
         break;
       }
-      cursor = next;
     }
-    return streams.slice(0, most);
+    // Only a read that gave something new can be gone on from, so the list always ends.
+    return {
+      next_cursor:
+        after === null || streams.length === 0
+          ? null
+          : liveCursor(account, after, seen),
+      streams,
+    };
   });
+
+/** A walk or a subscription check reads up to the usual twenty pages in one call. */
+export const liveStreams = (account: string, userId: string) =>
+  livePage(account, userId, Number.POSITIVE_INFINITY).pipe(
+    Effect.map(({ streams }) => streams)
+  );
 
 /** One page of a channel's videos, newest first. */
 export const channelVideos = (

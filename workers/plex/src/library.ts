@@ -22,13 +22,12 @@ import {
   removeFromCollection,
   renamePlaylist,
 } from "./library.contracts.ts";
+import { childrenPage, metadataOf, who } from "./paging.ts";
 import { container, Page, toItem } from "./plex.ts";
 import type { Metadata } from "./plex.ts";
 import { machineId, server, toServer } from "./server.ts";
 
 const LIBRARY = "com.plexapp.plugins.library";
-const who = (account: string | undefined) =>
-  account === undefined ? {} : { account };
 const note = (fields: Record<string, unknown>) =>
   Effect.gen(function* noting() {
     const log = yield* EvlogLogger;
@@ -225,19 +224,23 @@ export const listCollectionsLive = implement(
 
 export const listCollectionItemsLive = implement(
   listCollectionItems,
-  ({ account, collection }) =>
+  ({ account, collection, cursor }) =>
     Effect.gen(function* items() {
+      const children = childrenPage(cursor);
       const machine = yield* machineId(account);
       const page = yield* toServer({
         ...who(account),
         method: "GET",
         params: { collection },
         path: `/library/collections/{collection}/children`,
-        query: { includeGuids: 1 },
+        query: { ...children.query, includeGuids: 1 },
       }).pipe(server.as(Page));
-      const found = page.MediaContainer.Metadata ?? [];
+      const found = metadataOf(page);
       yield* note({ collection, items: found.length });
-      return { items: found.map((metadata) => toItem(metadata, machine)) };
+      return {
+        items: found.map((metadata) => toItem(metadata, machine)),
+        next_cursor: children.next(page),
+      };
     })
 );
 
