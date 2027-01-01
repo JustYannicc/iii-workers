@@ -12,7 +12,7 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "worktree, new files keep a worktree", os: ubuntu-24.04, commit: "cf7d62be6471da7c88f5b6d594db8ddc5de2ea22", folder: worktree, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "worktree, new files keep a worktree", os: ubuntu-24.04, commit: "cf7d62be6471da7c88f5b6d594db8ddc5de2ea22", folder: worktree, run: "git config --global user.name Test; git config --global user.email test@example.com; red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
