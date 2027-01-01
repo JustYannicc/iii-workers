@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 5ad17a65c11c34c7029efc677a257674f0e4d179
+  COMMIT: fd182844a2d289105ef15a89f724f56d94d47eb0
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -15,8 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
           - { folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
+          - { folder: harness/tests/integration, run: "cargo test --locked --no-fail-fast", pages: harness }
+          - { folder: home, run: "cargo test --locked every_function_of_the_repository_has_its_line_written_down" }
           - { folder: code-runner, run: "cargo test --locked --all-features --test agent_dispatch" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -24,7 +27,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages || matrix.folder }}
       - name: Get the engine that some tests start
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -32,6 +35,19 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
       - working-directory: ${{ matrix.folder }}
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
+  page:
+    name: the console's chat tests, types and style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f && git checkout -q "$COMMIT"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - { working-directory: ade/web, run: "pnpm exec vitest run src/components/chat src/hooks/use-conversations src/lib/sessions" }
+      - { working-directory: ade/web, run: "pnpm exec tsc -p tsconfig.app.json --noEmit" }
+      - { working-directory: ade/web, run: "git diff --name-only --diff-filter=d --relative 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f HEAD -- . | xargs -r pnpm exec biome check" }
   stack:
     name: side chats on a running stack
     runs-on: ubuntu-24.04
@@ -51,5 +67,5 @@ jobs:
       - name: The two of side chats
         run: |
           run() { make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$1 INTEGRATION_JOBS="$(nproc)"; }
-          for one in INT-070 INT-046; do run $one || bad=1; done
+          for one in INT-070 INT-046 INT-066; do run $one || bad=1; done
           [ -z "${bad:-}" ]
