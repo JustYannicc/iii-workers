@@ -12,7 +12,7 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "console, a project's scripts, with iii's main", os: ubuntu-24.04, commit: "a51cc5dd59c49b4cde626dc133748a62fbf52aca", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "console, a project's scripts, with iii's main", os: ubuntu-24.04, commit: "627f42488063a2c6ce943e794857dc05aab8d256", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
