@@ -8,7 +8,9 @@
     "./contracts": "./src/contracts.ts",
     "./backend": "./src/backend.ts",
     "./layer-only": "./src/layer-only.ts",
-    "./shapes": "./src/shapes.ts"
+    "./picture": "./src/picture.ts",
+    "./shapes": "./src/shapes.ts",
+    "./testing": "./tests/testing.ts"
   },
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
@@ -19,6 +21,7 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*"
   },
   "devDependencies": {

@@ -28,6 +28,7 @@ import {
   listAlbums,
   listLibraries,
   search,
+  view,
 } from "../src/contracts.ts";
 import {
   addLive,
@@ -39,12 +40,14 @@ import {
   listLive,
   onAddedLive,
   searchLive,
+  viewLive,
 } from "../src/handlers.ts";
 import { cursorOf } from "../src/ids.ts";
 import { settings } from "../src/settings.ts";
 import { BackendFailed, NotFound, NotOffered } from "../src/shapes.ts";
 import type { BackendPhoto } from "../src/shapes.ts";
 import { forgetVersions, functionsInfo } from "../src/versions.ts";
+import { CARRIED, madeJpeg, pictureOf } from "./testing.ts";
 
 const memory = backend("test-library");
 
@@ -73,6 +76,17 @@ const photo = (id: string): BackendPhoto => ({
   type: "PHOTO",
   width: 4032,
 });
+
+/** Words a library could put behind a picture's base64. */
+const WORDS = "=place: home";
+
+// What the in-memory library shows of a photo, where a test says so.
+const pictures = new Map<string, Buffer>([
+  ...Object.entries(CARRIED).map(
+    ([what, more]) => [what, madeJpeg({ more })] as const
+  ),
+  ["large", madeJpeg({ width: 1025 })],
+]);
 
 // The photos of the in-memory library of the test running now, to change it from outside.
 let current = new Map<string, BackendPhoto>();
@@ -118,6 +132,17 @@ const library = () => {
         ? Effect.fail(new NotFound({ id: input.id, what: "photo" }))
         : Effect.succeed(found);
     }),
+    implement(memory.view, (input) =>
+      Effect.sync(() => {
+        note(memory.view.id, input);
+        const answer = pictureOf(pictures.get(input.id) ?? madeJpeg());
+        const [block] = answer.content;
+        // Decoding skips what is no base64, so the bytes are the same with these words.
+        return input.id === "worded"
+          ? { content: [{ ...block, data: `${block.data}${WORDS}` }] as const }
+          : answer;
+      })
+    ),
     implement(memory.list, (input) =>
       Effect.sync(() => {
         note(memory.list.id, input);
@@ -273,7 +298,8 @@ const run = async <A, E>(
       listAlbumsLive,
       createAlbumLive,
       listLibrariesLive,
-      onAddedLive
+      onAddedLive,
+      viewLive
     ).pipe(Layer.provide(configured))
   ).pipe(Layer.provideMerge(testLayer(options)));
   const result = await Effect.runPromise(
@@ -309,6 +335,56 @@ test("an id goes back to its own library with the library's own id", async () =>
   });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.filename, "p1.jpg");
+});
+
+test("a photo is shown by its own library, as one picture, and no mark opens it to agents", async () => {
+  const { asked, events, result } = await run(call(view, { id: home("p1") }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, pictureOf(madeJpeg()));
+  assert.deepEqual(asked, [
+    {
+      id: "test-library::photos::view",
+      input: { account: "personal", id: "p1" },
+    },
+  ]);
+  const [{ data }] = result.success.content;
+  assert.ok(!JSON.stringify(events).includes(data), "the picture is logged");
+  for (const spec of [view, memory.view]) {
+    assert.ok(spec.byNameOnly !== undefined, spec.id);
+    assert.equal(spec.readOnly, undefined, spec.id);
+  }
+});
+
+// Prevents: a library that hands on a photo's own file, with the place it was taken.
+test.for([...Object.keys(CARRIED), "large"])(
+  "a library's answer that is not one small, plain picture goes no further: %s",
+  async (own) => {
+    const { result } = await run(call(view, { id: home(own) }));
+    assert.ok(result._tag === "Failure");
+    assert.ok(result.failure instanceof BackendFailed);
+    assert.equal(result.failure.code, "not_a_plain_picture");
+  }
+);
+
+// Prevents: text reaching the model beside the picture that was looked at.
+test("words a library puts behind a picture's base64 go no further, the picture does", async () => {
+  const plain = madeJpeg();
+  assert.deepEqual(
+    Buffer.from(`${plain.toString("base64")}${WORDS}`, "base64"),
+    plain
+  );
+  const { result } = await run(call(view, { id: home("worded") }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, pictureOf(plain));
+});
+
+test("looking changes nothing, so a look without an answer can be tried again", async () => {
+  const { result } = await run(call(view, { id: home("p1") }), {
+    code: "TIMEOUT",
+    functionId: memory.view.id,
+  });
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "LibraryUnavailable");
 });
 
 test("an album's photos are listed in the album's library", async () => {

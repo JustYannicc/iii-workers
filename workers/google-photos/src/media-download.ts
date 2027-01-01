@@ -124,51 +124,56 @@ const mediaBytes = Effect.fnUntraced(function* mediaBytes(
   return { body, type };
 });
 
+/** One item's bytes as Google answers them for `input`, and their type. Nothing is stored. */
+export const mediaFile = Effect.fnUntraced(function* mediaFile(input: Input) {
+  const picked = input.source === "picked";
+  const api = picked ? service : library;
+  // Resolve the default once, including for a selection that spans several pages.
+  const account = input.account ?? (yield* api.find()).account;
+  yield* note({ source: input.source, type: input.type });
+  const item =
+    input.session_id === undefined
+      ? yield* libraryItem(account, input.id)
+      : yield* pickedItem(account, input.session_id, input.id);
+  const expected = input.type === "VIDEO" ? "video/" : "image/";
+  const mime = contentType(item.mime);
+  if (
+    (item.type !== "UNKNOWN" && item.type !== input.type) ||
+    (mime !== undefined && !mime.startsWith(expected))
+  ) {
+    return yield* new MediaUnavailable({ why: "wrong_type" });
+  }
+  if (
+    (item.baseUrl === undefined ||
+      item.baseUrl === "" ||
+      (item.status !== undefined && item.status !== "READY")) &&
+    input.type === "VIDEO"
+  ) {
+    return yield* new MediaUnavailable({ why: "not_ready" });
+  }
+  const part = mediaPath(item.baseUrl ?? "", picked);
+  if (part === undefined) {
+    return yield* unexpected("missing or unsupported media address");
+  }
+  const file = yield* api.download({
+    account,
+    media: { origin: MEDIA_ORIGIN },
+    method: "GET",
+    path: picked ? "/ppa/{+item}" : "/lr/{+item}",
+    params: { item: `${part}=${parameters(input)}` },
+  });
+  yield* note({ file_changed: file.blanked === true });
+  if (file.blanked === true) {
+    return yield* unexpected(
+      "the item did not come byte for byte as Google has it, so nothing was stored: a person can download it in Google Photos"
+    );
+  }
+  return yield* mediaBytes(file, mime, expected);
+});
+
 export const downloadMediaLive = implement(downloadMedia, (input) =>
   Effect.gen(function* download() {
-    const picked = input.source === "picked";
-    const api = picked ? service : library;
-    // Resolve the default once, including for a selection that spans several pages.
-    const account = input.account ?? (yield* api.find()).account;
-    yield* note({ source: input.source, type: input.type });
-    const item =
-      input.session_id === undefined
-        ? yield* libraryItem(account, input.id)
-        : yield* pickedItem(account, input.session_id, input.id);
-    const expected = input.type === "VIDEO" ? "video/" : "image/";
-    const mime = contentType(item.mime);
-    if (
-      (item.type !== "UNKNOWN" && item.type !== input.type) ||
-      (mime !== undefined && !mime.startsWith(expected))
-    ) {
-      return yield* new MediaUnavailable({ why: "wrong_type" });
-    }
-    if (
-      (item.baseUrl === undefined ||
-        item.baseUrl === "" ||
-        (item.status !== undefined && item.status !== "READY")) &&
-      input.type === "VIDEO"
-    ) {
-      return yield* new MediaUnavailable({ why: "not_ready" });
-    }
-    const part = mediaPath(item.baseUrl ?? "", picked);
-    if (part === undefined) {
-      return yield* unexpected("missing or unsupported media address");
-    }
-    const file = yield* api.download({
-      account,
-      media: { origin: MEDIA_ORIGIN },
-      method: "GET",
-      path: picked ? "/ppa/{+item}" : "/lr/{+item}",
-      params: { item: `${part}=${parameters(input)}` },
-    });
-    yield* note({ file_changed: file.blanked === true });
-    if (file.blanked === true) {
-      return yield* unexpected(
-        "the item did not come byte for byte as Google has it, so nothing was stored: a person can download it in Google Photos"
-      );
-    }
-    const { body, type } = yield* mediaBytes(file, mime, expected);
+    const { body, type } = yield* mediaFile(input);
     const { exportBucket: bucket } = yield* settings.get;
     const key = `media/${randomUUID()}`;
     const target = { bucket, key, contentType: type };

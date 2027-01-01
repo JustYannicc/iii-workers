@@ -1,8 +1,9 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { writes } from "google-suite";
+import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { takesOnly } from "person-approval/line";
+import { LibraryRefused, LibraryUnavailable, Shown } from "photos/shapes";
 
 import { service } from "./service.ts";
 
@@ -64,4 +65,27 @@ export const downloadMedia = defineFunction({
     content_type: Schema.String,
     key: Schema.String,
   }),
+});
+
+export const viewMedia = defineFunction({
+  byNameOnly:
+    "It shows a person's own photo, so a deployment says in which chats an agent may look.",
+  description:
+    "Shows you one photo the person picked: answers it as a picture you can see, at most 1024 pixels on its longer side, without the place, time or camera in its file. The picture goes to the company whose model you run on and stays in this chat. One photo a call, before the session ends; a video is refused. For a photo of the library use photos::view.",
+  error: Schema.Union([
+    service.Failure,
+    MediaUnavailable,
+    LibraryRefused,
+    LibraryUnavailable,
+  ]),
+  guard: reads.guard,
+  id: "google-photos::media::view",
+  input: Schema.Struct({
+    account: service.account,
+    id: Schema.NonEmptyString.annotate({
+      description: "The item id from google-photos::media::list.",
+    }),
+    session_id: Id,
+  }),
+  output: Shown,
 });

@@ -74,12 +74,13 @@ Besides Google's own scopes for who signed in:
 
 Every function but `google-photos::photos::version` takes `account`, the name of a connected Google account, and uses the default account without it.
 
-| Through the API (28) | Through another route (14) | Not possible (2) |
+| Through the API (30) | Through another route (14) | Not possible (2) |
 | --- | --- | --- |
 | `google-photos::sessions::create`: starts picking: the link the person opens, and how often to ask whether they are done |  |  |
 | `google-photos::sessions::get`: whether the person has picked yet |  |  |
 | `google-photos::media::list`: what they picked: id, photo or video, type, file name, when taken and size |  |  |
 | `google-photos::media::download` copies one picked or app-created photo or video into storage |  |  |
+| `google-photos::media::view`: one picked photo as a picture a model sees, scaled down and written anew, without the place, time or camera in its file; no agent can call it until a deployment names it |  |  |
 | `google-photos::sessions::delete`: ends the session, and access to what was picked in it |  |  |
 | `google-photos::albums::create`: makes an album of this app's |  |  |
 | `google-photos::albums::get`: one album this app made: title, how many items, cover, link |  |  |
@@ -99,6 +100,7 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 | `google-photos::photos::list`: this app's photos, or an album's (for the layer) |  |  |
 | `google-photos::photos::search`: by kind and days taken; by words it refuses, the route being web-sessions (for the layer) |  |  |
 | `google-photos::photos::get`: one photo (for the layer) |  |  |
+| `google-photos::photos::view`: one photo as a small picture (for the layer) |  |  |
 | `google-photos::photos::albums::list`: this app's albums (for the layer) |  |  |
 | `google-photos::photos::albums::create`: makes an album (for the layer) |  |  |
 | `google-photos::photos::albums::add`: puts photos into an album (for the layer alone, which asks the person) |  |  |

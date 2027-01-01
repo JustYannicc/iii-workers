@@ -12,6 +12,7 @@
     "./front-door": "./src/front-door.ts",
     "./generation": "./src/generation.ts",
     "./http-api": "./src/http-api.ts",
+    "./image-resize": "./src/image-resize.ts",
     "./key-value-store": "./src/key-value-store.ts",
     "./language-model": "./src/language-model.ts",
     "./lease-look": "./src/lease-look.ts",

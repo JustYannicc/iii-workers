@@ -12,6 +12,9 @@
 # google-photos::albums::update, ::add-enrichment, ::add-items, ::remove-items and
 # google-photos::library-items::update in approval-gate's always_ask.
 #
+# google-photos::media::view shows an agent a picked photo. It says byNameOnly, so agent-guard
+# refuses it until the deployment names it: in personTurns, for the turns a person started.
+#
 # Not listed, so each call needs approval: google-photos::media::download and
 # google-photos::exports::read (copies into storage), google-photos::exports::list, which reads the
 # person's Drive (approval, as Drive's own reads); and google-photos::photos::*, which the photos

@@ -39,6 +39,30 @@ export const LayerId = Schema.String.check(
   )
 );
 
+/** The longest side of a picture photos::view answers, in pixels. */
+export const PICTURE_SIDE = 1024;
+/**
+ * The most bytes of one. iii's harness keeps an answer twice, as what the model sees and as it came,
+ * and drops both above 256 KiB: this many bytes are 117,336 characters of base64, twice.
+ */
+export const PICTURE_BYTES = 88_000;
+
+/**
+ * One picture, in the form iii's harness hands to a model as a picture and not as text: a `content`
+ * of one image block.
+ */
+export const Shown = Schema.Struct({
+  content: Schema.Tuple([
+    Schema.Struct({
+      data: Schema.String.check(
+        Schema.isMaxLength(4 * Math.ceil(PICTURE_BYTES / 3))
+      ).annotate({ description: "The picture's bytes as base64." }),
+      mime: Schema.Literal("image/jpeg"),
+      type: Schema.Literal("image"),
+    }),
+  ]),
+});
+
 /** A moment, RFC 3339 with its offset, such as 2026-07-14T18:02:11Z. */
 export const Moment = Schema.String.check(
   Schema.isPattern(

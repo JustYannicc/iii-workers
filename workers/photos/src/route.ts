@@ -98,11 +98,15 @@ const PASSING = new Set([
 /** A backend's call that ended in the engine, as one of the contract's failures. */
 const failureOf = (
   route: Route,
-  contract: { readonly id: string; readonly readOnly?: boolean | undefined },
+  contract: {
+    readonly byNameOnly?: string | undefined;
+    readonly id: string;
+    readonly readOnly?: boolean | undefined;
+  },
   code: string,
   message: string
 ) => {
-  const write = contract.readOnly !== true;
+  const write = contract.readOnly !== true && contract.byNameOnly === undefined;
   if (code === "function_not_found") {
     return new LibraryUnavailable({
       reason: `${route.worker} is not running, or does not serve ${contract.id}`,

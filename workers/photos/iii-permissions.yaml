@@ -2,6 +2,9 @@
 #
 # Open: photos::libraries::list reads only the worker's settings.
 #
+# photos::view shows an agent a person's photo. It says byNameOnly, so agent-guard refuses it until
+# the deployment names it: in personTurns, for the turns a person started.
+#
 # Not listed, so each call needs approval: reading photos (get, list, search, albums::list) shows
 # a person's own pictures, and adding a photo acts in their name. Putting photos into an album or
 # taking them out may be seen by whoever shares it (onBehalf: "sends"): photos::albums::add and
