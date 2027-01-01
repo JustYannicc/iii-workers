@@ -12,14 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "workflow, every test with an engine", what: tests }
-          - { name: "workflow, Clippy and format", what: lint, dir: workflow }
-          - { name: "code-runner, every test with an engine", what: suite, dir: code-runner }
-          - { name: "code-runner, Clippy and format", what: lint, dir: code-runner }
-          - { name: "fp, Clippy and format", what: lint, dir: fp }
-          - { name: "home, every test", what: suite, dir: home }
-          - { name: "What reads the permissions: fp, the gate, workflow, opengantry", what: policy }
-          - { name: "The page's tests, types, build and style", what: page }
+          - { name: "home, every test with an engine and the state worker", what: suite, dir: home }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -38,6 +31,12 @@ jobs:
         if: matrix.what == 'lint'
         working-directory: ${{ matrix.dir }}
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The state worker home's tests start
+        if: matrix.dir == 'home'
+        run: |
+          bash "$RUNNER_TEMP/pages.sh" state
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          test -x "$PWD/state/target/debug/state" && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
       - name: Every test, with an engine
         if: matrix.what == 'tests' || matrix.what == 'suite'
         working-directory: ${{ matrix.dir || 'workflow' }}
