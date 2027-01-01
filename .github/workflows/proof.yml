@@ -1,0 +1,54 @@
+name: When they're done, on a running iii
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 5d580ed89438e82a68c33f19e3d9afdc36c17ed4
+jobs:
+  try:
+    name: "When they're done (#3588), on a running iii: real engine, Compose, ade and harness, a made-up model"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit and the try
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/stack/agents"; git show "$GITHUB_SHA:model.mjs" > "$RUNNER_TEMP/model.mjs"; git show "$GITHUB_SHA:try.mjs" > ade/web/try.mjs
+          git show "$GITHUB_SHA:stack.yaml" | sed "s#REPO#$GITHUB_WORKSPACE#g" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade harness
+      - name: Build ade and the harness, side by side
+        env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
+        run: |
+          (cd ade && (rustup show active-toolchain || rustup toolchain install))
+          (cd ade && cargo build --locked --bin ade) & a=$!; (cd harness && cargo build --locked --bin harness) & b=$!; wait $a; wait $b
+      - name: A browser
+        working-directory: ade/web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: The stack
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          nohup node "$RUNNER_TEMP/model.mjs" > "$RUNNER_TEMP/model.log" 2>&1 &
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          for i in $(seq 150); do $III call --engine ws://127.0.0.1:27630 harness::harnesses::list --json '{}' > /dev/null 2>&1 && exit 0; sleep 2; done
+          tail -80 "$RUNNER_TEMP/stack/compose.log"; exit 1
+      - name: Try it
+        working-directory: ade/web
+        run: timeout 1500 node try.mjs "$RUNNER_TEMP/pictures" "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - name: Logs
+        if: failure()
+        run: |
+          tail -60 "$RUNNER_TEMP/model.log"; tail -120 "$RUNNER_TEMP/stack/compose.log"
+          find "$RUNNER_TEMP/stack" /tmp "$HOME/.iii" \( -path '*logs*' -o -name '*.log' \) -type f \( -name 'harness*' -o -name 'ade*' -o -name 'provider-anthropic*' -o -name 'llm-router*' \) 2>/dev/null | sort | head -8 | while read -r f; do echo "=== $f"; tail -60 "$f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: when-done-try, path: "${{ runner.temp }}/pictures", retention-days: 3 }
