@@ -1,0 +1,155 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    name: "When they're done (#3588): the Workers page, ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 888633d2978c3e06253ffa357f3915a17b7cd3b0 && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests, types, format of the changed files
+        if: matrix.part == '1/3'
+        working-directory: ade/web
+        run: |
+          pnpm exec vitest run src/pages/Workers src/components/ui src/lib/icon-size-conformance.test.ts
+          pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
+          pnpm exec biome check src/components/ui/ConfirmDialog.tsx src/pages/Workers/WhenDoneLine.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/container.tsx src/pages/Workers/index.tsx src/pages/Workers/interruptions.test.ts src/pages/Workers/interruptions.ts src/pages/Workers/project.tsx src/pages/Workers/source.tsx src/pages/Workers/when-done.test.ts src/pages/Workers/when-done.ts e2e/workers-when-done.spec.ts e2e/workers-settings.spec.ts e2e/workers-harness/mock-iii.js e2e/workers-harness/playwright.config.ts
+          pnpm exec eslint src/components/ui/ConfirmDialog.tsx src/pages/Workers/WhenDoneLine.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/container.tsx src/pages/Workers/index.tsx src/pages/Workers/interruptions.test.ts src/pages/Workers/interruptions.ts src/pages/Workers/project.tsx src/pages/Workers/source.tsx src/pages/Workers/when-done.test.ts src/pages/Workers/when-done.ts
+      - name: The page in a browser, whole suite in three parts
+        working-directory: ade/web
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts --shard ${{ matrix.part }}
+  policy:
+    name: "When they're done (#3588): the tests that read the permissions file"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 888633d2978c3e06253ffa357f3915a17b7cd3b0 && git checkout -q FETCH_HEAD
+      - name: fp, approval-gate, workflow and opengantry
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          (cd fp && cargo fmt --all -- --check)
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  pictures:
+    name: "When they're done (#3588): pictures (tests nothing)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 888633d2978c3e06253ffa357f3915a17b7cd3b0 && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Take the pictures
+        working-directory: ade/web
+        run: |
+          cat > e2e/workers-pictures.spec.ts <<'SPEC'
+          import { test } from '@playwright/test'
+          const out = process.env.PICTURES as string
+          const chat = (title: string, harness: string, effect: string, waiting?: string) => ({ session_id: title, title, harness, effect, waiting })
+          const cases: Record<string, { worker?: string; button: string; answer: unknown; width?: number; height?: number }> = {
+            'restart-one': { worker: 'agent', button: 'Restart', answer: { chats: [chat('Read the logs', 'Codex', 'ends', 'question')], commands: 0, terminals: 0 } },
+            'restart-ide': { worker: 'shell', button: 'Restart', answer: { chats: [chat('Fix the login form', 'iii', 'call_cut')], commands: 2, terminals: 1 } },
+            'restart-all': { button: 'Restart all', answer: { chats: [chat('Read the logs', 'Codex', 'ends', 'question'), chat('Move the tests', 'Codex', 'ends'), chat('Clean up the build', 'OpenCode', 'ends'), chat('Check the invoices', 'Codex', 'ends'), chat('Fix the login form', 'iii', 'goes_on'), chat('Write the release notes', 'Claude Code', 'goes_on')], commands: 3, terminals: 0 } },
+            'stop-all-phone': { button: 'Stop all', width: 412, height: 915, answer: { chats: [chat('Read the logs', 'Codex', 'ends'), chat('Fix the login form', 'iii', 'goes_on')], commands: 1, terminals: 0 } },
+          }
+          for (const theme of ['light', 'dark'] as const)
+            for (const [name, c] of Object.entries(cases))
+              test(`${name} ${theme}`, async ({ page }) => {
+                await page.setViewportSize({ width: c.width ?? 1100, height: c.height ?? 760 })
+                await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+                await page.addInitScript((t) => { localStorage.clear(); document.documentElement?.setAttribute('data-theme', t) }, theme)
+                await page.goto(`/e2e/workers-harness/index.html?theme=${theme}`)
+                await page.evaluate((a) => { (window as any).__WORKERS_HARNESS__.interruptions = a }, c.answer)
+                if (c.worker) await page.locator('button').filter({ has: page.locator('span', { hasText: new RegExp(`^${c.worker}$`) }) }).first().click()
+                else { const p = page.getByRole('button', { name: /^(Compose )?[Pp]roject/ }).first(); if (!(await page.getByRole('button', { name: c.button, exact: true }).isVisible().catch(() => false))) await p.click() }
+                await page.getByRole('button', { name: c.button, exact: true }).click()
+                await page.getByRole('alertdialog').waitFor()
+                await page.waitForTimeout(300)
+                await page.screenshot({ path: `${out}/${name}-${theme}.png` })
+              })
+          const two = { chats: [chat('Read the logs', 'Codex', 'ends', 'question'), chat('Move the tests', 'Codex', 'ends')], commands: 0, terminals: 0 }
+          for (const theme of ['light', 'dark'] as const)
+            for (const [size, width, height] of [['desktop', 1100, 760], ['phone', 412, 915]] as const)
+              for (const update of [false, true])
+                test(`restart-${update ? 'update' : 'one'}-${size}-${theme}`, async ({ page }) => {
+                  await page.setViewportSize({ width, height })
+                  await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+                  await page.addInitScript((t) => { localStorage.clear(); document.documentElement?.setAttribute('data-theme', t) }, theme)
+                  await page.goto(`/e2e/workers-harness/index.html?theme=${theme}${update ? '&package=agent&updateReason=fix' : ''}`)
+                  await page.evaluate((a) => { (window as any).__WORKERS_HARNESS__.interruptions = a }, two)
+                  if (!update) await page.locator('button').filter({ has: page.locator('span', { hasText: /^agent$/ }) }).first().click()
+                  const shot = (step: string) => page.screenshot({ path: `${out}/${update ? 'update' : 'restart'}-${step}-${size}-${theme}.png` })
+                  await page.getByRole('button', { name: update ? 'Update' : 'Restart', exact: true }).first().click()
+                  await page.getByRole('alertdialog').waitFor()
+                  await page.waitForTimeout(300)
+                  await shot('question')
+                  await page.getByRole('button', { name: "When they're done" }).click()
+                  await page.getByRole('button', { name: update ? 'Update now' : 'Restart now' }).waitFor()
+                  await page.waitForTimeout(300)
+                  await shot('waits')
+                })
+          SPEC
+          cat > e2e/workers-harness/local.config.ts <<'CONFIG'
+          import { fileURLToPath, URL } from 'node:url'
+          import { defineConfig } from '@playwright/test'
+          import { parallelWorkers } from '../parallel-workers'
+          
+          export default defineConfig({
+            testDir: '..',
+            testMatch: /workers-(settings|pictures).spec.ts/,
+            // One file holds the suite: each test owns its page and its in-memory
+            // backend, so they run side by side and split across shards.
+            fullyParallel: true,
+            workers: parallelWorkers(1),
+            // Bounds a hang. A test per core takes about twice as long as one alone:
+            // the slowest under this limit reached 25 s on a four-core runner.
+            timeout: 60_000,
+            expect: { timeout: 8_000 },
+            reporter: [['list']],
+            outputDir: '../../../../target/workers-settings-e2e',
+            use: {
+              baseURL: 'http://127.0.0.1:4391',
+              browserName: 'chromium',
+              viewport: { width: 1656, height: 1314 },
+              launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+                ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+                : undefined,
+              trace: 'retain-on-failure',
+            },
+            webServer: {
+              command:
+                'node node_modules/vite/bin/vite.js preview --config e2e/workers-harness/vite.config.ts --host 127.0.0.1 --port 4391 --strictPort',
+              cwd: fileURLToPath(new URL('../..', import.meta.url)),
+              url: 'http://127.0.0.1:4391/e2e/workers-harness/index.html',
+              reuseExistingServer: false,
+            },
+          })
+          CONFIG
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec vite build --config e2e/workers-harness/vite.config.ts
+          mkdir -p "$RUNNER_TEMP/pictures"
+          PICTURES="$RUNNER_TEMP/pictures" pnpm exec playwright test --config e2e/workers-harness/local.config.ts -g "restart-|stop-all"
+          ls -la "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-when-done, path: "${{ runner.temp }}/pictures", retention-days: 3 }
