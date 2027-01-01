@@ -1,0 +1,25 @@
+name: "ide page: a stash action takes the stash that was shown"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: "ide page: types, build, style, all tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git c155325e58a828fc8839cc42805279d938e6cc8b && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: Style of the changed files
+        working-directory: ide/ui
+        run: npx --yes @biomejs/biome@2.4.10 format src/page/git-actions.ts src/page/branch-actions.ts src/page/git-log.ts src/page/use-source-control.ts src/page/StashView.tsx src/page/SourceControlTab.tsx src/page/__tests__/branch-menu.test.ts src/page/__tests__/git-actions.test.ts src/page/__tests__/use-source-control.test.ts src/page/__tests__/stash-view.test.tsx test/stashes.test.ts && npx --yes @biomejs/biome@2.4.10 check src/page/git-actions.ts src/page/branch-actions.ts src/page/git-log.ts src/page/use-source-control.ts src/page/StashView.tsx src/page/__tests__/branch-menu.test.ts src/page/__tests__/git-actions.test.ts src/page/__tests__/use-source-control.test.ts src/page/__tests__/stash-view.test.tsx test/stashes.test.ts
+      - name: Types, build and all tests
+        if: always()
+        working-directory: ide/ui
+        run: pnpm run build && pnpm exec vitest run
