@@ -10,15 +10,15 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        run: [checks, web-1, web-2, web-3, switching]
+        run: [checks, web-1, web-2, web-3, switching, without]
     name: ${{ matrix.run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 75ea492b1a06ee3742738f57f66599e389a2c6e5
+      COMMIT: 35ff3c4ec4e902a00c2eda128118be64fd5ca9f7
       BASE: 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92
       RUN: ${{ matrix.run }}
-      FILES: "e2e/stress/workspaces.config.ts e2e/stress/workspaces.spec.ts src/App.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.narrow.test.tsx src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/ModelPicker.selection.test.tsx src/components/chat/ModelPicker.tsx src/components/chat/ProviderSignIn.test.tsx src/components/chat/ProviderSignIn.tsx src/components/chat/background/BackgroundItemView.tsx src/components/chat/use-draft-on-return.test.tsx src/components/chat/use-draft-on-return.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/UndoNotice.test.tsx src/components/sidebar/UndoNotice.tsx src/components/ui/CodeEditor.test.tsx src/components/ui/CodeEditor.tsx src/components/ui/CommandCard.tsx src/components/ui/TerminalCommandLine.tsx src/components/workspace/kept-workspaces.test.tsx src/components/workspace/kept-workspaces.tsx src/hooks/use-theme-on-return.test.tsx src/hooks/use-theme.ts src/lib/browser-list-state.test.tsx src/lib/catalog-forms-on-return.test.tsx src/lib/ui-loader.tsx src/lib/workspace-guards.ts src/pages/Workers/index.tsx src/pages/Workers/settings.tsx src/stress/workspaces-main.tsx src/stress/workspaces-sdk.ts src/types/injectable-ui.ts "
+      FILES: "e2e/stress/workspaces.config.ts e2e/stress/workspaces.spec.ts src/App.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.narrow.test.tsx src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/ModelPicker.selection.test.tsx src/components/chat/ModelPicker.tsx src/components/chat/ProviderSignIn.test.tsx src/components/chat/ProviderSignIn.tsx src/components/chat/background/BackgroundItemView.tsx src/components/chat/use-draft-on-return.test.tsx src/components/chat/use-draft-on-return.ts src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/UndoNotice.test.tsx src/components/sidebar/UndoNotice.tsx src/components/ui/CodeEditor.test.tsx src/components/ui/CodeEditor.tsx src/components/ui/CommandCard.tsx src/components/ui/TerminalCommandLine.tsx src/components/workspace/kept-workspaces.test.tsx src/components/workspace/kept-workspaces.tsx src/hooks/use-theme-on-return.test.tsx src/hooks/use-theme.ts src/lib/browser-list-state.test.tsx src/lib/catalog-forms-on-return.test.tsx src/lib/ui-loader.tsx src/lib/workspace-guards.ts src/pages/Workers/index.tsx src/pages/Workers/settings.tsx src/stress/workspaces-main.tsx src/stress/workspaces-sdk.ts src/types/injectable-ui.ts "
     steps:
       - name: Get the commit
         run: |
@@ -43,5 +43,12 @@ jobs:
               git checkout -q "$COMMIT" -- . ; for f in $(grep -oE 'src/[^ ]+\.tsx?' "$RUNNER_TEMP/new.txt" | sort -u); do pnpm exec biome check --write "$f" >/dev/null 2>&1 || true; done; git --no-pager diff
               test ! -s "$RUNNER_TEMP/new.txt" ;;
             web-*) pnpm exec vitest run --shard="${RUN#web-}/3" 2>&1 | tail -n 300 ;;
+            without)
+              T=src/components/chat/ChatView.not-sent.test.tsx
+              pnpm exec vitest run $T 2>&1 | tail -n 15
+              sed -i "s/^    if (placesDropped.current) return$//" src/components/chat/Composer.tsx; git diff --stat; git diff --quiet && exit 1
+              pnpm exec vitest run $T -t "is refused while its chat is left" > one.txt 2>&1 && { echo "passes without the fix"; exit 1; }; grep -E "AssertionError|failed" one.txt; git checkout -q -- src
+              sed -i "s/const late = awayRef.current .*/const late = false/" src/components/chat/ChatView.tsx; git diff --stat; git diff --quiet && exit 1
+              pnpm exec vitest run $T -t "still being read then replace it" > two.txt 2>&1 && { echo "passes without the fix"; exit 1; }; grep -E "AssertionError|failed" two.txt; git checkout -q -- src ;;
             switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces ;;
           esac
