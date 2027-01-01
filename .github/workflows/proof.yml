@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: d74413f917d9959a8390460da02d4fd0f9b8e46e
+      COMMIT: 41b68372d801e31150751545b1676616f8f0b4f2
       FOLDER: whatsapp
       ALSO: "database"
       SKIP_UI_BUILD: "1"
