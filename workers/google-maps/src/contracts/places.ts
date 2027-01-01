@@ -99,8 +99,12 @@ export type PlaceDetails = typeof PlaceDetails.Type;
 const radius = (most: number) =>
   Schema.Finite.check(Schema.isBetween({ maximum: most, minimum: 0 }));
 
+export const MAX_PLACES = 20;
+
 const limit = optional(
-  Schema.Int.check(Schema.isBetween({ maximum: 20, minimum: 1 })).annotate({
+  Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_PLACES, minimum: 1 })
+  ).annotate({
     description: "Most places to return, 20 unless given.",
   })
 );
@@ -157,7 +161,7 @@ export const searchPlaces = defineFunction({
 });
 
 export const nearbyPlaces = defineFunction({
-  description: `Places of some kinds around a point, as Maps' Explore and its restaurant, petrol and hotel buttons show them: only inside the circle, nearest or most popular first. ${costs("about $0.03")}`,
+  description: `Places of some kinds around a point, as Maps' Explore and its restaurant, petrol and hotel buttons show them: only inside the circle, nearest or most popular first. If possibly_more is true, try a smaller circle. Google offers no next page. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::nearby",
   input: Schema.Struct({
@@ -186,7 +190,13 @@ export const nearbyPlaces = defineFunction({
     }),
     region,
   }),
-  output: Schema.Struct({ places: Schema.Array(Place) }),
+  output: Schema.Struct({
+    places: Schema.Array(Place),
+    possibly_more: Schema.Boolean.annotate({
+      description:
+        "The list reached the limit, so there may be other matches. Try a smaller radius or fewer kinds.",
+    }),
+  }),
   readOnly: true,
 });
 
@@ -284,15 +294,19 @@ const Photo = Schema.Struct({
   width: optional(Schema.Int),
 });
 
+export const MAX_PHOTOS = 10;
+
 export const placePhotos = defineFunction({
-  description: `Photos of a place, as addresses a person can open, largest side up to max_pixels. Google offers up to ten per place. ${costs("about $0.01 for each photo")}`,
+  description: `Photos of a place, as addresses a person can open, largest side up to max_pixels. Google offers up to ten per place. cut_off counts extra photos a higher limit can fetch. At ten, possibly_more means Google may have others. ${costs("about $0.01 for each photo")}`,
   error: Failure,
   id: "google-maps::places::photos",
   input: Schema.Struct({
     account,
     id: PlaceId,
     limit: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 1 })).annotate({
+      Schema.Int.check(
+        Schema.isBetween({ maximum: MAX_PHOTOS, minimum: 1 })
+      ).annotate({
         description: "Most photos, 3 unless given. Each costs a call.",
       })
     ),
@@ -302,6 +316,20 @@ export const placePhotos = defineFunction({
       ).annotate({ description: "1200 unless given." })
     ),
   }),
-  output: Schema.Struct({ photos: Schema.Array(Photo) }),
+  output: Schema.Struct({
+    photos: Schema.Array(Photo),
+    cut_off: Schema.Int.annotate({
+      description:
+        "Photos Google listed with usable names beyond the requested limit. Raise limit up to ten to include them.",
+    }),
+    unreadable: Schema.Int.annotate({
+      description:
+        "Photos skipped because Google gave them unusable names, counted separately from cut_off.",
+    }),
+    possibly_more: Schema.Boolean.annotate({
+      description:
+        "Google listed ten photos, its maximum. There may be more beyond those ten, with no next page.",
+    }),
+  }),
   readOnly: true,
 });

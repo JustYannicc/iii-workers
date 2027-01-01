@@ -172,6 +172,9 @@ test("photos come back as addresses, one media call each, and odd names are skip
   const result = await run(call(placePhotos, { id: "ChIJk", limit: 2 }));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.photos.length, 2);
+  assert.equal(result.success.cut_off, 1);
+  assert.equal(result.success.unreadable, 1);
+  assert.equal(result.success.possibly_more, false);
   assert.deepEqual(
     sent.map((request) => request.path),
     [

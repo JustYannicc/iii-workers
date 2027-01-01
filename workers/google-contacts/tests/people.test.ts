@@ -156,6 +156,7 @@ test("a search warms up each source once, then asks both with the fields each al
     ]
   );
   assert.deepEqual(first.missed, []);
+  assert.deepEqual(first.possibly_more, []);
   // So soon after the warm-up either may lack somebody Google had not ready yet.
   assert.deepEqual(
     both.success.map((each) => each.search_again),

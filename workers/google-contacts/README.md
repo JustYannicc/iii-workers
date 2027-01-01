@@ -20,7 +20,7 @@ With a Google account connected and Google Contacts turned on for it (see Config
 iii call google-contacts::people::search query=ada
 # { "people": [ { "account": "work", "source": "contacts", "resource_name": "people/c…", "name": "Ada Lovelace",
 #   "emails": [ { "type": "work", "value": "ada@example.com" } ], "phones": [ … ], "organizations": [ … ],
-#   "photo_url": null } ], "missed": [] }
+#   "photo_url": null } ], "missed": [], "possibly_more": [] }
 
 iii call google-contacts::people::get account=work resource_name=people/c<id>
 # { "resource_name": "people/c…", "name": "Ada Lovelace", "etag": "…", "emails": [ … ], "phones": [ … ], "addresses": [ … ],
@@ -204,7 +204,7 @@ A search asks both of Google's searches for each account: `people:searchContacts
 - **Warm-up.** Google answers a search from a cache that is refreshed after each request, and asks clients to send one search with an empty query first ([Google's guide](https://developers.google.com/people/v1/contacts#search_the_users_contacts)). The worker sends that warm-up once per account and source, the first time it searches them after it starts; two searches starting together share one. It remembers this in memory until it stops, and forgets a warm-up that failed. Accounts are told apart by the name the caller gives, so naming the default account and leaving it out warm up separately, and an account removed and connected again under the same name is not warmed up again until the worker restarts.
 - **Stale by one request.** Because the cache is refreshed after a request, not before it, a search can miss anything changed in that account since the worker last searched it, including on the first search after the worker starts. The worker does not wait after the warm-up; `search_again` names the accounts searched within five seconds of it, or for the first time in a minute. When a person expects someone who is not found, search again before saying they are not there.
 - **Other contacts are thin.** Google gives only names, email addresses and phone numbers for them: no organizations or photo, and `google-contacts::people::get` cannot read them (their `resource_name` starts with `otherContacts/`).
-- **One page.** A search answers at most `limit` people (Google's cap is 30) per source and account; there is no next page.
+- **One page.** Each source in each account can return up to `limit` people (10 by default, at most 30). `possibly_more` lists each `account` and `source` that reached the limit. More people may match. Google offers no next page, so try a longer name or query. This is separate from `search_again` and `missed`.
 
 ## Failures
 

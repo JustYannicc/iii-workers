@@ -1,4 +1,5 @@
 // Reading people: search across accounts, one person, many, and the saved contacts page by page.
+import { AccountLabel } from "connect/service-contract";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -14,11 +15,16 @@ export const Source = Schema.Literals(["contacts", "other_contacts"]).annotate({
 export const searchPeople = defineFunction({
   ...reads,
   description:
-    "Finds people by the start of a name, email address, phone number or (for saved contacts) organization, in saved contacts and other contacts, across every connected Google account unless one is named. Each person says which account and which source it came from.",
+    "Finds people by the start of a name, email address, phone number or (for saved contacts) organization, in saved contacts and other contacts, across every connected Google account unless one is named. Each person says which account and which source it came from. For sources in possibly_more, try a longer name or query. Google offers no next page.",
   error: Failure,
   id: "google-contacts::people::search",
   input: Schema.Struct({
-    account,
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "Search only this account. Leave out to search every connected account with Contacts.",
+      })
+    ),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 30, minimum: 1 })).annotate({
         description:
@@ -39,6 +45,12 @@ export const searchPeople = defineFunction({
         ...Person.fields,
       })
     ),
+    possibly_more: Schema.Array(
+      Schema.Struct({ account: Schema.String, source: Source })
+    ).annotate({
+      description:
+        "Each source that reached the limit in that account. More people may match. Try a longer name or query.",
+    }),
     search_again: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description:
