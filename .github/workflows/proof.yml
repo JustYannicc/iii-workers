@@ -12,7 +12,7 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "console, a chat gets its worktree back", os: ubuntu-24.04, commit: "d4d6355fce22457d5a068875cfab29a3af55ac52", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "console, a chat gets its worktree back", os: ubuntu-24.04, commit: "1889fccac81f085b708cf66713309881eb0e481e", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; pnpm exec biome check src/components/chat/ChatView.tsx src/hooks/use-conversations.ts src/hooks/use-conversations.meta.test.tsx || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
