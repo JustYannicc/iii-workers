@@ -97,6 +97,7 @@ const automation = (name: string) => ({
     },
     diagram: { edges: [], nodes: [] },
     runs: [],
+    runsLeft: 0,
   },
   "apps::automations::list": {
     automations: [

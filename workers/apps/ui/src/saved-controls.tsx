@@ -111,6 +111,14 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
             title="Paused"
           />
         )}
+        {row.leftOutUnavailable === true ? (
+          <BlockMessage
+            className="py-4"
+            description="Refresh to check for missed chats and runs that ended early."
+            icon={<CircleAlert />}
+            title="Count unavailable"
+          />
+        ) : null}
         {leftOut === undefined ? null : (
           <BlockMessage
             className="py-4"
