@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 2ad23430b4c77a3e29a307db62b429384bf77f11
+  COMMIT: 0ca4b23f4c9c11bea14cc7f623b1bea75352e2b8
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -79,7 +79,7 @@ jobs:
         of: [joined]
         name: [types and lint, tests 1/2, tests 2/2]
         include:
-          - { of: joined, commit: 2ad23430b4c77a3e29a307db62b429384bf77f11 }
+          - { of: joined, commit: 0ca4b23f4c9c11bea14cc7f623b1bea75352e2b8 }
           - { name: types and lint, run: "pnpm typecheck; a=$?; pnpm typecheck:e2e; b=$?; pnpm lint:design; c=$?; echo types $a e2e $b design $c; exit $((a + b + c))" }
           - { name: tests 1/2, run: "pnpm exec vitest run --shard=1/2" }
           - { name: tests 2/2, run: "pnpm exec vitest run --shard=2/2" }
@@ -108,7 +108,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 2ad23430b4c77a3e29a307db62b429384bf77f11 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 0ca4b23f4c9c11bea14cc7f623b1bea75352e2b8 && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && pnpm exec biome check e2e/harness-stack.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts e2e/ui-send.spec.ts src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/SentFromMark.tsx src/components/chat/conversation-design.css src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/console-ui-conformance.test.ts src/lib/sent-from.test.ts src/lib/sent-from.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/types.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/types/chat.ts src/types/injectable-ui.ts
   workers:
