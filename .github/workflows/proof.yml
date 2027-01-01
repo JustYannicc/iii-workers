@@ -1,0 +1,42 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+jobs:
+  rust:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: harness tests, dir: harness, engine: "yes", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: harness style, dir: harness, engine: "no", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: session-manager, dir: session-manager, engine: "yes", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "home's list of every function", dir: home, engine: "no", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: what reads the permissions, dir: ".", engine: "no", run: "bash $RUNNER_TEMP/policy.sh && scripts/check-terminology.sh" }
+    env: { III_TEST_ENGINE_PORT: any }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5eb06caee58bce98823bac02c2103923b6566f52 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the tools, the pages and the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          sudo apt-get install -y -q ripgrep > /dev/null
+          for f in pages policy; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$f.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/$f.sh; done
+          rustup show active-toolchain || rustup toolchain install
+          [ "${{ matrix.dir }}" = . ] || bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Build the workers these tests start
+        if: matrix.engine == 'yes'
+        run: |
+          bash "$RUNNER_TEMP/pages.sh" state queue session-manager > /dev/null
+          mkdir -p "$RUNNER_TEMP/bins"
+          for b in state queue session-manager; do (cd $b && cargo build --locked --bin $b && cp target/debug/$b "$RUNNER_TEMP/bins/" && rm -rf target); done
+          echo "III_WORKER_BIN_DIR=$RUNNER_TEMP/bins" >> "$GITHUB_ENV"
+      - run: ${{ matrix.run }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        working-directory: ${{ matrix.dir }}
