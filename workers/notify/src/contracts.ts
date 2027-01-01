@@ -158,6 +158,32 @@ export const chatNotice = defineFunction({
   error: NotForCaller,
 });
 
+/** A way for iii's notifications worker to reach the person away from the console. */
+export const tellWay = defineFunction({
+  id: "notify::tell-way",
+  description:
+    "Send a title to the person's phone or take it back. Only the notifications worker may call this.",
+  callerBound: true,
+  answersUnnamed: true,
+  internal: true,
+  // Its words are fixed, since a locked screen shows them.
+  notificationWay: { name: "Phone", titles: false },
+  observable: false,
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    op: Schema.Literals(["send", "take-back"]),
+    id: Schema.String.check(Schema.isMaxLength(512)),
+    revision: Schema.Int,
+    kind: Schema.String,
+    title: Schema.optionalKey(Schema.String),
+    urgent: Schema.Boolean,
+  }),
+  output: Schema.Struct({
+    result: Schema.Literals(["sent", "refused", "unknown"]),
+  }),
+  error: NotForCaller,
+});
+
 /**
  * The destination belongs to the operator. Device callers reuse one ID per notice, even when
  * different notices open the same page.

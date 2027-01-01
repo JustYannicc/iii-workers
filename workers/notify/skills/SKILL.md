@@ -32,6 +32,7 @@ One function to tell the person something. It arrives as a message in a chat nam
 - `notify::withdraw` — a worker takes back its own notice once it is over. It decides nothing.
 - `notify::notices` — the notices that still stand, for the inbox worker alone.
 - `notify::chat-notice` — for iii's harness alone: tells on the device that a chat needs the person, is done, failed or reached its limit.
+- `notify::tell-way` — only the `notifications` worker can send or take back a phone notice this way.
 - `notify::on-status-change` — private event for changes to delivery counts.
 
 ## Observing events

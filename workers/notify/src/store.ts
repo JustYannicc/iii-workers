@@ -48,7 +48,7 @@ const rowSchema = Schema.Struct({
   payload: Schema.optionalKey(payloadSchema),
   /** Until it is over or old. Never one of Inbox's, which lists what it tells of itself. */
   notice: Schema.optionalKey(noticeSchema),
-  /** Of a notice about a chat: the harness's own id of it, and which revision this is. */
+  /** A notice its sender revises. Keep the original field name for existing chat receipts. */
   chat: Schema.optionalKey(
     Schema.Struct({ id: Schema.String, revision: Schema.Int })
   ),
