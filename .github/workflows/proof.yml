@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 814c47077d1a845e99fa22182d90b033167f5e90
+  SOURCE: 5254e5d179173e9a85b59bd8d105ae8ef76a47e6
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
