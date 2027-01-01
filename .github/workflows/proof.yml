@@ -12,7 +12,12 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "ide page, a real cache tag", os: ubuntu-24.04, commit: "d8329dcf2129acda498b2fdd379e9b412950c359", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
+          - { name: "ide, worktrees: all tests, clippy, format", os: ubuntu-24.04, commit: "20ef9a7b50fcdc25e542e5dc21191aedf8764ef1", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "what reads iii-permissions.yaml, with worktrees", os: ubuntu-24.04, commit: "20ef9a7b50fcdc25e542e5dc21191aedf8764ef1", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
+          - { name: "ide page, a real cache tag", os: ubuntu-24.04, commit: "20ef9a7b50fcdc25e542e5dc21191aedf8764ef1", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
+          - { name: "ide, cloning in one: all tests, clippy, format", os: ubuntu-24.04, commit: "c365006f918f0c1236d6e7adcf369b3f25fb285c", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, cloning in one: through a real engine", os: ubuntu-24.04, commit: "c365006f918f0c1236d6e7adcf369b3f25fb285c", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "what reads iii-permissions.yaml, with cloning", os: ubuntu-24.04, commit: "c365006f918f0c1236d6e7adcf369b3f25fb285c", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
