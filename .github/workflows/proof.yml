@@ -1,4 +1,4 @@
-name: Proof of a public commit, chat permission modes
+name: Proof of two pull requests, each with its topic's others joined in
 on:
   push:
     branches: ["proof/**"]
@@ -9,22 +9,22 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   SKIP_UI_BUILD: "1"
-  COMMIT: 494b14fc50a84e8aa0d3000491be259713d8107e
 jobs:
   worker:
-    name: 2691 joined, ${{ matrix.worker }}, tests and Clippy
+    name: ${{ matrix.what }} joined, ${{ matrix.worker }}, tests and Clippy
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { worker: acp-client, pages: "acp-client" }
-          - { worker: approval-gate, pages: "approval-gate state queue session-manager harness", engine: "yes", skip: "--skip harness_held_call_survives_sweep_pending" } # red on iii's main too
-          - { worker: harness-tui, pages: "" }
+          - { what: "2691", commit: 494b14fc50a84e8aa0d3000491be259713d8107e, worker: acp-client, pages: "acp-client" }
+          - { what: "2986", commit: 9b8f812f9037015ba52f93af7775dda8ac08baca, worker: acp-client, pages: "acp-client" }
+          - { what: "2691", commit: 494b14fc50a84e8aa0d3000491be259713d8107e, worker: approval-gate, pages: "approval-gate state queue session-manager harness", engine: "yes", skip: "--skip harness_held_call_survives_sweep_pending" } # red on iii's main too
+          - { what: "2691", commit: 494b14fc50a84e8aa0d3000491be259713d8107e, worker: harness-tui, pages: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages
@@ -52,12 +52,18 @@ jobs:
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
   console:
-    name: 2691 joined, the console, tests, types, style and design
+    name: ${{ matrix.what }} joined, the console, tests, types, style and design
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "2691", commit: 494b14fc50a84e8aa0d3000491be259713d8107e }
+          - { what: "2986", commit: 9b8f812f9037015ba52f93af7775dda8ac08baca }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -72,3 +78,22 @@ jobs:
           b=0; xargs -d '\n' pnpm exec biome check < "$RUNNER_TEMP/changed" || b=1
           e=0; xargs -d '\n' pnpm exec eslint < "$RUNNER_TEMP/changed" || e=1
           echo "tests $t types $y style $b design $e"; [ "$t$y$b$e" = 0000 ]
+  mac:
+    name: 2986 joined, folders opened through a link, on a Mac
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9b8f812f9037015ba52f93af7775dda8ac08baca && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Two test files
+        working-directory: acp-client
+        env:
+          III_ENGINE_WS_URL: ws://127.0.0.1:9
+          III_URL: ws://127.0.0.1:9
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --test recheck --test attachments
