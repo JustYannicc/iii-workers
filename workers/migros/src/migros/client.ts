@@ -2,11 +2,18 @@
 // event. Only the route's name and the status go on the event: never a body, which holds the
 // person's own data.
 import { Effect, Predicate, Schema, SchemaIssue } from "effect";
+import { flow } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 
-import { NotFound, ShopRefused, UnexpectedAnswer } from "../contracts.ts";
+import {
+  NotFound,
+  ShopRefused,
+  UnexpectedAnswer,
+  WriteUnknown,
+} from "../contracts.ts";
 import { Route } from "../route.ts";
 import type { ShopAnswer, ShopRequest } from "../route.ts";
+import { afterWrite, failureOf } from "./web-sessions.ts";
 
 const ShopError = Schema.Struct({
   code: Schema.optionalKey(Schema.String),
@@ -96,7 +103,21 @@ export const answered =
 
 /** Send, and pass a 2xx answer's body on; 404 is NotFound when `missing` names what. */
 export const send = (request: ShopRequest, missing?: Missing) =>
-  exchange(request).pipe(Effect.flatMap(answered(missing)));
+  exchange(request).pipe(
+    Effect.mapError(failureOf(request)),
+    Effect.flatMap(answered(missing))
+  );
+
+/** Changes to the cart or a coupon. Order writes go through sendApproved. */
+export const write = (
+  request: ShopRequest,
+  check: WriteUnknown["check"],
+  missing?: Missing
+) =>
+  exchange(request).pipe(
+    afterWrite(request, check),
+    Effect.flatMap(answered(missing))
+  );
 
 /** The fields that did not fit, by name and by the kind of what stands there: never its words. */
 const misfits = SchemaIssue.makeFormatterStandardSchemaV1();
@@ -179,3 +200,19 @@ export const ask = <
   schema: S,
   missing?: Missing
 ) => send(request, missing).pipe(Effect.flatMap(decode(schema, request)));
+
+/** A read right after a write that worked: when it fails, the change is made all the same. */
+export const afterwards = (check: WriteUnknown["check"]) =>
+  Effect.mapError(() => new WriteUnknown({ check }));
+
+/** A successful status alone does not identify the resulting order or cart. */
+export const decodeWrite = <
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(
+  schema: S,
+  check: WriteUnknown["check"]
+) =>
+  flow(
+    Schema.decodeUnknownEffect(schema),
+    Effect.mapError(() => new WriteUnknown({ check }))
+  );

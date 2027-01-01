@@ -12,13 +12,10 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import { NeedsPerson, SiteUnavailable, TooFast } from "web-sessions/contracts";
+import type { CallFailure } from "web-sessions/contracts";
 
-import { NeedsPerson, RateLimited } from "./contracts.ts";
-import type {
-  NeedsAnotherRoute,
-  ShopRefused,
-  UnexpectedAnswer,
-} from "./contracts.ts";
+import type { NeedsAnotherRoute } from "./contracts.ts";
 
 /** The shop's site, and its second origin (a receipt's lines live there). */
 export const SITE = "https://www.migros.ch";
@@ -45,12 +42,8 @@ export interface ShopAnswer {
   readonly body: unknown;
 }
 
-export type RouteFailure =
-  | NeedsAnotherRoute
-  | NeedsPerson
-  | RateLimited
-  | ShopRefused
-  | UnexpectedAnswer;
+// Keep the original failure until the caller knows whether the request changes anything.
+export type RouteFailure = typeof CallFailure.Type | NeedsAnotherRoute;
 
 export interface RouteShape {
   readonly send: (
@@ -104,10 +97,19 @@ export const standIn = (base: string) =>
             retryAfter: response.headers.get("retry-after"),
             status: response.status,
           };
-        }).pipe(Effect.orDie);
+        }).pipe(
+          Effect.mapError(
+            () =>
+              new SiteUnavailable({
+                reason: "The stand-in shop did not return a readable answer.",
+                site: "migros",
+              })
+          )
+        );
         if (answer.status === 429) {
-          return yield* new RateLimited({
-            retryAfterSeconds: Number(answer.retryAfter ?? "60"),
+          return yield* new TooFast({
+            retry_after_ms: Number(answer.retryAfter ?? "60") * 1000,
+            site: "migros",
           });
         }
         if (answer.status === 401) {
@@ -115,6 +117,8 @@ export const standIn = (base: string) =>
             answer.body
           ).pipe(Effect.orElseSucceed(() => ({ why: "signed_out" as const })));
           return yield* new NeedsPerson({
+            account: request.account ?? "default",
+            site: "migros",
             fix: "Sign in again on Connect's page in iii.",
             why,
           });

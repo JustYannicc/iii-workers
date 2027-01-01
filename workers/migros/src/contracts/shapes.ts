@@ -196,10 +196,26 @@ export class ShopRefused extends Schema.TaggedError<ShopRefused>()(
   }
 }
 
-/**
- * The shop answered in a shape this worker does not know: its pages have changed. For a write
- * the change may have happened: look before sending it again.
- */
+/** Only the read to make next goes on the wire, never the lost answer or request. */
+export class WriteUnknown extends Schema.TaggedError<WriteUnknown>()(
+  "WriteUnknown",
+  {
+    check: Schema.Literals([
+      "migros::order::list",
+      "migros::cart::view",
+      "migros::cumulus::coupons",
+    ]).annotate({
+      description:
+        "The change may have happened. Check here first and do not send it again.",
+    }),
+  }
+) {
+  override get message() {
+    return `It is not known whether the change reached Migros. Check ${this.check} first. Do not send it again.`;
+  }
+}
+
+/** The shop answered in a shape this worker does not know. */
 export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
   "UnexpectedAnswer",
   { reason: Schema.String, route: Schema.String }
@@ -245,6 +261,9 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
     return `${this.capability} is not offered yet: ${this.reason}.`;
   }
 }
+
+/** Only writes can lose confirmation of a change. */
+export const WriteFailure = Schema.Union([Failure, NotOffered, WriteUnknown]);
 
 /** A write's description, saying first that it refuses until its route is confirmed. */
 export const unconfirmed = (description: string) =>

@@ -19,7 +19,7 @@ import {
   cancelOrder,
   editOrder,
   Currency,
-  Failure,
+  WriteFailure,
   placeOrder,
   prepareCheckout,
   previewEdit,
@@ -46,7 +46,7 @@ const PLACE = "POST /checkout/public/v1/orders";
 const tryPlace = defineFunction({
   approvalDescribe: "migros::test-place::describe",
   description: "Sends an order through the approved route.",
-  error: Schema.Union([NeedsPersonApproval, Failure]),
+  error: Schema.Union([NeedsPersonApproval, WriteFailure]),
   id: "migros::test-place",
   input: Schema.Struct({
     account: Schema.String,

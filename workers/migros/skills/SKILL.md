@@ -30,6 +30,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - The shop lists no slot when the person wants one: observe `migros::slot::on-event` first, then call `migros::slot::watch`.
 - A person asks where an order is, or wants it changed: `migros::order::list` for its `id`, then `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged, without its `expires`, `was` and, for an edit, `lines`.
 - A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
+- If a write returns `WriteUnknown`, tell the person the change may have reached Migros. Do not send it again. Check the same account first with the function named by `check` (`migros::order::list`, `migros::cart::view` or `migros::cumulus::coupons`). An approval or quote already used stays used.
 - A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
 - A function fails with `NeedsAnotherRoute` or `RateLimited`: tell the person; do not retry sooner than `retryAfterSeconds`.
 

@@ -11,12 +11,11 @@ import type { ApprovalSpec, PersonApproved } from "person-approval";
 import type { ApprovedJson } from "web-sessions/site";
 
 import type { Currency } from "../contracts.ts";
-import type { ShopAnswer } from "../route.ts";
-import { answered, decode, noteRoute } from "./client.ts";
+import { answered, decodeWrite, noteRoute } from "./client.ts";
 import type { Missing } from "./client.ts";
 import type { SpendWrite } from "./routes.ts";
 import { originOf, site } from "./site.ts";
-import { failureOf } from "./web-sessions.ts";
+import { afterWrite } from "./web-sessions.ts";
 
 type Fields = Readonly<Record<string, Schema.Json>>;
 
@@ -64,24 +63,18 @@ export const approvedRequest = (
   return origin === undefined ? request : { ...request, origin };
 };
 
-/** Send the request the person approved; the shop's answer comes back with any status. */
+/** A spend is checked in the orders, even if the answer was lost after placing. */
 export const sendApproved = (
   proof: PersonApproved<ApprovalSpec>,
   request: ApprovedJson
 ) =>
-  Effect.gen(function* sendWhatWasApproved() {
-    const answer = yield* site.approvedJson(proof, request).pipe(
-      Effect.flatMap((intent) => site.json(intent)),
-      Effect.mapError(
-        failureOf({ guest: false, method: request.method, path: request.path })
-      )
-    );
-    yield* noteRoute(request, answer.status, { approved: true });
-    const sent: ShopAnswer = { body: answer.body, status: answer.status };
-    return sent;
-  });
+  site.approvedJson(proof, request).pipe(
+    Effect.flatMap((intent) => site.json(intent)),
+    Effect.tap(({ status }) => noteRoute(request, status, { approved: true })),
+    afterWrite(request, "migros::order::list")
+  );
 
-/** Send the request the person approved, and decode a 2xx answer as `ask` does a read. */
+/** All three order changes expect the changed order back. */
 export const askApproved = <
   S extends Schema.Top & { readonly DecodingServices: never },
 >(
@@ -92,5 +85,5 @@ export const askApproved = <
 ) =>
   sendApproved(proof, request).pipe(
     Effect.flatMap(answered(missing)),
-    Effect.flatMap(decode(schema, request))
+    Effect.flatMap(decodeWrite(schema, "migros::order::list"))
   );

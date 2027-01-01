@@ -16,7 +16,7 @@ import {
   Quantity,
   readOnly,
   writes,
-  NotOffered,
+  WriteFailure,
   UNCONFIRMED,
   unconfirmed,
 } from "./shapes.ts";
@@ -217,7 +217,7 @@ export const addToCart = defineFunction({
   description: unconfirmed(
     "Adds a product to the cart; a product already there gets the quantity added. Returns the cart."
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::cart::add",
   refuses: UNCONFIRMED,
   input: takesOnly(
@@ -237,7 +237,7 @@ export const setInCart = defineFunction({
   description: unconfirmed(
     "Sets how many of a product the cart holds; 0 removes it. Returns the cart."
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::cart::set",
   refuses: UNCONFIRMED,
   input: takesOnly(
@@ -257,7 +257,7 @@ export const removeFromCart = defineFunction({
   description: unconfirmed(
     "Removes a product from the cart. Returns the cart."
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::cart::remove",
   refuses: UNCONFIRMED,
   input: takesOnly(Schema.Struct({ account, product: Id })),
@@ -270,7 +270,7 @@ export const substituteInCart = defineFunction({
   description: unconfirmed(
     "Sets what the shop does if a product in the cart is missing on the day: a similar one, nothing, or a named product. Returns the cart."
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::cart::substitute",
   refuses: UNCONFIRMED,
   input: takesOnly(
@@ -285,7 +285,7 @@ export const listToCart = defineFunction({
   description: unconfirmed(
     'Puts every product of a shopping list in the cart, adding to what is there: "the usual" in one call. Returns the cart.'
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::list::to-cart",
   refuses: UNCONFIRMED,
   input: takesOnly(Schema.Struct({ account, list: Id })),

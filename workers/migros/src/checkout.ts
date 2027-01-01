@@ -30,7 +30,7 @@ import {
 } from "./contracts.ts";
 import type { Quote } from "./contracts.ts";
 import { approvedRequest, sendApproved } from "./migros/approved.ts";
-import { ask, codeOf, decode, noteOn, reasonOf } from "./migros/client.ts";
+import { ask, codeOf, decodeWrite, noteOn, reasonOf } from "./migros/client.ts";
 import {
   booked,
   CheckoutSummary,
@@ -218,7 +218,10 @@ const placing = (kept: Approved, proof: PersonApproved<ApprovalSpec>) =>
         status: answer.status,
       });
     }
-    const placed = yield* decode(PlacedAnswer, request)(answer.body);
+    const placed = yield* decodeWrite(
+      PlacedAnswer,
+      "migros::order::list"
+    )(answer.body);
     return {
       order: placed.orderId,
       state: stateOf(placed.status),
