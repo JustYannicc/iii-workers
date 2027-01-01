@@ -101,12 +101,51 @@ test("an exact retry answers created: false and uploads nothing again", async ()
     created: false,
     id: ID,
   });
-  const again = sent.slice(before).map((call) => call.functionId);
-  // The second call only makes sure that the record is on disk.
-  assert.deepEqual(again, [
-    "capture::state::get",
-    "capture::state::compare-and-set",
-  ]);
+  const again = sent
+    .slice(before)
+    .filter(({ functionId }) => functionId !== "engine::functions::list");
+  // The second call makes sure that the record is on disk, the third reads the text back.
+  assert.deepEqual(
+    again.map(({ functionId }) => functionId),
+    [
+      "capture::state::get",
+      "capture::state::compare-and-set",
+      "storage::presignUrl",
+    ]
+  );
+  const { method } = Schema.decodeUnknownSync(
+    Schema.Struct({ method: Schema.String })
+  )(again[2]?.payload);
+  assert.equal(method, "GET");
+});
+
+test("a retry puts contents back that storage lost or damaged, and a 200 never hides it", async () => {
+  const { records, run, storage } = await world();
+  const voice = textItem({ audio: "wav" });
+  valueOf(await run(save(voice, wav(3))));
+  const { text, wav: audio } = records.get(ID) ?? {};
+  assert.ok(text && audio);
+  const good = new Map(storage.objects);
+
+  // As after a power cut: the record is there, its contents aren't.
+  storage.objects.clear();
+  storage.failing.puts = true;
+  assert.equal(reasonOf(await run(save(voice, wav(3)))), "unavailable");
+  storage.failing.puts = false;
+  assert.deepEqual(valueOf(await run(save(voice, wav(3)))), {
+    created: false,
+    id: ID,
+  });
+  assert.deepEqual(storage.objects, good);
+
+  storage.objects.set(audio.key, Buffer.alloc(audio.bytes, 9));
+  storage.objects.set(text.key, Buffer.from("other words"));
+  valueOf(await run(save(voice, wav(3))));
+  assert.deepEqual(storage.objects, good);
+  // Somebody else's contents under this id mend nothing.
+  storage.objects.clear();
+  assert.equal(reasonOf(await run(save(voice, wav(4)))), "conflict");
+  assert.equal(storage.objects.size, 0);
 });
 
 test("the same id with other metadata, text or audio is a conflict and the winner stays", async () => {

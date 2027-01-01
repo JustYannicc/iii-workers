@@ -30,7 +30,7 @@ import {
   TransferFailed,
 } from "./store-objects.ts";
 import { keysOf, limitedUntil, requested, sameRecord } from "./store-record.ts";
-import type { CaptureRecord } from "./store-record.ts";
+import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 import { createRef, enrich, getRef, listRefs } from "./store-state.ts";
 
 /** The largest WAV kept: 256 MiB. */
@@ -126,6 +126,21 @@ const withWriter = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     return yield* writer.withPermit(work);
   });
 
+/** Whether storage still has exactly these contents; if not, put them there again. */
+const mend = (
+  bucket: string,
+  kind: "text" | "wav",
+  ref: ObjectRef,
+  bytes: Uint8Array | Recording
+) =>
+  readBack(bucket, ref).pipe(
+    Effect.catchTag("TransferFailed", () =>
+      Effect.logWarning("A retry puts a capture's contents back.").pipe(
+        Effect.andThen(putObject(bucket, kind, ref, bytes))
+      )
+    )
+  );
+
 /**
  * Keep `item` and its WAV. The same id with the same metadata and bytes is a retry and answers
  * `created: false`; anything else under a kept id fails with `conflict` and changes nothing.
@@ -154,6 +169,21 @@ export const save = (
         // The state worker keeps a record in memory even when saving it to disk failed, and this
         // may be the retry of just that. Any durable write saves the scope, won or not.
         yield* enrich(kept.value, kept.value);
+        // The record outlives contents that a power cut took. Whoever asks again still has them,
+        // and may delete its own copy on the strength of this answer.
+        const { text, wav } = original;
+        const bucket = yield* StoreBucket;
+        if (text !== null) {
+          yield* mend(
+            bucket,
+            "text",
+            text,
+            new TextEncoder().encode(item.text)
+          );
+        }
+        if (wav !== null && audio !== undefined) {
+          yield* mend(bucket, "wav", wav, audio);
+        }
         return { created: false, id: item.id };
       }
       return yield* conflict;

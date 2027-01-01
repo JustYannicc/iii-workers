@@ -1,6 +1,6 @@
 # Capture device protocol and storage
 
-The listener accepts one original per id. A retry checks the index without rereading the stored objects. Keep the pending capture until a PUT returns 201 or 200 with the matching id. Retry the same capture after a lost response. A 409 means a different original already has the id.
+The listener accepts one original per id. A retry reads the stored text and recording back, and puts them there again if they are missing or damaged. Keep the pending capture until a PUT returns 201 or 200 with the matching id. Retry the same capture after a lost response. A 409 means a different original already has the id.
 
 The tests use a loopback listener with in-memory state and storage. `tests/wire-client.ts` reads raw HTTP/1.1 responses. The fixtures compare status lines, header order and bodies byte for byte, replacing only the Date value.
 
@@ -73,7 +73,7 @@ The request target must match exactly, including any query string. Only `/v1/cap
 | `GET` | `/v1/previews` | `200`, up to 100 previews in the same order as recent |
 | `GET` | `/v1/captures` | `200`, one page of all captures, below |
 | `GET` | `/v1/items/{id}` | `200`, the full original item with its title and what was made from it, below |
-| `PUT` | `/v1/items/{id}` | `201` when kept now, `200` for an identical retry. The body is `{"id":"<id>"}` |
+| `PUT` | `/v1/items/{id}` | `201` when kept now, `200` for an identical retry, once its contents are read back from storage or put there again. The body is `{"id":"<id>"}` |
 | `GET` | `/v1/items/{id}/audio` | `200`, the recording exactly as it was sent, `audio/wav` |
 | `GET` | `/v1/items/{id}/checksum` | `200` with `{"id","bytes","sha256"}` of the recording, read back from storage for this answer |
 | `PUT` | `/v1/items/{id}/marks` | `200` with `{"id":"<id>"}`, the marked moments kept instead of any before |
