@@ -55,6 +55,10 @@ const pollItems = (cursor: string | undefined, account: string) =>
     };
   });
 
+// Every connected account. Read after the settings, as a worker with a setting for it would, so
+// that the types ask for both: `service.connected` alone hides that `changes()` needs the settings.
+const accounts = settings.get.pipe(Effect.flatMap(() => service.connected));
+
 /** The event and the poll behind it: served by `itemEvents.layer`. */
 export const itemEvents = changes({
   dueLimit: settings.get.pipe(Effect.map(({ due_limit }) => due_limit)),
@@ -65,7 +69,7 @@ export const itemEvents = changes({
   every: settings.get.pipe(
     Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
   ),
-  keys: service.connected,
+  keys: accounts,
   poll: pollItems,
 });
 

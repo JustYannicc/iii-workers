@@ -159,7 +159,8 @@ const ItemsCard = ({
   const page = Option.getOrUndefined(AsyncResult.value(result));
   const last = page?.items;
   const list = last ?? [];
-  const empty = page?.next_cursor
+  const more = page !== undefined && page.next_cursor !== null;
+  const empty = more
     ? "No items on this page."
     : "The account has no items yet.";
   // With no account there is nothing to read yet; any other failure is the account's, and its
@@ -174,7 +175,7 @@ const ItemsCard = ({
       <CardHeader>
         <CardTitle>Items</CardTitle>
         <CardDescription>
-          {page?.next_cursor
+          {more
             ? "Only the first page is shown. More items are available."
             : "What the account holds at Sample Service."}
         </CardDescription>
