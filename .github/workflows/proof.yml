@@ -1,35 +1,14 @@
 name: Proof of a public commit
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
+env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
 jobs:
-  test:
-    name: ${{ matrix.worker }}
-    strategy: { fail-fast: false, matrix: { worker: [email, code-runner, fp] } }
+  scripts:
+    name: the scripts of the workflows
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1", RUST_TEST_THREADS: "4" }
-    defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
+    timeout-minutes: 30
     steps:
-      - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 790d5b5c47d471ef6416e09adca36ccfd4efee4c && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - working-directory: .
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
-      - name: Engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; dirname "$(command -v iii)" >> "$GITHUB_PATH"; iii --version
-      - name: State, for the tests on a real engine
-        if: matrix.worker == 'email'
-        run: |
-          bash "$RUNNER_TEMP/pages.sh" state
-          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
-          echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
-      - run: cargo fmt --all -- --check
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked --all-features --no-fail-fast
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c4e1a8a02b79269e51a6b434ebafbe50656df97d && git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python3 -m pip install -q pytest pytest-xdist pyyaml && python3 -m pytest -q -n auto .github/scripts/tests/
