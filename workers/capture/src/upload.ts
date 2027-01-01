@@ -86,8 +86,11 @@ export const upload = (req: IncomingMessage, id: string) =>
       return yield* refusal("invalid");
     }
     const length = yield* declared(req, maxAudio);
-    yield* checkRecordingRoom(id, length + Buffer.byteLength(item.text)).pipe(
-      Effect.mapError(storageFailure)
-    );
+    yield* checkRecordingRoom(
+      id,
+      length +
+        Buffer.byteLength(item.text) +
+        Buffer.byteLength(item.quote ?? "")
+    ).pipe(Effect.mapError(storageFailure));
     return yield* accept(item, yield* spool(req, length));
   }).pipe(Effect.scoped);

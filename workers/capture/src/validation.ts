@@ -5,18 +5,24 @@ import type { Item } from "./contracts.ts";
 import type { Recording } from "./spool.ts";
 
 export const maxAudio = 256 * 1024 * 1024;
+/** UTF-16 code units of text marked in another app. */
+export const maxQuote = 100_000;
 export const maxInline = 10 * 1024 * 1024;
 export const validId = (id: string) =>
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(id);
 
 export const validItem = (value: unknown): value is Item =>
   Schema.is(ItemSchema)(value) &&
-  Object.keys(value).length === 5 &&
+  Object.keys(value).length === (value.quote === undefined ? 5 : 6) &&
+  (value.quote === undefined ||
+    (value.quote.trim().length > 0 && value.quote.length <= maxQuote)) &&
   validId(value.id) &&
   Number.isSafeInteger(value.createdAt) &&
   value.createdAt > 0 &&
   value.createdAt <= 8_640_000_000_000_000 &&
-  (value.audio === "wav" || value.text.trim().length > 0);
+  (value.audio === "wav" ||
+    value.quote !== undefined ||
+    value.text.trim().length > 0);
 
 const frameSize = (bytes: Buffer, offset: number) => {
   const rate = bytes.readUInt32LE(offset + 4);

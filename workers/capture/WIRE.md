@@ -70,6 +70,7 @@ The request target must match exactly, including any query string. Only `/v1/cap
 | Method | Path | Answers |
 | --- | --- | --- |
 | `GET` | `/v1/recent` | `200`, a JSON array of up to 100 items, newest `createdAt` first, the same `createdAt` by `id` ascending |
+| `GET` | `/v1/items/{id}/same/{digest}` | `200`, whether the server has exactly this capture |
 | `GET` | `/v1/previews` | `200`, up to 100 previews in the same order as recent |
 | `GET` | `/v1/captures` | `200`, one page of all captures, below |
 | `GET` | `/v1/items/{id}` | `200`, the full original item with its title and what was made from it, below |
@@ -80,9 +81,23 @@ The request target must match exactly, including any query string. Only `/v1/cap
 
 **`/v1/captures`** takes `limit` (1 to 100, 50 without it), `before` (the `next` of the page before) and `q` (words to find in title, text and transcript, up to 200 characters, percent-encoded). Any other parameter or value is `400`. It answers `{"items":[…],"next":"…"}`, where `next` is `null` on the last page. A page of a search looks through up to 400 captures, so it can hold fewer items than `limit`, or none, while `next` is set. A capture whose stored text is missing or damaged is listed as "Unreadable capture", also in a search, so that it never hides the older ones. An item has the fields of a preview and, for recordings, `seconds`, `marks` (how many) and `transcription` (the state of a transcript that isn't there yet), each left out when unknown or empty.
 
-**`/v1/items/{id}`** adds, when they exist: `transcript` (cleaned up when clean-up is on), `heard` (what the recognizer heard, only when `transcript` was cleaned), `words` (`{"text","start","end"}` in seconds, one per whitespace-separated word of `transcript`, in order), `marks` (seconds from the start, ascending), `seconds`, `transcription`, and `cleanupLimitedUntil` (milliseconds: `transcript` is still as heard, because the clean-up model's usage limit is reached, and Capture asks again then). Recordings kept before these were added have no `seconds`.
+**`/v1/items/{id}`** adds, when they exist: `quote`, `transcript` (cleaned up when clean-up is on), `heard` (what the recognizer heard, only when `transcript` was cleaned), `words` (`{"text","start","end"}` in seconds, one per whitespace-separated word of `transcript`, in order), `marks` (seconds from the start, ascending), `seconds`, `transcription`, and `cleanupLimitedUntil` (milliseconds: `transcript` is still as heard, because the clean-up model's usage limit is reached, and Capture asks again then). Recordings kept before these were added have no `seconds`.
 
 **`/v1/items/{id}/checksum`** lets a device delete its own copy safely: only when the length and SHA-256 equal those of the WAV it sent. `404` for an unknown capture or one without a recording, `503` when the stored recording is missing or damaged, or its record can't be saved to disk.
+
+**`/v1/items/{id}/same/{digest}`** says whether the server has exactly what a device sent, for any capture: `{"same":true}` or `{"same":false}`. It reads the contents back from storage for each answer. An unknown id is `false` too. `503` when something can't be read: ask again later, and if that stays so, send the capture again. The digest is the SHA-256, in lowercase hex, of these seven lines in UTF-8 with a line feed between them and none at the end:
+
+```
+iii capture 1
+<id>
+<createdAt>
+<source>
+<SHA-256 of the text, also of an empty one>
+<SHA-256 of the quote, or ->
+<SHA-256 of the WAV, or ->
+```
+
+The inner digests are lowercase hex too, over the UTF-8 of the strings and the bytes of the file. For the item of `quote.test.ts`, `digestOf` computes it.
 
 **`/v1/items/{id}/marks`** takes `{"marks":[12,95]}` with a `Content-Length` of at most 64 KiB: 1 to 1000 distinct whole seconds, ascending. `404` for an unknown capture, `400` for one without a recording. Marks aren't part of the original, so they never make a repeated `PUT` of it a conflict. See `captures.test.ts`.
 
@@ -98,7 +113,9 @@ These are the only headers the worker reads directly. Node handles HTTP framing 
 
 ## Request shapes
 
-An item is a JSON object with exactly these five fields: `id` (the lowercase UUID of the path), `createdAt` (whole Unix milliseconds, 1 to 8640000000000000), `source` (`android`, `ride`, `mac`, `windows` or `clip`), `text` (a string with no application length limit) and `audio` (`""` for text, `"wav"` for a recording). The text must not be blank unless `audio` is `"wav"`.
+An item is a JSON object with exactly these five fields, and `quote` when there is one: `id` (the lowercase UUID of the path), `createdAt` (whole Unix milliseconds, 1 to 8640000000000000), `source` (`android`, `ride`, `mac`, `windows` or `clip`), `text` (a string with no application length limit) and `audio` (`""` for text, `"wav"` for a recording). The text must not be blank unless `audio` is `"wav"` or there is a `quote`.
+
+`quote` is text the person marked in another app: 1 to 100,000 UTF-16 code units, not blank, left out when there is none. It belongs to the original like the text does, and is kept and shown apart from it, since it is somebody else's. The sending app fills it in, so it proves nothing. An item without it may still hold words of others.
 
 - **A text capture**: `Content-Type: application/json`, no metadata header, and the item as the body in strict UTF-8, with `audio: ""`. Test: `wire.test.ts`, "text: …".
 - **A recording**: `Content-Type: audio/wav`, the item with `audio: "wav"` as padded standard base64 of its UTF-8 JSON in `X-Flint-Item` (the value must be exactly what re-encoding the decoded bytes gives; two copies of the header arrive joined by `, ` and fail that), and the WAV as the body. The WAV is 16-bit PCM: `RIFF`/`WAVE` whose RIFF size is the body's length less 8, at least 46 bytes, at most 1024 chunks, each padded to an even length and ending exactly at the end; one `fmt ` chunk (format 1, one or two channels, 8000 to 192000 Hz, 16 bits, block align of two bytes per channel, byte rate of rate times block align) before one `data` chunk that is not empty and holds whole frames. Other chunks are allowed and kept. See the recording cases in `wire-audio.test.ts`.
@@ -133,9 +150,9 @@ x-content-type-options: nosniff
 
 - A success (`200`, `201`) is followed by Node's `Connection: keep-alive` and `Keep-Alive: timeout=5`, and the connection serves the next request.
 - When the worker refuses a request, it sends `connection: close` first, writes `{}` (or the `code` of a `401`) and closes the connection. Node’s own HTTP errors, including an early end of the body (`400`), a request timeout (`408`) and oversized headers (`431`), have no body.
-- The legacy list returns only `audio`, `createdAt`, `id`, `source`, `text`, in that order. Text is always the original.
+- The legacy list returns only `audio`, `createdAt`, `id`, `source`, `text`, in that order, without any `quote`. Text is always the original.
 - Detail adds `transcript` when present, then `title`. A transcript never replaces the original.
-- Previews use the same five fields with shortened text, followed by `title` and `truncated`. The text comes from the note or, when absent, the transcript. It holds up to 280 UTF-16 code units cut at a grapheme boundary. The title falls back to the first line or a label until a generated title is available.
+- Previews use the same five fields with shortened text, followed by `title` and `truncated`, and `quote` with its first 280 code units when there is one. Marked text never makes a title and is never mixed into `text`. In a search it is the stretch around the first hit. The text comes from the note or, when absent, the transcript. It holds up to 280 UTF-16 code units cut at a grapheme boundary. The title falls back to the first line or a label until a generated title is available.
 
 See the exact responses in `wire-fixtures.ts` and the keep-alive test in `wire.test.ts`.
 

@@ -130,6 +130,13 @@ export const CaptureDetail = ({
         </section>
       ) : null}
 
+      {item.quote === undefined ? null : (
+        <section className="capture-detail-section">
+          <h3>Marked in another app</h3>
+          <blockquote className="capture-detail-text">{item.quote}</blockquote>
+        </section>
+      )}
+
       {transcript ? (
         <section aria-live="polite" className="capture-detail-section">
           <h3>Transcript</h3>
