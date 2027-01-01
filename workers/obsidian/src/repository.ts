@@ -252,6 +252,9 @@ const keepsOthers = (
     }
   });
 
+/** The line in a commit's message that says which change a text brought back is from. */
+export const TEXT_FROM = "Text-From";
+
 /**
  * A commit of `edits` on `base`, recorded under the operation id with its request's fingerprint
  * before anything lands, so a retry lands this same commit and never applies the edits twice. A
@@ -270,11 +273,15 @@ export const commitEdits = (
      * request, whose paths the vault may spell differently by the time it is retried).
      */
     readonly request?: string;
+    /** For a text brought back: the change that gave the note that text. */
+    readonly textFrom?: string | undefined;
   }
 ) =>
   Effect.gen(function* commitEditsEffect() {
     yield* keepsOthers(dir, input.base, input.edits);
     const tree = yield* treeWith(dir, input.base, input.edits);
+    const from =
+      input.textFrom === undefined ? "" : `${TEXT_FROM}: ${input.textFrom}\n`;
     const unchanged =
       input.base !== undefined && tree === (yield* treeOf(dir, input.base));
     const commit =
@@ -284,7 +291,7 @@ export const commitEdits = (
             dir,
             tree,
             input.base === undefined ? [] : [input.base],
-            `${input.message}\n\nOperation: ${input.operation}\n`,
+            `${input.message}\n\n${from}Operation: ${input.operation}\n`,
             input.author
           );
     const print = yield* gitText(dir, ["hash-object", "-w", "--stdin"], {

@@ -297,6 +297,41 @@ test("a deleted note comes back where it was, unless its place is taken", async 
   assert.equal(await inFolder(root, "Side.md"), "another\n");
 });
 
+test("the page brings back the deleted note it was asked for, not another of that name", async () => {
+  const root = await vault({});
+  await ok(
+    root,
+    Effect.gen(function* twoFromOneTemplate() {
+      yield* call(create, { content: "day\n", path: "Day" });
+      yield* call(append, { path: "Day", text: "met Ann" });
+      yield* call(remove, { path: "Day" });
+    })
+  );
+  const { id, versions } = await versionsOf(root, "Day.md");
+  await ok(
+    root,
+    Effect.gen(function* another() {
+      yield* call(create, { content: "day\n", path: "Day" });
+      yield* call(append, { path: "Day", text: "met Bo" });
+      yield* call(remove, { path: "Day" });
+    })
+  );
+  await page(root, call(bringBack, { commit: versions[0]?.commit ?? "", id }));
+  const { notes } = await page(root, call(pageNotes, {}));
+  assert.deepEqual(
+    notes.map((note) => [note.id === id, note.deleted]),
+    [
+      [true, false],
+      [false, true],
+    ]
+  );
+  assert.deepEqual(await said(root, "Day.md"), [
+    "day\n",
+    "day\nmet Ann\n",
+    "day\n",
+  ]);
+});
+
 test("an erased version is shown as erased, and does not come back", async () => {
   const root = await vault({ "Plan.md": "hunter1\n", "Gone.md": "hunter2\n" });
   await ok(
