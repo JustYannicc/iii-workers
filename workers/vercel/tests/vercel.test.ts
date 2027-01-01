@@ -332,6 +332,9 @@ test("the build log is read from the end by default, without following, and come
     service: "vercel",
   });
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.more, true);
+  assert.equal(result.success.more_direction, "earlier");
+  assert.equal(result.success.boundary, 0);
   assert.deepEqual(result.success.events, [
     { created: 0, type: "deployment-state" },
     { created: 1, text: "Running pnpm build", type: "command" },
@@ -356,6 +359,8 @@ test("read from the start, the build log keeps Vercel's order", async () => {
     limit: "200",
   });
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.more, false);
+  assert.equal(result.success.more_direction, undefined);
   assert.deepEqual(
     result.success.events.map(({ text }) => text),
     ["Cloning", "Installing"]
