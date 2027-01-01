@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 04d3aae587a222cbd0f475eb52998e70050112de
+      COMMIT: 486f0f6f555864f57c7ff43110d9441e85ceb7c8
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -43,7 +43,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: Install the engine for integration tests
-        if: matrix.folder == 'voice' && startsWith(matrix.run, 'cargo test')
+        if: (matrix.folder == 'voice' || matrix.folder == 'code-runner') && startsWith(matrix.run, 'cargo test')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           III_RELEASE_TAG: iii/v0.28.0
