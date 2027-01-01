@@ -21,10 +21,10 @@ const setup = async () => {
   const worker = serve(searchLive).pipe(Layer.provideMerge(world.layer));
   const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(effect.pipe(Effect.provide(worker)));
-  const note = async (number: number, text: string) =>
+  const note = async (number: number, text: string, createdAt = number) =>
     await run(
       save(
-        { audio: "", createdAt: number, id: idOf(number), source: "mac", text },
+        { audio: "", createdAt, id: idOf(number), source: "mac", text },
         undefined
       )
     );
@@ -99,6 +99,51 @@ test("one call looks through 400 captures and says that older ones weren't searc
     reason: "invalid",
   });
   assert.equal(storage.objects.size, 405);
+});
+
+test("without a query captures are listed by time, each once, and a time span holds its start and not its end", async () => {
+  const { note, run } = await setup();
+  const noon = Date.parse("2026-12-24T12:00:00Z");
+  const hour = 60 * 60_000;
+  await note(1, "before", noon - hour);
+  await note(2, "at the start", noon);
+  await note(3, "inside", noon + hour);
+  await note(4, "at the end", noon + 2 * hour);
+  const texts = async (input: typeof search.input.Type) => {
+    const answer = await run(call(search, input));
+    return { next: answer.next, texts: answer.items.map(({ text }) => text) };
+  };
+  const first = await texts({ limit: 3 });
+  assert.deepEqual(first.texts, ["at the end", "inside", "at the start"]);
+  assert.ok(first.next !== null);
+  assert.deepEqual(await texts({ before: first.next }), {
+    next: null,
+    texts: ["before"],
+  });
+  // The same span, said in two time zones.
+  const span = { from: "2026-12-24T13:00+01:00", to: "2026-12-24T14:00:00Z" };
+  assert.deepEqual(await texts(span), {
+    next: null,
+    texts: ["inside", "at the start"],
+  });
+  assert.deepEqual(await texts({ ...span, query: "start" }), {
+    next: null,
+    texts: ["at the start"],
+  });
+  // A page that ends with the span says that nothing is left.
+  assert.deepEqual(await texts({ ...span, limit: 2 }), {
+    next: null,
+    texts: ["inside", "at the start"],
+  });
+});
+
+test("a time without its zone, or one that doesn't exist, is refused", async () => {
+  const { run } = await setup();
+  await assert.rejects(run(call(search, { from: "2026-12-24" })));
+  await assert.rejects(run(call(search, { to: "2026-12-24T12:00" })));
+  await assert.rejects(run(call(search, { from: "2026-13-41T12:00Z" })), {
+    reason: "invalid",
+  });
 });
 
 test("recordings nobody has transcribed are counted, each on one page only", async () => {

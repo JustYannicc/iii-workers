@@ -30,7 +30,7 @@ Set `CAPTURE_ALLOWED_LOGIN` in the environment Compose reads. Leaving it empty k
 iii call capture::status
 ```
 
-This reports the protocol version and speech function name. It does not start a model or prove that one is running. Open Capture in the console to see the latest 100 records. A device can submit an original once its private listener is configured.
+This reports the protocol version and speech function name. It does not start a model or prove that one is running. Open Capture in the console to see the newest 100 records, and older ones 50 at a time. A device can submit an original once its private listener is configured.
 
 ## Configuration
 
@@ -129,7 +129,7 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Functions
 
-`capture::put` accepts text or an inline short WAV. It and `capture::transcribe` refuse a call with a field they do not take, by its name. `capture::get` and `capture::recent` read one record and a bounded list of previews respectively. `capture::search` finds captures whose title, text or transcript hold every word of `query`, newest first. It reads the notes themselves, eight at a time, stops at `limit`, and looks through up to 400 captures per call. While its `next` isn't null, older ones weren't searched yet: pass it as `before` to go on. `unheard` counts the recordings without a transcript that this call passed and didn’t find, and names the newest 20 by id: nobody searched what was said in them. Two searches run at once, further ones wait. A text over 4 MiB is searched at its beginning and end only. The inline console call reports `too_large` if the combined text and transcript exceed 4 MiB. Open those in a native app. Use `capture::transcribe` with `id` and `action: "queue"` to request work without waiting or `action: "cancel"` to cancel a pending request. Without an action it attempts the recording immediately and returns `text`, empty if no transcript is available yet. A saved transcript is reused. Check `transcription` on `capture::get` for pending or failed work.
+`capture::put` accepts text or an inline short WAV. It and `capture::transcribe` refuse a call with a field they do not take, by its name. `capture::get` and `capture::recent` read one record and a bounded list of previews respectively. `capture::search` finds captures whose title, text or transcript hold every word of `query`, newest first. Without `query` it lists captures, and `from` and `to`, ISO 8601 times with their zone, keep either to a time span. It reads the notes themselves, eight at a time, stops at `limit`, and looks through up to 400 captures per call. While its `next` isn't null, older ones weren't searched yet: pass it as `before` to go on. `unheard` counts the recordings without a transcript that this call passed and didn’t find, and names the newest 20 by id: nobody searched what was said in them. Two searches run at once, further ones wait. A text over 4 MiB is searched at its beginning and end only. The inline console call reports `too_large` if the combined text and transcript exceed 4 MiB. Open those in a native app. Use `capture::transcribe` with `id` and `action: "queue"` to request work without waiting or `action: "cancel"` to cancel a pending request. Without an action it attempts the recording immediately and returns `text`, empty if no transcript is available yet. A saved transcript is reused. Check `transcription` on `capture::get` for pending or failed work.
 
 ## Events
 

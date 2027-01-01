@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 import type { CallFailed } from "iii-effect/contract";
 
-import { CaptureError } from "./contracts.ts";
+import { CaptureError, cursorOf } from "./contracts.ts";
 import type { Preview, TranscriptionStatus } from "./contracts.ts";
 import { previewOf } from "./history.ts";
 import { find, wordsOf } from "./search.ts";
@@ -41,7 +41,11 @@ interface Walk extends Page {
 
 interface Asked {
   readonly before: string;
+  /** Only captures made at or after this, in milliseconds. */
+  readonly from?: number | undefined;
   readonly limit: number;
+  /** Only captures made before this, in milliseconds. */
+  readonly to?: number | undefined;
   readonly words: readonly string[];
 }
 
@@ -70,8 +74,6 @@ export const askedFor = (
     ? Effect.succeed({ before, limit: count, words: wordsOf(query) })
     : Effect.fail(invalid);
 };
-
-const cursorOf = (record: CaptureRecord) => `${record.createdAt}.${record.id}`;
 
 /** Whether `record` comes after `cursor` in the list, also when that capture is gone. */
 const isAfter = (record: CaptureRecord, cursor: string) => {
@@ -118,12 +120,22 @@ const isBroken = (error: CallFailed | TransferFailed) =>
 const isUnheard = (record: CaptureRecord) =>
   record.wav !== null && record.transcript === undefined;
 
-export const walk = ({ before, limit, words }: Asked) =>
+export const walk = ({
+  before,
+  from = Number.NEGATIVE_INFINITY,
+  limit,
+  to = Number.POSITIVE_INFINITY,
+  words,
+}: Asked) =>
   Effect.gen(function* walkCaptures() {
     const bucket = yield* StoreBucket;
     const all = yield* newestRefs;
-    const rest =
-      before === "" ? all : all.filter((record) => isAfter(record, before));
+    const rest = all.filter(
+      (record) =>
+        record.createdAt >= from &&
+        record.createdAt < to &&
+        (before === "" || isAfter(record, before))
+    );
     const looking = rest.slice(0, words.length === 0 ? limit : MAX_SEARCHED);
     const items: Row[] = [];
     let last = 0;

@@ -7,6 +7,7 @@ import {
   get,
   list,
   saved,
+  search,
   transcribe,
   transcriptionMoved,
 } from "../../src/contracts.ts";
@@ -21,6 +22,12 @@ export const captures = query(
   {},
   [saved, transcribe, transcriptionMoved],
   { unavailable }
+);
+/** The captures after `before`, a `next` or the last one of the list. */
+export const olderThan = Atom.family((before: string) =>
+  query(search, { before, limit: 50 }, [transcribe, transcriptionMoved], {
+    unavailable,
+  })
 );
 /** A whole note is read anew each time: only the list's previews are kept for the next visit. */
 export const detail = Atom.family((id: string) =>

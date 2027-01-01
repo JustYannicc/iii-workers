@@ -8,6 +8,7 @@ import { Context, Effect, Option, Schema, Semaphore } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
+import { RECENT_LIMIT } from "./contracts.ts";
 import type { Detail, Item, Preview } from "./contracts.ts";
 import {
   displayTitle,
@@ -35,8 +36,6 @@ import { createRef, enrich, getRef, listRefs } from "./store-state.ts";
 
 /** The largest WAV kept: 256 MiB. */
 export const MAX_WAV_BYTES = 256 * 1024 * 1024;
-/** How many captures `recent` answers at most. */
-export const RECENT_LIMIT = 100;
 const RECENT_READS = 8;
 
 /** The storage worker's bucket for capture contents; `capture` unless provided otherwise. */

@@ -105,10 +105,26 @@ export const get = defineFunction({
   readOnly: true,
 });
 
+/** How many captures `recent` answers at most. */
+export const RECENT_LIMIT = 100;
+
+/** Where a list goes on after `capture`: what `before` takes. */
+export const cursorOf = ({ createdAt, id }: Pick<Item, "createdAt" | "id">) =>
+  `${createdAt}.${id}`;
+
+const Moment = (which: string) =>
+  Schema.String.check(
+    Schema.isPattern(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/u
+    )
+  ).annotate({
+    description: `${which}, as an ISO 8601 time with its zone: 2026-12-24T00:00+01:00`,
+  });
+
 export const search = defineFunction({
   callers: "any",
   description:
-    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Each result is an excerpt; read the capture by id for all of it. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched yet. What was said in the recordings `unheard` counts wasn't searched either: mention them before saying that nothing is there.",
+    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Without a query it lists them, all or those of a time span. Each result is an excerpt; read the capture by id for all of it. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched yet. What was said in the recordings `unheard` counts wasn't searched either: mention them before saying that nothing is there.",
   error: CaptureError,
   id: "capture::search",
   input: Schema.Struct({
@@ -118,17 +134,22 @@ export const search = defineFunction({
           "`next` of the answer before, to go on with older captures",
       })
     ),
+    from: Schema.optionalKey(Moment("Only captures made at or after this")),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })).annotate({
         description: "How many captures to return at most; 20 when omitted",
       })
     ),
-    query: Schema.String.check(
-      Schema.isPattern(/\S/u),
-      Schema.isMaxLength(200)
-    ).annotate({
-      description: "Words to find, in any order and any case",
-    }),
+    query: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isPattern(/\S/u),
+        Schema.isMaxLength(200)
+      ).annotate({
+        description:
+          "Words to find, in any order and any case. Leave it out to list captures by time",
+      })
+    ),
+    to: Schema.optionalKey(Moment("Only captures made before this")),
   }),
   output: Schema.Struct({
     items: Schema.Array(PreviewSchema),
@@ -147,7 +168,7 @@ export const search = defineFunction({
 export const list = defineFunction({
   callers: "any",
   description:
-    "Read previews of the person's 100 newest captures, newest first. Read a capture by id for the full text.",
+    "Read previews of the person's 100 newest captures, newest first. Older ones: capture::search without a query. Read a capture by id for the full text.",
   error: CaptureError,
   id: "capture::recent",
   input: Schema.Struct({}),
