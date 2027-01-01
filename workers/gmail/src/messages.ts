@@ -17,6 +17,7 @@ import {
 import type { Message, ReadMessage } from "./contracts.ts";
 import {
   AT_ONCE,
+  everyHeader,
   header,
   ME,
   Message as GmailMessage,
@@ -48,10 +49,12 @@ export const summaryOf = (message: GmailMessage): Message => {
 /** A message as a person reads it, its text cut at `most` characters. */
 export const readOf = (message: GmailMessage, most: number): ReadMessage => {
   const { attachments, text } = bodyOf(message.payload);
+  const headers = message.payload?.headers ?? [];
   return {
     ...summaryOf(message),
     attachments,
-    cc: header(message.payload?.headers ?? [], "Cc"),
+    cc: header(headers, "Cc"),
+    reply_to: everyHeader(headers, "Reply-To").join(", ") || null,
     text: startOf(text, most),
     truncated: text.length > most,
   };

@@ -38,6 +38,7 @@ import {
   sendAsFunctions,
   updateSendAsLive,
 } from "./send-as.ts";
+import { sendMailFunctions } from "./send-mail.ts";
 import { senderFunctions } from "./senders.ts";
 import {
   cancelSnoozedLive,
@@ -67,6 +68,7 @@ export const functions = serve(
   ...draftChangeFunctions,
   sendDraftLive,
   describeSendDraftLive,
+  ...sendMailFunctions,
   createScheduledLive,
   describeCreateScheduledLive,
   onScheduledNotSentLive,

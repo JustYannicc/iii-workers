@@ -121,8 +121,19 @@ export const parseAddress = (written: string): Address | null => {
   return { email, name: name === "" ? null : name };
 };
 
+/** A name in quotes of its own before one address, whatever the name says. */
+const QUOTED_NAME = /^"(?:[^"\\]|\\.)*"\s*<[^<>]+>$/su;
+
+/** The address of an entry in which nobody else can stand; null for any other. */
+export const surelyOne = (entry: string): Address | null => {
+  const written = entry.trim();
+  const address = parseAddress(written);
+  const named = QUOTED_NAME.test(written) ? address?.email : written;
+  return named !== undefined && onePerson(named) !== undefined ? address : null;
+};
+
 /** An entry of a header with the name it gives, without the quotes around that. */
-const written = (entry: string) => {
+export const withoutQuotes = (entry: string) => {
   const address = parseAddress(entry);
   return address === null || address.name === null
     ? (address?.email ?? entry)
@@ -135,12 +146,12 @@ const written = (entry: string) => {
  */
 export const addressesIn = (value: string | null): string[] =>
   splitAddresses(value ?? "").map(
-    (each) => onePerson(written(each))?.address ?? each
+    (each) => onePerson(withoutQuotes(each))?.address ?? each
   );
 
 /** Each address of a header with the name it gives, as the person reads it. */
 export const writtenIn = (value: string | null): string[] =>
-  splitAddresses(value ?? "").map(written);
+  splitAddresses(value ?? "").map(withoutQuotes);
 
 /** RFC 2047 encoded words of at most 64 characters each, cut between characters. */
 export const encodedWords = (text: string): string[] => {

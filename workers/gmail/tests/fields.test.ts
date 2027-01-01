@@ -268,6 +268,30 @@ const cases: readonly Case[] = [
     mailFields
   ),
   fields(
+    contracts.sendMessage,
+    contracts.describeSendMessage,
+    {
+      body: "Happy holidays",
+      from: "bo@example.com",
+      subject: "Hi",
+      to: ["ada@example.com"],
+    },
+    { body: TEXT.repeat(4), subject: TEXT },
+    {
+      account,
+      bcc: [{ bcc: ["cy@example.com"] }],
+      body: [{ body: "Goodbye" }],
+      cc: [{ cc: ["cy@example.com"] }],
+      from: [{ from: "team@example.com" }],
+      reply_to_message_id: [{ reply_to_message_id: "m1" }],
+      subject: [{ subject: "Bye" }],
+      to: [
+        { to: ["cy@example.com"] },
+        { to: ["ada@example.com", "cy@example.com"] },
+      ],
+    }
+  ),
+  fields(
     contracts.createScheduled,
     contracts.describeCreateScheduled,
     { ...mail, account: "home", send_at: "2026-12-26T08:00:00+01:00" },
