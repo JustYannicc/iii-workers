@@ -9,24 +9,21 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  page:
-    name: ade/web with new skills in the menu at once, tests ${{ matrix.part }} of 4
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+  cockpit:
+    name: cockpit, its list of functions
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ae4e3af3431c19473e9e01284d762708e8e6b785 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a4c18a7c01b91751af7f8fd1f7203a4f0f42d715 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run --shard=${{ matrix.part }}/4
-      - name: iii's design lint, and types
-        if: always() && matrix.part == 1
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" cockpit
+      - working-directory: cockpit
         shell: bash {0}
         run: |
-          pnpm --filter chat-app lint:design; a=$?
-          (cd ade/web && pnpm typecheck); b=$?
-          echo "types $b, design $a"; exit $((a + b))
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast --lib lines; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
