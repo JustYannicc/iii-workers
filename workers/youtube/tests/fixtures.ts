@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 // Answers in the shapes YouTube's Data API documents, cut down to what the worker reads, with a
 // few of the extra fields YouTube sends that it drops. And the worker on connect's stand-in.
+import type { ServiceAccountRow } from "connect/contracts";
 import type { Answer, Sent, StandInOptions } from "connect/testing";
 import { withConnect } from "connect/testing";
 import { Layer, Result } from "effect";
@@ -12,6 +13,23 @@ import { GateStandIn } from "person-approval/testing";
 import { functions, heldFunctions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+
+export const accountRow = (
+  account: string,
+  fields: Partial<ServiceAccountRow> = {}
+): ServiceAccountRow => ({
+  account,
+  connected_at: "2026-01-01T00:00:00.000Z",
+  default: account === "a",
+  identity: { id: account, name: account },
+  labels: [],
+  scopes: [],
+  service: "google",
+  services: ["youtube"],
+  sign_in_url: "sign-in",
+  status: "connected",
+  ...fields,
+});
 
 export const SETTINGS = {
   check_every_minutes: 60,

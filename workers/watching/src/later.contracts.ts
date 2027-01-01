@@ -52,7 +52,7 @@ const accounts = optional(
     Schema.String,
     Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))
   ),
-  'Which connected accounts to ask per service, such as {"plex": ["home", "parents"]}; each service\'s default account otherwise.'
+  'Which connected accounts to ask per service, such as {"plex": ["home", "parents"]}; otherwise the accounts each service suggests, or its default account.'
 );
 const services = optional(
   Schema.Array(ServiceId),

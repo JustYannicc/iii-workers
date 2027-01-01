@@ -151,6 +151,28 @@ test("lists every account asked for on every service, and says which one needs t
   ]);
 });
 
+test("one suggested account's sign-in link comes back beside the other's list", async () => {
+  const { run } = withWatching([
+    ...providers,
+    implement(alpha.accounts, () =>
+      Effect.succeed({ accounts: ["work", "personal"] })
+    ),
+  ]);
+  const result = await run(call(listLists, { services: ["alpha"] }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.lists.map(({ account }) => account),
+    ["work"]
+  );
+  assert.deepEqual(
+    result.success.problems.map(({ account, sign_in_url }) => [
+      account,
+      sign_in_url,
+    ]),
+    [["personal", SIGN_IN]]
+  );
+});
+
 test("a list cut short says so, and its cursor reads on from where it stopped", async () => {
   const { run } = withWatching(providers);
   const first = await run(call(listSubscriptions, { services: ["alpha"] }));
@@ -199,6 +221,12 @@ test("a service on another contract version is not asked, and says so", async ()
   let asked = 0;
   const { run } = withWatching([
     implement(old.version, () => Effect.succeed({ version: 0 })),
+    implement(old.accounts, () =>
+      Effect.sync(() => {
+        asked += 1;
+        return { accounts: ["a"] };
+      })
+    ),
     implement(old.releases, () =>
       Effect.sync(() => {
         asked += 1;

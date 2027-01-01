@@ -29,6 +29,7 @@ import {
   Item,
   List,
   NotOffered,
+  providerContracts,
   Subscription,
 } from "watching/backend";
 
@@ -101,6 +102,7 @@ const { account } = service;
 /** The functions the watching layer finds by id: youtube::watching::…, internal. */
 export const watching = backendContracts("youtube");
 // Each by itself too, so the checks and the registry read them as this worker's functions.
+export const watchingAccounts = providerContracts("youtube").accounts;
 export const watchingVersion = watching.version;
 export const watchingLists = watching.lists;
 export const watchingListItems = watching.listItems;

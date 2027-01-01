@@ -131,12 +131,13 @@ export const versionProblem = (
 };
 
 /**
- * A service's deadline for one call, `service_timeout_seconds` in all: asking its version may take
- * at most a quarter of it, and the call gets whatever is left (leftOf).
+ * A service's deadline for one call, `service_timeout_seconds` in all: asking its version and
+ * discovering accounts may each take a quarter. The call gets whatever is left (leftOf).
  */
 export const budgets = (seconds: number) => {
   const totalMs = seconds * 1000;
-  return { totalMs, versionMs: Math.floor(totalMs / 4) };
+  const quarter = Math.floor(totalMs / 4);
+  return { accountsMs: quarter, totalMs, versionMs: quarter };
 };
 
 /** What is left of a deadline that started at `startMs`: at least a millisecond, so a call is still made. */

@@ -23,6 +23,7 @@ import { NoChannel, QuotaExceeded } from "./errors.ts";
 import { API, manage, service } from "./service.ts";
 import {
   Channels,
+  OwnChannels,
   emptyButNot,
   fifties,
   PlaylistItems,
@@ -146,9 +147,11 @@ export const read = <A>(
   resource: string,
   query: Query,
   schema: Schema.Codec<A, unknown>,
-  counted: "units" | "searches" = "units"
+  counted: "units" | "searches" = "units",
+  charged: Effect.Effect<void> = Effect.void
 ) =>
   spend(counted, 1).pipe(
+    Effect.andThen(charged),
     Effect.andThen(send(service, { account, method: "GET", query, resource })),
     service.as(schema)
   );
@@ -292,6 +295,22 @@ export const rate = (
   rating: "like" | "dislike" | "none"
 ) => write(account, "POST", "videos/rate", { id, rating });
 
+const MY_CHANNEL = { mine: true, part: "id" };
+
+/** Only a complete answer can rule an account out of discovery for an hour. */
+export const checkChannel = (account: string, charged: Effect.Effect<void>) =>
+  read(account, "channels", MY_CHANNEL, OwnChannels, "units", charged).pipe(
+    Effect.flatMap(({ items, pageInfo }) => {
+      if (items !== undefined && items.length > 0) {
+        return Effect.succeed(true);
+      }
+      return pageInfo?.totalResults === 0 ||
+        (items !== undefined && pageInfo?.totalResults === undefined)
+        ? Effect.succeed(false)
+        : Effect.fail(partial("the account's channel"));
+    })
+  );
+
 /**
  * Fails, sending nothing more, when the Google account has no YouTube channel. YouTube may
  * answer a request about "mine" from such an account with a 401 (youtubeSignupRequired), which
@@ -300,7 +319,7 @@ export const rate = (
  * lists, subscriptions and likes, looks first. 1 unit.
  */
 export const requireChannel = (account: string | undefined) =>
-  read(account, "channels", { mine: true, part: "id" }, Channels).pipe(
+  read(account, "channels", MY_CHANNEL, Channels).pipe(
     Effect.flatMap(({ items }) =>
       items.length > 0
         ? Effect.void

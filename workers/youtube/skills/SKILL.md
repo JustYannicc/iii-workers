@@ -6,9 +6,9 @@ description: >-
 
 # youtube
 
-This worker is YouTube as a person uses it, through YouTube's Data API, as one of their Google accounts connected through `connect`. It holds no token. Every function takes `account`, the name of a connected Google account (`personal`), and uses the default account without it.
+This worker is YouTube as a person uses it, through YouTube's Data API, as one of their Google accounts connected through `connect`. It holds no token. Calls that take a single `account` use the default Google account when it is omitted.
 
-It is one service behind the `watching` layer. For the person's lists (Liked videos, Watch later, their playlists), what is on them, adding and removing, their subscriptions and what came out since a moment, call `watching::…` with `service: "youtube"` or across every service; the layer reaches this worker's internal `youtube::watching::…` functions. This worker's own functions are what the layer has no place for.
+Use the `watching` layer for lists (Liked videos, Watch later and playlists), subscriptions and releases. Set `services: ["youtube"]` to ask only YouTube. You get every connected YouTube account with a channel unless you narrow `accounts`. A sign-in problem for one account leaves the others' answers usable. To read or change a list, pass `service: "youtube"`, the list's `account` and its `id` as `list`.
 
 YouTube gives a project 10,000 quota units a day across every account, and 100 searches. A read costs 1 unit, a change 50. This engine counts what it spends against the `daily_units` and `daily_searches` settings and refuses past them with `QuotaBudgetSpent` (through the layer, `quota_budget_spent`) before anything is sent; both reset at midnight Pacific time. `watching::releases::list` costs about one unit per subscribed channel it reads, and reads each channel's newest 50 uploads: ask for a recent moment.
 

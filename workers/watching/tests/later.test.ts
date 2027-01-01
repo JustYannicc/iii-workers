@@ -492,6 +492,27 @@ const services = [
   ),
 ];
 
+test("Later reads the watchlist through each account the service suggests", async () => {
+  const { waiting } = await answer(
+    withWatching([
+      ...services,
+      implement(plex.accounts, () =>
+        Effect.succeed({ accounts: ["home", "b"] })
+      ),
+    ]),
+    call(listLater, { services: ["plex"] })
+  );
+  assert.deepEqual(
+    waiting
+      .filter(({ item }) => item.id === "8")
+      .map(({ item, on }) => [item.title, on[0]?.account]),
+    [
+      ["Eight", "home"],
+      ["Another Eight", "b"],
+    ]
+  );
+});
+
 test("a list read only in part, and subscriptions, give what they could and say what is missing", async () => {
   const incomplete = { code: "unavailable", reason: "two links are missing" };
   const [items, waits, follows] = await answer(
