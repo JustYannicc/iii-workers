@@ -1,0 +1,35 @@
+name: A released dictation app from outside
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  window:
+    name: Mac, where does the text go when a paste fails
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: The app, a pretend microphone and the permissions
+        run: |
+          gh release download v3.9.1 -R anomalyco/hex -p hex-3.9.1-macos-arm64.zip
+          want=$(gh release view v3.9.1 -R anomalyco/hex --json assets --jq '.assets[]|select(.name=="hex-3.9.1-macos-arm64.zip")|.digest')
+          test "sha256:$(shasum -a 256 hex-3.9.1-macos-arm64.zip | cut -d' ' -f1)" = "$want"
+          unzip -q hex-3.9.1-macos-arm64.zip && mv "$(find . -name Hex.app -maxdepth 3 | head -1)" /Applications/
+          brew install -q blackhole-2ch switchaudio-osx; sudo killall coreaudiod; sleep 5
+          SwitchAudioSource -a; SwitchAudioSource -t output -s "BlackHole 2ch"; SwitchAudioSource -t input -s "BlackHole 2ch"
+          grant() { sudo sqlite3 "$1" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) VALUES('$2','anomaly.hex',0,2,4,1,0,'UNUSED',0);"; }
+          grant "$HOME/Library/Application Support/com.apple.TCC/TCC.db" kTCCServiceMicrophone
+          for s in Accessibility ListenEvent PostEvent; do grant "/Library/Application Support/com.apple.TCC/TCC.db" kTCCService$s; done
+          for s in Accessibility PostEvent; do sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) VALUES('kTCCService$s','test.dictation.target',0,2,4,1,0,'UNUSED',0);"; done
+          sudo killall tccd || true
+          mkdir -p Target.app/Contents/MacOS "$RUNNER_TEMP/target" && swiftc -O target.swift -o Target.app/Contents/MacOS/Target
+          printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.dictation.target</string><key>CFBundleName</key><string>Target</string><key>CFBundleExecutable</key><string>Target</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > Target.app/Contents/Info.plist
+          codesign -f -s - Target.app
+      - name: Paste, fail, look for the text
+        run: |
+          python3 -m venv v && v/bin/pip -q install soundfile==0.13.1 numpy
+          HEX=/Applications/Hex.app/Contents/MacOS/hex v/bin/python fail.py
