@@ -23,7 +23,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 - Public data only: nothing about a person's own tickets, travelcards or accounts.
 - Places and routes worldwide, and Google's weather, are `google-maps`'s; this worker covers Switzerland from Swiss sources.
 - Transit covers Switzerland and its border stations; journeys abroad end at the border.
-- The forecast is daily, at the MeteoSwiss station nearest the place; the answer names the station.
+- The forecast is daily, from the MeteoSwiss station that fits the place best by distance and height; the answer names it. When `caution` isn't `null`, say it along with the numbers.
 - `swiss-open-data::datasets::fetch` reads CSV, JSON and GeoJSON from the catalogue's own links, up to a size limit; other formats come back as their link to use elsewhere.
 - Waste calendars exist only where a municipality publishes one; elsewhere the call fails with `NotPublished`.
 - `swiss-open-data::transit::disruptions` reads SBB's open list, which can stand still for weeks. Then `unknown` says since when and `disruptions` is `null`: pass it on as "I don't know", never as "none". `swiss-open-data::transit::departures` shows cancellations and delays as they happen.
