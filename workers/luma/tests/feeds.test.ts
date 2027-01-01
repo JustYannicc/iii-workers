@@ -39,10 +39,47 @@ test.each([
     assert.ok(result._tag === "Success");
     assert.deepEqual(fetched, [url]);
     assert.deepEqual(sent, []);
+    assert.deepEqual(result.success.unreadable_events, {
+      missing_uid: 0,
+      unreadable_start: 0,
+    });
     assert.equal(result.success.events[0]?.event_id, "evt-Mine1");
     assert.equal(result.success.events[0]?.location, "Main Hall");
   }
 );
+
+test("an empty window still reports events the feed could not place", async () => {
+  const body = upcoming.replace(
+    "END:VCALENDAR",
+    [
+      "BEGIN:VEVENT",
+      "DTSTART:20990115T180000Z",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:evt-B",
+      "DTSTART:unknown",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:evt-C",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n")
+  );
+  const { run } = luma(text(""), { web: () => ({ body, status: 200 }) });
+  const result = await run(
+    call(calendarEvents, {
+      after: "2099-02-01T00:00:00Z",
+      calendar_id: "cal-Abc123",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    events: [],
+    unreadable_events: { missing_uid: 2, unreadable_start: 2 },
+  });
+});
 
 test.each(["discplace-", "discplace-City/1", "discover-City1"])(
   "reading and watching refuse %s before fetching a feed",

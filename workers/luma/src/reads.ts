@@ -55,15 +55,18 @@ export const readForm = (
       });
     }
     const open = new Set((read.open ?? []).map((t) => said(t.name)));
+    const tickets = read.tickets ?? [];
+    const ticketTypes = tickets.flatMap((ticket) => {
+      const name = said(ticket.name);
+      return name === null
+        ? []
+        : [{ available: open.has(name), name, price: said(ticket.price) }];
+    });
     return {
       action,
       event,
-      ticket_types: (read.tickets ?? []).flatMap((ticket) => {
-        const name = said(ticket.name);
-        return name === null
-          ? []
-          : [{ available: open.has(name), name, price: said(ticket.price) }];
-      }),
+      ticket_types: ticketTypes,
+      unreadable_ticket_types: tickets.length - ticketTypes.length,
     };
   });
 

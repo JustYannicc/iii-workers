@@ -74,11 +74,31 @@ test("a registration form is read as a visitor when no sign-in is named", async 
       { available: true, name: "General", price: "Free" },
       { available: true, name: "Regular", price: "CHF 39" },
     ],
+    unreadable_ticket_types: 0,
   });
   assert.deepEqual(
     h.seen.map((r) => r.account),
     [undefined]
   );
+});
+
+test("a form counts ticket types whose names are missing or blank", async ({
+  onTestFinished,
+}) => {
+  const h = await onLuma({
+    [`/event/${EVENT}`]: `<h1>Meetup</h1>
+      <fieldset class="ticket-type-btn"><div class="name">General</div></fieldset>
+      <fieldset class="ticket-type-btn"><div class="fs-sm">Free</div></fieldset>
+      <fieldset class="ticket-type-btn"><div class="name">  </div></fieldset>
+      <div class="cta-wrapper"><div class="cta"><button>Register</button></div></div>`,
+  });
+  onTestFinished(h.close);
+  const result = await h.run(call(registrationForm, { event_id: EVENT }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.ticket_types, [
+    { available: true, name: "General", price: null },
+  ]);
+  assert.equal(result.success.unreadable_ticket_types, 2);
 });
 
 test("prepare stops before the step that acts, with what the page showed, and changes nothing", async () => {

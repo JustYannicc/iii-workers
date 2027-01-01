@@ -27,6 +27,10 @@ export const registrationForm = defineFunction({
         }),
       })
     ),
+    unreadable_ticket_types: Schema.Int.annotate({
+      description:
+        "How many ticket types had no readable name. If any, tell the person the list is incomplete, even when it is empty.",
+    }),
   }),
   readOnly: true,
 });

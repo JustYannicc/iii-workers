@@ -125,8 +125,9 @@ export const isCalendar = (text: string) =>
   /^\s*BEGIN:VCALENDAR\b/u.test(text) && /\bEND:VCALENDAR\s*$/u.test(text);
 
 /** Every VEVENT in a feed, in the order the feed has them. */
-export const parseFeed = (text: string): FeedEvent[] => {
+export const parseFeed = (text: string) => {
   const events: FeedEvent[] = [];
+  const unreadable = { missing_uid: 0, unreadable_start: 0 };
   let current: Map<string, Property> | undefined;
   for (const line of unfold(text)) {
     if (line === "BEGIN:VEVENT") {
@@ -135,7 +136,11 @@ export const parseFeed = (text: string): FeedEvent[] => {
       const text_ = textOf(current);
       const uid = text_("UID");
       const start = timeOf(current.get("DTSTART"));
-      if (uid !== null && start !== null) {
+      if (uid === null) {
+        unreadable.missing_uid += 1;
+      } else if (start === null) {
+        unreadable.unreadable_start += 1;
+      } else {
         const description = text_("DESCRIPTION");
         const url = text_("URL") ?? LINK.exec(description ?? "")?.[0] ?? null;
         events.push({
@@ -160,7 +165,7 @@ export const parseFeed = (text: string): FeedEvent[] => {
       }
     }
   }
-  return events;
+  return { events, unreadable_events: unreadable };
 };
 
 /** Events in a window: ending after `after` (now unless given), starting before `before`. */

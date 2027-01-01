@@ -8,7 +8,9 @@ import { parseFeed, timeOf, within } from "../src/ics.ts";
 import { ics } from "./fixtures.ts";
 
 test("a Luma event reads with its id, link, place and UTC times", () => {
-  const [event] = parseFeed(
+  const {
+    events: [event],
+  } = parseFeed(
     ics([
       {
         end: "20270115T210000Z",
@@ -53,7 +55,9 @@ test("a time in a named zone becomes UTC, on either side of a daylight-saving ch
 });
 
 test("a parameter with a colon in quotes does not split the value", () => {
-  const [event] = parseFeed(
+  const {
+    events: [event],
+  } = parseFeed(
     [
       "BEGIN:VEVENT",
       "DTSTART:20270115T180000Z",
@@ -70,7 +74,7 @@ test("a parameter with a colon in quotes does not split the value", () => {
 });
 
 test("a window keeps events still running or to come, sorted by start", () => {
-  const events = parseFeed(
+  const { events } = parseFeed(
     ics([
       {
         end: "20270301T200000Z",
