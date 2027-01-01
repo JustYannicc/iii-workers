@@ -1,4 +1,4 @@
-name: "#2902 with iii's newest main"
+name: "#2946 and #2948: notices, with iii's newest main"
 on:
   push:
     branches: ["proof/**"]
@@ -19,7 +19,7 @@ jobs:
           - { what: "harness: the scenarios are counted right", page: harness, run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration" }
           - { what: "home: all tests", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/3847.diff https://github.com/iii-hq/workers/pull/3847.diff && git apply $RUNNER_TEMP/3847.diff && cd home && cargo test --locked" }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
-    name: "away: ${{ matrix.what }}"
+    name: "rust: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -31,10 +31,31 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8700025fa1328077d793a7d047987a8680cb3830 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7eaa01ac44055413583041c984c9368ce8ca8d2f && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.page }}
       - name: Run it
+        run: ${{ matrix.run }}
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { what: "style of the files settled by hand", run: "pnpm exec biome check src/App.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/conversations-context.tsx src/lib/completion-bell.ts src/lib/completion-bell.test.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts" }
+    name: "web: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7eaa01ac44055413583041c984c9368ce8ca8d2f && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - working-directory: ade/web
         run: ${{ matrix.run }}
