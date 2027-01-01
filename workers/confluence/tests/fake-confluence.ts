@@ -15,6 +15,12 @@ interface StoredComment {
   readonly pageId: string;
   readonly body: string;
 }
+/** A reply as Confluence has it under the comment it answers. */
+export interface StoredReply {
+  readonly at: string;
+  readonly body: string;
+  readonly id: string;
+}
 interface StoredInline {
   readonly id: string;
   readonly pageId: string;
@@ -72,6 +78,8 @@ export interface FakeConfluence {
   readonly answer: (request: Request) => Answer;
   /** Pages and blog posts, by id. */
   readonly pages: Map<string, StoredContent>;
+  /** The replies to a comment or to a reply, by its id. */
+  readonly replies: Map<string, readonly StoredReply[]>;
 }
 
 // A list page of `items` from `cursor`, with Confluence's next link.
@@ -123,6 +131,7 @@ export const fakeConfluence = (
   const pages = new Map<string, StoredContent>();
   const comments: StoredComment[] = [];
   const inline = new Map<string, StoredInline>();
+  const replies = new Map<string, readonly StoredReply[]>();
   let next = 1000;
   const nextId = () => {
     next += 1;
@@ -398,6 +407,23 @@ export const fakeConfluence = (
           )
         ),
     ],
+    ...(["footer-comments", "inline-comments"] as const).map((kind): Route => [
+      "GET",
+      new RegExp(`^/${kind}/(?<id>\\d+)/children$`, "u"),
+      ({ query }, id) =>
+        ok(
+          paged(
+            (replies.get(id) ?? []).map((reply) => ({
+              body: storage(reply.body),
+              id: reply.id,
+              parentCommentId: id,
+              version: { authorId: AUTHOR, createdAt: reply.at, number: 1 },
+            })),
+            `/${kind}/${id}/children`,
+            query
+          )
+        ),
+    ]),
     [
       "POST",
       /^\/footer-comments$/u,
@@ -546,5 +572,5 @@ export const fakeConfluence = (
     return refused(404, `No route for ${request.method} ${request.path}`);
   };
 
-  return { answer, pages };
+  return { answer, pages, replies };
 };

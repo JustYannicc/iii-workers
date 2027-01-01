@@ -174,9 +174,9 @@ A body is written as plain text (blank lines part paragraphs) or as Confluence's
 | `confluence::blogposts::create` | Publish a blog post in a space | asks |
 | `confluence::blogposts::rename` | Give a published blog post another title, keeping its text; refuses the title it already has | asks |
 | `confluence::blogposts::update` | Replace the title or body of a published blog post, as its next version | asks |
-| `confluence::comments::list` | A page's footer comments, as text |  |
+| `confluence::comments::list` | A page's footer comments, as text, each with every reply in its thread; `replies_complete` is false where there may be more |  |
 | `confluence::comments::create` | Add a footer comment | asks |
-| `confluence::inline-comments::list` | A page's inline comments, with the passage each is on and whether it is resolved |  |
+| `confluence::inline-comments::list` | A page's inline comments, with the passage each is on, whether it is resolved and every reply in its thread |  |
 | `confluence::inline-comments::create` | Comment on a passage, named by its words and which occurrence, counted in the page's text as Confluence matches it: a no-break space is not a space, and code and placeholders are not text | asks |
 | `confluence::inline-comments::resolve` | Resolve an inline comment, or reopen it | asks |
 | `confluence::attachments::upload` | Attach a file to a page or blog post, or a new version of one of the same name; watchers are not told unless `minor_edit` is false | asks |

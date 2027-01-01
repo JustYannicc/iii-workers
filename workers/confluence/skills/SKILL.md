@@ -53,8 +53,8 @@ It needs `connect` running on the same engine and an Atlassian account with Conf
 - `confluence::pages::create`, `confluence::pages::update`, `confluence::pages::delete` — write a page, change it as its next version, move it to the trash.
 - `confluence::blogposts::list`, `confluence::blogposts::get` — a space's blog posts, and one as text and storage.
 - `confluence::blogposts::create`, `confluence::blogposts::update`, `confluence::blogposts::rename` — publish a blog post, change it as its next version, give it another title.
-- `confluence::comments::list`, `confluence::comments::create` — a page's footer comments as text, and adding one.
-- `confluence::inline-comments::list`, `confluence::inline-comments::create`, `confluence::inline-comments::resolve` — comments on passages of a page, adding one by the passage's words, resolving or reopening one.
+- `confluence::comments::list`, `confluence::comments::create` — a page's footer comments as text with the replies in each thread (`replies_complete: false`: there may be more), and adding one.
+- `confluence::inline-comments::list`, `confluence::inline-comments::create`, `confluence::inline-comments::resolve` — comments on passages of a page with their replies, adding one by the passage's words, resolving or reopening one.
 - `confluence::attachments::upload`, `confluence::attachments::download` — attach a file to a page or blog post (a new version when the name is taken), and download one at a version as base64.
 - `confluence::pages::watch`, `confluence::pages::unwatch`, `confluence::spaces::watch`, `confluence::spaces::unwatch`, `confluence::labels::watch`, `confluence::labels::unwatch` — the account itself watches something, or stops.
 - `confluence::drafts::create` — an unpublished draft of a page or blog post only the person can find.

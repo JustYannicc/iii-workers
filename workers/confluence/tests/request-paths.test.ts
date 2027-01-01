@@ -89,6 +89,9 @@ const bodyOf = ({ method, path }: Sent) => {
   if (path.endsWith("/child/attachment")) {
     return { results: [{ id: "att456", title: "notes.txt" }] };
   }
+  if (/\/pages\/123\/(?:footer|inline)-comments$/u.test(path)) {
+    return { results: [{ body: PAGE.body, id: "7 8/9" }] };
+  }
   if (path.includes("comments") && method === "GET" && !/\d$/u.test(path)) {
     return { results: [] };
   }
@@ -153,6 +156,7 @@ const cases = [
     call(listComments, { cursor: "a b+/=", id: "123" }),
     [
       `GET ${V2}/pages/123/footer-comments?body-format=storage&cursor=a+b%2B%2F%3D&limit=25`,
+      `GET ${V2}/footer-comments/7%208%2F9/children?body-format=storage&limit=100`,
     ],
   ],
   [
@@ -160,6 +164,7 @@ const cases = [
     call(listInlineComments, { id: "123", resolution: ["open", "resolved"] }),
     [
       `GET ${V2}/pages/123/inline-comments?body-format=storage&limit=25&resolution-status=open%2Cresolved`,
+      `GET ${V2}/inline-comments/7%208%2F9/children?body-format=storage&limit=100`,
     ],
   ],
   [
