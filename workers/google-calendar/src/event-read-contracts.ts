@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import { account, calendarId, Failure } from "./common.ts";
+import { ToolReadFailure, account, calendarId, Failure } from "./common.ts";
 import { LinksNow } from "./event-links.ts";
 import { Event, EventType, Instant, TimeZone } from "./shapes.ts";
 
@@ -29,7 +29,7 @@ export const getEvent = defineFunction({
   ...reads,
   description:
     "Reads one event of a Google Calendar: when, title, place, description, guests and what each answered, the video link.",
-  error: Failure,
+  error: ToolReadFailure,
   id: "google-calendar::events::get",
   input: Schema.Struct({ account, calendar_id: calendarId, id: Id }),
   output: Schema.Struct({
@@ -45,7 +45,7 @@ export const listEvents = defineFunction({
   ...reads,
   description:
     "Lists the events of one calendar of one account, a page at a time. Repeating events come once, with their recurrence rules, unless single_events asks for each occurrence. For a day's plans across every account, google-calendar::agenda is the one to call.",
-  error: Failure,
+  error: ToolReadFailure,
   id: "google-calendar::events::list",
   input: Schema.Struct({
     account,

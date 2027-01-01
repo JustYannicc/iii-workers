@@ -1,4 +1,5 @@
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 // An account's list of calendars: which it has, shows, and in what colour, its default reminders
 // and what Google emails about it.
 import { Effect } from "effect";
@@ -20,6 +21,7 @@ import {
 import { service } from "./service.ts";
 import { readCalendar } from "./sharing.ts";
 import { takesAll } from "./takes.ts";
+import { calendarByTools, toolEntryOf } from "./tool-calendars.ts";
 import { when } from "./when.ts";
 import { isMade } from "./whose.ts";
 
@@ -72,9 +74,16 @@ const readEntry = (account: string | undefined, id: string) =>
     .pipe(service.as(CalendarEntry));
 
 export const getListEntryLive = implement(getListEntry, (input) =>
-  readEntry(input.account, input.calendar_id ?? PRIMARY).pipe(
-    Effect.map(entryOf)
-  )
+  byRoute({
+    api: () =>
+      readEntry(input.account, input.calendar_id ?? PRIMARY).pipe(
+        Effect.map(entryOf)
+      ),
+    tools: () =>
+      calendarByTools(input.account, input.calendar_id ?? PRIMARY).pipe(
+        Effect.map(toolEntryOf)
+      ),
+  }).pipe(onItsWay(service, input.account))
 );
 
 /** How the list shows it, in the fields that set it; no name of the account's own when it has none. */

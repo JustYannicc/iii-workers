@@ -4,7 +4,7 @@
 import { Schema } from "effect";
 
 import { Notification, Reminder } from "./calendar-shapes.ts";
-import type { ListEntry } from "./calendar-shapes.ts";
+import type { ApiListEntry } from "./calendar-shapes.ts";
 
 const isReminder = Schema.is(Reminder);
 const isNotification = Schema.is(Notification);
@@ -121,7 +121,7 @@ export const CalendarList = Schema.Struct({
 });
 
 /** A calendar list entry as the functions answer it. */
-export const entryOf = (entry: CalendarEntry): ListEntry => ({
+export const entryOf = (entry: CalendarEntry): typeof ApiListEntry.Type => ({
   access_role: entry.accessRole,
   calendar_name: entry.summary ?? entry.id,
   color: entry.backgroundColor ?? null,

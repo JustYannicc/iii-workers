@@ -1,6 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the worker's own failures, a few lines each. */
 // What every function shares: the account and calendar fields, paging, who Google emails, and the
 // failures.
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 
@@ -163,6 +164,7 @@ export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
 
 /** What any Calendar function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
+export const ToolReadFailure = Schema.Union([Failure, ...toolFailures]);
 export const { account } = service;
 
 /** The same for a write, which refuses a field it does not take. */

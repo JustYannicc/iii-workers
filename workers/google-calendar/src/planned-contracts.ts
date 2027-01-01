@@ -10,7 +10,7 @@ import { describeId, NeedsPersonApproval } from "person-approval/contract";
 import { asked } from "person-approval/line";
 
 import { describedBy } from "./asks.ts";
-import { ListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
+import { ApiListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
 import {
   account,
   BadTimes,
@@ -238,7 +238,7 @@ export const subscribeUrl = defineFunction({
   id: "google-calendar::calendar-list::subscribe-url",
   input: subscribe.input,
   onBehalf: "sends",
-  output: ListEntry,
+  output: ApiListEntry,
   refuses: "Google's API adds no calendar by its iCal address.",
 });
 

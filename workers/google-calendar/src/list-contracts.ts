@@ -7,11 +7,16 @@ import { asked } from "person-approval/line";
 
 import { ASKS, describedBy, HANDS_BACK, SendFailure } from "./asks.ts";
 import { removeFromListLine } from "./calendar-lines.ts";
-import { ListEntry, Notification, Reminder } from "./calendar-shapes.ts";
+import {
+  ApiListEntry,
+  ListEntry,
+  Notification,
+  Reminder,
+} from "./calendar-shapes.ts";
 import {
   account,
   calendarId,
-  Failure,
+  ToolReadFailure,
   OnOwnersList,
   WriteFailure,
 } from "./common.ts";
@@ -69,8 +74,8 @@ const LookNow = Schema.Struct({
 export const getListEntry = defineFunction({
   ...reads,
   description:
-    "Reads one calendar as it is in the account's list: whether it is shown or hidden, its colour, the account's access.",
-  error: Failure,
+    "Reads one calendar from the account's list. Give its address on Google's tools, which leave list settings and access unknown.",
+  error: ToolReadFailure,
   id: "google-calendar::calendar-list::get",
   input: Schema.Struct({ account, calendar_id: calendarId }),
   output: ListEntry,
@@ -84,7 +89,7 @@ export const addListEntry = defineFunction({
   id: "google-calendar::calendar-list::add",
   input: Schema.Struct({ account, calendar_id: which, ...look }),
   onBehalf: "nobody_else",
-  output: ListEntry,
+  output: ApiListEntry,
 });
 
 export const updateListEntry = defineFunction({
@@ -95,7 +100,7 @@ export const updateListEntry = defineFunction({
   input: Schema.Struct({ account, calendar_id: which, ...look }),
   onBehalf: "nobody_else",
   output: Schema.Struct({
-    ...ListEntry.fields,
+    ...ApiListEntry.fields,
     before: Schema.optionalKey(
       LookNow.annotate({
         description:

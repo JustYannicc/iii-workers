@@ -2,16 +2,16 @@
 // connect::accounts::list: which accounts and calendars they ask, and how the answers combine.
 import assert from "node:assert/strict";
 
-import { request } from "connect/contracts";
+import { getAccount, request } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Latch, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { agenda, BadTimes, freeBusy, listCalendars } from "../src/contracts.ts";
-import { account, functions, google, withConnect } from "./harness.ts";
+import { account, at, functions, google, withConnect } from "./harness.ts";
 
 const accounts = [
   account("personal"),
@@ -374,6 +374,9 @@ test("busy times of every account, merged, and each account's own", async () => 
 test("the wide event counts what was read and names no title, guest or calendar", async () => {
   const seen: WideEvent[] = [];
   const connect = serve(
+    implement(getAccount, (input) =>
+      Effect.succeed(account(input.account ?? "personal"))
+    ),
     implement(request, (sent: Sent) =>
       Effect.sync(() => ({
         account: sent.account ?? "work",
@@ -469,4 +472,35 @@ test("calendars in different time zones interleave by the moment their events st
     result.success.events.map((each) => each.id),
     ["tk-day", "tk-night", "ny-evening"]
   );
+});
+
+test("two API accounts can both be reading their calendar lists at once", async () => {
+  const together = Latch.makeUnsafe();
+  const reading = new Set<unknown>();
+  const { run } = withConnect(
+    functions(accounts, { concurrency: 2 }),
+    calendarApi,
+    {
+      intercept: ({ functionId, payload }, proceed) => {
+        if (
+          functionId !== request.id ||
+          at(payload, "path") !== "/calendar/v3/users/me/calendarList"
+        ) {
+          return proceed;
+        }
+        return Effect.gen(function* overlap() {
+          reading.add(at(payload, "account"));
+          if (reading.size === 2) {
+            yield* together.open;
+          }
+          yield* together.await;
+          return yield* proceed;
+        });
+      },
+    }
+  );
+  const result = await run(call(agenda, range));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.missed, []);
+  assert.deepEqual(reading, new Set(["personal", "work"]));
 });

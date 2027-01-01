@@ -55,6 +55,25 @@ pnpm call connect::accounts::sign-in '{"service":"google-calendar","account":"wo
 
 Calendar asks Google for one scope, `https://www.googleapis.com/auth/calendar`. It covers all of Calendar: events, busy times, the account's list of calendars, the calendars themselves, who they are shared with, and the settings. An account connected before with the six narrower scopes keeps working as it is.
 
+## Google's own tools
+
+When an account uses [Google's Calendar tools](https://developers.google.com/workspace/calendar/api/reference/mcp), the following reads use that account's tools through connect. A refusal or an unreadable answer ends that read. A call across accounts still reports accounts it missed in `missed`. A question from Google reaches the caller even when another calendar answered. Identify a calendar by its address or, where supported, by `primary`.
+
+- `google-calendar::events::get` reads one event. Leave out `calendar_id` or give `primary` for the account's own calendar.
+- `google-calendar::events::list` needs both `from` and `to` and `single_events: true`. The tool has a limited time window and no switch for returning a series once. It cannot take `updated_since`, a sync token, `ical_uid` or `show_deleted: true`. A page holds at most 250 events, even with a larger `limit`. Continue with `next_page_token` on the same account and route.
+- `google-calendar::agenda` without `calendar_ids` reads up to 25 listed calendars across accounts using the tools, in account and list order. Each calendar costs at least one event request against the daily quota of 5,000 calls. `ticks_unknown: true` means Google did not say which calendars the person ticked, so the agenda may include events they have hidden. If others remain, `more_calendars` and `truncated` are true. Give `calendar_ids` to choose calendars directly, for example `["primary"]` for the account's own. With neither `from` nor `to`, the tool offers seven days from now. For another number of days, give `from` so the range stays the same if Google asks a question. The agenda sets `truncated` if more pages remain after `mostEvents` or ten pages of one calendar.
+- Both lists ask for all event kinds unless filtered. Google matches all the words in `query` verbatim, ignoring case. A bound that happens twice in a named `time_zone` is refused because the tool takes a local clock there. Use `UTC` for that range. Timed events keep their original `when.time_zone` when given. A list displays the instants in the requested zone or the calendar's zone when supplied. All-day dates keep their exclusive end. The agenda needs a zone to sort them. A series returned in place of occurrences fails the read.
+- `google-calendar::calendars::list` reads up to ten pages per account. It sets `truncated: true` if Google offers another page. `google-calendar::calendar-list::get` looks for one calendar by address in the same list. Both return the calendar's id and time zone, and Google's title as `calendar_name` and `summary` when given. Google does not give the person's name override. Missing titles and zones are null.
+- The tools leave `primary`, `selected`, `hidden`, `access_role`, `color`, `default_reminders` and `email_notifications` unknown. These fields are null. An unknown role grants no permission. Neither the calendar's position in the list nor its address establishes that it is primary.
+- `google-calendar::calendars::get` needs the calendar's address, even for the primary calendar. It looks through up to ten pages of calendars the account owns or subscribes to. Google gives no `data_owner`, `location` or `working_hours` here, so they are null. It gives no labels, so `labels_known` is false and `event_labels` is empty. The public and embed addresses still come from the calendar id.
+
+On all three event reads, `ical_uid` and each attachment's `mime_type` are null. Google gives no `attendees_omitted` flag, so false means no omission was reported. The worker uses the same defaults for guest permissions and auto-decline as on the API. The `version` covers Google's tool answer, which can differ from the API's version of the same event. Read again on the route used for a change.
+
+The following reads refuse on these accounts before asking Google.
+
+- `google-calendar::events::instances` needs a search limited to one series. Google offers no such filter.
+- `google-calendar::free-busy` needs exact busy intervals without reading titles. Google suggests free slots and can leave people out of the calculation.
+
 ## Functions
 
 Every function takes `account`, the name of a connected Google account. `google-calendar::agenda`, `google-calendar::calendars::list` and `google-calendar::free-busy` ask every account with Calendar on when it is left out, and list the ones they could not ask in `missed`, with a sign-in link where a person has to act; the others use the default account.
@@ -113,9 +132,9 @@ A call that asks carries what the person knows the thing by: `calendar_name`, an
 
 | Function | Does |
 | --- | --- |
-| `google-calendar::agenda` | Events between two times from every calendar shown in Google Calendar, of every account, sorted by start; each carries its account and calendar, whether it is all-day, and the account's own answer |
+| `google-calendar::agenda` | Events between two times from shown calendars or, when ticks are unknown, up to 25 listed calendars, sorted by start. Each carries its account and calendar, whether it is all-day, and the account's own answer |
 | `google-calendar::free-busy` | Busy intervals between two times, merged across accounts, and each account's and calendar's own; no event titles |
-| `google-calendar::calendars::list` | Each account's calendars: id, name, primary, time zone, access role, shown or hidden, colour |
+| `google-calendar::calendars::list` | Each account's calendars with their id, name, time zone and any list settings Google reports |
 | `google-calendar::events::get` | One event: when, title, place, description, guests and their answers, video link, recurrence |
 | `google-calendar::events::list` | One calendar's events, a page at a time: repeating events once with their recurrence rules, or each occurrence on its own; by time, words, kind, UID or last change; deleted ones too |
 | `google-calendar::events::instances` | The occurrences of one repeating event |

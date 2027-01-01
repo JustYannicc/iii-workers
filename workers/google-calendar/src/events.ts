@@ -1,8 +1,9 @@
-// Events read and written whole: one read, a calendar's list and a series' occurrences, created,
-// changed and imported.
 import { randomUUID } from "node:crypto";
 
 import { given } from "connect/service";
+// Events read and written whole: one read, a calendar's list and a series' occurrences, created,
+// changed and imported.
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -40,14 +41,20 @@ import { takesAll } from "./takes.ts";
 import { withSeconds } from "./time-math.ts";
 import { kindOf, meetRequest, timesOf } from "./times.ts";
 import type { Times } from "./times.ts";
+import { getByTools, listByTools, unsupported } from "./tools.ts";
 import { withUid } from "./uid.ts";
 
 export const getEventLive = implement(getEvent, (input) =>
   Effect.gen(function* get() {
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
-    log.set({ event_id: input.id });
-    const event = yield* read(input);
+    const event = yield* byRoute({
+      api: () => {
+        log.set({ event_id: input.id });
+        return read(input);
+      },
+      tools: () => getByTools(input.account, calendarId, input.id),
+    }).pipe(onItsWay(service, input.account));
     return { ...toEvent(calendarId, event), links: linksNow(event) };
   })
 );
@@ -162,33 +169,38 @@ export const listEventsLive = implement(listEvents, (input) =>
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     const single = input.single_events === true;
-    const page = yield* service
-      .send({
-        account: input.account,
-        method: "GET",
-        ...eventsAt(calendarId),
-        query: {
-          // One kind; Google takes several as a repeated key, which connect cannot send yet.
-          eventTypes: input.event_type,
-          iCalUID: input.ical_uid,
-          maxResults: input.limit ?? 250,
-          // Google sorts by start only when each occurrence comes on its own.
-          orderBy: single ? "startTime" : undefined,
-          pageToken: input.page_token,
-          q: input.query,
-          showDeleted: input.show_deleted,
-          singleEvents: single,
-          timeMax: input.to === undefined ? undefined : withSeconds(input.to),
-          timeMin:
-            input.from === undefined ? undefined : withSeconds(input.from),
-          timeZone: input.time_zone,
-          updatedMin:
-            input.updated_since === undefined
-              ? undefined
-              : withSeconds(input.updated_since),
-        },
-      })
-      .pipe(service.as(EventList), Effect.map(pageOf(calendarId)));
+    const page = yield* byRoute({
+      api: () =>
+        service
+          .send({
+            account: input.account,
+            method: "GET",
+            ...eventsAt(calendarId),
+            query: {
+              // One kind; Google takes several as a repeated key, which connect cannot send yet.
+              eventTypes: input.event_type,
+              iCalUID: input.ical_uid,
+              maxResults: input.limit ?? 250,
+              // Google sorts by start only when each occurrence comes on its own.
+              orderBy: single ? "startTime" : undefined,
+              pageToken: input.page_token,
+              q: input.query,
+              showDeleted: input.show_deleted,
+              singleEvents: single,
+              timeMax:
+                input.to === undefined ? undefined : withSeconds(input.to),
+              timeMin:
+                input.from === undefined ? undefined : withSeconds(input.from),
+              timeZone: input.time_zone,
+              updatedMin:
+                input.updated_since === undefined
+                  ? undefined
+                  : withSeconds(input.updated_since),
+            },
+          })
+          .pipe(service.as(EventList)),
+      tools: () => listByTools(input, calendarId),
+    }).pipe(onItsWay(service, input.account), Effect.map(pageOf(calendarId)));
     log.set({ events: { count: page.events.length } });
     return page;
   })
@@ -198,22 +210,30 @@ export const listInstancesLive = implement(listInstances, (input) =>
   Effect.gen(function* instances() {
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
-    const page = yield* service
-      .send({
-        account: input.account,
-        method: "GET",
-        ...under(eventsAt(calendarId, input.id), "instances"),
-        query: {
-          maxResults: input.limit ?? 250,
-          pageToken: input.page_token,
-          showDeleted: input.show_deleted,
-          timeMax: input.to === undefined ? undefined : withSeconds(input.to),
-          timeMin:
-            input.from === undefined ? undefined : withSeconds(input.from),
-          timeZone: input.time_zone,
-        },
-      })
-      .pipe(service.as(EventList), Effect.map(pageOf(calendarId)));
+    const page = yield* byRoute({
+      api: () =>
+        service
+          .send({
+            account: input.account,
+            method: "GET",
+            ...under(eventsAt(calendarId, input.id), "instances"),
+            query: {
+              maxResults: input.limit ?? 250,
+              pageToken: input.page_token,
+              showDeleted: input.show_deleted,
+              timeMax:
+                input.to === undefined ? undefined : withSeconds(input.to),
+              timeMin:
+                input.from === undefined ? undefined : withSeconds(input.from),
+              timeZone: input.time_zone,
+            },
+          })
+          .pipe(service.as(EventList)),
+      tools: () =>
+        unsupported(
+          "Google’s tools cannot limit the calendar search to one repeating series."
+        ),
+    }).pipe(onItsWay(service, input.account), Effect.map(pageOf(calendarId)));
     log.set({ event_id: input.id, events: { count: page.events.length } });
     return page;
   })
