@@ -1,76 +1,119 @@
-// The item event's poll against a stand-in for connect: what it asks the service, and what it
-// reports. The loop around it is `changes()`'s own, tested in iii-effect-adapters.
+// Run the event's own poll, with accounts as connect lists them and a feed per account.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
-import { Layer, Schema } from "effect";
-import { call, defineFunction, implement, serve } from "iii-effect";
-import { PollFailed } from "iii-effect-adapters/changes";
-import { Owner } from "iii-effect-adapters/owner";
+import { request } from "connect/contracts";
+import { asSent } from "connect/testing";
+import type { Sent } from "connect/testing";
+import { Effect, Layer, Schema } from "effect";
+import { call, implement, memoryState, serve, testLayer } from "iii-effect";
+import { connectAccounts } from "removed-accounts/testing";
 import { test } from "vitest";
 
-import { ItemChange } from "../src/contracts.ts";
-import { pollItems } from "../src/events.ts";
+import { ItemChange, itemChanged } from "../src/contracts.ts";
+import { itemEvents } from "../src/events.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
-// The poll as one invocation, the way the event's poll function runs it.
-const pollOnce = defineFunction({
-  description: "Test: one poll of the item event.",
-  error: PollFailed,
-  id: "sample-service::test-poll",
-  input: Schema.Struct({ cursor: Schema.optionalKey(Schema.String) }),
-  output: Schema.Struct({
-    changes: Schema.Array(ItemChange),
+const readPlace = Schema.decodeUnknownSync(
+  Schema.Struct({
     cursor: Schema.String,
-    owner: Schema.optional(Owner),
-  }),
-});
+    owner: Schema.Struct({ account: Schema.String }),
+  })
+);
+const readChange = Schema.decodeUnknownSync(ItemChange);
 
-const standIn = (answer: Parameters<typeof withConnect>[1]) =>
-  withConnect(
-    serve(implement(pollOnce, ({ cursor }) => pollItems(cursor))).pipe(
-      Layer.provide(
-        settings.of({ due_limit: 1000, event_attempts: 5, poll_seconds: 60 })
-      )
+test("each account has its own cursor and a refusal leaves the others running", async () => {
+  const accounts = connectAccounts(service.id);
+  accounts.add("work");
+  accounts.add("home");
+  const state = memoryState();
+  const sent: Sent[] = [];
+  const raised: ItemChange[] = [];
+  const at = "2026-12-10T10:00:00Z";
+  const connect = serve(
+    implement(request, (input) =>
+      Effect.sync(() => {
+        const asked = asSent(input);
+        sent.push(asked);
+        const { account = "", query } = asked;
+        if (account === "work" && query?.cursor === "work-1") {
+          return { account, body: "slow down", status: 429 };
+        }
+        const first = query?.cursor === undefined;
+        return {
+          account,
+          body: {
+            changes: first ? [] : [{ at, id: "i1", kind: "created" }],
+            cursor: first ? `${account}-1` : `${account}-2`,
+          },
+          status: 200,
+        };
+      })
+    )
+  );
+  const worker = itemEvents.layer.pipe(
+    Layer.provide(
+      settings.of({ due_limit: 1000, event_attempts: 5, poll_seconds: 60 })
     ),
-    answer,
-    { service: service.service }
+    Layer.provideMerge(accounts.layer),
+    Layer.provideMerge(connect),
+    Layer.provideMerge(
+      testLayer({
+        intercept: (made, proceed) =>
+          made.functionId === itemChanged.id
+            ? Effect.tap(proceed, () =>
+                Effect.sync(() => {
+                  raised.push(readChange(made.payload));
+                })
+              )
+            : proceed,
+        observed: (id) => id === itemChanged.id,
+        state,
+      })
+    )
   );
-
-test("a poll asks for the changes since the cursor and reports ids and kinds", async () => {
-  const { run, sent } = standIn({
-    body: {
-      changes: [{ at: "2026-12-10T10:00:00Z", id: "i1", kind: "created" }],
-      cursor: "c2",
-    },
-    status: 200,
-  });
-  const result = await run(call(pollOnce, { cursor: "c1" }));
+  const poll = call(itemEvents.spec, {});
+  const result = await Effect.runPromise(
+    poll.pipe(Effect.andThen(poll), Effect.provide(worker))
+  );
   assert.deepEqual(
-    sent.map(({ method, path, query }) => ({ method, path, query })),
-    [{ method: "GET", path: "/v1/items/changes", query: { cursor: "c1" } }]
+    sent.map(({ account, method, path, query }) => [
+      account,
+      method,
+      path,
+      query?.cursor,
+    ]),
+    [
+      ["work", "GET", "/v1/items/changes", undefined],
+      ["home", "GET", "/v1/items/changes", undefined],
+      ["work", "GET", "/v1/items/changes", "work-1"],
+      ["home", "GET", "/v1/items/changes", "home-1"],
+    ]
   );
-  assert.ok(result._tag === "Success");
-  // Whose the cursor is, so it goes when the person removes that account.
-  const { owner, ...found } = result.success;
-  assert.equal(owner?.account, "work");
-  assert.deepEqual(found, {
-    changes: [
-      {
-        at: "2026-12-10T10:00:00Z",
-        event_id: "i1/2026-12-10T10:00:00Z",
-        item_id: "i1",
-        kind: "created",
-      },
-    ],
-    cursor: "c2",
+  assert.ok(result.looks?.find(({ key }) => key === "work")?.failed);
+  // Only the account that answered advances. Each cursor still names its owner.
+  const place = (account: string) =>
+    readPlace(
+      state("state::get", {
+        key: `${itemChanged.id}/${account}`,
+        scope: "changes",
+      })?.value
+    );
+  assert.deepEqual(place("work"), {
+    cursor: "work-1",
+    owner: { account: "work" },
   });
-});
-
-test("a refusal fails the poll, so the loop backs off and the cursor stays", async () => {
-  const { run } = standIn({ body: "slow down", status: 429 });
-  const result = await run(call(pollOnce, { cursor: "c1" }));
-  assert.ok(result._tag === "Failure");
-  assert.equal(result.failure._tag, "PollFailed");
+  assert.deepEqual(place("home"), {
+    cursor: "home-2",
+    owner: { account: "home" },
+  });
+  assert.deepEqual(raised, [
+    {
+      account: "home",
+      at,
+      event_id: JSON.stringify(["home", "i1", at]),
+      item_id: "i1",
+      kind: "created",
+    },
+  ]);
 });

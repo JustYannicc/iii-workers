@@ -52,6 +52,7 @@ test("listing items asks connect for the account's items and keeps the contract'
   const { run, sent } = standIn({
     body: {
       items: [{ extra: "dropped", id: "i1", name: "First", price: 1250 }],
+      next_cursor: null,
     },
     status: 200,
   });
@@ -68,7 +69,52 @@ test("listing items asks connect for the account's items and keeps the contract'
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     items: [{ id: "i1", name: "First", price: 1250 }],
+    next_cursor: null,
   });
+});
+
+test("the next cursor reads the rest of the same account, even on a full last page", async () => {
+  const items = [
+    { id: "i1", name: "First", price: 1250 },
+    { id: "i2", name: "Second", price: 500 },
+  ];
+  const { run, sent } = standIn(({ query }) => {
+    const start = Number(query?.cursor ?? 0);
+    const end = start + Number(query?.limit);
+    return {
+      body: {
+        items: items.slice(start, end),
+        next_cursor: end < items.length ? String(end) : null,
+      },
+      status: 200,
+    };
+  });
+  const input = { account: "home", limit: 1 };
+  const first = await run(call(listItems, input));
+  assert.ok(first._tag === "Success" && first.success.next_cursor !== null);
+  const last = await run(
+    call(listItems, { ...input, cursor: first.success.next_cursor })
+  );
+  assert.ok(last._tag === "Success");
+  assert.equal(last.success.next_cursor, null);
+  assert.deepEqual([...first.success.items, ...last.success.items], items);
+  assert.deepEqual(sent.map(({ account }) => account), ["home", "home"]);
+});
+
+test("a missing cursor or a page too large to deliver fails the read", async () => {
+  for (const body of [
+    { items: [] },
+    {
+      items: [{ id: "i1", name: "é".repeat(50_000), price: 100 }],
+      next_cursor: null,
+    },
+  ]) {
+    const { run, sent } = standIn({ body, status: 200 });
+    const result = await run(call(listItems, {}));
+    assert.ok(result._tag === "Failure");
+    assert.equal(result.failure._tag, "UnexpectedAnswer");
+    assert.deepEqual(sent[0]?.query, { limit: "20" });
+  }
 });
 
 test("an answer the service refuses reaches the caller as a typed failure with its status and code", async () => {

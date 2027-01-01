@@ -193,13 +193,18 @@ const raised = async (observed: boolean) => {
       })
     )
   );
+  const greeting = call(greet, { name: "Ada" });
   await Effect.runPromise(
-    call(greet, { name: "Ada" }).pipe(Effect.provide(worker))
+    greeting.pipe(Effect.andThen(greeting), Effect.provide(worker))
   );
   return seen;
 };
 
 test("a greeting raises greeter::on-greeted while something observes it, and only then", async () => {
-  assert.deepEqual(await raised(true), [{ name: "Ada", word: "Hello" }]);
+  // Calls 1 and 3 greet. Each calls the event, which gets its own invocation.
+  assert.deepEqual(await raised(true), [
+    { event_id: "test-1", name: "Ada", word: "Hello" },
+    { event_id: "test-3", name: "Ada", word: "Hello" },
+  ]);
   assert.deepEqual(await raised(false), []);
 });

@@ -156,8 +156,12 @@ const ItemsCard = ({
   readonly result: Result;
 }) => {
   // The last items stay while they are read again, and when that got no answer; LastUpdate dates them.
-  const last = Option.getOrUndefined(AsyncResult.value(result))?.items;
+  const page = Option.getOrUndefined(AsyncResult.value(result));
+  const last = page?.items;
   const list = last ?? [];
+  const empty = page?.next_cursor
+    ? "No items on this page."
+    : "The account has no items yet.";
   // With no account there is nothing to read yet; any other failure is the account's, and its
   // row above says what and offers the way out.
   const unconnected = account?.status === "disconnected";
@@ -170,7 +174,9 @@ const ItemsCard = ({
       <CardHeader>
         <CardTitle>Items</CardTitle>
         <CardDescription>
-          What the account holds at Sample Service.
+          {page?.next_cursor
+            ? "Only the first page is shown. More items are available."
+            : "What the account holds at Sample Service."}
         </CardDescription>
         {last ? (
           <CardAction>
@@ -185,9 +191,7 @@ const ItemsCard = ({
         >
           <BlockStateRows
             emptyMessage={
-              unconnected
-                ? "Connect an account to see its items."
-                : "The account has no items yet."
+              unconnected ? "Connect an account to see its items." : empty
             }
             rows={3}
           />

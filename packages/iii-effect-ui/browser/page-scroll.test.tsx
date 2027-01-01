@@ -34,7 +34,7 @@ const answer = (id: string) => {
       }));
     }
     case "sample-service::items::list": {
-      return { items: rows };
+      return { items: rows, next_cursor: null };
     }
     default: {
       throw new Error(`Unexpected page call: ${id}`);

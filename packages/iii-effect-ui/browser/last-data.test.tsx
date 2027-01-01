@@ -248,7 +248,10 @@ const examples: readonly Example[] = [
     "sample-service",
     sampleService,
     "sample-service::items::list",
-    (name) => ({ items: [{ id: "item-1", name, price: 100 }] })
+    (name) => ({
+      items: [{ id: "item-1", name, price: 100 }],
+      next_cursor: null,
+    })
   ),
 ];
 

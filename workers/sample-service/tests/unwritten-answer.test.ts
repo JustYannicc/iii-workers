@@ -19,7 +19,10 @@ import { listItems, onAccountRemoved } from "../src/contracts.ts";
 const WORDS = "A person's shopping";
 const answering = serve(
   implement(listItems, () =>
-    Effect.succeed({ items: [{ id: "i-1", name: WORDS, price: 1.5 }] })
+    Effect.succeed({
+      items: [{ id: "i-1", name: WORDS, price: 1.5 }],
+      next_cursor: null,
+    })
   ),
   implement(onAccountRemoved, () =>
     Effect.succeed({ forgotten: 0.5, missing: 0, waiting: 0 })

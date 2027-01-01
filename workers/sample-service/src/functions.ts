@@ -6,24 +6,41 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   describeOrder,
-  Item,
+  ItemPage,
   listItems,
   ordering,
   placeOrder,
 } from "./contracts.ts";
 import { service } from "./service.ts";
 
-export const listItemsLive = implement(listItems, ({ account, limit }) =>
-  Effect.gen(function* listing() {
-    const log = yield* EvlogLogger;
-    const answer = yield* service
-      .send({ account, method: "GET", path: "/v1/items", query: { limit } })
-      .pipe(service.as(Schema.Struct({ items: Schema.Array(Item) })));
-    // The kit has put the account and the service's status on the wide event; add what this
-    // function learned.
-    log.set({ items: { count: answer.items.length } });
-    return answer;
-  })
+// Refuse a page that would be cut off on the way to the caller.
+const pageOf = (limit: number) =>
+  ItemPage.check(
+    Schema.makeFilter(
+      (page) =>
+        page.items.length <= limit &&
+        Buffer.byteLength(JSON.stringify(page)) <= 100_000
+    )
+  );
+
+export const listItemsLive = implement(
+  listItems,
+  ({ account, cursor, limit = 20 }) =>
+    Effect.gen(function* listing() {
+      const log = yield* EvlogLogger;
+      const answer = yield* service
+        .send({
+          account,
+          method: "GET",
+          path: "/v1/items",
+          query: { cursor, limit },
+        })
+        .pipe(service.as(pageOf(limit)));
+      // The kit records the account and status. Add what this function learned.
+      const more = answer.next_cursor !== null;
+      log.set({ items: { count: answer.items.length, more } });
+      return answer;
+    })
 );
 
 // Spending: nothing is sent until the person has approved exactly this call, once.
