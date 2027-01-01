@@ -1,5 +1,5 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// What the worker offers: ids, typed input and output, typed failures. Every function takes
+// What the worker offers: ids, typed input and output, typed failures. Reads and orders take
 // `account`, the name of a connected Sample Service account; without it the default account is used.
 import { serviceContract } from "connect/service-contract";
 import * as Schema from "effect/Schema";
@@ -37,19 +37,28 @@ export const Item = Schema.Struct({
 });
 export type Item = typeof Item.Type;
 
+/** A missing cursor in the service's answer is unreadable. Only null ends the list. */
+export const ItemPage = Schema.Struct({
+  items: Schema.Array(Item),
+  next_cursor: Schema.NullOr(Schema.NonEmptyString).annotate({
+    description: "Pass as cursor to read on. Null means this was all.",
+  }),
+});
+
 export const listItems = defineFunction({
   description: "Lists the items of one Sample Service account.",
   error: Failure,
   id: "sample-service::items::list",
   input: Schema.Struct({
     account,
+    cursor: Schema.optionalKey(Schema.NonEmptyString),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
         { description: "Most items to return, 20 unless given." }
       )
     ),
   }),
-  output: Schema.Struct({ items: Schema.Array(Item) }),
+  output: ItemPage,
   // It changes nothing. Every function that does says in whose name (`onBehalf`), as below.
   readOnly: true,
   // What a person calls it; the description is for agents.
@@ -110,6 +119,7 @@ export const describeOrder = describeContract({
 
 /** `sample-service::on-item-changed`: one item created, changed or deleted. Ids only. */
 export const ItemChange = Schema.Struct({
+  account: Schema.String,
   at: Schema.String.annotate({ description: "When it happened (RFC 3339)." }),
   event_id: Schema.String.annotate({
     description:
@@ -125,7 +135,7 @@ export type ItemChange = typeof ItemChange.Type;
 // so nothing from the person's account reaches every observer.
 export const itemChanged = defineFunction({
   description:
-    "Called by sample-service once per item created, changed or deleted. Observe it and filter on input.kind; read the item with sample-service::items::list. Only sample-service calls it.",
+    "Called by sample-service once per item created, changed or deleted. Observe it and filter on input.account and input.kind; read the item with sample-service::items::list. Only sample-service calls it.",
   id: "sample-service::on-item-changed",
   input: ItemChange,
   output: ItemChange,

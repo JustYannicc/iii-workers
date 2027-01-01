@@ -56,7 +56,7 @@ In Compose, the default configuration id is `default-greeter` in the `default` n
 
 | Event | Reports |
 | --- | --- |
-| `greeter::on-greeted` | Someone was greeted by `greeter::greet`: `name` and `word` |
+| `greeter::on-greeted` | Someone was greeted by `greeter::greet`: `event_id`, `name` and `word` |
 
 Observe it to act on a greeting without changing greeter:
 
@@ -71,7 +71,7 @@ worker.observe(
 );
 ```
 
-Only greeter calls it, and only while something observes it. iii hands each greeting to every observer once, and keeps nothing for an observer that is away. An event a service polls for is shown in [sample-service](https://github.com/JustYannicc/iii-workers/tree/main/workers/sample-service).
+Only greeter calls it, and only while something observes it. Act once per `event_id`, the invocation that made the greeting. A second greeting has its own id even when the words are the same. A failed raise is logged and never retried. An observer that was away misses the greeting. An event a service polls for is shown in [sample-service](https://github.com/JustYannicc/iii-workers/tree/main/workers/sample-service).
 
 ## View
 
@@ -102,6 +102,7 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | The Settings form shows each field and its help, with a router model picker declared by `chatModels` | `src/settings.ts` |
 | A contract: id, typed input and output, typed failures | `src/contracts.ts` (`greet`, `BlankName`) |
 | A `title` on every public function: what a person calls it, beginning with a verb; an event's says what happened | `src/contracts.ts` (`greet`, `greeted`) |
+| A call that cannot do what was asked says why. A list that has more to give says where to read on. | `NoModel` in `src/compose.ts`, `next_cursor` in `workers/sample-service` |
 | A handler in Effect, with its business key on the wide event | `src/greet.ts` (`greetLive`) |
 | A call to another function through its contract, its failures passed on typed | `src/greet.ts` (`welcomeLive` calls `greet`) |
 | A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |
@@ -116,7 +117,7 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | A page's state tested without a browser, on an in-memory console client | `tests/page.test.ts` |
 | A type check of the worker and its page by tsrs with Effect's diagnostics (`pnpm typecheck workers/<name>`), and by tsc beside it in CI | `package.json` (`typecheck: tsc --noEmit -p tsconfig.json && tsc --noEmit -p ui/tsconfig.json`), `tsconfig.json` (extends the base), `ui/tsconfig.json` (extends `iii-effect-ui/tsconfig.page.json`, iii's console config with `tsconfig.effect.json`); neither sets plugins of its own |
 | A function that needs a model asks it through iii's model router with `effect/ai`, the model a setting and no key held. A toolkit for that model takes `preCallHooks` as its gate; the greeter gives its model no tools, so that half is shown in the [adapters README](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#toolgate). The README says the router's traces keep what is sent, and that a real worker decides deliberately whether an agent may spend tokens without approval | `src/compose.ts` (`composeLive`), `src/settings.ts` (`model`), `tests/compose.test.ts`, Observability above |
-| An event: a private function the worker calls and others observe, called only while observed, raised with `raise` (through the engine) | `src/contracts.ts` (`greeted`), `src/greet.ts`, Events above |
+| An event: a private function the worker calls and others observe, called only while observed, raised with `raise` (through the engine), with an `event_id` from the greeting's own invocation | `src/contracts.ts` (`greeted`), `src/greet.ts`, Events above |
 | A dev start that runs only on this worktree's scratch engine (`pnpm engine`): `--import ../../scripts/engine-check.ts` checks `III_URL` on every start and watch restart | `package.json` (`scripts.dev`) |
 | Tests on Vitest (`vitest run` on the root's `vitest.config.ts`, `test` from `vitest`, `node:assert/strict`), on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts. A stand-in other workers test against is exported on purpose as a `testing` entry (`src/testing.ts`), which no other file of `src/` imports, so it stays out of the bundle; nothing else under `tests/` is public | `package.json` (`test`), `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting); `greeter` exports no stand-in |
 | Every function says whether it changes anything: `readOnly: true` when it changes nothing, else `onBehalf` saying in whose name. One that spends, sends, acts in the physical world or deletes for good what the person cannot get back would be `"spends"`, `"sends"`, `"acts_physically"` or `"deletes_for_good"` and use `person-approval` (`workers/sample-service` shows it); one no single approval bounds (arbitrary code with an account's rights, a whole system's setup, who else may use it) would be `"administers"`, which always refuses for now and no agent reaches; any write whose route is not built yet keeps the mark of what it would be, any of the seven (never `readOnly`), and says why with `refuses`, served by person-approval's `refusing` alone, which `implement` holds; `compose` changes nothing of anyone's, costs the person nothing (the tokens are the deployment's) and reaches nobody else, so it is `"nobody_else"`; one of those whose name sounds like a deletion (`…::remove`) would say why nothing is lost, `keeps: "…"` | `src/contracts.ts` (`welcome`, `compose`) |

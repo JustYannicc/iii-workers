@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import {
   call,
+  CurrentInvocation,
   EvlogLogger,
   implement,
   isObserved,
@@ -25,8 +26,14 @@ export const greetLive = implement(greet, ({ name }) =>
     log.set({ greeting: { word: greeting } });
     // Tell observers, if there are any: `raise` sends it through the engine. The greeting stands
     // whether or not the event got out.
-    if (yield* isObserved(greeted)) {
-      yield* raise(greeted, { name, word: greeting }).pipe(
+    const invocation = yield* CurrentInvocation;
+    if (invocation !== undefined && (yield* isObserved(greeted))) {
+      // Two calls can greet the same name with the same word.
+      yield* raise(greeted, {
+        event_id: invocation.invocationId,
+        name,
+        word: greeting,
+      }).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
             log.set({ greeting: { event_failed: failureName(error) } });

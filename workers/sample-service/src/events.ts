@@ -1,6 +1,6 @@
 // An item created, changed or deleted, as the event `sample-service::on-item-changed`. The service
 // cannot reach the engine with a webhook, so the worker asks it what changed since its cursor,
-// once a tick, while something observes the event: `changes()` does the rest.
+// once per account each tick, while something observes the event: `changes()` does the rest.
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
@@ -24,11 +24,13 @@ const Feed = Schema.Struct({
 });
 
 /** One poll: one request, from the stored cursor. A refusal backs the loop off. */
-export const pollItems = (cursor: string | undefined) =>
+const pollItems = (cursor: string | undefined, account: string) =>
   Effect.gen(function* askForChanges() {
     const log = yield* EvlogLogger;
     // The account it is asked for, so its cursor goes when the person removes it.
-    const connected = yield* service.find().pipe(Effect.mapError(refusedPoll));
+    const connected = yield* service
+      .find(account)
+      .pipe(Effect.mapError(refusedPoll));
     const feed = yield* service
       .send({
         account: connected.account,
@@ -41,10 +43,10 @@ export const pollItems = (cursor: string | undefined) =>
     log.set({ items: { changed: feed.changes.map(({ id }) => id) } });
     return {
       changes: feed.changes.map(({ at, id, kind }) => ({
+        account,
         at,
-        // The record and the service's own change time, which only grows; a deletion a fixed
-        // marker. Never the cursor or the kind: two copies would raise one change twice.
-        event_id: kind === "deleted" ? `${id}/deleted/${at}` : `${id}/${at}`,
+        // A record belongs to one account. Its change time only grows, even on deletion.
+        event_id: JSON.stringify([account, id, at]),
         item_id: id,
         kind,
       })),
@@ -63,6 +65,7 @@ export const itemEvents = changes({
   every: settings.get.pipe(
     Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
   ),
+  keys: service.connected,
   poll: pollItems,
 });
 

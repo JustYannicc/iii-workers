@@ -31,7 +31,7 @@ The smallest complete worker: it connects to the engine, registers four function
 
 ## Observing events
 
-`greeter::on-greeted` is called each time `greeter::greet` greets someone, with `name` and `word`. Observe it to act on a greeting without changing greeter; filter on `input.name` for one person. It is not called while nothing observes it, and an observer that was away does not get what it missed.
+`greeter::on-greeted` is called each time `greeter::greet` greets someone, with `event_id`, `name` and `word`. Act once per `event_id`. Two greetings can have the same name and word. Observe it to act on a greeting without changing greeter; filter on `input.name` for one person. It is not called while nothing observes it, and an observer that was away does not get what it missed.
 
 ```ts
 worker.registerFunction("guestbook::on-greeted", async ({ input }) => {

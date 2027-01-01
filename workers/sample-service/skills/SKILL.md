@@ -6,7 +6,7 @@ description: >-
 
 # sample-service
 
-This worker turns Sample Service into functions. Each one acts as one Sample Service account that a person connected through `connect` by picking its API key from the secret store; the worker itself holds no key. A person can connect several accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns Sample Service into functions. Each read or order uses one Sample Service account that a person connected through `connect` by picking its API key from the secret store; the worker itself holds no key. A person can connect several accounts and give each a name, such as `personal` and `work`. Listing and ordering take that name as `account`, and use the default account when it is left out.
 
 It needs `connect` running on the same engine and at least one connected Sample Service account.
 
@@ -25,25 +25,28 @@ It needs `connect` running on the same engine and at least one connected Sample 
 
 ## Functions
 
-- `sample-service::items::list` — the account's items, at most `limit` of them.
+- `sample-service::items::list` — one page of at most `limit` items (default 20). For the whole list pass `next_cursor` back as `cursor` on the same account until it is `null`. If you stop earlier, say there is more. For `UnexpectedAnswer` try a smaller `limit`.
 - `sample-service::orders::place` — orders `quantity` of `item` for `total`; runs once, after the person approves exactly that call.
 - `sample-service::on-item-changed` — the item event: observe it, never call it (only sample-service does).
 
 ## Observing events
 
-`sample-service::on-item-changed` is called once per item created, changed or deleted in the default account, with `kind`, `item_id`, `at` and `event_id`, never the item's contents: read the item with `sample-service::items::list`. Filter on `input.kind` to receive only what you act on.
+`sample-service::on-item-changed` is called once per item created, changed or deleted in any connected account, with `account`, `kind`, `item_id`, `at` and `event_id`, never the item's contents: pass `account` to `sample-service::items::list` to read it. Filter on `input.account` and `input.kind` to receive only what you act on.
 
-The worker asks the service every `poll_seconds` (60) while something observes, so an event arrives up to a minute late. An event can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got; read the current items after a long absence.
+While something observes, each account has its own cursor and wait between looks (`poll_seconds`, 60 by default). A refusal backs off that account alone. An event can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got; read the current items after a long absence.
 
 ```ts
 worker.registerFunction("inbox::on-item-created", async ({ input }) => {
-  await note(input.item_id);
+  await note(input.account, input.item_id);
   return null;
 });
 worker.observe(
   {
     function_id: "sample-service::on-item-changed",
-    filters: { "input.kind": { $eq: "created" } },
+    filters: {
+      "input.account": { $eq: "work" },
+      "input.kind": { $eq: "created" },
+    },
     capture: ["input"],
   },
   "inbox::on-item-created"

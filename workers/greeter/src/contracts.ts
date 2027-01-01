@@ -97,6 +97,9 @@ export const compose = defineFunction({
 
 /** `greeter::on-greeted`: someone was greeted. What happened, never more than a subscriber needs. */
 export const Greeted = Schema.Struct({
+  event_id: Schema.NonEmptyString.annotate({
+    description: "The greeting call, the same on every delivery.",
+  }),
   name: Schema.String.annotate({ description: "Who was greeted" }),
   word: Schema.String.annotate({ description: "The greeting word used" }),
 });

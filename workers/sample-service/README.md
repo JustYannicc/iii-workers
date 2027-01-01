@@ -26,12 +26,14 @@ Check registration without an account with `pnpm call sample-service::connection
 
 ```sh
 pnpm call sample-service::items::list '{"limit":5}'
-# { "items": [ … ] }
+# { "items": [ … ], "next_cursor": "c1" }
+pnpm call sample-service::items::list '{"limit":5,"cursor":"c1"}'
+# { "items": [ … ], "next_cursor": null }
 ```
 
 ## Configuration
 
-One setting, for the item event. Compose uses `default-sample-service` in its `default` namespace, or `<namespace>-sample-service` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `sample-service`. Change the active id with `configuration::set`:
+Three settings for the item event. Compose uses `default-sample-service` in its `default` namespace, or `<namespace>-sample-service` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `sample-service`. Change the active id with `configuration::set`:
 
 | Setting | Default | Means |
 | --- | --- | --- |
@@ -43,40 +45,43 @@ Open **Connections** in iii's console. Select **Sample Service**, paste the API 
 
 ## Functions
 
-Every function takes `account`, the name of a connected Sample Service account, and uses the default account without it.
+Listing and ordering take `account`, the name of a connected Sample Service account, and use the default account without it.
 
 | Function | Does |
 | --- | --- |
-| `sample-service::items::list` | The account's items |
+| `sample-service::items::list` | One page of the account's items. Pass `next_cursor` back as `cursor` on the same account until it is `null`. `limit` is 1 to 100, default 20. |
 | `sample-service::orders::place` | Orders an item for the total the person approves, once, after the person approves exactly that call |
 
 ## Events
 
 | Event | Reports |
 | --- | --- |
-| `sample-service::on-item-changed` | An item created, changed or deleted in the default account: `kind`, `item_id`, `at`, `event_id`. Never what the item says: read it with `sample-service::items::list`. |
+| `sample-service::on-item-changed` | An item created, changed or deleted in any connected account: `account`, `kind`, `item_id`, `at`, `event_id`. Never what the item says: pass `account` to `sample-service::items::list` to read it. |
 
 ```ts
 worker.registerFunction("inbox::on-item-created", async ({ input }) => {
-  await note(input.item_id);
+  await note(input.account, input.item_id);
   return null;
 });
 worker.observe(
   {
     function_id: "sample-service::on-item-changed",
-    filters: { "input.kind": { $eq: "created" } },
+    filters: {
+      "input.account": { $eq: "work" },
+      "input.kind": { $eq: "created" },
+    },
     capture: ["input"],
   },
   "inbox::on-item-created"
 );
 ```
 
-The service cannot reach an engine on a private network, so the worker asks it what changed since its cursor every `poll_seconds`, only while something observes the event: one request per tick however many observe, none while nobody does. `sample-service::on-item-changed::poll` is that tick; call it to look now. A refusal doubles the wait, up to 30 minutes. A service whose webhooks can reach the engine calls the event from its webhook handler instead, with the same contract.
+The service cannot reach an engine on a private network, so the worker asks it what changed since its cursor every `poll_seconds`, only while something observes the event: one request per tick per connected account however many observe, none while nobody does. Each account has its own cursor. Filter on `input.account` to follow one. `sample-service::on-item-changed::poll` is that tick; call it to look now. A refusal doubles that account's wait, up to 30 minutes. When some accounts fail, `looks` says which (`key`) and why (`failed`). A service whose webhooks can reach the engine calls the event from its webhook handler instead, with the same contract.
 
 What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-adapters#changes):
 
-- **At least once:** the cursor in `state` moves only after every change of a poll was sent. Act once per `event_id`: the item and the service's change time (`<item>/deleted/<time>` for a deletion), the same in every copy of the worker.
-- **In the service's order** within one poll.
+- **At least once:** the cursor in `state` moves only after every change of a poll was sent. Act once per `event_id`: the account, item and service's change time, the same in every copy of the worker.
+- **In the service's order** within one account's poll.
 - **While nothing observes, nothing is lost:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
 - **Across restarts** of the worker, a subscriber or the engine it resumes from the cursor. The very first poll only marks where now is.
 - **Bounded:** a change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `event_attempts` looks, then passed over with `gave_up` on the poll's wide event. While `due_limit` or more changes wait, the look is held: the cursor stays, the poll says `due_full`, and they go out from there once the engine takes them.
@@ -90,12 +95,12 @@ What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https
 | `SignInRequired` | Sample Service refused the key, or the key is gone from the secret store | A person links a working key |
 | `ServiceUnavailable` | No usable answer from Sample Service or connect | Try a read again later. After a change, look first: it may have been made. An order's approval is used up either way, so ask the person again only once it is clear that nothing was ordered |
 | `ServiceRefused` | Sample Service answered with an error | Read its `status` and `code` (`item_not_found`, `out_of_stock`, else `other`); its `reason` is connect's phrase for the status, never the service's words |
-| `UnexpectedAnswer` | Sample Service answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `UnexpectedAnswer` | The answer was unreadable or the page exceeded the requested limit or 100 KB | For a list, try a smaller `limit`. For a change, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | No person approved exactly this order, the approval was already used, or the arguments changed | Ask again with the arguments the person should approve |
 
 ## Console page
 
-A **Sample Service** page in iii's console lists the default account's items. When connect has no account for it, or the account must sign in again, the page says so and links to connect's sign-in. iii's frame holds it, and inside it is drawn with Dashboard Blocks from [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks): the account as an Integrations row with the service's logo (`service-logos`), its items in a card with loading, empty and error in place. Its data is an Effect atom over `sample-service::items::list`'s contract ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter sample-service build:ui` builds it into `ui/dist`, which `sample-service::ui-content` hands to the console.
+A **Sample Service** page in iii's console shows the first page of the default account's items and says when there are more. When connect has no account for it, or the account must sign in again, the page says so and links to connect's sign-in. iii's frame holds it, and inside it is drawn with Dashboard Blocks from [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks): the account as an Integrations row with the service's logo (`service-logos`), its items in a card with loading, empty and error in place. Its data is an Effect atom over `sample-service::items::list`'s contract ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter sample-service build:ui` builds it into `ui/dist`, which `sample-service::ui-content` hands to the console.
 
 When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself.
 
@@ -121,6 +126,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | Where a person gets what the sign-in asks for, for the Connections page: the key's page and what to do there (`connecting.key_from`); `not_yet` for a service that cannot be connected yet | `src/service.ts` (`connecting`) |
 | What the service publishes of its limits (`api.limits`), read by connect from answers the worker gets anyway and shown under **Limits** on the Connections page; `check:worker` fails for a service that does not say | `src/service.ts` (`limits`) |
 | A refusal is branched on by its status and the service's machine code, which the description declares (`errors`), never by the service's words; tests assert `refusedWith(failure)` from `connect/testing` | `src/service.ts` (`errors`), `tests/functions.test.ts` |
+| A list takes `limit` and `cursor` and says where to read on (`next_cursor`, null at the end). A page without that field or too large to deliver fails the read. | `src/contracts.ts` (`ItemPage`), `src/functions.ts`, `tests/functions.test.ts` |
 | One request through connect per function, decoded with the contract's schema | `src/functions.ts` |
 | A `title` on every public function: what a person calls it, beginning with a verb; an event's says what happened | `src/contracts.ts` (`listItems`, `itemChanged`) |
 | Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |
@@ -134,7 +140,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | A value in a request path (an id, an address) goes in `params`, with `{name}` where it goes, so connect's span and failures name the template and not the value; `pnpm check:worker` holds every worker with payloads off to it, this template and its copies from their first commit. Its paths hold no value; `workers/gmail/src/send-as.ts` has one that does. A literal part of a path stays in the template, never in a param beside a placeholder, and a worker whose paths are templates asserts each one's exact request, `sent.map(wentTo)`, in `tests/request-paths.test.ts`, as `workers/firecrawl/tests/request-paths.test.ts` does | `src/functions.ts`, `src/events.ts` |
 | A dev start that runs only on this worktree's scratch engine (`pnpm engine`): `--import ../../scripts/engine-check.ts` checks `III_URL` on every start and watch restart | `package.json` (`scripts.dev`) |
 | Tests on Vitest (`package.json`'s `test`) against `connect/testing` and `person-approval/testing`, the stand-ins connect and person-approval export on purpose as their `testing` entries, imported from `tests/` alone: what is sent, what comes back, what a person approved and what they said no to | `tests/functions.test.ts`, `tests/events.test.ts` |
-| A change as an event: a private `<worker>::on-<thing>` with ids only, polled with `changes()` while observed, its cursor in `state`, an `event_id` from the item and its change time, its interval and bound settings | `src/events.ts`, `src/contracts.ts` (`itemChanged`), `src/settings.ts`, Events above |
+| A change as an event: a private `<worker>::on-<thing>` with ids only, polled once per connected account with `changes()` and `keys: service.connected` while observed, each cursor in `state`, an `event_id` from the account, item and change time, its interval and bound settings | `src/events.ts`, `src/contracts.ts` (`itemChanged`), `src/settings.ts`, Events above |
 | A type check of the worker and its page by tsrs with Effect's diagnostics (`pnpm typecheck workers/<name>`), and by tsc beside it in CI | `package.json` (`typecheck: tsc --noEmit -p tsconfig.json && tsc --noEmit -p ui/tsconfig.json`), `tsconfig.json` (extends the base), `ui/tsconfig.json` (extends `iii-effect-ui/tsconfig.page.json`); neither sets plugins of its own |
 | The last items at once when the person comes back to the page, said to be updating or how old they are (`LastUpdate`); which failures leave them standing (`unavailable`), every other one clearing them | `ui/src/page.tsx`, `ui/src/state.ts` |
 | A page in iii's console reading a function through its contract, a connect failure shown with its sign-in link | `ui/page-body.tsx`, `ui/src/state.ts`, `ui/src/page.tsx`, `tests/page.test.ts` |
