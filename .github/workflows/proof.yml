@@ -9,27 +9,54 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: ${{ matrix.worker }}, all tests, Clippy, formatting
-    strategy: { fail-fast: false, matrix: { worker: [harness, code-runner] } }
+  llm-router:
+    name: llm-router with router::goal-check, all tests, Clippy, formatting
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f3dc3a64549d0c4e5e89a8a13244aadf133b7926 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a4c18a7c01b91751af7f8fd1f7203a4f0f42d715 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $(echo "${{ matrix.worker }}" | cut -d/ -f1)
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
       - name: The engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - working-directory: ${{ matrix.worker }}
+      - working-directory: llm-router
         shell: bash {0}
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'harness/tests/integration' && '--lib --bins' || '' }}; b=$?
+          cargo test --locked --all-features --no-fail-fast; b=$?
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
+  home:
+    name: home, its list of functions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a4c18a7c01b91751af7f8fd1f7203a4f0f42d715 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+      - working-directory: home
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast --lib lines; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
+  policy:
+    name: the tests that read iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a4c18a7c01b91751af7f8fd1f7203a4f0f42d715 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
