@@ -21,8 +21,28 @@ const PROTOCOL = "2026-07-28";
 /** Each server whose tools a worker calls, and where its snapshot is. */
 const SERVERS = [
   {
+    file: "packages/google-suite/src/testing/calendar-tools.json",
+    url: "https://calendarmcp.googleapis.com/mcp/v1",
+  },
+  {
+    file: "packages/google-suite/src/testing/docs-tools.json",
+    url: "https://docsmcp.googleapis.com/mcp/v1",
+  },
+  {
+    file: "packages/google-suite/src/testing/drive-tools.json",
+    url: "https://drivemcp.googleapis.com/mcp/v1",
+  },
+  {
     file: "packages/google-suite/src/testing/gmail-tools.json",
     url: "https://gmailmcp.googleapis.com/mcp/v1",
+  },
+  {
+    file: "packages/google-suite/src/testing/sheets-tools.json",
+    url: "https://sheetsmcp.googleapis.com/mcp/v1",
+  },
+  {
+    file: "packages/google-suite/src/testing/slides-tools.json",
+    url: "https://slidesmcp.googleapis.com/mcp/v1",
   },
 ];
 

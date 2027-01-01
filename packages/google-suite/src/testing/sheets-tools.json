@@ -1,0 +1,296 @@
+{
+  "tools": {
+    "append_values": {
+      "input": {
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["spreadsheetId", "range", "values"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "batch_clear_values": {
+      "input": {
+        "properties": {
+          "ranges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          }
+        },
+        "required": ["spreadsheetId", "ranges"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "copy_sheet_to_another_spreadsheet": {
+      "input": {
+        "properties": {
+          "destinationSpreadsheetId": {
+            "type": "string"
+          },
+          "sheetId": {
+            "type": "integer"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          }
+        },
+        "required": ["spreadsheetId", "sheetId", "destinationSpreadsheetId"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "get_spreadsheet": {
+      "input": {
+        "properties": {
+          "commentsIncluded": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "includeGridData": {
+            "type": "boolean"
+          },
+          "ranges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          }
+        },
+        "required": ["spreadsheetId"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "get_values": {
+      "input": {
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          }
+        },
+        "required": ["spreadsheetId", "range"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "insert_dimension": {
+      "input": {
+        "properties": {
+          "dimension": {
+            "enum": ["DIMENSION_UNSPECIFIED", "COLUMNS", "ROWS"],
+            "type": "string"
+          },
+          "endIndex": {
+            "type": "integer"
+          },
+          "inheritFromBefore": {
+            "type": "boolean"
+          },
+          "sheetId": {
+            "type": "integer"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          },
+          "startIndex": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spreadsheetId",
+          "sheetId",
+          "dimension",
+          "startIndex",
+          "endIndex"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "update_formulas": {
+      "input": {
+        "properties": {
+          "formulas": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "range": {
+            "type": "string"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          }
+        },
+        "required": ["spreadsheetId", "range", "formulas"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "update_spreadsheet": {
+      "input": {
+        "$defs": {
+          "WriteControl": {
+            "properties": {
+              "requiredRevisionId": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "requests": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          },
+          "writeControl": {
+            "$ref": "#/$defs/WriteControl"
+          }
+        },
+        "required": ["spreadsheetId", "requests"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "update_values": {
+      "input": {
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "spreadsheetId": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["spreadsheetId", "range", "values"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+}

@@ -1,0 +1,3591 @@
+{
+  "tools": {
+    "create_event": {
+      "input": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["fileUrl"],
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "required": ["email"],
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "required": ["method", "minutes"],
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "addGoogleMeetUrl": {
+            "type": "boolean"
+          },
+          "allDay": {
+            "type": "boolean"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "attendeeEmails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "calendarId": {
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "eventType": {
+            "enum": [
+              "EVENT_TYPE_UNSPECIFIED",
+              "DEFAULT",
+              "OUT_OF_OFFICE",
+              "FOCUS_TIME",
+              "WORKING_LOCATION",
+              "BIRTHDAY",
+              "FROM_GMAIL"
+            ],
+            "type": "string"
+          },
+          "googleMeetUrl": {
+            "type": "string"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "location": {
+            "type": "string"
+          },
+          "notificationLevel": {
+            "enum": [
+              "NOTIFICATION_LEVEL_UNSPECIFIED",
+              "NONE",
+              "EXTERNAL_ONLY",
+              "ALL"
+            ],
+            "type": "string"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "recurrenceData": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workingLocationProperties": {
+            "$ref": "#/$defs/WorkingLocationProperties"
+          }
+        },
+        "required": ["summary", "startTime", "endTime"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "conferenceData": {
+            "$ref": "#/$defs/EventConferenceData"
+          },
+          "conferenceUrl": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "creator": {
+            "$ref": "#/$defs/Principal"
+          },
+          "description": {
+            "type": "string"
+          },
+          "end": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "eventType": {
+            "enum": [
+              "EVENT_TYPE_UNSPECIFIED",
+              "DEFAULT",
+              "OUT_OF_OFFICE",
+              "FOCUS_TIME",
+              "WORKING_LOCATION",
+              "BIRTHDAY",
+              "FROM_GMAIL"
+            ],
+            "type": "string"
+          },
+          "focusTimeProperties": {
+            "$ref": "#/$defs/FocusTimeProperties"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "htmlLink": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/$defs/Label"
+          },
+          "location": {
+            "type": "string"
+          },
+          "organizer": {
+            "$ref": "#/$defs/Principal"
+          },
+          "originalStartTime": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "outOfOfficeProperties": {
+            "$ref": "#/$defs/OutOfOfficeProperties"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "recurrence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recurringEventId": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "transparency": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workingLocationProperties": {
+            "$ref": "#/$defs/WorkingLocationProperties"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "delete_event": {
+      "input": {
+        "properties": {
+          "calendarId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "notificationLevel": {
+            "enum": [
+              "NOTIFICATION_LEVEL_UNSPECIFIED",
+              "NONE",
+              "EXTERNAL_ONLY",
+              "ALL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": ["eventId"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "conferenceData": {
+            "$ref": "#/$defs/EventConferenceData"
+          },
+          "conferenceUrl": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "creator": {
+            "$ref": "#/$defs/Principal"
+          },
+          "description": {
+            "type": "string"
+          },
+          "end": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "eventType": {
+            "enum": [
+              "EVENT_TYPE_UNSPECIFIED",
+              "DEFAULT",
+              "OUT_OF_OFFICE",
+              "FOCUS_TIME",
+              "WORKING_LOCATION",
+              "BIRTHDAY",
+              "FROM_GMAIL"
+            ],
+            "type": "string"
+          },
+          "focusTimeProperties": {
+            "$ref": "#/$defs/FocusTimeProperties"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "htmlLink": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/$defs/Label"
+          },
+          "location": {
+            "type": "string"
+          },
+          "organizer": {
+            "$ref": "#/$defs/Principal"
+          },
+          "originalStartTime": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "outOfOfficeProperties": {
+            "$ref": "#/$defs/OutOfOfficeProperties"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "recurrence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recurringEventId": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "transparency": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workingLocationProperties": {
+            "$ref": "#/$defs/WorkingLocationProperties"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "get_event": {
+      "input": {
+        "properties": {
+          "calendarId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          }
+        },
+        "required": ["eventId"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "conferenceData": {
+            "$ref": "#/$defs/EventConferenceData"
+          },
+          "conferenceUrl": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "creator": {
+            "$ref": "#/$defs/Principal"
+          },
+          "description": {
+            "type": "string"
+          },
+          "end": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "eventType": {
+            "enum": [
+              "EVENT_TYPE_UNSPECIFIED",
+              "DEFAULT",
+              "OUT_OF_OFFICE",
+              "FOCUS_TIME",
+              "WORKING_LOCATION",
+              "BIRTHDAY",
+              "FROM_GMAIL"
+            ],
+            "type": "string"
+          },
+          "focusTimeProperties": {
+            "$ref": "#/$defs/FocusTimeProperties"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "htmlLink": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/$defs/Label"
+          },
+          "location": {
+            "type": "string"
+          },
+          "organizer": {
+            "$ref": "#/$defs/Principal"
+          },
+          "originalStartTime": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "outOfOfficeProperties": {
+            "$ref": "#/$defs/OutOfOfficeProperties"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "recurrence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recurringEventId": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "transparency": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workingLocationProperties": {
+            "$ref": "#/$defs/WorkingLocationProperties"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "list_calendars": {
+      "input": {
+        "properties": {
+          "pageSize": {
+            "type": "integer"
+          },
+          "pageToken": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "CalendarListItem": {
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "calendars": {
+            "items": {
+              "$ref": "#/$defs/CalendarListItem"
+            },
+            "type": "array"
+          },
+          "nextPageToken": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "list_events": {
+      "input": {
+        "properties": {
+          "calendarId": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "eventType": {
+            "items": {
+              "enum": [
+                "EVENT_TYPE_UNSPECIFIED",
+                "DEFAULT",
+                "OUT_OF_OFFICE",
+                "FOCUS_TIME",
+                "WORKING_LOCATION",
+                "BIRTHDAY",
+                "FROM_GMAIL"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "eventTypeFilter": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fullText": {
+            "type": "string"
+          },
+          "orderBy": {
+            "type": "string"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "pageToken": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Event": {
+            "properties": {
+              "attachments": {
+                "items": {
+                  "$ref": "#/$defs/Attachment"
+                },
+                "type": "array"
+              },
+              "attendees": {
+                "items": {
+                  "$ref": "#/$defs/Attendee"
+                },
+                "type": "array"
+              },
+              "availability": {
+                "enum": [
+                  "AVAILABILITY_UNSPECIFIED",
+                  "AVAILABILITY_BUSY",
+                  "AVAILABILITY_FREE"
+                ],
+                "type": "string"
+              },
+              "colorId": {
+                "type": "string"
+              },
+              "conferenceData": {
+                "$ref": "#/$defs/EventConferenceData"
+              },
+              "conferenceUrl": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "creator": {
+                "$ref": "#/$defs/Principal"
+              },
+              "description": {
+                "type": "string"
+              },
+              "end": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "eventType": {
+                "enum": [
+                  "EVENT_TYPE_UNSPECIFIED",
+                  "DEFAULT",
+                  "OUT_OF_OFFICE",
+                  "FOCUS_TIME",
+                  "WORKING_LOCATION",
+                  "BIRTHDAY",
+                  "FROM_GMAIL"
+                ],
+                "type": "string"
+              },
+              "focusTimeProperties": {
+                "$ref": "#/$defs/FocusTimeProperties"
+              },
+              "guestPermissions": {
+                "$ref": "#/$defs/GuestPermissions"
+              },
+              "htmlLink": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "$ref": "#/$defs/Label"
+              },
+              "location": {
+                "type": "string"
+              },
+              "organizer": {
+                "$ref": "#/$defs/Principal"
+              },
+              "originalStartTime": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "outOfOfficeProperties": {
+                "$ref": "#/$defs/OutOfOfficeProperties"
+              },
+              "overrideReminders": {
+                "items": {
+                  "$ref": "#/$defs/Reminder"
+                },
+                "type": "array"
+              },
+              "recurrence": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "recurringEventId": {
+                "type": "string"
+              },
+              "start": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "transparency": {
+                "type": "string"
+              },
+              "updated": {
+                "type": "string"
+              },
+              "useDefaultReminders": {
+                "type": "boolean"
+              },
+              "visibility": {
+                "type": "string"
+              },
+              "workingLocationProperties": {
+                "$ref": "#/$defs/WorkingLocationProperties"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "accessRole": {
+            "type": "string"
+          },
+          "defaultReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/$defs/Event"
+            },
+            "type": "array"
+          },
+          "nextPageToken": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "respond_to_event": {
+      "input": {
+        "properties": {
+          "calendarId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "notificationLevel": {
+            "enum": [
+              "NOTIFICATION_LEVEL_UNSPECIFIED",
+              "NONE",
+              "EXTERNAL_ONLY",
+              "ALL"
+            ],
+            "type": "string"
+          },
+          "responseComment": {
+            "type": "string"
+          },
+          "responseStatus": {
+            "type": "string"
+          }
+        },
+        "required": ["eventId", "responseStatus"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "conferenceData": {
+            "$ref": "#/$defs/EventConferenceData"
+          },
+          "conferenceUrl": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "creator": {
+            "$ref": "#/$defs/Principal"
+          },
+          "description": {
+            "type": "string"
+          },
+          "end": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "eventType": {
+            "enum": [
+              "EVENT_TYPE_UNSPECIFIED",
+              "DEFAULT",
+              "OUT_OF_OFFICE",
+              "FOCUS_TIME",
+              "WORKING_LOCATION",
+              "BIRTHDAY",
+              "FROM_GMAIL"
+            ],
+            "type": "string"
+          },
+          "focusTimeProperties": {
+            "$ref": "#/$defs/FocusTimeProperties"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "htmlLink": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/$defs/Label"
+          },
+          "location": {
+            "type": "string"
+          },
+          "organizer": {
+            "$ref": "#/$defs/Principal"
+          },
+          "originalStartTime": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "outOfOfficeProperties": {
+            "$ref": "#/$defs/OutOfOfficeProperties"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "recurrence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recurringEventId": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "transparency": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workingLocationProperties": {
+            "$ref": "#/$defs/WorkingLocationProperties"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "search_events": {
+      "input": {
+        "properties": {
+          "pageSize": {
+            "type": "integer"
+          },
+          "pageToken": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": ["query"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Event": {
+            "properties": {
+              "attachments": {
+                "items": {
+                  "$ref": "#/$defs/Attachment"
+                },
+                "type": "array"
+              },
+              "attendees": {
+                "items": {
+                  "$ref": "#/$defs/Attendee"
+                },
+                "type": "array"
+              },
+              "availability": {
+                "enum": [
+                  "AVAILABILITY_UNSPECIFIED",
+                  "AVAILABILITY_BUSY",
+                  "AVAILABILITY_FREE"
+                ],
+                "type": "string"
+              },
+              "colorId": {
+                "type": "string"
+              },
+              "conferenceData": {
+                "$ref": "#/$defs/EventConferenceData"
+              },
+              "conferenceUrl": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "creator": {
+                "$ref": "#/$defs/Principal"
+              },
+              "description": {
+                "type": "string"
+              },
+              "end": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "eventType": {
+                "enum": [
+                  "EVENT_TYPE_UNSPECIFIED",
+                  "DEFAULT",
+                  "OUT_OF_OFFICE",
+                  "FOCUS_TIME",
+                  "WORKING_LOCATION",
+                  "BIRTHDAY",
+                  "FROM_GMAIL"
+                ],
+                "type": "string"
+              },
+              "focusTimeProperties": {
+                "$ref": "#/$defs/FocusTimeProperties"
+              },
+              "guestPermissions": {
+                "$ref": "#/$defs/GuestPermissions"
+              },
+              "htmlLink": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "$ref": "#/$defs/Label"
+              },
+              "location": {
+                "type": "string"
+              },
+              "organizer": {
+                "$ref": "#/$defs/Principal"
+              },
+              "originalStartTime": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "outOfOfficeProperties": {
+                "$ref": "#/$defs/OutOfOfficeProperties"
+              },
+              "overrideReminders": {
+                "items": {
+                  "$ref": "#/$defs/Reminder"
+                },
+                "type": "array"
+              },
+              "recurrence": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "recurringEventId": {
+                "type": "string"
+              },
+              "start": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "transparency": {
+                "type": "string"
+              },
+              "updated": {
+                "type": "string"
+              },
+              "useDefaultReminders": {
+                "type": "boolean"
+              },
+              "visibility": {
+                "type": "string"
+              },
+              "workingLocationProperties": {
+                "$ref": "#/$defs/WorkingLocationProperties"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/$defs/Event"
+            },
+            "type": "array"
+          },
+          "nextPageToken": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "suggest_time": {
+      "input": {
+        "$defs": {
+          "Preferences": {
+            "properties": {
+              "endHour": {
+                "type": "string"
+              },
+              "excludeWeekends": {
+                "type": "boolean"
+              },
+              "pageSize": {
+                "type": "integer"
+              },
+              "startHour": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "attendeeEmails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "durationMinutes": {
+            "type": "integer"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "preferences": {
+            "$ref": "#/$defs/Preferences"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "required": ["attendeeEmails", "startTime", "endTime"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "TimeSlot": {
+            "properties": {
+              "durationMinutes": {
+                "type": "integer"
+              },
+              "end": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "endTime": {
+                "type": "string"
+              },
+              "start": {
+                "$ref": "#/$defs/DateOrDateTime"
+              },
+              "startTime": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "omittedAttendees": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timeSlots": {
+            "items": {
+              "$ref": "#/$defs/TimeSlot"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "update_event": {
+      "input": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["fileUrl"],
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "required": ["email"],
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "required": ["method", "minutes"],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "addGoogleMeetUrl": {
+            "type": "boolean"
+          },
+          "addedAttachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "addedAttendeeEmails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "addedAttendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "allDay": {
+            "type": "boolean"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "calendarId": {
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "googleMeetUrl": {
+            "type": "string"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "location": {
+            "type": "string"
+          },
+          "notificationLevel": {
+            "enum": [
+              "NOTIFICATION_LEVEL_UNSPECIFIED",
+              "NONE",
+              "EXTERNAL_ONLY",
+              "ALL"
+            ],
+            "type": "string"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "removedAttachmentFileUrls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedAttendeeEmails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          }
+        },
+        "required": ["eventId"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Attachment": {
+            "properties": {
+              "fileUrl": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Attendee": {
+            "properties": {
+              "additionalGuests": {
+                "type": "integer"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "optionalAttendee": {
+                "type": "boolean"
+              },
+              "organizer": {
+                "type": "boolean"
+              },
+              "resource": {
+                "type": "boolean"
+              },
+              "responseStatus": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Code": {
+            "properties": {
+              "codeType": {
+                "enum": [
+                  "CODE_TYPE_UNSPECIFIED",
+                  "ACCESS_CODE",
+                  "PASSCODE",
+                  "PASSWORD",
+                  "MEETING_CODE",
+                  "PIN"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "DateOrDateTime": {
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "dateTime": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "EventConferenceData": {
+            "properties": {
+              "joiningNotesText": {
+                "type": "string"
+              },
+              "moreDetailsEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "phoneEntryPoints": {
+                "items": {
+                  "$ref": "#/$defs/PhoneEntryPoint"
+                },
+                "type": "array"
+              },
+              "sipEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              },
+              "solutionName": {
+                "type": "string"
+              },
+              "videoEntryPoint": {
+                "$ref": "#/$defs/EntryPoint"
+              }
+            },
+            "type": "object"
+          },
+          "FocusTimeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "chatStatus": {
+                "enum": [
+                  "CHAT_STATUS_UNSPECIFIED",
+                  "AVAILABLE",
+                  "DO_NOT_DISTURB"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "GuestPermissions": {
+            "properties": {
+              "guestsCanInviteOthers": {
+                "type": "boolean"
+              },
+              "guestsCanModify": {
+                "type": "boolean"
+              },
+              "guestsCanSeeGuests": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Label": {
+            "properties": {
+              "backgroundColor": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OfficeLocationDetails": {
+            "properties": {
+              "buildingId": {
+                "type": "string"
+              },
+              "deskId": {
+                "type": "string"
+              },
+              "floorId": {
+                "type": "string"
+              },
+              "floorSectionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "OutOfOfficeProperties": {
+            "properties": {
+              "autoDeclineMode": {
+                "enum": [
+                  "AUTO_DECLINE_MODE_UNSPECIFIED",
+                  "DECLINE_NONE",
+                  "DECLINE_ALL_CONFLICTING_INVITATIONS",
+                  "DECLINE_ONLY_NEW_CONFLICTING_INVITATIONS"
+                ],
+                "type": "string"
+              },
+              "declineMessage": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "PhoneEntryPoint": {
+            "properties": {
+              "codes": {
+                "items": {
+                  "$ref": "#/$defs/Code"
+                },
+                "type": "array"
+              },
+              "isTollNumber": {
+                "type": "boolean"
+              },
+              "phoneNumber": {
+                "type": "string"
+              },
+              "regionCode": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Principal": {
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "self": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "Reminder": {
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "WorkingLocationProperties": {
+            "properties": {
+              "customLocationLabel": {
+                "type": "string"
+              },
+              "officeLocation": {
+                "$ref": "#/$defs/OfficeLocationDetails"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "WORKING_LOCATION_TYPE_UNSPECIFIED",
+                  "HOME_OFFICE",
+                  "CUSTOM_LOCATION",
+                  "OFFICE_LOCATION"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "type": "array"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/$defs/Attendee"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABILITY_UNSPECIFIED",
+              "AVAILABILITY_BUSY",
+              "AVAILABILITY_FREE"
+            ],
+            "type": "string"
+          },
+          "colorId": {
+            "type": "string"
+          },
+          "conferenceData": {
+            "$ref": "#/$defs/EventConferenceData"
+          },
+          "conferenceUrl": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "creator": {
+            "$ref": "#/$defs/Principal"
+          },
+          "description": {
+            "type": "string"
+          },
+          "end": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "eventType": {
+            "enum": [
+              "EVENT_TYPE_UNSPECIFIED",
+              "DEFAULT",
+              "OUT_OF_OFFICE",
+              "FOCUS_TIME",
+              "WORKING_LOCATION",
+              "BIRTHDAY",
+              "FROM_GMAIL"
+            ],
+            "type": "string"
+          },
+          "focusTimeProperties": {
+            "$ref": "#/$defs/FocusTimeProperties"
+          },
+          "guestPermissions": {
+            "$ref": "#/$defs/GuestPermissions"
+          },
+          "htmlLink": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/$defs/Label"
+          },
+          "location": {
+            "type": "string"
+          },
+          "organizer": {
+            "$ref": "#/$defs/Principal"
+          },
+          "originalStartTime": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "outOfOfficeProperties": {
+            "$ref": "#/$defs/OutOfOfficeProperties"
+          },
+          "overrideReminders": {
+            "items": {
+              "$ref": "#/$defs/Reminder"
+            },
+            "type": "array"
+          },
+          "recurrence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recurringEventId": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/$defs/DateOrDateTime"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "transparency": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          },
+          "useDefaultReminders": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workingLocationProperties": {
+            "$ref": "#/$defs/WorkingLocationProperties"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "url": "https://calendarmcp.googleapis.com/mcp/v1"
+}

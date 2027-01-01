@@ -55,6 +55,10 @@ export const mismatches = (
   schema: ToolSchema = root,
   place = ""
 ): readonly string[] => {
+  // An empty schema takes every value, an object with any fields included.
+  if (Object.keys(schema).length === 0) {
+    return [];
+  }
   const here = place === "" ? "/" : place;
   if (schema.$ref !== undefined) {
     const target = root.$defs?.[schema.$ref.slice(REF.length)];

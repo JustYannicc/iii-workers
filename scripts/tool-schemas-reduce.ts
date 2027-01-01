@@ -35,6 +35,7 @@ const DROPPED = new Set([
   "readOnly",
   "title",
   "x-google-enum-descriptions",
+  "x-google-identifier",
 ]);
 const KEPT = new Set(["$ref", "enum", "required", "type"]);
 /** Words whose value is a record of schemas, and those whose value is one. */

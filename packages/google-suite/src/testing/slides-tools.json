@@ -1,0 +1,161 @@
+{
+  "tools": {
+    "read_presentation": {
+      "input": {
+        "properties": {
+          "commentsIncluded": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "presentationId": {
+            "type": "string"
+          }
+        },
+        "required": ["presentationId"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "read_slide_page": {
+      "input": {
+        "properties": {
+          "commentsIncluded": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "presentationId": {
+            "type": "string"
+          }
+        },
+        "required": ["presentationId", "pageId"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "read_slide_page_thumbnail": {
+      "input": {
+        "$defs": {
+          "ThumbnailProperties": {
+            "properties": {
+              "mimeType": {
+                "enum": ["MIME_TYPE_UNSPECIFIED", "PNG"],
+                "type": "string"
+              },
+              "thumbnailSize": {
+                "enum": [
+                  "THUMBNAIL_SIZE_UNSPECIFIED",
+                  "LARGE",
+                  "MEDIUM",
+                  "SMALL",
+                  "WIDTH2000_PX"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "pageId": {
+            "type": "string"
+          },
+          "presentationId": {
+            "type": "string"
+          },
+          "thumbnailProperties": {
+            "$ref": "#/$defs/ThumbnailProperties"
+          }
+        },
+        "required": ["presentationId", "pageId"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "contentUrl": {
+            "type": "string"
+          },
+          "heightPx": {
+            "type": "integer"
+          },
+          "widthPx": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "update_presentation": {
+      "input": {
+        "$defs": {
+          "WriteControl": {
+            "properties": {
+              "requiredRevisionId": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "presentationId": {
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "writeControl": {
+            "$ref": "#/$defs/WriteControl"
+          }
+        },
+        "required": ["presentationId", "requests"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "replies": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "url": "https://slidesmcp.googleapis.com/mcp/v1"
+}
