@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 9ad35e0341700d363bc0c6b51f1d2f51f647ee04
+  COMMIT: 667937cc31e6b69bb3aa8ddd7d79e76247805124
 jobs:
   page:
     strategy:
