@@ -144,8 +144,12 @@ export const carriesTheTerms = (
   const naming = previews.filter((p) => namedIn(onBehalf, p).length > 0);
   const [p] = naming;
   if (naming.length !== 1 || p === undefined) {
+    const click =
+      kind === "send"
+        ? ". A single click with neither names its button instead, with act and the site's acts"
+        : "";
     return refuse(
-      `a ${kind} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way`
+      `a ${kind} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way${click}`
     );
   }
   const keys = namedIn(onBehalf, p);
