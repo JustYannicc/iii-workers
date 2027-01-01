@@ -1,0 +1,76 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  types:
+    name: "chats, models, projects and folders named with @: types and style"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 0d148dbde0b4fc8d8dd9aed338e00d84db254961
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web; set +e
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; pnpm exec biome check --diagnostic-level=error src/components/chat/ChatView.tsx src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/WorkerMentionNode.tsx src/components/chat/use-file-drop.ts src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.reorder.test.tsx src/components/sidebar/ConversationSidebar.tsx src/lib/chat-drag.ts src/lib/file-search.ts src/lib/folder-paths.test.ts src/lib/folder-paths.ts src/lib/mention-search.ts; b=$?; npx eslint --quiet $(echo src/components/chat/ChatView.tsx src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/WorkerMentionNode.tsx src/components/chat/use-file-drop.ts src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.reorder.test.tsx src/components/sidebar/ConversationSidebar.tsx src/lib/chat-drag.ts src/lib/file-search.ts src/lib/folder-paths.test.ts src/lib/folder-paths.ts src/lib/mention-search.ts | tr ' ' '\n' | grep -v test); e=$?
+          echo "types $y biome $b eslint $e"; [ $((y + b + e)) = 0 ]
+  tests:
+    name: "chats, models, projects and folders named with @: the tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 0d148dbde0b4fc8d8dd9aed338e00d84db254961
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web && npx vitest run src/components/chat src/components/sidebar src/lib src/hooks
+  rust:
+    name: "the harness with models and projects to name"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: 0d148dbde0b4fc8d8dd9aed338e00d84db254961
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The worker's page
+        run: cd work && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Format, Clippy, the mentions' and schemas' tests
+        run: |
+          cd work/harness && rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt > /dev/null 2>&1; rustup override set 1.97.1
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib mention && cargo test --locked --all-features --lib functions::tests && cargo test --locked --all-features --test schemas
+  policy:
+    name: "the tests that read iii-permissions.yaml"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: 0d148dbde0b4fc8d8dd9aed338e00d84db254961
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal > /dev/null 2>&1 && rustup default 1.97.1
+      - name: The tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
