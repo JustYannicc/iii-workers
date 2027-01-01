@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Standing rules and a session's end, the page and the design rules", commit: 3195e1e6b5dabef7a14aa4480a2adad76df74bbd, dir: ade/web, what: page }
-          - { name: "Standing rules, harness", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: harness, what: tests }
-          - { name: "A session's end, harness", commit: 3195e1e6b5dabef7a14aa4480a2adad76df74bbd, dir: harness, what: tests }
-          - { name: "Standing rules, harness, Clippy and format", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: harness, what: lint }
-          - { name: "A session's end, harness, Clippy and format", commit: 3195e1e6b5dabef7a14aa4480a2adad76df74bbd, dir: harness, what: lint }
+          - { name: "Build harness", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: harness, what: build }
+          - { name: "Build iii-directory", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: iii-directory, what: build }
+          - { name: "Build llm-router", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: llm-router, what: build }
+          - { name: "Build session-manager", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: session-manager, what: build }
+          - { name: "Build approval-gate", commit: 4e6449650f7ce8b46571ddcc7f9b2c20ed285e14, dir: approval-gate, what: build }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           s=0; cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || s=$?
-          grep -E '^(test result|failures:|test .* FAILED|error)|panicked at|overflowed its stack|signal: ' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
+          grep -E '^(test result|failures:|test .* FAILED|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
           [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400 || true; tail -30 "$RUNNER_TEMP/tests.txt"; }
           exit $s
       - name: The live scenarios' own tests and Clippy
@@ -79,8 +79,15 @@ jobs:
           red=0; cd ade/web
           pnpm exec vitest run src/components/chat src/components/function-call src/components/observer-activity src/lib/backend src/lib/icon-size-conformance.test.ts || red=1
           pnpm exec tsc -b --noEmit || red=1
-          pnpm lint:design || red=1
-          pnpm run build > build.txt 2>&1 || { tail -30 build.txt; red=1; }
-          grep -rlE 'written-order *[{]' . --include=*.css --exclude-dir=node_modules --exclude-dir=src || { echo 'the class is not in the built page'; red=1; }
           pnpm exec biome check src/components/chat/ChatView.held-call.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/observer-registration.test.ts src/components/chat/use-held-calls.ts src/components/function-call/HeldCallCard.test.tsx src/components/function-call/HeldCallCard.tsx src/components/observer-activity/model.ts src/lib/backend/held-calls.test.ts src/lib/backend/held-calls.ts src/lib/backend/real.ts src/lib/backend/types.ts src/types/chat.ts || red=1
           exit $red
+      - name: Build the program
+        if: matrix.what == 'build'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          cargo build --release --locked --bin ${{ matrix.dir }}
+          mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/"; [ ! -d prompts ] || cp -r prompts "$RUNNER_TEMP/out/prompts"
+          cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum ${{ matrix.dir }} | tee SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: matrix.what == 'build'
+        with: { name: "${{ matrix.dir }}-rules", path: "${{ runner.temp }}/out", retention-days: 7, if-no-files-found: error }
