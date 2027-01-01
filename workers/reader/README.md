@@ -93,8 +93,8 @@ An hour of audio without captions takes minutes, and a call in iii times out aft
 
 - `reader::read` refuses a call with a field it does not take, names the field and reads nothing.
 - `reader::read` waits `wait_seconds` (the `waitSeconds` setting, 20 by default) and then answers `status: "working"` with the `stage` it is in, the `steps` so far and, where it can tell, `expected_seconds`. For video and audio the stage is the media worker's.
-- If you can observe, [observe `reader::on-read-finished`](#events) before asking and call again when the event matches the `id` in the working answer.
-- Otherwise call again with the same link without `fresh` as often as needed, joining the same read each time.
+- Call again with the same link without `fresh` as often as needed, joining the same read each time.
+- Or, if you can observe, [observe `reader::on-read-finished`](#events) for the `id` in the working answer.
 - A caller that would rather block passes a larger `wait_seconds` and a call timeout above it.
 
 Nothing is fetched or looked up before that wait starts, so the answer comes within `wait_seconds` whatever the link is.
@@ -135,7 +135,13 @@ A failure is remembered, so callers that ask again get it at once: for a minute 
 
 ## Events
 
-For a long video or recording, **observe first, then ask once, then rely on the event**. Nothing is replayed. Wait for the observer to be active before calling `web::fetch` or `reader::read`. Keep events that arrive while the call is returning so you can match `input.id` to the random `id` in the working answer or the timeout message. If you already have the id, filter on `input.id` and ask once after subscribing in case the read has ended.
+**Ask first, and observe only when the answer is that the read is still running:**
+
+1. Call `web::fetch` or `reader::read` as always. Most links answer at once, and nothing more is needed.
+2. Still reading: observe `reader::on-read-finished`, filtered on `input.id` = the `id` in the working answer or in the timeout message.
+3. Once the observer is active, call once more, in case the read ended meanwhile: nothing is replayed. Still reading: wait for the event.
+
+Without a filter an observer gets the end of every long read of every caller, which is for a program that wants them all.
 
 The reader raises the private `reader::on-read-finished` once per read that answered `working`, however many callers joined it. A read that answered everyone immediately raises nothing. The result is ready when the event is raised. Call the same function promptly with the same link, format and offset, leaving out `fresh`. If you cannot observe or the timeout message has no id, call again as needed.
 
@@ -146,7 +152,7 @@ The reader raises the private `reader::on-read-finished` once per read that answ
 | `status`, `reason` | `done` with `null`, or `failed` with a [failure name](#when-it-cannot), including `timeout` |
 | `kind`, `at` | Kind of content if known, otherwise `null`, and the time the read ended in ISO 8601 |
 
-No observer arguments are needed. The event carries no link, title, text or error message. Delivery is best effort. If the worker stops mid-read, no event comes. Then read once more.
+The event carries no link, title, text or error message. Delivery is best effort. If the worker stops mid-read, no event comes. Then read once more.
 
 The worker remembers successes (including incomplete reads) and most failures in memory for ten minutes. It remembers `timeout`, `failed` and `unavailable` for one minute. After that, a call uses a still-valid copy on disk if available, otherwise it starts a new read. Only complete reads can go to disk, subject to the keep settings. A restart clears memory and `fresh` can replace a result [sooner](#long-reads).
 
