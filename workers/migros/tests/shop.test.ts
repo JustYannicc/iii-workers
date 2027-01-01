@@ -105,7 +105,12 @@ test("a search that finds nothing is an empty list, and asks for no cards", asyn
     )
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success.products, []);
+  assert.deepEqual(result.success, {
+    looked: 0,
+    mayHaveMore: false,
+    products: [],
+    unreadable: { cards: 0, hits: 0 },
+  });
   assert.equal(routes, 0);
 });
 
@@ -214,15 +219,30 @@ test("a value that is not one the shop has been seen to give is not sold online"
   assert.equal(available, false);
 });
 
+const catalogueAnswer =
+  (hits: Schema.Json, cards: Schema.Json) =>
+  ({ path }: { readonly path: string }) =>
+    Effect.succeed({
+      account: "_guest",
+      body: path.endsWith("/search") ? { items: hits } : cards,
+      status: 200,
+    });
+
 const answering = async (hits: Schema.Json, cards: Schema.Json) =>
   await withShop(() => call(searchProducts, { query: "joghurt" }), {
-    webSessions: ({ path }) =>
-      Effect.succeed({
-        account: "_guest",
-        body: path.endsWith("/search") ? { items: hits } : cards,
-        status: 200,
-      }),
+    webSessions: catalogueAnswer(hits, cards),
   });
+
+test("a hit with no card is counted even when the shop sent no cards", async () => {
+  const result = await answering([{ id: card.uid, type: "PRODUCT" }], []);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    looked: 0,
+    mayHaveMore: true,
+    products: [],
+    unreadable: { cards: 1, hits: 0 },
+  });
+});
 
 test("one product that cannot be read hides no other", async () => {
   const nulls = {
@@ -240,6 +260,8 @@ test("one product that cannot be read hides no other", async () => {
     [card, { ...card, offer: null }, { uid: 3 }, nulls]
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.unreadable, { cards: 2, hits: 2 });
+  assert.equal(result.success.mayHaveMore, true);
   const { brand: _brand, ...plainProduct } = product;
   assert.deepEqual(result.success.products, [
     product,
@@ -292,6 +314,47 @@ test("a product whose allergens the shop does not name says nothing of them", as
   );
 });
 
+test("a search says whether its limit left products out", async () => {
+  const result = await withShop(() =>
+    Effect.all([
+      call(searchProducts, { limit: 1, query: "alpine" }),
+      call(searchProducts, { limit: 2, query: "alpine" }),
+    ])
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.map(({ looked, mayHaveMore }) => ({ looked, mayHaveMore })),
+    [
+      { looked: 1, mayHaveMore: true },
+      { looked: 2, mayHaveMore: false },
+    ]
+  );
+});
+
+test("favourites may go on when they fill the setting or the caller's limit", async () => {
+  const result = await withShop(
+    () =>
+      Effect.all([
+        call(listFavourites, {}),
+        call(listFavourites, { limit: 1 }),
+        call(listFavourites, { limit: 4 }),
+      ]),
+    { settings: { searchLimit: 2 } }
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.map(({ products, mayHaveMore }) => [
+      products.length,
+      mayHaveMore,
+    ]),
+    [
+      [2, true],
+      [1, true],
+      [3, false],
+    ]
+  );
+});
+
 test("offers lists only what is on offer", async () => {
   const result = await withShop(() => call(listOffers, {}));
   assert.ok(result._tag === "Success");
@@ -299,19 +362,66 @@ test("offers lists only what is on offer", async () => {
     result.success.products.map((each) => each.id),
     ["100000003", "100000005"]
   );
+  assert.equal(result.success.mayHaveMore, false);
+  assert.equal(result.success.looked, 2);
+  assert.deepEqual(result.success.unreadable, { cards: 0, hits: 0 });
   assert.ok(result.success.products.every((each) => each.offer !== undefined));
   const one = await withShop(() => call(listOffers, { limit: 1 }));
   assert.ok(one._tag === "Success");
+  assert.equal(one.success.mayHaveMore, true);
   assert.deepEqual(
     one.success.products.map((each) => each.id),
     ["100000003"]
   );
 });
 
+test("offers report a full search even when no card shows an offer", async () => {
+  const items = Array.from({ length: 100 }, (_, id) => ({
+    id,
+    type: "PRODUCT",
+  }));
+  const result = await withShop(() => call(listOffers, { query: "drink" }), {
+    webSessions: catalogueAnswer(
+      items,
+      items.map(({ id }) => ({ ...card, uid: id }))
+    ),
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    looked: 100,
+    mayHaveMore: true,
+    products: [],
+    unreadable: { cards: 0, hits: 0 },
+  });
+});
+
+test("an unreadable card cannot rule out an offer", async () => {
+  const result = await withShop(() => call(listOffers, { query: "drink" }), {
+    webSessions: catalogueAnswer(
+      [
+        { id: card.uid, type: "PRODUCT" },
+        { id: 2, type: "PRODUCT" },
+      ],
+      [card, { uid: 2 }]
+    ),
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    looked: 1,
+    mayHaveMore: true,
+    products: [],
+    unreadable: { cards: 1, hits: 0 },
+  });
+});
+
 /** The ids of what is on offer among what the search finds for a word. */
-const offered = async (input: { limit?: number; query: string }) => {
+const offered = async (
+  input: { limit?: number; query: string },
+  mayHaveMore = false
+) => {
   const result = await withShop(() => call(listOffers, input));
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.mayHaveMore, mayHaveMore);
   return result.success.products.map((each) => each.id);
 };
 
@@ -320,7 +430,9 @@ test("offers with a word are what is on offer among what the search finds", asyn
   assert.deepEqual(await offered({ limit: 1, query: "alpine" }), ["100000005"]);
   // Both offers are found by a "g": no more come back than asked for.
   assert.deepEqual(await offered({ query: "g" }), ["100000003", "100000005"]);
-  assert.deepEqual(await offered({ limit: 1, query: "g" }), ["100000003"]);
+  assert.deepEqual(await offered({ limit: 1, query: "g" }, true), [
+    "100000003",
+  ]);
   assert.deepEqual(await offered({ query: "milk" }), []);
   assert.deepEqual(await offered({ query: "nothing sold here" }), []);
 });

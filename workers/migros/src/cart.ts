@@ -271,13 +271,17 @@ export const listFavouritesLive = implement(
   ({ account, limit }) =>
     Effect.gen(function* favourites() {
       const { searchLimit } = yield* settings.get;
-      const request = routes.favourites(account, limit ?? searchLimit);
+      const most = limit ?? searchLimit;
+      const request = routes.favourites(account, most);
       const answer = yield* ask(
         request,
         Schema.Struct({ products: Schema.Array(WireProduct) })
       );
       yield* note({ favourites: answer.products.length });
-      return { products: answer.products.map(toProduct) };
+      return {
+        mayHaveMore: answer.products.length >= most,
+        products: answer.products.map(toProduct),
+      };
     })
 );
 

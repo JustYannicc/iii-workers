@@ -16,7 +16,7 @@ The worker registers its site with `web-sessions` when it starts, and its `web_s
 
 ```sh
 iii call migros::product::search query="oat drink"
-# { "products": [ { "id": "100000001", "name": "Oat drink", "price": 195, "size": "1 l", "available": true, … } ] }
+# { "looked": 1, "mayHaveMore": false, "unreadable": { "hits": 0, "cards": 0 }, "products": [ { "id": "100000001", "name": "Oat drink", "price": 195, "size": "1 l", "available": true, … } ] }
 
 iii call migros::cart::view
 # { "name": "Basket", "lines": [ … ], "total": 1540, "unavailable": [], "others": 0 }
@@ -69,6 +69,7 @@ The search, the product cards and a product's details were confirmed on 22 Decem
 - **Prices and offers are the online shop's for a visitor** (warehouse 2, the one its pages use before an address is given). They can differ for an address, and in a store.
 - **Names, ingredients and allergens are in German**, and allergens come as the shop's own sentence. A product without `allergens` is one the shop names none for, not one that has none. Among the ingredients, what the shop sets in bold as an allergen comes in capitals.
 - **A product's id is the shop's `uid`**, since what is sold only online has no Migros article number.
+- **Search, offers and favourites** say when there may be more with `mayHaveMore`. Search and offers count the cards read in `looked` before filtering, and the hits and cards missed in `unreadable`.
 - **An offer is a badge of a promotion type or a promotion price.** A partner's badge is none, and a type not seen before is noted on the wide event. The cards say no end date. The shop's list of offers takes no word, so offers with one are what is on offer among the first 100 products its search finds. A product of that list whose card says neither is returned without `offer`. On an offer the unit price is already the offer's.
 - **`available` says that the online shop sells it**, not that it is in stock. The cart's `unavailable` and `migros::on-cart-unavailable` rest on it, and nobody has seen yet what the shop says of a sold-out product: they mean that a product cannot be bought online at that look, for a day or for good.
 
