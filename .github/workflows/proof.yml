@@ -11,7 +11,7 @@ env:
   SKIP_UI_BUILD: "1"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
-  COMMIT: 3837a5f7de6766c7802d13ef7eebffd33796ad81
+  COMMIT: 1b35f1f79a73f70d2aedc4f1e305e25fa857c62e
 jobs:
   worker:
     name: 2989 joined, ${{ matrix.worker }}, tests and Clippy
@@ -36,6 +36,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           f=0; cargo fmt --check || f=1
+          cargo test --locked --all-features --no-run --keep-going || true
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
