@@ -16,6 +16,7 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import { withLogger } from "evlog/effect";
 import {
   call,
   CurrentInvocation,
@@ -374,6 +375,48 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
   })
 );
 
+/** A tick comes within seconds; one that has not come after this long comes no more. */
+const TICK_IS_LOST = 2 * 60_000;
+
+/**
+ * Starts the last time of a schedule that passed while this worker, cron or the engine was away: once,
+ * however many passed. cron keeps no tick nobody took. The run has the id its tick would have given it,
+ * so one that comes after all starts nothing more.
+ */
+export const catchUp = (automation: Automation) =>
+  Effect.gen(function* startMissed() {
+    const { trigger } = automation;
+    if (!automation.on || automation.removed || trigger.kind !== "schedule") {
+      return;
+    }
+    const cron = cronOf(trigger);
+    if (cron === undefined) {
+      return;
+    }
+    const at = Cron.prev(
+      cron,
+      new Date((yield* Clock.currentTimeMillis) - TICK_IS_LOST)
+    );
+    if (at.getTime() < (automation.since ?? automation.createdAt)) {
+      return;
+    }
+    const store = yield* Store;
+    const [live, last] = yield* Effect.all([
+      store.live(automation.id),
+      store.last(automation.id),
+    ]);
+    // By when they started and not by the time's own run: that one is cleared away after a while.
+    const ran = [...live, ...Option.toArray(last)];
+    if (ran.every(({ startedAt }) => startedAt < at.getTime())) {
+      // No call is under way here, so the start is a unit of its own in the log.
+      yield* startRun(
+        automation,
+        scheduledAt(at, trigger.timezone),
+        "event"
+      ).pipe(withLogger("apps::automations#missed"));
+    }
+  });
+
 /** Runs that ended long ago go. */
 const tidy = Effect.gen(function* tidyRuns() {
   const store = yield* Store;
@@ -388,13 +431,16 @@ const tidy = Effect.gen(function* tidyRuns() {
   }
 });
 
-/** Runs the harness stopped before their end, for whatever reason, go on or are over. */
+/** Runs the harness stopped before their end, for whatever reason, go on or are over; a missed time starts. */
 const lookAfterAll = Effect.gen(function* lookAfterRuns() {
   const store = yield* Store;
   const triggers = yield* Triggers;
   for (const automation of yield* store.automations) {
     yield* tellLeftOut(automation).pipe(
       saidOnce(`telling the person what ${automation.id} left out`)
+    );
+    yield* catchUp(automation).pipe(
+      saidOnce(`catching up on the times ${automation.id} missed`)
     );
     for (const run of yield* store.live(automation.id)) {
       yield* Effect.gen(function* lookAfterOne() {

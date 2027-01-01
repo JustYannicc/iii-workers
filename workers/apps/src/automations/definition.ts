@@ -331,7 +331,7 @@ export const TriggerSchema = Schema.Union([
     }),
   }).annotate({
     description:
-      "Runs at set times. A time that passes while the engine is off is left out. The steps read the event as { date: 2026-01-31, clock: 09:00, time: the moment in UTC, dayStarts, dayEnds }, all but time on the clock of the time zone; dayStarts and dayEnds are timestamps, to ask a calendar for that day.",
+      "Runs at set times. Times that pass while the engine is off are made up for by one run on return, for the last of them. The steps read the event as { date: 2026-01-31, clock: 09:00, time: the moment in UTC, dayStarts, dayEnds }, all but time on the clock of the time zone; dayStarts and dayEnds are timestamps, to ask a calendar for that day.",
   }),
   Schema.Struct({ kind: Schema.Literal("byHand") }).annotate({
     description:
