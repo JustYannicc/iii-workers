@@ -12,12 +12,9 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "Functions that answer first: gate tests", commit: 3548a070199efc0c24417d0432ecd5499bf4b386, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Functions that answer first: gate, Clippy and formatting", commit: 3548a070199efc0c24417d0432ecd5499bf4b386, dir: approval-gate, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "Functions that answer first: harness tests", commit: 3548a070199efc0c24417d0432ecd5499bf4b386, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Functions that answer first: harness, Clippy and formatting", commit: 3548a070199efc0c24417d0432ecd5499bf4b386, dir: harness, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "Functions that answer first: the console", commit: 3548a070199efc0c24417d0432ecd5499bf4b386, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/components/function-call/FunctionCallCard.tsx src/lib/sessions/approval-note.test.ts src/lib/sessions/approval-note.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/types/chat.ts src/types/iii-agent-event.ts; b=$?; pnpm exec eslint src/components/function-call/FunctionCallCard.tsx src/lib/sessions/approval-note.test.ts src/lib/sessions/approval-note.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/types/chat.ts src/types/iii-agent-event.ts; d=$?; pnpm exec vitest run src/lib src/components/chat src/components/function-call; exit $((a + b + d + $?))" }
-          - { name: "Which function answered: the console", commit: ea761021fbb2f41c72cceb422fe1217a19a6771f, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/components/function-call/FunctionCallCard.tsx src/lib/sessions/approval-note.test.ts src/lib/sessions/approval-note.ts; b=$?; pnpm exec eslint src/components/function-call/FunctionCallCard.tsx src/lib/sessions/approval-note.test.ts src/lib/sessions/approval-note.ts; d=$?; pnpm exec vitest run src/lib src/components/chat src/components/function-call; exit $((a + b + d + $?))" }
+          - { name: "3110: Home's tests", commit: aebfd9a7fe1b4359d37a8f8382938b6b814109bc, dir: home, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3110: Home, Clippy and formatting", commit: aebfd9a7fe1b4359d37a8f8382938b6b814109bc, dir: home, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "3110: the script's tests", commit: aebfd9a7fe1b4359d37a8f8382938b6b814109bc, dir: ., run: "python3 -m pip install --break-system-packages -q pytest && python3 -m pytest -q .github/scripts/tests/test_new_for_home.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -48,11 +45,11 @@ jobs:
             done
           done
       - name: The pages of the worker and of those it depends on
-        if: matrix.dir != 'ade/web'
+        if: matrix.dir != 'ade/web' && matrix.dir != '.'
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
       - name: Get the engine the tests start
-        if: matrix.dir != 'ade/web'
+        if: matrix.dir != 'ade/web' && matrix.dir != '.'
         run: |
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -72,7 +69,7 @@ jobs:
           kill $engine; tail -n 20 "$d/log"; exit $result
           END
       - name: Rust
-        if: matrix.dir != 'ade/web'
+        if: matrix.dir != 'ade/web' && matrix.dir != '.'
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
       - name: Build the State worker the gate's tests start beside the engine
         if: matrix.dir == 'approval-gate'
