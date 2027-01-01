@@ -620,6 +620,8 @@ test("a change that was saved is answered as saved, even when use counts cannot 
   const added = ok(await world.run(call(add, { word: "Signalbox" })));
   assert.equal(added.entry.uses, 0);
   const listed = ok(await world.run(call(list, {})));
+  assert.equal(listed.uses_unavailable, true);
+  assert.equal(listed.entries[0]?.uses, null);
   assert.equal(listed.entries.length, 1);
 });
 

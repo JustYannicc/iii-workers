@@ -33,7 +33,7 @@ import {
 import { BookA, CircleAlert } from "lucide-react";
 import { useEffect } from "react";
 
-import type { Entry } from "../../src/contracts.ts";
+import type { ListedEntry as Entry } from "../../src/contracts.ts";
 import { keyOf } from "../../src/entries.ts";
 import {
   addWord,
@@ -146,6 +146,13 @@ const AddWord = ({ setDirty }: Pick<PageRenderProps, "setDirty">) => {
   );
 };
 
+const usageText = (uses: number | null) => {
+  if (uses === null) {
+    return "Use count unavailable";
+  }
+  return uses === 1 ? "Used once" : `Used ${uses} times`;
+};
+
 /**
  * An entry's languages in words. A suggestion that names none keeps the word's languages on
  * approve when the person has the word, else it is every language's; an empty list, and an active
@@ -198,9 +205,7 @@ const Row = ({
         {suggested ? (
           <Tag>{entry.source}</Tag>
         ) : (
-          <Tag>
-            {entry.uses === 1 ? "Used once" : `Used ${entry.uses} times`}
-          </Tag>
+          <Tag>{usageText(entry.uses)}</Tag>
         )}
         {suggested ? (
           <Button

@@ -106,9 +106,15 @@ const language = Schema.optionalKey(
   })
 );
 
+const ListedEntrySchema = Schema.Struct({
+  ...EntrySchema.fields,
+  uses: Schema.NullOr(EntrySchema.fields.uses),
+});
+export type ListedEntry = typeof ListedEntrySchema.Type;
+
 export const list = defineFunction({
   description:
-    "The person's dictionary: every entry with its spelling, what it replaces, how to say it, its status and how often it was used, and the list's version. Give since_version to get nothing back when the list has not changed since.",
+    "The person's dictionary: every entry with its spelling, what it replaces, how to say it, its status and how often it was used, and the list's version. When uses_unavailable is true, active entries have null uses because counts could not be read. Give since_version to get nothing back when the list has not changed since.",
   error: DictionaryRefused,
   id: "dictionary::list",
   input: Schema.Struct({
@@ -122,7 +128,8 @@ export const list = defineFunction({
     status: Schema.optionalKey(StatusSchema),
   }),
   output: Schema.Struct({
-    entries: Schema.Array(EntrySchema),
+    entries: Schema.Array(ListedEntrySchema),
+    uses_unavailable: Schema.optionalKey(Schema.Literal(true)),
     unchanged: Schema.Boolean,
     version: Schema.Int,
   }),
