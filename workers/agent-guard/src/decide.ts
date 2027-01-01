@@ -4,6 +4,8 @@
 // an agent: the person's own choice, the definition's reviewed reads and asks, or the mark of a
 // worker this deployment reviewed. A function nobody classified is denied the moment it registers.
 import { firstMatch } from "./globs.ts";
+import { refusedByLimit } from "./limited-harnesses.ts";
+import type { Asked, HarnessLimits } from "./limited-harnesses.ts";
 import { accountsEntry, wholeServiceNamed } from "./mcp-names.ts";
 import { lacking, UNSAID } from "./person-chats.ts";
 import type { Origin, PersonChats } from "./person-chats.ts";
@@ -69,7 +71,7 @@ export type Registry = ReadonlyMap<string, Registered>;
 export const keyOf = (namespace: string, functionId: string): string =>
   `${namespace}/${functionId}`;
 
-export interface Known extends PersonChats {
+export interface Known extends HarnessLimits, PersonChats {
   readonly mode: "list" | "default_deny";
   readonly deny: readonly string[];
   /**
@@ -94,6 +96,8 @@ export interface Call {
   readonly namespace: string | undefined;
   /** Where the harness says the call comes from; left out, nothing is known of it. */
   readonly from?: Origin;
+  /** Who asks about it and what they said, for the limits of some harnesses; left out, it is not known. */
+  readonly asked?: Asked;
 }
 
 /** Why a call went on or was refused, for the wide event and agent-guard::functions. */
@@ -109,6 +113,8 @@ export type Basis =
   | "persons_chat"
   | "not_persons_chat"
   | "not_persons_turn"
+  | "harness_never"
+  | "harness_turn"
   | "unclassified";
 
 export type Verdict =
@@ -366,6 +372,21 @@ export const decide = (known: Known, call: Call): Verdict => {
   const matched = firstMatch(known.deny, call.functionId, call.namespace);
   if (matched !== undefined) {
     return { basis: "list", decision: "deny", matched };
+  }
+  // In both modes, and before anybody's choice: these only refuse.
+  const limited = refusedByLimit(
+    known,
+    call.functionId,
+    [
+      call.namespace,
+      ...(known.registry === undefined
+        ? []
+        : candidatesOf(known.registry, call).map(({ namespace }) => namespace)),
+    ],
+    call.asked
+  );
+  if (limited !== undefined) {
+    return { ...limited, decision: "deny" };
   }
   if (known.mode === "list") {
     // Only what says who calls it is refused, once the engine's functions have been read.

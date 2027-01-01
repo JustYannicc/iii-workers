@@ -38,6 +38,9 @@ Entry `agent-guard` (under Compose, `<namespace>-agent-guard`):
 | `personTurns` | `[]` | The same, and only in a turn nothing from outside began or joined. A function in both lists needs this too. |
 | `personHarnesses` | `[]` | The harnesses whose chats count for both, by the name the harness gives them, such as `claude-code`. With none, no chat counts. |
 | `personAnyHarness` | `[]` | Of the functions in `personChats` and `personTurns`, those for which the chats of every harness count. One that `personTurns` names goes by the turn alone in iii's own chats, since who opened them is known of new ones only. It opens nothing by itself. |
+| `limitedHarnesses` | `[]` | Harnesses whose chats may do less than the lists above let every agent do, by the name the harness gives them. With none, the next two do nothing: see [Less in the chats of some harnesses](#less-in-the-chats-of-some-harnesses). |
+| `limitedToTurns` | `[]` | What agents in those chats may call only in a turn that goes back to a person. Patterns, as in `deny`. |
+| `limitedNever` | `[]` | What agents in those chats may never call. Patterns, as in `deny`. |
 | `ownSessionReads` | `[]` | Session reads kept to the chat they are called from, in either mode: see [A chat's own files and messages](#a-chats-own-files-and-messages). It only refuses; what opens a read is the rest. |
 | `changesNeedGate` | `false` | While approval-gate is away, let agents only read, or in mode `list` nothing: see [While approval-gate is away](#while-approval-gate-is-away). |
 
@@ -82,6 +85,16 @@ The harness says where a call comes from, in the pre-call hook's input: `harness
 - **They count as changes**, reads among them: with `changesNeedGate` they are refused while approval-gate is away.
 - **A held call is looked at again when it runs,** where the harness asks a second time (`resume_after`): a yes may come hours later, and what holds then decides. A limit in `rateLimits` counts the call once.
 - `agent-guard::functions` marks them `only_in_persons_chats`.
+
+## Less in the chats of some harnesses
+
+An agent that runs in another harness has tools and files of its own beside iii's functions, so a deployment may want to give its chats less than it gives every other agent. `limitedHarnesses` names those harnesses, such as `claude-code`; `limitedToTurns` names what their chats may call only in a turn that goes back to a person, and `limitedNever` what they may not call at all. A function both name is never open there.
+
+- **They only refuse.** They come right after `deny`, in both modes and before anybody's choice, and open nothing: what they let through is decided as for every agent.
+- **Whose turn it is comes from the harness,** as [above](#only-in-chats-a-person-started): `by_person.turn`, and only a plain `true` as yes. Who opened the chat is not asked.
+- **Chats of other harnesses, and agents outside a chat, are not limited.**
+- **What is not known counts as limited:** a call of which the engine doesn't say who makes it, and one of the harness that doesn't say what runs the chat. So with a harness from before these fields, what the two lists name is refused in every chat, iii's own among them.
+- **It goes by the function that is called.** Name the functions that call others, such as pipes, workflows and scripts, in the lists as well.
 
 ## A chat's own files and messages
 
