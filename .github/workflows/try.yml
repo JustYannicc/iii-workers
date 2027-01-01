@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     env: { CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ad11087989167d49b2e57b8c7fa802cb5266cd4c && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d010dcd77158840e127231610fd4525130802abc && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" browser ide ade
@@ -21,7 +21,7 @@ jobs:
         with: { name: new-browser, path: out, retention-days: 7 }
   web:
     name: "Console: types, lint and tests, ${{ matrix.what }}"
-    strategy: { fail-fast: false, matrix: { include: [{ what: words, commit: ad11087989167d49b2e57b8c7fa802cb5266cd4c, base: 204d6902724eb262671fcb0d7d2686f81ed5eedf }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ what: words, commit: d010dcd77158840e127231610fd4525130802abc, base: 204d6902724eb262671fcb0d7d2686f81ed5eedf }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -39,7 +39,7 @@ jobs:
   try:
     needs: rust
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { include: [{ part: row, commit: ad11087989167d49b2e57b8c7fa802cb5266cd4c }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: row, commit: d010dcd77158840e127231610fd4525130802abc }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
