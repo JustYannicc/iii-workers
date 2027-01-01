@@ -42,6 +42,7 @@ const watching = (fields: LessonFields = {}) => {
   const observers = new Set([ID.watch_id]);
   let current: LessonFields = { participantCount: 60, ...fields };
   let leaving = false;
+  let gone = false;
   const { raised, run, sent } = standIn(
     ({ method, path, signedIn }) => {
       assert.deepEqual(
@@ -52,7 +53,7 @@ const watching = (fields: LessonFields = {}) => {
         observers.clear();
         leaving = false;
       }
-      return ok(lesson(current));
+      return gone ? { body: null, status: 404 } : ok(lesson(current));
     },
     {
       gapMs: 0,
@@ -78,6 +79,9 @@ const watching = (fields: LessonFields = {}) => {
     },
     observers,
     raised,
+    remove: () => {
+      gone = true;
+    },
     run,
     sent,
   };
@@ -90,7 +94,7 @@ test("a full lesson has a place when the chat comes back, with no polling while 
       Effect.gen(function* away() {
         const first = yield* begin;
         assert.equal(first.snapshot.free, 0);
-        assert.equal(first.snapshot.last_known_full, true);
+        assert.equal(first.snapshot.last_known_free, 0);
         at.observers.clear();
         at.change({ participantCount: 59 });
         minutesLater(5);
@@ -285,25 +289,25 @@ test("a follow found a place while the chat was away, but it was taken before th
   );
 });
 
-test("a missing count keeps the last known fullness without inventing a count", async () => {
+test("a missing count keeps the last known count for comparisons only", async () => {
   const at = watching();
   Result.getOrThrow(
     await at.run(
       Effect.gen(function* counts() {
         yield* begin;
-        for (const [participantCount, free, full] of [
-          [null, null, true],
-          [59, 1, false],
-          [null, null, false],
-          [58, 2, false],
+        for (const [participantCount, free, known] of [
+          [null, null, 0],
+          [59, 1, 1],
+          [null, null, 1],
+          [58, 2, 2],
         ] as const) {
           at.change({ participantCount });
           minutesLater(5);
           yield* look;
           const { snapshot } = yield* status;
           assert.deepEqual(
-            [snapshot.free, snapshot.last_known_full],
-            [free, full]
+            [snapshot.free, snapshot.last_known_free],
+            [free, known]
           );
         }
       })
@@ -313,6 +317,101 @@ test("a missing count keeps the last known fullness without inventing a count", 
     at.events().map(({ items }) => items.map(({ kind }) => kind)),
     [["place_freed"]]
   );
+});
+
+test("a missing count on return preserves a free place the chat has yet to hear about", async () => {
+  const at = watching();
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* missingOnReturn() {
+        yield* begin;
+        at.change({ participantCount: 59 });
+        at.leaveDuringLook();
+        minutesLater(5);
+        yield* look;
+        const { untold } = yield* status;
+        assert.deepEqual(
+          untold.map(({ kind }) => kind),
+          ["place_freed"]
+        );
+        assert.deepEqual(at.events(), []);
+        yield* look;
+        at.change({ participantCount: null });
+        at.observers.add(ID.watch_id);
+        minutesLater(1);
+        yield* look;
+        const { snapshot } = yield* status;
+        assert.deepEqual([snapshot.free, snapshot.last_known_free], [null, 1]);
+        assert.deepEqual(
+          at.events().map(({ items }) => items),
+          [untold]
+        );
+        at.change({ participantCount: 59 });
+        minutesLater(5);
+        yield* look;
+        assert.deepEqual(
+          at.events().map(({ items }) => items),
+          [untold]
+        );
+      })
+    )
+  );
+});
+
+test("a count missing and then back at the same number is silent", async () => {
+  const at = watching({ participantCount: 59 });
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* unchanged() {
+        yield* begin;
+        for (const participantCount of [null, 59]) {
+          at.change({ participantCount });
+          minutesLater(5);
+          yield* look;
+        }
+      })
+    )
+  );
+  assert.deepEqual(at.events(), []);
+});
+
+test("a missing opening time keeps enrolment open until the known deadline", async () => {
+  const at = watching();
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* missingOpening() {
+        yield* begin;
+        at.change({ enrollmentFrom: null, participantCount: 59 });
+        minutesLater(5);
+        yield* look;
+        assert.equal((yield* status).snapshot.enrolment, "open");
+        assert.deepEqual(
+          at.events().flatMap(({ items }) => items.map(({ kind }) => kind)),
+          ["place_freed"]
+        );
+        at.change({ enrollmentFrom: NOW });
+        minutesLater(5);
+        yield* look;
+      })
+    )
+  );
+  assert.equal(at.events().length, 1);
+});
+
+test("a passed deadline closes enrolment even when the opening is missing", async () => {
+  const at = watching({ enrollmentUntil: "2026-12-14T09:05:00+01:00" });
+  Result.getOrThrow(
+    await at.run(
+      Effect.gen(function* deadline() {
+        yield* begin;
+        at.change({ enrollmentFrom: null, participantCount: 59 });
+        minutesLater(5);
+        yield* look;
+        assert.equal((yield* status).snapshot.enrolment, "closed");
+      })
+    )
+  );
+  assert.deepEqual(at.events(), []);
 });
 
 for (const [from, fields] of [
@@ -343,6 +442,46 @@ for (const [from, fields] of [
     assert.deepEqual(
       at.events().flatMap(({ items }) => items.map(({ kind }) => kind)),
       from === "not_yet" ? ["enrolment_opened"] : []
+    );
+  });
+}
+
+for (const ending of ["cancelled", "over"] as const) {
+  test(`a lesson removed after it was ${ending} keeps its first ending`, async () => {
+    const at = watching();
+    Result.getOrThrow(
+      await at.run(
+        Effect.gen(function* firstEnd() {
+          yield* begin;
+          at.leaveDuringLook();
+          if (ending === "cancelled") {
+            at.change({ status: 3 });
+            minutesLater(5);
+          } else {
+            vi.setSystemTime(new Date(lesson().data.ends));
+          }
+          yield* look;
+          const { untold } = yield* status;
+          assert.deepEqual(
+            untold.map(({ kind }) => kind),
+            [ending]
+          );
+          assert.deepEqual(at.events(), []);
+          yield* look;
+          at.remove();
+          at.observers.add(ID.watch_id);
+          minutesLater(5);
+          yield* look;
+          const ended = yield* status;
+          assert.equal(ended.status, "completed");
+          assert.equal(ended.snapshot.state, ending);
+          assert.deepEqual(
+            at.events().map(({ items }) => items),
+            [untold]
+          );
+          assert.equal(at.events()[0]?.final_event, true);
+        })
+      )
     );
   });
 }

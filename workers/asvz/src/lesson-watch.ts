@@ -17,16 +17,22 @@ const stateOf = (lesson: Lesson, now: number): LessonState["state"] => {
   return at(lesson.ends) <= now ? "over" : "coming";
 };
 
-const enrolmentOf = (lesson: Lesson, now: number): LessonState["enrolment"] => {
+const enrolmentOf = (
+  lesson: Lesson,
+  now: number,
+  before?: LessonState
+): LessonState["enrolment"] => {
   const { how, opens, closes } = lesson.enrolment;
   if (how !== "enrolment") {
     return "none";
   }
-  if (!Number.isFinite(at(opens))) {
-    return "unknown";
-  }
   if (at(closes) <= now) {
     return "closed";
+  }
+  if (!Number.isFinite(at(opens))) {
+    // ASVZ now offers enrolment, so a previous "none" no longer applies.
+    const previous = before?.enrolment;
+    return previous === undefined || previous === "none" ? "unknown" : previous;
   }
   return inWindow(lesson, now) ? "open" : "not_yet";
 };
@@ -40,10 +46,9 @@ const snapshot = (
   const { free } = lesson.places;
   return {
     ...placeOf(lesson),
-    enrolment: state === "coming" ? enrolmentOf(lesson, now) : "closed",
+    enrolment: state === "coming" ? enrolmentOf(lesson, now, before) : "closed",
     free,
-    last_known_full:
-      free === null ? (before?.last_known_full ?? false) : free === 0,
+    last_known_free: free ?? before?.last_known_free ?? null,
     lesson_id: lesson.id,
     state,
   };
@@ -54,7 +59,8 @@ const news = (told: LessonState, now: LessonState) => {
     return [];
   }
   return [
-    ...(now.enrolment === "open" && placeFreed(told.last_known_full, now.free)
+    ...(now.enrolment === "open" &&
+    placeFreed(told.last_known_free === 0, now.last_known_free)
       ? ["place_freed"]
       : []),
     ...(now.enrolment === "open" && told.enrolment === "not_yet"
@@ -74,6 +80,11 @@ export const lessonWatching = watching({
   ),
   look: ({ lesson_id }, before) =>
     Effect.gen(function* lookAtLesson() {
+      // The observer may have left while the last look found the end. Keep
+      // that answer for its return, even if ASVZ has since removed the lesson.
+      if (before !== undefined && before.snapshot.state !== "coming") {
+        return before;
+      }
       const result = yield* Effect.result(fetchLesson(lesson_id));
       if (Result.isFailure(result)) {
         const { failure } = result;

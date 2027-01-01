@@ -10,9 +10,9 @@ const snapshot = Schema.Struct({
   enrolment: Schema.Literals(["not_yet", "open", "closed", "unknown", "none"]),
   facilities: Schema.Array(Schema.String),
   free: Schema.NullOr(Schema.Int),
-  last_known_full: Schema.Boolean.annotate({
+  last_known_free: Schema.NullOr(Schema.Int).annotate({
     description:
-      "Whether the last known free count was zero. False until a count is known.",
+      "The most recent free count ASVZ gave, or null if it has never given one.",
   }),
   lesson_id: LessonId,
   rooms: Schema.Array(Schema.String),
