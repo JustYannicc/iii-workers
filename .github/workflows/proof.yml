@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: c9b821bf9fa0c3e64476af7c8c61cdc1a8043732
+  SOURCE: 1bcfa9454eab7069b61a036f5f65e4fb00eaf2b4
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -65,6 +65,10 @@ jobs:
       - name: The adapter
         working-directory: acp-client/cursor
         run: pnpm exec tsc --noEmit && pnpm test
+      - name: The adapter on Cursor's real library, no account and no network
+        if: always()
+        working-directory: acp-client/cursor
+        run: pnpm test:real
       - name: The build scripts
         if: always()
         run: pip install --quiet pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_worker_compose.py
