@@ -36,10 +36,10 @@ test("a footer comment comes with every reply in its thread, those to a reply to
   );
   ok(await approved(createComment, { ...page, text: "Typo fixed" }));
   confluence.replies.set(first.id, [
-    reply("r1", 1, "No"),
-    reply("r2", 9, "Monday then"),
+    reply("5001", 1, "No"),
+    reply("5002", 9, "Monday then"),
   ]);
-  confluence.replies.set("r1", [reply("r3", 5, "Why not?")]);
+  confluence.replies.set("5001", [reply("5003", 5, "Why not?")]);
   const before = sent.length;
   const { comments, next_cursor } = ok(
     await run(call(listComments, { id: page.id }))
@@ -56,7 +56,7 @@ test("a footer comment comes with every reply in its thread, those to a reply to
         "Ship on Friday?",
         [
           [first.id, "No"],
-          ["r1", "Why not?"],
+          ["5001", "Why not?"],
           [first.id, "Monday then"],
         ],
         true,
@@ -77,7 +77,7 @@ test("an inline comment comes with its thread too", async () => {
       text: "Who tells?",
     })
   );
-  confluence.replies.set(added.id, [reply("r1", 1, "I do")]);
+  confluence.replies.set(added.id, [reply("5001", 1, "I do")]);
   const { comments } = ok(await run(call(listInlineComments, { id: page.id })));
   assert.deepEqual(
     comments.map(({ replies, replies_complete, selection }) => [
@@ -95,9 +95,11 @@ test("a thread longer than what is read at once says that there may be more", as
   const short = ok(await approved(createComment, { ...page, text: "Short" }));
   confluence.replies.set(
     long.id,
-    Array.from({ length: 101 }, (_, index) => reply(`l${index}`, index % 60))
+    Array.from({ length: 101 }, (_, index) =>
+      reply(String(6000 + index), index % 60)
+    )
   );
-  confluence.replies.set(short.id, [reply("s1", 1)]);
+  confluence.replies.set(short.id, [reply("7001", 1)]);
   const { comments } = ok(await run(call(listComments, { id: page.id })));
   assert.deepEqual(
     comments.map(({ replies, replies_complete }) => [
@@ -117,8 +119,8 @@ test("one call looks for replies to no more comments than it says", async () => 
   const first = ok(await approved(createComment, { ...page, text: "Chain" }));
   let above = first.id;
   for (let depth = 0; depth < MOST_LOOKS + 5; depth += 1) {
-    confluence.replies.set(above, [reply(`c${depth}`, depth % 60)]);
-    above = `c${depth}`;
+    confluence.replies.set(above, [reply(String(8000 + depth), depth % 60)]);
+    above = String(8000 + depth);
   }
   const before = sent.length;
   const { comments } = ok(await run(call(listComments, { id: page.id })));
