@@ -1,4 +1,4 @@
-name: Proof of a pull request with its topic's others joined in, Codex without its adapter
+name: Proof of two tests, acp-client
 on:
   push:
     branches: ["proof/**"]
@@ -11,73 +11,41 @@ env:
   SKIP_UI_BUILD: "1"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
-  COMMIT: 1b35f1f79a73f70d2aedc4f1e305e25fa857c62e
 jobs:
   worker:
-    name: 2989 joined, ${{ matrix.worker }}, tests and Clippy
+    name: ${{ matrix.what }}, acp-client, tests and Clippy
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { worker: acp-client, pages: "acp-client" }
-          - { worker: harness-tui, pages: "" }
+          - { what: "2986, cards in order", commit: c0c319651c030c9e21cc29ff3ee27df389dd7191, pages: "acp-client", test: "--test question_card a_new_request_waits_behind_those_that_wait" }
+          - { what: "2691, modes through a real engine", commit: 6a3925c3a07ad2ea54bb4629d404b92a7de6b74d, pages: "acp-client state approval-gate", engine: "yes", test: "--test options codex_follows_the_chat_only_when_the_gate_is_present" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the page
-        if: matrix.pages != ''
+      - name: Build the pages
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages }}
-      - name: Tests, format and Clippy
-        working-directory: ${{ matrix.worker }}
+      - name: An engine, the state worker and the gate
+        if: matrix.engine == 'yes'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          E=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); [ -x "$E" ]; echo "III_ENGINE_BIN=$E" >> "$GITHUB_ENV"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/others"
+          for w in state approval-gate; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; done
+          echo "III_STATE_BIN=$CARGO_TARGET_DIR/debug/state" >> "$GITHUB_ENV"; echo "III_APPROVAL_GATE_BIN=$CARGO_TARGET_DIR/debug/approval-gate" >> "$GITHUB_ENV"; echo "III_E2E_REQUIRE=1" >> "$GITHUB_ENV"
+      - name: Tests, format and Clippy, and the new test twenty times
+        working-directory: acp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
           f=0; cargo fmt --check || f=1
           cargo test --locked --all-features --no-run --keep-going || true
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
+          r=0; for i in $(seq 20); do cargo test --locked --all-features ${{ matrix.test }} || r=$((r+1)); done
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
-          echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-  real-codex:
-    name: 2989 joined, a chat through a real Codex with a made-up model
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Two versions of Codex
-        run: |
-          for v in 0.156.0 0.180.0; do npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$v" "@openai/codex@$v"; "$RUNNER_TEMP/codex/$v/node_modules/.bin/codex" --version; done
-      - name: The chat with each
-        working-directory: acp-client
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          r=0; for v in 0.156.0 0.180.0; do echo "Codex $v"; REAL_CODEX="$RUNNER_TEMP/codex/$v/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || r=1; done; [ $r = 0 ]
-  console:
-    name: 2989 joined, the console and CI's own script
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: CI's script that finds the changed workers
-        run: pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_discover_changed_workers.py
-      - name: Tests, types, style and design
-        working-directory: ade/web
-        run: |
-          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
-          git diff --relative --name-only --diff-filter=d FETCH_HEAD HEAD -- src > "$RUNNER_TEMP/changed"; cat "$RUNNER_TEMP/changed"; [ -s "$RUNNER_TEMP/changed" ]
-          t=0; pnpm exec vitest run src/lib/slash-commands.test.ts src/lib/backend src/components/chat src/components/permissions || t=1
-          y=0; pnpm exec tsc -b --noEmit || y=1
-          b=0; xargs -d '\n' pnpm exec biome check < "$RUNNER_TEMP/changed" || b=1
-          e=0; xargs -d '\n' pnpm exec eslint < "$RUNNER_TEMP/changed" || e=1
-          echo "tests $t types $y style $b design $e"; [ "$t$y$b$e" = 0000 ]
+          echo "fmt $f tests $t repeats red $r clippy $c"; [ "$f$t$r$c" = 0000 ]
