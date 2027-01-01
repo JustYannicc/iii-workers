@@ -1,39 +1,29 @@
-name: Ways to reach the person away from every console
+name: Keep questions loud, as a setting
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 7d0daa80298612caf63a439577926082844c5a21
+  COMMIT: 4e0f9996de8215c82e8349b4fb1ab256943b9c67
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  page:
-    name: "page: ${{ matrix.what }}"
+  forms:
+    name: "Settings: the workers' forms"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "types, build, format and design lint", run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm run build && F=$(cat $RUNNER_TEMP/changed) && pnpm exec biome check $F && pnpm exec eslint $F" }
-          - { what: "tests 1 of 5", run: "pnpm exec vitest run --shard=1/5" }
-          - { what: "tests 2 of 5", run: "pnpm exec vitest run --shard=2/5" }
-          - { what: "tests 3 of 5", run: "pnpm exec vitest run --shard=3/5" }
-          - { what: "tests 4 of 5", run: "pnpm exec vitest run --shard=4/5" }
-          - { what: "tests 5 of 5", run: "pnpm exec vitest run --shard=5/5" }
     steps:
-      - run: |
-          git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git diff --name-only HEAD^2 HEAD -- ade/web | sed 's#^ade/web/##' | grep -E '\.tsx?$' > "$RUNNER_TEMP/changed"; cat "$RUNNER_TEMP/changed"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - run: ${{ matrix.run }}
-        working-directory: ade/web
+      - run: sudo apt-get install -y -q ripgrep >/dev/null
+      - run: bash scripts/check-terminology.sh $(git ls-files notifications ade/ui/src/configuration-forms)
+      - run: pnpm test && pnpm run build
+        working-directory: ade/ui
   rust:
     name: "${{ matrix.what }}"
     runs-on: ubuntu-24.04
