@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "#2870", commit: fc1aa4508b36019e30a473ae01a443c3c25c3619 }
+          - { what: "#2870", commit: 97f44c4594a8c5e208b54e826601a982d786b56c }
           - { what: "iii's main", commit: 8ae6bc5558e22f8e3cf6c4b29b4139827973ee4d }
     name: "numbers only, green says nothing: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
