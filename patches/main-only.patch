@@ -1,0 +1,945 @@
+diff --git a/browser/README.md b/browser/README.md
+index 3ef94b06940..a2b799a38ed 100644
+--- a/browser/README.md
++++ b/browser/README.md
+@@ -1995,7 +1995,9 @@ sentences: that is for the screen. Both functions are internal; an agent has
+ | `logged` | The page called `console.error`, or Chromium wrote an error of its own there: what CORS or the page's own rules stopped has such a line, and is no `unreachable` | The same |
+ 
+ `of` is what the request was for: `page` (the page itself), `frame`, `picture`,
+-`style`, `script`, `font`, `media`, `data` or `other`. What isn't known is
++`style`, `script`, `font`, `media`, `data` or `other`. `first` and `last` are the
++browser's own times, and an attached one on another machine has that machine's
++clock; when it doesn't say when, they are the worker's. What isn't known is
+ absent.
+ 
+ - **Of the page shown.** A new document begins the list again, with its own
+diff --git a/browser/src/preview.rs b/browser/src/preview.rs
+index b4323e920e2..34013bb49f9 100644
+--- a/browser/src/preview.rs
++++ b/browser/src/preview.rs
+@@ -236,7 +236,28 @@ impl Thumb {
+ 
+     /// The page as it is now. False when that is what the last picture shows.
+     fn give(&self, tab: &Tab, taken: Taken) -> bool {
++        self.put(self.lock(), tab, taken)
++    }
++
++    /// The same from the painter, which may have held the picture for a while.
++    /// Whoever clears or sweeps has the lock before this, and what they left is
++    /// looked at here, or after it, and drops the picture.
++    fn paint(&self, config: &SharedConfig, tab: &Tab, taken: Taken) -> bool {
+         let mut inner = self.lock();
++        // The last picture of a page is not its painter's to change.
++        if inner.leaves {
++            return false;
++        }
++        // The page of now is drawn anew.
++        if is_refused(config, tab, &taken.url) {
++            inner.shown = false;
++            return false;
++        }
++        self.put(inner, tab, taken)
++    }
++
++    /// Kept and handed over under one lock, so that no clearing comes between.
++    fn put(&self, mut inner: MutexGuard<'_, Inner>, tab: &Tab, taken: Taken) -> bool {
+         let shown = std::mem::replace(&mut inner.shown, true);
+         let size = |picture: &Picture| {
+             let page = &picture.metadata;
+@@ -252,9 +273,8 @@ impl Thumb {
+             return false;
+         }
+         let picture = number(tab, taken, now_ms());
+-        inner.last = Some(picture.clone());
+-        drop(inner);
+         self.pulls.offer(&picture);
++        inner.last = Some(picture);
+         news
+     }
+ }
+@@ -466,6 +486,15 @@ impl Previews {
+         thumb.changed.notify_one();
+     }
+ 
++    /// The tab's page is about to go: its painter changes nothing from here on.
++    /// Told while the page is still live: a clearing puts the live ones to sleep,
++    /// and waits for no other.
++    pub fn page_goes(&self, id: &str) {
++        if let Some(thumb) = self.known(id) {
++            thumb.lock().leaves = true;
++        }
++    }
++
+     /// The tab goes to sleep: take its last picture while there is a page,
+     /// show it, and keep it. `cleared` is from before its page was looked up.
+     pub async fn keep(&self, sessions: &Sessions, session: &Session, cleared: u64) {
+@@ -481,7 +510,7 @@ impl Previews {
+             // One of the page before is not what the tab shows.
+             match big.filter(|big| session.screencast_on() && big.url == session.tab.url()) {
+                 Some(big) => shrink_apart(big, width).await,
+-                None => capture(session, width).await,
++                None => capture(session, width, false).await,
+             }
+         };
+         thumb.lock().leaves = true;
+@@ -655,9 +684,8 @@ impl Previews {
+             }
+         };
+         inner.shown = true;
+-        inner.last = Some(picture.clone());
+-        drop(inner);
+         thumb.pulls.offer(&picture);
++        inner.last = Some(picture);
+     }
+ 
+     fn path(&self, id: &str) -> PathBuf {
+@@ -718,6 +746,11 @@ fn shrink(big: &Picture, width: u32) -> Option<Picture> {
+     Some(as_it_is(STANDARD.encode(small)))
+ }
+ 
++/// Whether a picture is of an address that the tab left, and a rule denies.
++fn is_refused(config: &SharedConfig, tab: &Tab, url: &str) -> bool {
++    url != tab.url() && !may_keep(&config.load(), url)
++}
++
+ async fn shrink_apart(big: LatestFrame, width: u32) -> Option<Taken> {
+     let small = tokio::task::spawn_blocking(move || shrink(&big.frame, width));
+     let picture = small.await.ok()??;
+@@ -727,13 +760,20 @@ async fn shrink_apart(big: LatestFrame, width: u32) -> Option<Taken> {
+     })
+ }
+ 
+-/// A picture of the page now, without a screencast.
+-async fn capture(session: &Session, width: u32) -> Option<Taken> {
++/// A picture of the page now, without a screencast. With `beside_the_big_one`
++/// at the scale that the browser paints at, and made smaller after. A capture at
++/// another scale makes Chromium keep the page's next change to itself, if it comes
++/// at once, and whoever watches would go on with the page as it was.
++async fn capture(session: &Session, width: u32, beside_the_big_one: bool) -> Option<Taken> {
+     let (across, _) = session.viewport();
+     let densest = session
+         .shared_browser()
+         .map_or(1.0, |shared| shared.frame_density);
+-    let density = (f64::from(width) / f64::from(across.max(1))).min(densest);
++    let density = if beside_the_big_one {
++        densest
++    } else {
++        (f64::from(width) / f64::from(across.max(1))).min(densest)
++    };
+     let captured = {
+         // As in `expect_fresh_frame`: no resize in between.
+         let _emulation = session.emulation.lock().await;
+@@ -781,6 +821,7 @@ impl Sessions {
+             inner.shown = false;
+         }
+         let painter = Painter {
++            config: self.config.clone(),
+             big: session.frames.subscribe(),
+             session,
+             thumb,
+@@ -797,14 +838,37 @@ impl Sessions {
+             fresh: false,
+             unsure: false,
+             heard_at: Instant::now(),
+-            big_seen: (0, 0),
++            followed: Followed::default(),
+             moving: false,
+         };
+         painter.run().await;
+     }
+ }
+ 
++/// The big screencast's last picture that a small one was made of, or in the place
++/// of, and how wide that is.
++#[derive(Default)]
++struct Followed {
++    seq: u64,
++    width: u32,
++}
++
++impl Followed {
++    fn owes(&self, seq: u64, width: u32) -> bool {
++        seq != self.seq || width > self.width
++    }
++
++    /// One that gave no picture is still owed: nothing else may come of a page
++    /// that stands still.
++    fn tried(&mut self, seq: u64, width: u32, gave: bool) {
++        if gave {
++            *self = Self { seq, width };
++        }
++    }
++}
++
+ struct Painter {
++    config: SharedConfig,
+     session: Arc<Session>,
+     thumb: Arc<Thumb>,
+     /// The small screencast's pictures. Heard only while it runs: they wait
+@@ -836,9 +900,7 @@ struct Painter {
+     ended: Option<i64>,
+     looked_at: Option<Instant>,
+     failures: u32,
+-    /// The big screencast's last picture that was looked at, and how wide the
+-    /// small one was made of it.
+-    big_seen: (u64, u32),
++    followed: Followed,
+     moving: bool,
+ }
+ 
+@@ -878,9 +940,8 @@ impl Painter {
+             Some(_) => 0,
+             None => self.failures + 1,
+         };
+-        // Its last picture is not this one's to change.
+-        let taken = taken.filter(|_| !self.thumb.lock().leaves);
+-        taken.is_some_and(|taken| self.thumb.give(&self.session.tab, taken))
++        let tab = &self.session.tab;
++        taken.is_some_and(|taken| self.thumb.paint(&self.config, tab, taken))
+     }
+ 
+     /// Somebody began to look, and has no picture: on a page that stands still
+@@ -900,10 +961,9 @@ impl Painter {
+     async fn follow_the_big_one(&mut self, wish: Wish) {
+         self.settle();
+         self.moving = false;
+-        let (seen, width) = self.big_seen;
+-        let owes = self.owes() || width < wish.max_width;
+         let newest = self.session.newest_frame();
+-        if newest.is_none_or(|big| big.seq == seen && !owes) {
++        let owes = |seq| self.owes() || self.followed.owes(seq, wish.max_width);
++        if !newest.is_some_and(|big| owes(big.seq)) {
+             tokio::select! {
+                 more = self.big.changed() => if more.is_err() {
+                     std::future::pending::<()>().await;
+@@ -918,9 +978,18 @@ impl Painter {
+         }
+         // The newest of now, not of before the wait.
+         if let Some(big) = self.session.newest_frame() {
+-            self.big_seen = (big.seq, wish.max_width);
++            let (seq, width) = (big.seq, wish.max_width);
++            // A page that takes another address and stands still gives no picture
++            // of it by itself.
++            if is_refused(&self.config, &self.session.tab, &big.url) {
++                let picture = self.capture(wish, true).await;
++                self.followed.tried(seq, width, picture.is_some());
++                self.give(picture);
++                return;
++            }
+             let waited = now_ms().saturating_sub(big.timestamp).max(0) as u64;
+-            let small = shrink_apart(big, wish.max_width).await;
++            let small = shrink_apart(big, width).await;
++            self.followed.tried(seq, width, small.is_some());
+             self.give(small);
+             self.catch_up(Duration::from_millis(waited), wish);
+         }
+@@ -975,7 +1044,7 @@ impl Painter {
+ 
+     /// The screencast owes a picture: capture the page instead.
+     async fn stand_in(&mut self, wish: Wish) {
+-        let picture = self.capture(wish).await;
++        let picture = self.capture(wish, false).await;
+         let news = self.give(picture);
+         let looked = self.looked_at.unwrap_or_else(Instant::now);
+         self.first_by = Some(self.due(wish));
+@@ -1024,16 +1093,15 @@ impl Painter {
+             return;
+         }
+         if picture.is_none() {
+-            picture = self.capture(wish).await;
++            picture = self.capture(wish, false).await;
+         }
+         // The same picture twice: it rests.
+         self.moving = self.give(picture) || !started;
+     }
+ 
+-    async fn capture(&self, wish: Wish) -> Option<Taken> {
+-        tokio::time::timeout(CAPTURE_LIMIT, capture(&self.session, wish.max_width))
+-            .await
+-            .ok()?
++    async fn capture(&self, wish: Wish, beside_the_big_one: bool) -> Option<Taken> {
++        let taking = capture(&self.session, wish.max_width, beside_the_big_one);
++        tokio::time::timeout(CAPTURE_LIMIT, taking).await.ok()?
+     }
+ 
+     /// A picture of the small screencast.
+@@ -1276,13 +1344,30 @@ mod tests {
+             self.1.set_location(url, None);
+         }
+ 
+-        /// The tab's painter has a picture of the page as it is.
+-        fn paints(&self, height: u32) -> bool {
+-            let taken = Taken {
++        /// A picture of the page as it is.
++        fn takes(&self, height: u32) -> Taken {
++            Taken {
+                 picture: picture_of(jpeg(340, height), 412.0, 760.0),
+                 url: self.1.url(),
+-            };
+-            self.0.thumb("b1").give(&self.1, taken)
++            }
++        }
++
++        /// The turn of a picture that the tab's painter has.
++        fn shows(&self, taken: Taken) -> bool {
++            self.0.thumb("b1").paint(&self.2, &self.1, taken)
++        }
++
++        fn paints(&self, height: u32) -> bool {
++            self.shows(self.takes(height))
++        }
++
++        /// Whether somebody who asks now is given a picture.
++        async fn has_one_to_give(&self) -> bool {
++            let pulls = &self.0.thumb("b1").pulls;
++            pulls.join("asks");
++            let answer = pulls.pull("asks", None, 0, Duration::ZERO).await;
++            pulls.leave("asks");
++            matches!(answer, Answer::Picture(_))
+         }
+ 
+         fn in_memory(&self) -> bool {
+@@ -1356,6 +1441,74 @@ mod tests {
+         assert!(!kept.in_memory());
+     }
+ 
++    #[tokio::test]
++    async fn a_picture_that_waited_is_not_shown_when_a_rule_came_for_its_page() {
++        let kept = Kept::new();
++        kept.goes("https://look.example/a");
++        let (first, second) = (kept.takes(100), kept.takes(200));
++        kept.goes("https://shop.example/");
++        assert!(kept.shows(first), "late, and nobody minds");
++        kept.denies("https://look.example");
++        assert!(!kept.in_memory());
++        assert!(!kept.shows(second));
++        assert!(!kept.in_memory() && !kept.has_one_to_give().await);
++        let owes = !kept.0.thumb("b1").lock().shown;
++        assert!(owes, "the page of now is drawn anew");
++        assert!(kept.paints(300));
++        // To look at it while it is open is allowed there too.
++        kept.goes("https://look.example/a");
++        assert!(kept.paints(400) && kept.has_one_to_give().await);
++    }
++
++    #[tokio::test]
++    async fn a_page_that_goes_is_painted_no_more_whoever_cleared_meanwhile() {
++        let kept = Kept::new();
++        let late = kept.takes(100);
++        assert!(kept.paints(200) && kept.has_one_to_give().await);
++        kept.0.page_goes("b1");
++        kept.0.clear().unwrap();
++        assert!(!kept.shows(late));
++        assert!(!kept.in_memory() && !kept.has_one_to_give().await);
++    }
++
++    #[test]
++    fn a_try_that_gives_no_picture_leaves_it_owed() {
++        let mut followed = Followed::default();
++        followed.tried(1, 340, false);
++        assert!(followed.owes(1, 340));
++        followed.tried(1, 340, true);
++        assert!(!followed.owes(1, 340));
++        assert!(followed.owes(2, 340) && followed.owes(1, 680));
++        followed.tried(1, 680, false);
++        assert!(followed.owes(1, 680) && !followed.owes(1, 340));
++        followed.tried(1, 680, true);
++        assert!(!followed.owes(1, 680) && !followed.owes(1, 340));
++    }
++
++    /// Whoever clears finds a picture in both places, or in none.
++    #[tokio::test]
++    async fn a_picture_is_handed_over_before_the_thumbnail_is_let_go() {
++        struct Asks(Arc<Thumb>, AtomicBool);
++        impl std::task::Wake for Asks {
++            fn wake(self: Arc<Self>) {
++                let is_held = self.0.inner.try_lock().is_err();
++                self.1.store(is_held, Ordering::Relaxed);
++            }
++        }
++        let kept = Kept::new();
++        let thumb = kept.0.thumb("b1");
++        thumb.pulls.join("asks");
++        let asks = Arc::new(Asks(thumb.clone(), AtomicBool::new(false)));
++        let waker = asks.clone().into();
++        let mut cx = std::task::Context::from_waker(&waker);
++        let pull = thumb.pulls.pull("asks", None, 0, Duration::from_secs(9));
++        let mut pull = std::pin::pin!(pull);
++        assert!(pull.as_mut().poll(&mut cx).is_pending());
++        assert!(kept.paints(100));
++        assert!(asks.1.load(Ordering::Relaxed));
++        assert!(pull.as_mut().poll(&mut cx).is_ready());
++    }
++
+     #[test]
+     fn an_operators_rule_decides_what_outlasts_the_page() {
+         let deny = |access: bool, downloads: bool| {
+diff --git a/browser/src/session.rs b/browser/src/session.rs
+index 44206617e39..19e62dc4f06 100644
+--- a/browser/src/session.rs
++++ b/browser/src/session.rs
+@@ -795,11 +795,11 @@ impl Tab {
+     /// The address of the page that a screencast's picture shows. It waits for
+     /// its turn to be read, and the tab may have gone elsewhere meanwhile: by
+     /// the time that Chromium gives it, one from before that is of the page
+-    /// before.
++    /// before, and so is one of the same millisecond.
+     pub(crate) fn url_of(&self, picture: &ScreencastFrameEvent) -> String {
+         let taken = picture.metadata.timestamp.as_ref();
+         let address = self.address();
+-        if taken.is_some_and(|taken| *taken.inner() * 1_000.0 < address.since_ms as f64) {
++        if taken.is_some_and(|taken| *taken.inner() * 1_000.0 < (address.since_ms + 1) as f64) {
+             return address.before.clone();
+         }
+         address.url.clone()
+@@ -3416,6 +3416,7 @@ impl Sessions {
+             if session.kind != SessionKind::Launched {
+                 continue;
+             }
++            self.previews.page_goes(&session.id);
+             self.live
+                 .lock()
+                 .unwrap_or_else(|p| p.into_inner())
+@@ -3589,6 +3590,7 @@ impl Sessions {
+             self.stop_inner(id, reason, close_browser).await;
+             return;
+         }
++        self.previews.page_goes(id);
+         self.live
+             .lock()
+             .unwrap_or_else(|p| p.into_inner())
+@@ -7175,6 +7177,7 @@ mod tests {
+         let soon = || std::thread::sleep(std::time::Duration::from_millis(3));
+         let tab = Tab::new("b1", &OpenRequest::default(), None);
+         tab.arrive("https://a.example/");
++        soon();
+         let first = picture(now());
+         assert_eq!(tab.url_of(&first), "https://a.example/");
+         soon();
+@@ -7187,6 +7190,15 @@ mod tests {
+         assert_eq!(tab.url_of(&first), "https://a.example/");
+         assert_eq!(tab.url_of(&second), "https://b.example/");
+         assert_eq!(tab.url_of(&picture(None)), "https://b.example/");
++        // In the same millisecond, whose part is not known.
++        let came = tab.address().since_ms as f64;
++        let at = |ms: f64| {
++            picture(Some(cdp_network::TimeSinceEpoch::new(
++                (came + ms) / 1_000.0,
++            )))
++        };
++        assert_eq!(tab.url_of(&at(0.9)), "https://a.example/");
++        assert_eq!(tab.url_of(&at(1.1)), "https://b.example/");
+     }
+ 
+     // Prevents: a thumbnail refused by a setting that the browser about to be
+diff --git a/browser/src/wrong.rs b/browser/src/wrong.rs
+index be612cf2076..9cc4bde633c 100644
+--- a/browser/src/wrong.rs
++++ b/browser/src/wrong.rs
+@@ -152,8 +152,8 @@ pub struct Wrong {
+ }
+ 
+ impl Wrong {
+-    fn new(kind: Kind) -> Self {
+-        let now = now_ms();
++    /// `at` is when it happened (`or_now`).
++    fn new(kind: Kind, at: f64) -> Self {
+         Self {
+             id: 0,
+             kind,
+@@ -166,8 +166,8 @@ impl Wrong {
+             line: None,
+             secret_text: None,
+             times: 1,
+-            first: now,
+-            last: now,
++            first: at as i64,
++            last: at as i64,
+             took_ms: None,
+         }
+     }
+@@ -222,6 +222,9 @@ pub struct Detail {
+ 
+ struct Row {
+     wrong: Wrong,
++    /// When it happened last, to less than a millisecond: a script that reports
++    /// something and then throws needs no longer.
++    at: f64,
+     /// The document it is of, by its loader.
+     page: Option<String>,
+     /// The request whose answer Chromium may still have.
+@@ -233,9 +236,10 @@ struct Row {
+ }
+ 
+ impl Row {
+-    fn new(wrong: Wrong, page: Option<String>) -> Self {
++    fn new(wrong: Wrong, at: f64, page: Option<String>) -> Self {
+         Self {
+             wrong,
++            at,
+             page,
+             request: None,
+             url: None,
+@@ -251,7 +255,10 @@ struct Asked {
+     method: String,
+     url: String,
+     of: Of,
++    /// By the clock that its end is told by, which only counts on.
+     began: f64,
++    /// The same moment by the clock of all else.
++    came: f64,
+     status: Option<i64>,
+ }
+ 
+@@ -261,9 +268,16 @@ impl Asked {
+         place(&self.url).1.as_deref() == Some("/favicon.ico")
+     }
+ 
++    /// How long it took until `ended`, in ms.
++    fn took(&self, ended: f64) -> Option<f64> {
++        let took = usable(ended)? - usable(self.began)?;
++        Some((took * 1_000.0).max(0.0))
++    }
++
+     fn row(self, kind: Kind, error: Option<String>, ended: f64) -> Row {
+         let (host, path) = place(&self.url);
+-        let took_ms = ((ended - self.began) * 1_000.0).round().max(0.0) as u64;
++        let took = self.took(ended);
++        let at = or_now(took.map(|took| self.came + took));
+         let wrong = Wrong {
+             method: Some(self.method),
+             host,
+@@ -271,12 +285,12 @@ impl Asked {
+             of: Some(self.of),
+             status: self.status,
+             error,
+-            took_ms: Some(took_ms),
+-            ..Wrong::new(kind)
++            took_ms: took.map(|took| took.round() as u64),
++            ..Wrong::new(kind, at)
+         };
+         Row {
+             url: Some(self.url),
+-            ..Row::new(wrong, self.page)
++            ..Row::new(wrong, at, self.page)
+         }
+     }
+ }
+@@ -325,6 +339,11 @@ impl Pages {
+         }
+     }
+ 
++    /// Only times of the browser's are compared with each other.
++    fn heard(&mut self, at: Option<f64>) {
++        self.newest = at.map_or(self.newest, |at| self.newest.max(at));
++    }
++
+     fn opens(&mut self, event: &EventFrameNavigated) {
+         if event.frame.parent_id.is_some() {
+             return;
+@@ -337,8 +356,8 @@ impl Pages {
+ 
+     fn asks(&mut self, event: &EventRequestWillBeSent, main_frame: &str) {
+         let url = &event.request.url;
+-        let at = event.wall_time.inner() * 1_000.0;
+-        self.newest = self.newest.max(at);
++        let at = usable(event.wall_time.inner() * 1_000.0);
++        self.heard(at);
+         let is_main_frame = event
+             .frame_id
+             .as_ref()
+@@ -354,7 +373,7 @@ impl Pages {
+         }
+         let loader = event.loader_id.inner().to_string();
+         if of == Of::Page {
+-            self.coming = Some((loader.clone(), at));
++            self.coming = Some((loader.clone(), at.unwrap_or(self.newest)));
+         }
+         if !["http://", "https://", "file://"]
+             .iter()
+@@ -383,6 +402,7 @@ impl Pages {
+             url: cut(url, MAX_DETAIL).0,
+             of,
+             began: *event.timestamp.inner(),
++            came: or_now(at),
+             status: None,
+         };
+         self.asked.insert(id.to_string(), asked);
+@@ -412,17 +432,17 @@ impl Pages {
+             return;
+         };
+         let is_first = asked.status.replace(status).is_none();
+-        if asked.of == Of::Page && is_first {
+-            let took = (*event.timestamp.inner() - asked.began) * 1_000.0;
+-            if let Some((page, at)) = &mut self.coming
+-                && asked.page.as_ref() == Some(page)
+-            {
+-                *at += took;
+-                // Each kind of event comes by its own way, that of the page may
+-                // have been the faster.
+-                if self.shown.as_ref() == Some(page) {
+-                    self.opened = *at;
+-                }
++        if asked.of == Of::Page
++            && is_first
++            && let Some(took) = asked.took(*event.timestamp.inner())
++            && let Some((page, at)) = &mut self.coming
++            && asked.page.as_ref() == Some(page)
++        {
++            *at += took;
++            // Each kind of event comes by its own way, that of the page may
++            // have been the faster.
++            if self.shown.as_ref() == Some(page) {
++                self.opened = *at;
+             }
+         }
+         // The request that a browser sends before one to another site: Chromium
+@@ -549,14 +569,17 @@ impl Pages {
+     ) -> Option<u64> {
+         // A page may write without end.
+         let said = start(said, MAX_DETAIL + 1);
+-        let is_news = stamp > self.opened;
+-        self.newest = self.newest.max(stamp);
++        // Without a time nothing says that it is of the page before.
++        let came = usable(stamp);
++        let is_news = came.is_none_or(|came| came > self.opened);
++        self.heard(came);
+         // Not the page's: this worker has an extension in the browser, and a
+         // person who attached their own has others.
+         let is_an_extensions = at.is_some_and(|(url, _)| url.starts_with("chrome-extension://"));
+         if !is_news || is_an_extensions {
+             return None;
+         }
++        let came = or_now(came);
+         let (host, path) = at.map_or((None, None), |(url, _)| place(url));
+         let line = at.map(|(_, line)| line + 1);
+         let wrong = Wrong {
+@@ -564,51 +587,69 @@ impl Pages {
+             host,
+             path,
+             secret_text: Some(first_line(said)),
+-            ..Wrong::new(kind)
++            ..Wrong::new(kind, came)
+         };
+         let row = Row {
+             stack: Some(cut(&with_stack(said, trace), MAX_DETAIL)),
+-            ..Row::new(wrong, self.shown.clone())
++            ..Row::new(wrong, came, self.shown.clone())
+         };
+-        Some(self.add(row))
++        self.add(row)
+     }
+ 
+-    fn add(&mut self, mut row: Row) -> u64 {
++    /// Each kind of event comes by its own way, so one may come after another that
++    /// happened later. Returns the row's id, if it is kept.
++    fn add(&mut self, mut row: Row) -> Option<u64> {
+         let again = self
+             .rows
+             .iter()
+             .position(|old| old.page == row.page && old.wrong.is_again(&row.wrong));
+         if let Some(index) = again {
+             let old = &mut self.rows[index];
+-            row.wrong.id = old.wrong.id;
+-            row.wrong.first = old.wrong.first;
+-            row.wrong.times += old.wrong.times;
+-            *old = row;
+-            return old.wrong.id;
++            let id = old.wrong.id;
++            let first = old.wrong.first.min(row.wrong.first);
++            let times = old.wrong.times + 1;
++            if row.at >= old.at {
++                *old = row;
++            }
++            old.wrong.id = id;
++            old.wrong.first = first;
++            old.wrong.times = times;
++            return Some(id);
+         }
+         // All are shown until the page is known (`of_the_page`).
+         let is_known = self.shown.is_some();
+         let beside = |old: &Row| !is_known || old.page == row.page;
+-        if self.rows.iter().filter(|old| beside(old)).count() >= MAX_ROWS {
+-            self.drop_oldest(beside);
++        let has_room = if self.rows.iter().filter(|old| beside(old)).count() >= MAX_ROWS {
++            self.make_room(&row, beside)
+         } else if self.rows.len() >= MAX_KEPT {
+             let shown = self.shown.clone();
+-            self.drop_oldest(|old| old.page != shown);
++            self.make_room(&row, |row| row.page != shown)
++        } else {
++            true
++        };
++        if !has_room {
++            return None;
+         }
+         let id = next_id();
+         row.wrong.id = id;
+         self.rows.push(row);
+-        id
++        Some(id)
+     }
+ 
+-    fn drop_oldest(&mut self, may_go: impl Fn(&Row) -> bool) {
++    /// The oldest goes. False when that is the one that comes.
++    fn make_room(&mut self, coming: &Row, may_go: impl Fn(&Row) -> bool) -> bool {
+         let oldest = self.rows.iter().enumerate();
+         let oldest = oldest
+             .filter(|(_, row)| may_go(row))
+-            .min_by_key(|(_, row)| row.wrong.last);
+-        if let Some((index, _)) = oldest {
+-            self.rows.remove(index);
++            .min_by(|(_, a), (_, b)| a.at.total_cmp(&b.at));
++        let Some((index, oldest)) = oldest else {
++            return true;
++        };
++        if may_go(coming) && coming.at < oldest.at {
++            return false;
+         }
++        self.rows.remove(index);
++        true
+     }
+ 
+     /// Rows of the page shown; all there are until it is known.
+@@ -620,9 +661,9 @@ impl Pages {
+     }
+ 
+     fn read(&self) -> Vec<Wrong> {
+-        let mut rows: Vec<_> = self.of_the_page().map(|row| row.wrong.clone()).collect();
+-        rows.sort_by_key(|wrong| std::cmp::Reverse((wrong.last, wrong.id)));
+-        rows
++        let mut rows: Vec<_> = self.of_the_page().collect();
++        rows.sort_by(|a, b| (b.at.total_cmp(&a.at)).then(b.wrong.id.cmp(&a.wrong.id)));
++        rows.into_iter().map(|row| row.wrong.clone()).collect()
+     }
+ 
+     fn row(&self, id: u64) -> Option<&Row> {
+@@ -864,6 +905,16 @@ fn cut(text: &str, max: usize) -> (String, bool) {
+     (start.to_string(), start.len() < text.len())
+ }
+ 
++/// A time that the browser says, if it is one.
++fn usable(stamp: f64) -> Option<f64> {
++    (stamp.is_finite() && stamp > 0.0).then_some(stamp)
++}
++
++/// When something happened: as the browser says, or else now.
++fn or_now(at: Option<f64>) -> f64 {
++    at.unwrap_or_else(|| now_ms() as f64)
++}
++
+ /// Text that grows no longer than is shown of it, and one character that tells
+ /// that there was more.
+ struct Words {
+@@ -1116,8 +1167,13 @@ mod tests {
+         }
+ 
+         fn calls(&mut self, kind: &str, args: Value) {
++            self.called(kind, args, 9.0);
++        }
++
++        fn called(&mut self, kind: &str, args: Value, at: f64) {
+             let called = json!({
+-                "type": kind, "args": args, "executionContextId": 1, "timestamp": 1_009_000.0,
++                "type": kind, "args": args, "executionContextId": 1,
++                "timestamp": 1_000_000.0 + at * 1_000.0,
+                 "stackTrace": {"callFrames": [{
+                     "functionName": "load", "scriptId": "1", "url": "http://a.example/a.js?v=2",
+                     "lineNumber": 9, "columnNumber": 1,
+@@ -1233,6 +1289,80 @@ mod tests {
+         assert_eq!(told.0.read()[0].of, Some(Of::Picture), "the latest first");
+     }
+ 
++    /// All that is there at once is learned kind by kind, what was thrown before
++    /// what was reported.
++    #[test]
++    fn a_thing_has_the_time_at_which_it_happened() {
++        let mut told = Told::default();
++        let times = |wrong: &Wrong| (wrong.times, wrong.first, wrong.last);
++        let kinds = |told: &Told| told.0.read().iter().map(|w| w.kind).collect::<Vec<_>>();
++        let words = json!([{"type": "string", "value": "no total"}]);
++        told.goes("P1", 1.0);
++        told.asks("1", "P1", TAB, "Fetch", "http://a.example/api", 2.0);
++        told.answers("1", "Fetch", 500, 4.5);
++        told.throws(1, "Error: x", "http://a.example/a.js", 1, 4.0004);
++        told.called("error", words.clone(), 4.0001);
++        assert_eq!(kinds(&told), [Kind::Answered, Kind::Threw, Kind::Logged]);
++        let rows = told.0.read();
++        assert_eq!(times(&rows[0]), (1, 1_004_500, 1_004_500));
++        assert_eq!(times(&rows[1]), (1, 1_004_000, 1_004_000));
++        assert_eq!(times(&rows[2]), (1, 1_004_000, 1_004_000));
++
++        // Again, and then an older one that was slower to come.
++        told.asks("2", "P1", TAB, "Fetch", "http://a.example/api?n=2", 5.0);
++        told.asks("3", "P1", TAB, "Fetch", "http://a.example/api?n=3", 3.0);
++        told.answers("2", "Fetch", 500, 6.0);
++        told.answers("3", "Fetch", 500, 3.5);
++        let row = &told.0.read()[0];
++        assert_eq!(times(row), (3, 1_003_500, 1_006_000));
++        assert_eq!(row.took_ms, Some(1_000), "of the last one");
++        let (detail, request) = told.0.detail(row.id).unwrap();
++        assert_eq!(request.unwrap().inner(), "2");
++        assert_eq!(detail.last, Some(1_006_000));
++        told.called("error", words, 7.0);
++        assert_eq!(kinds(&told), [Kind::Logged, Kind::Answered, Kind::Threw]);
++        assert_eq!(times(&told.0.read()[0]), (2, 1_004_000, 1_007_000));
++    }
++
++    /// Then it has the worker's, which isn't compared with the browser's.
++    #[test]
++    fn a_browser_that_does_not_say_when_is_heard_as_well() {
++        let script = "http://a.example/a.js";
++        // `at` in seconds from 1,000 on, so this is 0 for the browser.
++        const NEVER: f64 = -1_000.0;
++        let mut told = Told::default();
++        told.goes("P1", 1.0);
++        let newest = told.0.newest;
++        let before = now_ms();
++        told.throws(1, "Error: 0", script, 1, NEVER);
++        told.throws(2, "Error: negative", script, 1, NEVER - 5.0);
++        told.called("error", json!([{"type": "string", "value": "0"}]), NEVER);
++        told.0.says(Kind::Logged, f64::NAN, "none", None, None);
++        told.0
++            .says(Kind::Logged, f64::INFINITY, "never", None, None);
++        told.asks("1", "P1", TAB, "Fetch", "http://a.example/a", NEVER);
++        told.answers("1", "Fetch", 500, 2.0);
++        told.asks("2", "P1", TAB, "Fetch", "http://a.example/b", 2.0);
++        told.answers("2", "Fetch", 500, 0.0);
++        let rows = told.0.read();
++        assert_eq!(rows.len(), 7, "{rows:#?}");
++        for row in &rows {
++            let is_now = |at| (before..=now_ms()).contains(&at);
++            assert!(is_now(row.first) && is_now(row.last), "{row:#?}");
++            assert_eq!(row.took_ms, None);
++        }
++        assert_eq!((newest, told.0.newest), (1_001_000.0, 1_002_000.0));
++
++        // And the next page has its own.
++        told.goes("P2", NEVER);
++        told.answers("P2", "Document", 200, 5.0);
++        assert_eq!(told.0.opened, 1_002_000.0);
++        told.throws(3, "Error: old", script, 1, 1.5);
++        assert_eq!(told.0.read(), []);
++        told.throws(4, "Error: new", script, 1, 3.0);
++        assert_eq!(told.row().last, 1_003_000);
++    }
++
+     #[test]
+     fn a_host_that_does_not_answer_is_one_thing() {
+         let mut told = Told::default();
+@@ -1484,6 +1614,59 @@ mod tests {
+         assert_eq!(rows[1].path.as_deref(), Some("/39"));
+     }
+ 
++    #[test]
++    fn at_a_limit_the_oldest_goes_also_when_it_is_the_one_that_comes() {
++        let script = "http://a.example/a.js";
++        let has = |told: &Told, path: &str| {
++            let mut rows = told.0.rows.iter();
++            rows.any(|row| row.wrong.path.as_deref() == Some(path))
++        };
++        let oldest = |told: &Told| {
++            let times = told.0.rows.iter().map(|row| row.wrong.last);
++            times.min().unwrap()
++        };
++        let mut told = Told::default();
++        told.goes("P1", 1.0);
++        told.asks("late", "P1", TAB, "Fetch", "http://a.example/late", 2.0);
++        for n in 0..50 {
++            told.throws(n, &format!("Error {n}"), script, 1, 5.0 + n as f64);
++        }
++        told.answers("late", "Fetch", 500, 4.0);
++        told.rejects(99, "Error: late", 4.5);
++        assert!(!has(&told, "/late") && told.0.rejected.is_empty());
++        assert_eq!((told.0.rows.len(), oldest(&told)), (MAX_ROWS, 1_005_000));
++        told.rejects(100, "Error: new", 60.0);
++        assert_eq!((told.0.rows.len(), oldest(&told)), (MAX_ROWS, 1_006_000));
++        assert_eq!(told.0.rejected.len(), 1);
++
++        // Those of a tab: the page shown keeps its own.
++        let mut told = Told::default();
++        for page in 0..5 {
++            let at = 100.0 * f64::from(page + 1);
++            let shown = format!("P{page}");
++            told.goes(&shown, at);
++            for late in ["a", "b"] {
++                let url = format!("http://a.example/{page}{late}");
++                told.asks(&url[17..], &shown, TAB, "Fetch", &url, 2.0);
++            }
++            for n in 0..40 {
++                told.throws(n, &format!("Error {n}"), script, 1, at + 1.0 + n as f64);
++            }
++        }
++        told.goes("P5", 600.0);
++        assert_eq!((told.0.rows.len(), oldest(&told)), (MAX_KEPT, 1_101_000));
++        told.answers("2a", "Fetch", 500, 100.0);
++        assert!(!has(&told, "/2a"));
++        assert_eq!((told.0.rows.len(), oldest(&told)), (MAX_KEPT, 1_101_000));
++        told.answers("2b", "Fetch", 500, 101.5);
++        assert!(has(&told, "/2b"));
++        assert_eq!((told.0.rows.len(), oldest(&told)), (MAX_KEPT, 1_101_500));
++        told.asks("own", "P5", TAB, "Fetch", "http://a.example/own", 2.0);
++        told.answers("own", "Fetch", 500, 3.0);
++        assert!(has(&told, "/own"));
++        assert_eq!(told.0.rows.len(), MAX_KEPT);
++    }
++
+     #[test]
+     fn an_answer_that_comes_after_its_page_is_gone_is_not_told() {
+         let mut told = Told::default();
+diff --git a/browser/tests/native_viewer/previews.rs b/browser/tests/native_viewer/previews.rs
+index 3496a73e5a9..ca3fe815241 100644
+--- a/browser/tests/native_viewer/previews.rs
++++ b/browser/tests/native_viewer/previews.rs
+@@ -247,7 +247,12 @@ async fn a_tab_with_only_thumbnails_sleeps_and_shows_its_last_picture() {
+         took >= Duration::from_millis(3_500),
+         "it slept after {took:?}"
+     );
+-    // Its last picture comes with the news, for whoever was waiting.
++    // Its last picture comes with the news, or with the next call of one whose
++    // own ended while it was taken.
++    let slept = match slept["frame"].is_string() {
++        true => slept,
++        false => cell.ask(3_000).await,
++    };
+     let picture = slept["frame"].as_str().expect("the last picture");
+     assert!(like(middle(picture), GREEN), "{:?}", middle(picture));
+     assert_eq!(slept["active"], true);
+@@ -617,6 +622,37 @@ async fn a_picture_that_may_not_be_kept_is_not() {
+     client.shutdown_async().await;
+ }
+ 
++/// A single-page app takes another address, and nothing on it moves. What its
++/// watcher has is of the address before, and a rule lets nobody keep that.
++#[tokio::test]
++async fn a_page_that_stands_still_at_another_address_has_its_thumbnail() {
++    let private = serve_html(ONE_COLOUR);
++    let seed = format!(
++        "  origin_policies:\n    \"{}\":\n      downloads: deny\n",
++        private.trim_end_matches('/')
++    );
++    let Some(h) = boot(&seed).await else {
++        eprintln!("skipping: `iii` or Chromium not available");
++        return;
++    };
++    let client = connect(&h).await;
++    let id = phone(&client, &private).await;
++    let pane = json!({ "session_id": id, "viewer_id": "pane" });
++    call(&client, "browser::screencast::start", pane).await;
++    frame_sized(&client, &id, 0, (412, 760)).await;
++    sleep(Duration::from_millis(1_000)).await;
++    evaluate(&client, &id, "history.pushState({}, '', '/another');true").await;
++    let mut cell = Cell::of(&client, &id, "cell");
++    cell.start().await;
++    let red = cell.ask(5_000).await;
++    // At once: a capture can make Chromium keep the next change to itself, from the
++    // watcher as well.
++    paint(&client, &id, "#0c0").await;
++    assert!(like(middle(red["frame"].as_str().unwrap()), RED));
++    cell.sees(GREEN).await;
++    client.shutdown_async().await;
++}
++
+ /// Without `max_width` and `every_ms` a preview is what it always was.
+ #[tokio::test]
+ async fn a_corner_preview_still_watches_its_tab() {
