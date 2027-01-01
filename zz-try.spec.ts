@@ -901,7 +901,7 @@ test('row: one row, its keys, its menu and a new page', async ({ page, stack }) 
   })
   await step('3 the right-click menu', async () => {
     await tab(order[0]).click({ button: 'right' })
-    await expect(page.getByRole('menuitem')).toHaveText(['Copy address', 'Close', 'Close others', 'Close to the right'])
+    await expect(page.getByRole('menuitem')).toHaveText(['Close', 'Close others', 'Close to the right', 'Copy address'])
     await shot('2-menu')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menuitem')).toHaveCount(0)
