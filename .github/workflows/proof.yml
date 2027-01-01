@@ -12,7 +12,9 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3110: the script's tests", commit: 0c9e6bf111a64cbbd1a48c428f77c866cf69ce2e, dir: ., run: "python3 -m pip install --break-system-packages -q pytest && python3 -m pytest -q .github/scripts/tests/test_new_for_home.py" }
+          - { name: "3022: types and style", commit: 49094ad05e3d23aafcd3f776fcbc3b6b479ffa33, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/hooks/use-approval-gate-status.ts src/hooks/use-approval-settings.ts src/hooks/use-approval-settings.test.tsx src/lib/approval-mode.ts src/lib/conversations-context.tsx src/components/chat/ChatView.tsx; b=$?; pnpm exec eslint src/hooks/use-approval-gate-status.ts src/hooks/use-approval-settings.ts src/hooks/use-approval-settings.test.tsx src/lib/approval-mode.ts src/lib/conversations-context.tsx src/components/chat/ChatView.tsx; exit $((a + b + $?))" }
+          - { name: "3022: tests of hooks and lib", commit: 49094ad05e3d23aafcd3f776fcbc3b6b479ffa33, dir: ade/web, run: "pnpm exec vitest run src/hooks src/lib" }
+          - { name: "3022: tests of the chat", commit: 49094ad05e3d23aafcd3f776fcbc3b6b479ffa33, dir: ade/web, run: "pnpm exec vitest run src/components/chat" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
