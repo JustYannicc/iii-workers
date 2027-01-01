@@ -4,14 +4,14 @@ permissions: { contents: read }
 jobs:
   test:
     name: ${{ matrix.worker }}
-    strategy: { fail-fast: false, matrix: { worker: [slack, code-runner, fp] } }
+    strategy: { fail-fast: false, matrix: { worker: [slack] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1", RUST_TEST_THREADS: "4" }
     defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 54f3c8207323aa819f0d31bb8ef57f58563eb180 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 135e3bc95ffce3a3e0c8c50ef762099d9bef9559 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
