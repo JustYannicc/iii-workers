@@ -117,7 +117,7 @@ const known = (overrides: Partial<Known> = {}): Known => ({
     fn("tool::x", "two", {}, "default")
   ),
   reviewedWorkers: ["todoist", "messages", "notify", "aws"],
-  limitedHarnesses: [],
+  unlimitedHarnesses: [],
   limitedNever: [],
   limitedToTurns: [],
   personAnyHarness: [],
@@ -751,7 +751,7 @@ const runWorker = async <A, E>(
         trustedMcpServers: [],
         reads: [],
         reviewedWorkers: ["todoist"],
-        limitedHarnesses: [],
+        unlimitedHarnesses: [],
         limitedNever: [],
         limitedToTurns: [],
         personAnyHarness: [],

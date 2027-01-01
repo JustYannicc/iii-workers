@@ -176,7 +176,7 @@ const run = async <A, E>(
         readOnlyOnly: [],
         reads: ["stock::read", "tasks::draft"],
         reviewedWorkers: ["tasks"],
-        limitedHarnesses: [],
+        unlimitedHarnesses: [],
         limitedNever: [],
         limitedToTurns: [],
         personAnyHarness: [],

@@ -73,10 +73,10 @@ export const status = defineFunction({
     personHarnesses: Schema.optionalKey(Schema.Array(Schema.String)),
     /** Of these functions, those for which every harness's chats count. */
     personAnyHarness: Schema.optionalKey(Schema.Array(Schema.String)),
-    /** Harnesses whose chats may do less, what they may call only in a person's turn, and what never. */
-    limitedHarnesses: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** What chats may call only in a person's turn, what never, and the harnesses free of both. */
     limitedToTurns: Schema.optionalKey(Schema.Array(Schema.String)),
     limitedNever: Schema.optionalKey(Schema.Array(Schema.String)),
+    unlimitedHarnesses: Schema.optionalKey(Schema.Array(Schema.String)),
     mode: Mode,
     /**
      * Whether approval-gate's hook asks about every call: `standing`, `settling` for its first
