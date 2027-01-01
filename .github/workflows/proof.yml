@@ -10,7 +10,7 @@ env:
   L0: 0118d0929807d85cb07ee7b64b9c3ad09a8fa290
   L11: ce9be37904b135b6c122d06035449d35aa494d9d
   L12: ac67861ae7af6bb9f3659fa8cd7675aa170b4544
-  L13: 5b9fb1590ca485ad49c3a4891231fcb43bd8eee7
+  L13: a42d07b49c6cb1e3bb13101047846af66e3a3e21
   L14: 96d0c6c634eb00ae21200f296a11cd8349b2089c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
@@ -32,16 +32,10 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: claude-code-acp-2732, layers: "9", kind: merged, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: claude-code-acp-2972, layers: "11", kind: merged, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: acp-client-2926, layers: "13", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: harness-2686, layers: "5", kind: harness, pages: harness, engine: true }
-          - { name: harness-2732, layers: "9", kind: harness, pages: harness, engine: true }
-          - { name: harness-2926, layers: "13", kind: harness, pages: harness, engine: true }
-          - { name: harness-3076, layers: "14", kind: harness, pages: harness, engine: true }
-          - { name: terminal-telegram-codex, layers: "12", kind: client, crates: "harness-tui telegram-bot codex" }
-          - { name: eval, layers: "12", kind: client, crates: eval, pages: "harness eval" }
-          - { name: checks, layers: "5 9 11 12 13 14", kind: checks }
+          - { name: harness, layers: "13", kind: harness, pages: harness, engine: true }
+          - { name: acp-client, layers: "13", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: home, layers: "13", kind: home }
+          - { name: checks, layers: "13", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -57,7 +51,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 200 https://github.com/JustYannicc/workers.git "$L9" "$L12" "$L13" "$L14"
+          git init -q . && git fetch -q --depth 200 https://github.com/JustYannicc/workers.git "$L13"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..${!first}" | wc -l
       - name: Build the pages the crates carry
