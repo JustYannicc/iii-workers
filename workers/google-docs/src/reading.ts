@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The contracts that read a document: its text with indexes, Google's own JSON, finding text, and
-// counting words. Each is one documents.get.
+// counting words. Each reads the document once.
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -111,7 +112,7 @@ export const getDocument = defineFunction({
   ...reads,
   description:
     "Reads a Google Doc as Google's own JSON: the body's structural elements with every index, the document style, its named ranges and its tabs. A long document comes in parts: pass next_index back as from_index. For the words alone use google-docs::documents::text.",
-  error: Schema.Union([Failure, TabNotFound]),
+  error: Schema.Union([Failure, ...toolFailures, TabNotFound]),
   id: "google-docs::documents::get",
   input: Schema.Struct({
     account,
@@ -147,7 +148,7 @@ export const getText = defineFunction({
   ...reads,
   description:
     "Reads the text of a Google Doc paragraph by paragraph, each with its start and end index, so an edit can name a range. Paragraphs inside tables are included. A long document comes in parts: pass next_index back as from_index.",
-  error: Schema.Union([Failure, TabNotFound, SegmentNotFound]),
+  error: Schema.Union([Failure, ...toolFailures, TabNotFound, SegmentNotFound]),
   id: "google-docs::documents::text",
   input: Schema.Struct({
     account,
@@ -176,7 +177,13 @@ export const findText = defineFunction({
   ...reads,
   description:
     "Finds text in a Google Doc, as Edit > Find does, and answers where each match starts and ends, so an edit can name it. Matches inside one paragraph only.",
-  error: Schema.Union([Failure, TabNotFound, SegmentNotFound, PatternTooSlow]),
+  error: Schema.Union([
+    Failure,
+    ...toolFailures,
+    TabNotFound,
+    SegmentNotFound,
+    PatternTooSlow,
+  ]),
   id: "google-docs::text::find",
   input: Schema.Struct({
     account,
@@ -236,7 +243,7 @@ export const countDocument = defineFunction({
   ...reads,
   description:
     "Counts the words, characters and paragraphs of a Google Doc's body, or one tab's, as Tools > Word count does.",
-  error: Schema.Union([Failure, TabNotFound]),
+  error: Schema.Union([Failure, ...toolFailures, TabNotFound]),
   id: "google-docs::documents::count",
   input: Schema.Struct({ account, document_id: documentId, tab_id: tabId }),
   output: Schema.Struct({

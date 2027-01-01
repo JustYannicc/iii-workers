@@ -6,8 +6,8 @@ import { heldTo, NotWhatWasApproved } from "google-suite/asking";
 import { begins } from "google-suite/words";
 
 import { bodyOf, Elements, segmentOf } from "./document.ts";
+import { fetchByApi } from "./fetch.ts";
 import { linesOf } from "./parts.ts";
-import { fetchDocument } from "./read.ts";
 import { service } from "./service.ts";
 import { commentOf, suggestionOf, Threads } from "./threads.ts";
 
@@ -28,7 +28,7 @@ const targetOf = (input: Named, revision: string | null) => ({
 export const theDocumentNow = Effect.fnUntraced(function* theDocumentNow(
   input: Named & { readonly tab_id?: string | undefined }
 ) {
-  const { content, read, tab } = yield* fetchDocument(input);
+  const { content, read, tab } = yield* fetchByApi(input);
   yield* heldTo("the document's title", read.title === input.document_title);
   return { content, tab, target: targetOf(input, read.revision_id) };
 });
@@ -71,7 +71,7 @@ export const theThreadNow = Effect.fnUntraced(function* theThreadNow(
     readonly suggestion_id?: string | undefined;
   }
 ) {
-  const { raw, read } = yield* fetchDocument({
+  const { raw, read } = yield* fetchByApi({
     account: input.account,
     comments: true,
     document_id: input.document_id,

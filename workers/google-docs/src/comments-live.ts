@@ -1,13 +1,12 @@
-// The handlers that read comments and suggestions: documents.get with comments included. The wide
-// event gets counts, never what anyone
-// wrote or who they are.
+// Read the threads with suggestions inline. Log counts alone.
+import { UnexpectedAnswer } from "connect/service";
 import { Effect } from "effect";
 import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { listComments, listSuggestions } from "./comments.ts";
-import { within } from "./parts.ts";
-import { fetchDocument } from "./read.ts";
+import { fetchDocument } from "./fetch.ts";
+import { bounded, within } from "./parts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { anchorsOf, commentOf, suggestionOf, Threads } from "./threads.ts";
@@ -102,14 +101,27 @@ const pageOf = <A extends Thread & { readonly quote?: string | null }>(
   return { cut: more, kept, next: more ? keyOf(last, idOf(last)) : null };
 };
 
-const threadsOf = (input: {
-  readonly account?: string | undefined;
-  readonly document_id: string;
-  readonly tab_id?: string | undefined;
-}) =>
+const threadsOf = (
+  kind: "comments" | "suggestions",
+  input: {
+    readonly account?: string | undefined;
+    readonly document_id: string;
+    readonly tab_id?: string | undefined;
+  }
+) =>
   Effect.gen(function* threads() {
-    const { raw, read } = yield* fetchDocument({ ...input, comments: true });
+    const { raw, read, source } = yield* fetchDocument({
+      ...input,
+      comments: true,
+    });
     const found = yield* Effect.succeed(raw).pipe(service.as(Threads));
+    // A missing list could mean the tool left it out, even though we asked for it.
+    if (source === "tools" && found[kind] === undefined) {
+      return yield* new UnexpectedAnswer({
+        reason: `Google left out the requested list of ${kind}.`,
+        service: service.service.name,
+      });
+    }
     return { found, revision_id: read.revision_id, title: read.title };
   });
 
@@ -117,7 +129,7 @@ export const listCommentsLive = implement(listComments, (input) =>
   Effect.gen(function* list() {
     const log = yield* EvlogLogger;
     const { getMaxChars } = yield* settings.get;
-    const { found, revision_id, title } = yield* threadsOf(input);
+    const { found, revision_id, title } = yield* threadsOf("comments", input);
     const anchors = anchorsOf(found.tabs ?? []);
     const all = (found.comments ?? [])
       .map((each) => commentOf(each, anchors))
@@ -132,16 +144,19 @@ export const listCommentsLive = implement(listComments, (input) =>
       all,
       (thread) => thread.comment_id,
       input.after,
-      Math.min(getMaxChars, MOST_BYTES)
+      Math.min(
+        getMaxChars,
+        MOST_BYTES - bytesOf(JSON.stringify({ title, revision_id }))
+      )
     );
     log.set({ document: { comments: all.length, cut: part.cut } });
-    return {
+    return yield* bounded({
       comments: part.kept,
       cut: part.cut,
       next: part.next,
       revision_id,
       title,
-    };
+    });
   })
 );
 
@@ -149,7 +164,10 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
   Effect.gen(function* list() {
     const log = yield* EvlogLogger;
     const { getMaxChars } = yield* settings.get;
-    const { found, revision_id, title } = yield* threadsOf(input);
+    const { found, revision_id, title } = yield* threadsOf(
+      "suggestions",
+      input
+    );
     const all = (found.suggestions ?? [])
       .map(suggestionOf)
       .filter(
@@ -159,16 +177,19 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
       all,
       (thread) => thread.suggestion_id,
       input.after,
-      Math.min(getMaxChars, MOST_BYTES)
+      Math.min(
+        getMaxChars,
+        MOST_BYTES - bytesOf(JSON.stringify({ title, revision_id }))
+      )
     );
     log.set({ document: { cut: part.cut, suggestions: all.length } });
-    return {
+    return yield* bounded({
       cut: part.cut,
       next: part.next,
       revision_id,
       suggestions: part.kept,
       title,
-    };
+    });
   })
 );
 

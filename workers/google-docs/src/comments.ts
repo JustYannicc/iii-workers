@@ -2,6 +2,7 @@
 // The contracts that read a document's comments and suggestions. What changes them asks first:
 // comment-asks.ts and suggesting.ts.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -84,7 +85,7 @@ export const listComments = defineFunction({
   ...reads,
   description:
     "Reads the comments of a Google Doc with their replies, who wrote them, whether they are resolved, and the ranges they are on, as the comments panel shows them.",
-  error: Schema.Union([Failure, TabNotFound]),
+  error: Schema.Union([Failure, ...toolFailures, TabNotFound]),
   id: "google-docs::comments::list",
   input: Schema.Struct({
     account,
@@ -117,7 +118,7 @@ export const listSuggestions = defineFunction({
   ...reads,
   description:
     "Reads the suggested edits of a Google Doc, what each changes and its replies, to accept or reject them.",
-  error: Schema.Union([Failure, TabNotFound]),
+  error: Schema.Union([Failure, ...toolFailures, TabNotFound]),
   id: "google-docs::suggestions::list",
   input: Schema.Struct({
     account,

@@ -8,7 +8,7 @@ A person's Google Docs as functions on the engine: everything a person does in t
 iii call compose::add worker=google-docs worker=connect worker=google-drive
 ```
 
-`connect` holds the Google sign-in. `google-drive` is needed by the functions that treat the document as a file (create, copy, rename, move, star, trash, details, versions, export); everything else talks to the Docs API alone.
+`connect` holds the Google sign-in. `google-drive` is needed by the functions that treat the document as a file (create, copy, rename, move, star, trash, details, versions, export); the other document functions use Google Docs directly.
 
 ## Quickstart
 
@@ -45,7 +45,15 @@ Google lets no app register itself, so whoever runs the engine sets up one Googl
 pnpm call connect::accounts::sign-in '{"service":"google-docs","account":"work"}'   # the link to open
 ```
 
-It asks Google for one scope beside who signed in: `https://www.googleapis.com/auth/documents`, to read, create and edit every document the person can. `documents.get` and `documents.batchUpdate` each accept it alone. A new document is made by Drive, since `documents.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization), so `google-docs::documents::create` needs Google Drive turned on for the account too. Images are fetched by Google from a public address, so no Drive scope is needed. `drive.file` would limit the worker to documents it created or a person opened with it, which rules out editing a document a person names.
+For the Docs API it asks Google for one scope beside who signed in: `https://www.googleapis.com/auth/documents`, to read, create and edit every document the person can. `documents.get` and `documents.batchUpdate` each accept it alone. A new document is made by Drive, since `documents.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization), so `google-docs::documents::create` needs Google Drive turned on for the account too. Images are fetched by Google from a public address, so no Drive scope is needed. `drive.file` would limit the worker to documents it created or a person opened with it, which rules out editing a document a person names.
+
+## Google's own tools
+
+When the account uses Google's tools, `google-docs::documents::get`, `google-docs::documents::text`, `google-docs::documents::count`, `google-docs::text::find`, `google-docs::comments::list` and `google-docs::suggestions::list` each call [`read_doc`](https://developers.google.com/workspace/docs/api/reference/mcp/tools_list/read_doc) once per part. Enable the [Docs MCP API](https://developers.google.com/workspace/docs/api/guides/configure-mcp-server) for that sign-in. Other accounts use `documents.get`. A refusal or a missing answer ends the read. The worker never tries the API after a tool call.
+
+The inputs, answer fields and paging are the same. Google gets the document id and any `suggestions_view_mode`. Both thread lists ask for comments with suggestions inline. The worker picks tabs and segments, finds and counts words, filters threads and cuts parts locally. Reads made as part of an edit still use the API.
+
+Google describes `content` as a JSON object without listing its fields. The worker accepts that object or its JSON text. It needs the requested `documentId`, the `title`, and `tabs` with their ids, titles and body contents. Without them, or if the requested `comments` or `suggestions` list is missing, the read fails with `UnexpectedAnswer`. An explicit empty list is empty. When Google leaves out `revisionId`, `revision_id` is null. The same applies to `documentStyle` and `document_style`. Missing collections of named ranges, headers, footers and footnotes give empty `named_ranges`, `header_ids`, `footer_ids` and `footnote_ids`, as on the API. Google’s published schema lists no way to tell whether it left out other parts of the document.
 
 ## Docs and iii's stock workers
 
@@ -104,7 +112,7 @@ Each function above that changes a comment or a suggestion, and `google-docs::pe
 
 `google-docs::suggestions::create` proposes edits instead of making them, as in Suggesting mode, and answers the `suggestion_ids` it made. What it resets it says in `resets`, as a batch does, and the line the person approves names it. It takes Google's requests, but only the kinds that change content or formatting: no comment, assignee or person's chip. Google refuses suggestions for tabs, named ranges, column widths and deleting headers and footers. Google may [email the document's owner](https://support.google.com/docs/answer/6033474) about a suggestion, so the edits themselves refuse `suggest: true`. The line names every edit that fits; of more it says how many there are, deletions first. So every call of it runs only once the person was shown the whole call, as on [Inbox's decision page](https://github.com/JustYannicc/iii-workers/tree/main/workers/inbox#deciding-a-held-call), on an engine that gives this worker the gate's [receipt key](https://github.com/JustYannicc/iii-workers/blob/main/packages/person-approval/README.md); any other approval is refused as `not_shown_in_full`.
 
-Comments and suggestions go through the Docs API itself: `documents.batchUpdate` has `insertComment`, `addCommentReply`, `updateCommentPost`, `deleteComment`, `deleteCommentReply`, `acceptSuggestion`, `rejectSuggestion` and `deleteSuggestion`, and `documents.get` answers the threads with `commentsViewMode` ([request reference](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request), [comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions)). So they need no Drive scope and no other worker. Google may apply an edit and still fail to save its comment or suggestion threads; such an answer is `UnexpectedAnswer`, and the document should be read before trying again.
+Edits to comments and suggestions go through the Docs API itself: `documents.batchUpdate` has `insertComment`, `addCommentReply`, `updateCommentPost`, `deleteComment`, `deleteCommentReply`, `acceptSuggestion`, `rejectSuggestion` and `deleteSuggestion`, and `documents.get` answers the threads with `commentsViewMode` ([request reference](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request), [comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions)). These edits need no Drive scope and no other worker. Google may apply an edit and still fail to save its comment or suggestion threads; such an answer is `UnexpectedAnswer`, and the document should be read before trying again.
 
 Not offered yet: each of these is a function under the name it will keep, with the input and output it will have, that fails with `NotOffered` saying why and naming the route planned for it, so the gap shows to every caller and a caller's code does not change when the route is built.
 
@@ -164,7 +172,10 @@ Where somebody suggested edits nobody decided on yet, the new and the old text a
 | `SignInRequired` | The sign-in was revoked, or Google Docs is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Google answered with an error: 404 for a document the account cannot see, 400 for an index outside the document, a part of a table, or a `required_revision_id` that is no longer current | Read its `reason`; read the document again before another edit |
-| `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
+| `QuestionOpen` | Google has a question for the person | Answer it and repeat the same call |
+| `ToolRefused` | The person or administrator declined, a limit was reached or the tool cannot run | Read `by` and, for a limit, `renews_at` when given |
+| `ToolNotListed` | Connect does not list the tool | Check the Docs connection |
+| `UnexpectedAnswer` | Google answered with something this worker cannot read, or the fields needed on every part cannot fit | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
 | `NeedsPersonApproval` | The function reaches others and the person has not approved exactly this call | Ask the person; its `reason` says which case it is |
 | `NotWhatWasApproved` | The document, thread or text is not what the approved call says; nothing was changed | Read it again and ask with what it says now |

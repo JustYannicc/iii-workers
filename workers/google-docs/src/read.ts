@@ -1,4 +1,4 @@
-// Reading a document: one documents.get with every tab's content, then the tab asked for, cut to
+// Reading a document: one read with every tab's content, then the tab asked for, cut to
 // what one answer may carry. The wide event gets ids and counts, never a title or text.
 import { Effect } from "effect";
 import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
@@ -10,93 +10,30 @@ import {
   getDocument,
   getText,
   SegmentNotFound,
-  TabNotFound,
 } from "./contracts.ts";
 import {
   bodyOf,
   Elements,
   endOf,
-  flatTabs,
-  GoogleDocument,
   idsOf,
   namedRangesOf,
-  pickTab,
   segmentOf,
-  tabSummary,
 } from "./document.ts";
 import type { GoogleTab } from "./document.ts";
+import { fetchDocument } from "./fetch.ts";
 import {
+  bounded,
   contentFrom,
   countOf,
   findIn,
   linesOf,
   paragraphsFrom,
   tablesOf,
+  tooLarge,
   within,
 } from "./parts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-
-/**
- * One documents.get with every tab's content, and the tab asked for. With `comments`, the comment
- * and suggestion threads come too, which Google gives only with suggestions shown inline.
- */
-export const fetchDocument = (input: {
-  readonly account?: string | undefined;
-  readonly document_id: string;
-  readonly tab_id?: string | undefined;
-  readonly suggestions_view_mode?: string | undefined;
-  readonly comments?: boolean;
-}) =>
-  Effect.gen(function* fetch() {
-    const log = yield* EvlogLogger;
-    log.set({ document: { id: input.document_id } });
-    // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get
-    const raw = yield* service.send({
-      account: input.account,
-      method: "GET",
-      params: { document_id: input.document_id },
-      path: `/v1/documents/{document_id}`,
-      query:
-        input.comments === true
-          ? {
-              commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
-              includeTabsContent: true,
-              suggestionsViewMode: "SUGGESTIONS_INLINE",
-            }
-          : {
-              includeTabsContent: true,
-              suggestionsViewMode: input.suggestions_view_mode,
-            },
-    });
-    const document = yield* Effect.succeed(raw).pipe(
-      service.as(GoogleDocument)
-    );
-    const tabs = flatTabs(document.tabs ?? []).map(tabSummary);
-    const tab = pickTab(document, input.tab_id);
-    if (tab === undefined) {
-      return yield* new TabNotFound({
-        tab_id: input.tab_id ?? "(first)",
-        tabs: tabs.map((each) => each.tab_id),
-      });
-    }
-    const content = bodyOf(tab);
-    const tabId = tab.tabProperties?.tabId ?? "";
-    log.set({ document: { tab: tabId, tabs: tabs.length } });
-    return {
-      read: {
-        document_id: document.documentId,
-        end_index: endOf(content),
-        revision_id: document.revisionId ?? null,
-        tab_id: tabId,
-        tabs,
-        title: document.title,
-      },
-      content,
-      raw,
-      tab,
-    };
-  });
 
 /** Google marks each piece of a document that somebody suggested adding or deleting. */
 const SUGGESTED = /"suggested(?:Insertion|Deletion)Ids?":(?:"|\["|\{")/u;
@@ -166,13 +103,31 @@ export const getDocumentLive = implement(getDocument, (input) =>
     const { content, read, tab } = yield* fetchDocument(input);
     const { extras, lists_cut } =
       input.from_index === undefined ? extrasOf(tab, most) : LATER;
+    const details = {
+      ...read,
+      ...extras,
+      lists_cut,
+      ...suggestedIn(
+        content,
+        "Text somebody suggested adding and text somebody suggested deleting are both in what was read, marked by suggestedInsertionIds and suggestedDeletionIds."
+      ),
+    };
+    const around = bytesOf(
+      JSON.stringify({
+        ...details,
+        content: [],
+        next_index: Number.MAX_SAFE_INTEGER,
+      })
+    );
     const part = contentFrom(
       content,
       input.from_index ?? 0,
-      // Half at least is for the content, so that a part always gets further.
-      Math.max(
-        most - bytesOf(JSON.stringify({ ...extras, tabs: read.tabs })),
-        most / 2
+      Math.min(
+        MOST_BYTES - around,
+        Math.max(
+          most - bytesOf(JSON.stringify({ ...extras, tabs: read.tabs })),
+          most / 2
+        )
       )
     );
     log.set({
@@ -182,17 +137,7 @@ export const getDocumentLive = implement(getDocument, (input) =>
         more: part.next_index !== null,
       },
     });
-    return {
-      ...read,
-      ...extras,
-      content: part.content,
-      lists_cut,
-      next_index: part.next_index,
-      ...suggestedIn(
-        content,
-        "Text somebody suggested adding and text somebody suggested deleting are both in what was read, marked by suggestedInsertionIds and suggestedDeletionIds."
-      ),
-    };
+    return yield* bounded({ ...details, ...part });
   })
 );
 
@@ -204,31 +149,39 @@ export const getTextLive = implement(getText, (input) =>
     const content = yield* partOf(tab, input.segment_id);
     const { elements, lines } = yield* linesFrom(content);
     const tables = tablesOf(elements);
-    const part = paragraphsFrom(
-      lines,
-      input.from_index ?? 0,
-      textMaxChars,
-      bytesOf(JSON.stringify({ tables, tabs: read.tabs }))
-    );
-    log.set({
-      document: {
-        more: part.next_index !== null,
-        paragraphs: part.paragraphs.length,
-      },
-    });
-    return {
+    const details = {
       ...read,
       // In a header, footer or footnote, where it ends, not where the body does.
       end_index:
         input.segment_id === undefined ? read.end_index : endOf(content),
-      next_index: part.next_index,
-      paragraphs: part.paragraphs,
       tables,
       ...suggestedIn(
         content,
         "Text somebody suggested adding and text somebody suggested deleting stand side by side in what was read, unmarked here."
       ),
     };
+    const part = paragraphsFrom(
+      lines,
+      input.from_index ?? 0,
+      textMaxChars,
+      bytesOf(
+        JSON.stringify({
+          ...details,
+          paragraphs: [],
+          next_index: Number.MAX_SAFE_INTEGER,
+        })
+      )
+    );
+    if (part.next_index !== null && part.paragraphs.length === 0) {
+      return yield* tooLarge();
+    }
+    log.set({
+      document: {
+        more: part.next_index !== null,
+        paragraphs: part.paragraphs.length,
+      },
+    });
+    return yield* bounded({ ...details, ...part });
   })
 );
 
@@ -250,6 +203,13 @@ export const findTextLive = implement(findText, (input) =>
       { flags: input.match_case === true ? "gu" : "giu", source },
       { most: MOST_MATCHES, mostChars: textMaxChars }
     );
+    const details = {
+      revision_id: read.revision_id,
+      ...suggestedIn(
+        content,
+        "Somebody suggested changes to this text, so a match can be in text they want added or deleted."
+      ),
+    };
     const { cut, kept: matches } = within(
       found.matches.map((match) => ({
         ...match,
@@ -258,20 +218,13 @@ export const findTextLive = implement(findText, (input) =>
           fitting(match.text, match.text.length, MOST_BYTES / 4)
         ),
       })),
-      MOST_BYTES
+      MOST_BYTES -
+        bytesOf(JSON.stringify({ ...details, matches: [], cut: false }))
     );
     log.set({
       document: { cut: found.cut || cut, matches: matches.length },
     });
-    return {
-      cut: found.cut || cut,
-      matches,
-      revision_id: read.revision_id,
-      ...suggestedIn(
-        content,
-        "Somebody suggested changes to this text, so a match can be in text they want added or deleted."
-      ),
-    };
+    return yield* bounded({ ...details, cut: found.cut || cut, matches });
   })
 );
 
