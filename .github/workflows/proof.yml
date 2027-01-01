@@ -12,7 +12,8 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: "harness, agents manage chats", commit: 1240503a2a9104d610402eb2f2fff9af00be7cee, dir: harness, engine: 0.28.0, run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "harness, agents manage chats", commit: f4b7fc880a278169cca963943b79321c72f268f8, dir: harness, engine: 0.28.0, run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "console, all tests and types", commit: f4b7fc880a278169cca963943b79321c72f268f8, dir: ade/web, run: "pnpm exec tsc -b; a=$?; pnpm exec vitest run; b=$?; pnpm exec biome check $(git diff --name-only 8ae6bc5558e22f8e3cf6c4b29b4139827973ee4d HEAD -- . | sed 's|^ade/web/||'); c=$?; pnpm run lint:design; exit $((a + b + c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -23,7 +24,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q ${{ matrix.commit }}
           git log --oneline -1
           echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
