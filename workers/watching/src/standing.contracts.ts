@@ -64,7 +64,7 @@ export const getAvailability = defineFunction({
       })
     ).annotate({
       description:
-        "Services that looked and did not find it, and how they looked. One may still have it: unmatched, under another id, or somewhere that was not looked through. A service named nowhere in the answer was not asked: it cannot look things up, or services left it out.",
+        "Services that looked and did not find it, and how they looked. With more, there may be copies the search did not look at and availability is unknown. Even a complete search can miss it: unmatched, under another id, or somewhere that was not looked through. A service named nowhere in the answer was not asked: it cannot look things up, or services left it out.",
     }),
     problems: Schema.Array(Problem).annotate({
       description: "Services that could not say, and why.",

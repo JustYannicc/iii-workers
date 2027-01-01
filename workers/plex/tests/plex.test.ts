@@ -176,6 +176,20 @@ for (const [what, groups, more] of [
   });
 }
 
+test("a short group that Plex says it cut means that there may be more", async () => {
+  const { run } = standIn(
+    plexAnswers({
+      "/hubs/search": {
+        MediaContainer: { Hub: [{ Metadata: [film], more: true }] },
+      },
+    })
+  );
+  const result = await run(call(searchItems, { query: "film" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.items.length, 1);
+  assert.equal(result.success.more, true);
+});
+
 test("lists On Deck, the watchlist and the server's video playlists", async () => {
   const { run } = standIn(
     plexAnswers({

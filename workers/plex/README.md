@@ -64,14 +64,14 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::sessions::list` | What plays on the server now: who, where, how far, playing or paused |
 | `plex::libraries::list` | The server's libraries |
 | `plex::library-items::list` | One library's items, a page at a time, optionally only unwatched |
-| `plex::items::get` | One item, with a show's or season's children and where the person stands |
-| `plex::items::search` | Films, shows and episodes on the server by title. `more` means the combined matches exceeded the limit or a group filled it and Plex may have more. |
+| `plex::items::get` | One item and where the person stands. Pass `next_children_cursor` as `children_cursor` for the next seasons or episodes of the same item. |
+| `plex::items::search` | Films, shows and episodes on the server by title. `more` means the combined matches exceeded the limit, or a group was cut or filled it and Plex may have more. |
 | `plex::plays::check` | Look at the server now: record plays in the watch history, raise `plex::on-play`. Plays the history could not take are read again at the next look |
 | `plex::on-play` | The event for a followed play starting, pausing, resuming or stopping |
 | `plex::items::rate` | Rate an item 0 to 10 (half stars), or clear its rating, named by its `title`; runs only on the person's approval of exactly that call |
 | `plex::playlists::create`, `plex::playlists::rename` | Make and retitle video playlists; their items go through `watching::list-items::*` |
 | `plex::playlists::delete` | Delete a playlist for good, also for anyone it is shared with, named by `name_now`; runs only on the person's approval of exactly that call |
-| `plex::collections::list`, `plex::collection-items::list` | A library's collections, and what one holds |
+| `plex::collections::list`, `plex::collection-items::list` | A library's collections, and what one holds. Pass `next_cursor` as `cursor` for the next page of collection items. |
 | `plex::collection-items::add`, `plex::collection-items::remove` | Put an item into a collection, or take it out |
 | `plex::players::list` | The players the server can reach and control now |
 | `plex::playback::control`, `plex::playback::seek` | Pause, resume, stop or skip what a player plays; move it to a position |
@@ -81,7 +81,7 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::items::download` | Download an item's file; refuses with `NotOffered`: connect does not stream a download into storage |
 | `plex::libraries::share` | Share libraries with another Plex user; refuses with `NotOffered`: connect does not reach plex.tv's sharing API |
 
-Behind `watching` (internal, called through the layer as `plex::watching::…`): `lists::list` (On Deck, Watchlist, video playlists), `list-items::list`, `list-items::add` (watchlist, playlists), `list-items::remove` (watchlist, playlists, On Deck), `releases::list` (recently added since), `progress::get`, `progress::set`, `watched::set`, `history::list` (the server's finished plays, or on a server shared with the account the account's own), `items::find` (whether the server has a film, show or episode another service or a catalogue names: by Plex's own id on the whole server in use, else by searching the title and comparing the ids of IMDb, TMDB or TVDB; a film the server matched to no catalogue is not found). `subscriptions::list` fails with `NotPossible`: Plex follows nothing.
+Behind `watching` (internal, called through the layer as `plex::watching::…`): `lists::list` (On Deck, Watchlist, video playlists), `list-items::list`, `list-items::add` (watchlist, playlists), `list-items::remove` (watchlist, playlists, On Deck), `releases::list` (recently added since), `progress::get`, `progress::set`, `watched::set`, `history::list` (the server's finished plays, or on a server shared with the account the account's own), `items::find` (whether the server has a film, show or episode another service or a catalogue names: by Plex's own id on the whole server in use, else by searching the title and comparing the ids of IMDb, TMDB or TVDB; a film the server matched to no catalogue is not found). A lookup reports `more: true` when Plex returned fewer rows than its total or a title group of the requested kind was cut or reached 50. There may be copies it did not check. `subscriptions::list` fails with `NotPossible`: Plex follows nothing.
 
 ## What a person can do in Plex, and how it is reached here
 

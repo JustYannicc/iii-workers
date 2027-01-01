@@ -12,12 +12,13 @@ import {
   topCategories,
 } from "./contracts.ts";
 import { send } from "./helix.ts";
+import { resumeLive } from "./live-cursor.ts";
 import { service } from "./service.ts";
 import { ChannelAnswer, Page, toSearched } from "./shapes.ts";
 import {
   channelVideos,
   FOLLOWS_SCOPE,
-  liveStreams,
+  livePage,
   nextOf,
   paidFor,
   requireScope,
@@ -27,15 +28,23 @@ import {
 
 export const followedStreamsLive = implement(
   followedStreams,
-  ({ account, limit }) =>
+  ({ account, cursor, limit }) =>
     Effect.gen(function* followed() {
       const log = yield* EvlogLogger;
       const who = yield* whoIs(account);
       yield* requireScope(who, FOLLOWS_SCOPE);
-      const { userId } = who;
-      const streams = yield* liveStreams(who.account, userId, limit ?? 100);
-      log.set({ twitch: { live: streams.length } });
-      return { streams };
+      const resume =
+        cursor === undefined
+          ? undefined
+          : yield* resumeLive(who.account, cursor);
+      const page = yield* livePage(
+        who.account,
+        who.userId,
+        limit ?? 100,
+        resume
+      );
+      log.set({ twitch: { live: page.streams.length } });
+      return page;
     })
 );
 

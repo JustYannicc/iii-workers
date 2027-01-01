@@ -16,6 +16,7 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 - "What's playing on the TV?", "is anyone watching Plex?": `plex::sessions::list`.
 - "What films haven't I seen?": `plex::libraries::list`, then `plex::library-items::list` with `unwatched: true`.
 - A show's seasons or a season's episodes, or where the person stands in one item: `plex::items::get`.
+- When `watching::availability::get` reports `more: true` for Plex, there may be copies the search did not look at and availability is unknown.
 - Find something on the server by title: `plex::items::search`, then use its `id` with `watching::…` and `service: "plex"`.
 - "Pause the film" or "skip ahead": `plex::players::list` for the player's `id`, then `plex::playback::control` or `plex::playback::seek`.
 - On Deck, the watchlist, playlists, progress, watched: `watching::list-items::list` and friends with `service: "plex"` (lists `on-deck`, `watchlist`, `playlist:<id>`).
@@ -36,14 +37,14 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 - `plex::sessions::list` — what plays on the server now: who, on which device, how far, playing or paused.
 - `plex::libraries::list` — the server's libraries.
 - `plex::library-items::list` — one library's items, a page at a time, optionally only unwatched.
-- `plex::items::get` — one item with its children for a show or season, and where the person stands.
-- `plex::items::search` — films, shows and episodes on the server by title. When `more` is true, the combined matches exceeded the limit or a group filled it. Narrow the search or raise the limit.
+- `plex::items::get` — one item and where the person stands. Pass `next_children_cursor` as `children_cursor` with the same id for more seasons or episodes.
+- `plex::items::search` — films, shows and episodes on the server by title. When `more` is true, the combined matches exceeded the limit, or a group was cut or filled it. Narrow the search or raise the limit.
 - `plex::plays::check` — look at the server now: record plays in the watch history and raise `plex::on-play`.
 - `plex::on-play` — raised when a followed play starts, pauses, resumes or stops; observe it, never call it.
 - `plex::items::rate` — rate an item 0 to 10 (half stars), named by `title`; null clears it. Runs only on the person's approval of exactly that call; `NotThatItem` when the title is not the item's.
 - `plex::playlists::create` / `plex::playlists::rename` — make or retitle a video playlist.
 - `plex::playlists::delete` — delete a playlist for good, named by `name_now` (from `watching::lists::list`). Runs only on the person's approval of exactly that call; `NotThatPlaylist` when it is called otherwise.
-- `plex::collections::list` / `plex::collection-items::list` — a library's collections; what one holds.
+- `plex::collections::list` / `plex::collection-items::list` — a library's collections and what one holds. For more collection items, pass `next_cursor` as `cursor`.
 - `plex::collection-items::add` / `plex::collection-items::remove` — put an item into a collection or take it out.
 - `plex::players::list` — the players the server can reach now, for playback.
 - `plex::playback::control` — pause, play, stop or skip on a player.

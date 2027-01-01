@@ -274,6 +274,8 @@ export const releasesLive = implement(
         yield* requireScope(who, FOLLOWS_SCOPE);
         const from = Date.parse(since);
         const { fresh, walk: read } = yield* walk(who, resume.page, from);
+        const capped =
+          read.cutoffs?.filter((until) => until >= from).length ?? 0;
         const videos = cameOutSince(
           read,
           from,
@@ -298,6 +300,7 @@ export const releasesLive = implement(
         const items = rest.slice(0, most);
         log.set({
           twitch: {
+            capped,
             channels: read.channels,
             live: read.streams.length,
             more_channels: read.next !== null,
@@ -309,6 +312,12 @@ export const releasesLive = implement(
         });
         return {
           account: who.account,
+          ...(capped > 0 && {
+            incomplete: {
+              code: "too_many",
+              reason: `Older videos may be missing from ${capped} ${capped === 1 ? "channel" : "channels"} where Twitch offered another page of videos that may still count as releases.`,
+            },
+          }),
           items,
           next_cursor: goOn(
             resume,

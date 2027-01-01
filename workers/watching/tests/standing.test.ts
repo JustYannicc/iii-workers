@@ -99,6 +99,29 @@ test("a service that has it, two that did not find it and how they looked, and o
   );
 });
 
+test("a search that stopped early says so on that account alone", async () => {
+  const found = await standing([
+    ...shelf("attic", []),
+    versionLive("barn"),
+    implement(providerContracts("barn").find, () =>
+      Effect.succeed({
+        account: "own",
+        items: [],
+        looked_in: "the barn",
+        looked_up: false,
+        more: true as const,
+      })
+    ),
+  ]);
+  assert.deepEqual(
+    found.not_found.map(({ service, more }) => [service, more]),
+    [
+      ["attic", undefined],
+      ["barn", true],
+    ]
+  );
+});
+
 test("what a service found counts only when it shares an exact id, whatever it is called", async () => {
   const remake = film("attic", "8", { external_ids: { imdb: "tt0000008" } });
   const found = await standing(shelf("attic", [remake]));

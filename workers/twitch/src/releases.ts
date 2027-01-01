@@ -33,6 +33,10 @@ export const cameOut = (video: Video) =>
   Date.parse(video.published_at) +
   (video.type === "archive" ? video.duration_seconds * 1000 : 0);
 
+/** How long after it came out a video of a kind may still count. */
+const slackOf = (type: string | undefined, keptMs: number) =>
+  type === "archive" ? RECORDING_MS + keptMs : LISTED_LATE_MS;
+
 /**
  * Whether a video may count from `from` on: what came out since then, with its slack. A past
  * broadcast that may still have been recording when a kept walk was read is held back for a
@@ -40,9 +44,20 @@ export const cameOut = (video: Video) =>
  * that too: a caller asking since its last call does not lose it.
  */
 export const countsFrom = (video: Video, from: number, keptMs: number) =>
-  cameOut(video) +
-    (video.type === "archive" ? RECORDING_MS + keptMs : LISTED_LATE_MS) >=
-  from;
+  cameOut(video) + slackOf(video.type, keptMs) >= from;
+
+/**
+ * Until when a video older than all on a page may count. It was published before the oldest one
+ * there, and a past broadcast had ended by then too. On a page of every kind only the others
+ * matter, since past broadcasts are asked for on their own.
+ */
+const olderCountUntil = (
+  videos: readonly Video[],
+  type: VideoType | undefined,
+  keptMs: number
+) =>
+  Math.min(...videos.map((video) => Date.parse(video.published_at))) +
+  slackOf(type, keptMs);
 
 /** Whether Twitch says that a channel is not there (404), or not to be shown (403). */
 const isGoneOrHidden = (failure: {
@@ -75,6 +90,8 @@ export const Walk = Schema.Struct({
   /** Every video read that may count from `from` on, once each, whatever its kind. */
   videos: Schema.Array(Video),
   channels: Schema.Int,
+  /** One cutoff per channel with another video page, for calls reusing the walk with a later since. */
+  cutoffs: Schema.optionalKey(Schema.Array(Schema.Finite)),
   /** How many channels the person follows, when Twitch said; absent from walks kept before. */
   followed: Schema.optionalKey(Schema.Int),
   requests: Schema.Int,
@@ -159,7 +176,12 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
           first: release_videos_per_channel,
           type,
         }).pipe(
-          Effect.map(({ videos }) => videos),
+          Effect.map(({ next, videos }) => ({
+            channel: channel.broadcaster_id,
+            next,
+            type,
+            videos,
+          })),
           // A channel that is gone or hidden shows nobody its videos: it is left out and counted.
           // Any other failure (a limit, an outage, another refusal, an answer this worker cannot
           // read) fails the whole walk instead, which the caller sees: asking since its last call,
@@ -174,10 +196,30 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
         .map(({ channel }) => channel.broadcaster_id)
     ).size;
     const keptMs = release_cache_seconds * 1000;
+    // Twitch can give a cursor even on a short page. A channel counts once, for as long as
+    // what follows any of its pages may still be a release.
+    const cutoffs = new Map<string, number>();
+    for (const result of perChannel) {
+      // An empty page gives no cutoff, even if Twitch sent a cursor.
+      if (
+        result === undefined ||
+        result.next === null ||
+        result.videos.length === 0
+      ) {
+        continue;
+      }
+      const until = olderCountUntil(result.videos, result.type, keptMs);
+      if (until >= from) {
+        cutoffs.set(
+          result.channel,
+          Math.max(until, cutoffs.get(result.channel) ?? until)
+        );
+      }
+    }
     const videos = [
       ...new Map(
         perChannel
-          .flatMap((each) => each ?? [])
+          .flatMap((each) => each?.videos ?? [])
           .filter((video) => countsFrom(video, from, keptMs))
           .map((video) => [video.id, video])
       ).values(),
@@ -185,6 +227,7 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
     const walked = {
       at,
       channels: channels.length,
+      cutoffs: [...cutoffs.values()],
       from,
       live: streams.map(({ id }) => id),
       next: followed.next,

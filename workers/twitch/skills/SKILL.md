@@ -20,7 +20,7 @@ Every function takes `account`, the name of a connected Twitch account, and uses
 - "Say hi in their chat" — `twitch::chat::send` (256 characters at most); it writes to other people in the person's name, so it runs only on the person's approval of exactly that call, given when approval-gate holds it. The rules allowing it is not enough: without that approval it fails with `NeedsPersonApproval` and sends nothing; ask in a way the person can approve. `sent: false` with `dropped` means the channel's chat settings kept it out.
 - "Block that user" — `twitch::blocks::set`; who is blocked: `twitch::blocks::list`. The name colour in chat: `twitch::chat-color::get`, and `twitch::chat-color::set` on the person's approval of exactly that call, since everyone in a chat they write in sees it. Which emotes the person can type: `twitch::emotes::list`.
 - "Clip that" — `twitch::clips::create` on a live channel, on the same approval of exactly that call (else `NeedsPersonApproval`); hand the person `edit_url` to trim and title it. A channel's clips: `twitch::clips::list`.
-- "What's new from the channels I follow?" — read it: `twitch::streams::followed` for who is live now, `watching::releases::list` with `since` for the videos that came out since a moment.
+- "What's new from the channels I follow?" — read it: `twitch::streams::followed` for who is live now, `watching::releases::list` with `since` for the videos that came out since a moment. A `too_many` problem counts channels whose older videos may be missing even after the last page.
 - An automation should act when a followed channel goes live, or when its past broadcast is available: observe `twitch::on-live` or `twitch::on-past-broadcast` (below), never poll `twitch::streams::followed` or `watching::releases::list` for it.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
 
@@ -35,7 +35,7 @@ Every function takes `account`, the name of a connected Twitch account, and uses
 
 ## Functions
 
-- `twitch::streams::followed` — followed channels live now, most viewers first, with title, category and viewers.
+- `twitch::streams::followed` — followed channels live now, most viewers first, with title, category and viewers. Pass `next_cursor` as `cursor` for the same account until null.
 - `twitch::videos::list` — one channel's videos, newest first: past broadcasts, highlights, uploads. Pages with `cursor`.
 - `twitch::channels::search` — channels by the start of their name, or live ones by category with `live_only`.
 - `twitch::subscriptions::check` — whether the person pays for one channel, its tier, and whether it was a gift.

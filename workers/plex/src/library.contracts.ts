@@ -237,12 +237,32 @@ export const listCollections = defineFunction({
   readOnly: true,
 });
 
+/** A container offset from a previous page, in decimal and safe to add to. */
+export const ContainerCursor = Schema.String.check(
+  Schema.isPattern(/^[1-9][0-9]{0,14}$/u)
+);
+
 export const listCollectionItems = defineFunction({
   description: "What one collection holds.",
   error: Failure,
   id: "plex::collection-items::list",
-  input: Schema.Struct({ account, collection: PlexId }),
-  output: Schema.Struct({ items: Schema.Array(Item) }),
+  input: Schema.Struct({
+    account,
+    collection: PlexId,
+    cursor: Schema.optionalKey(
+      ContainerCursor.annotate({
+        description:
+          "The next_cursor from the previous page of this collection.",
+      })
+    ),
+  }),
+  output: Schema.Struct({
+    items: Schema.Array(Item),
+    next_cursor: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Pass this as cursor for the next page of items, or stop when it is null.",
+    }),
+  }),
   readOnly: true,
 });
 
