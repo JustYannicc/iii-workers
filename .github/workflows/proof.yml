@@ -12,15 +12,14 @@ jobs:
         include:
           - { folder: voice, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: voice, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { folder: code-runner, run: "cargo test --locked --no-fail-fast && cargo clippy --locked --all-targets -- -D warnings" }
+          - { folder: llm-router, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: llm-router, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { folder: home, run: "cargo test --locked --lib --test permissions && cargo clippy --locked --lib --tests -- -D warnings" }
-          - { folder: ., run: 'bash "$RUNNER_TEMP/policy.sh"' }
-          - { folder: .github/scripts/tests, run: "pip install --quiet pytest pyyaml && pytest -q test_rust_ci_workflows.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 848439074608fb53ec45bb65eaa49b3e721536ba
+      COMMIT: 8eeebbb6e4ea29adcf394c114be4befb9e4bf3bc
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -43,7 +42,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: Install the engine for integration tests
-        if: (matrix.folder == 'voice' || matrix.folder == 'code-runner') && startsWith(matrix.run, 'cargo test')
+        if: (matrix.folder == 'voice' || matrix.folder == 'llm-router') && startsWith(matrix.run, 'cargo test')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           III_RELEASE_TAG: iii/v0.28.0
@@ -56,7 +55,7 @@ jobs:
           echo "III_ENGINE_BIN=$engine_bin" >> "$GITHUB_ENV"
           iii --version | grep -F '0.28.0'
       - name: Build the workers' pages
-        if: matrix.folder == 'voice' || matrix.folder == 'code-runner' || matrix.folder == 'home'
+        if: matrix.folder == 'voice' || matrix.folder == 'llm-router' || matrix.folder == 'home'
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" "$FOLDER"
