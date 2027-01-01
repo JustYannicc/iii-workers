@@ -1,0 +1,65 @@
+name: An agent's entry can ask for ACP version 2
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: cb3241508fc8d33a70cb5a7e780c8757744f1651
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  worker:
+    name: acp-client, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [format and lint, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.part != 'tests'
+        working-directory: acp-client
+        run: |
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          exit "$result"
+      - name: Tests
+        if: matrix.part == 'tests'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+  form:
+    name: the settings form
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, style, tests
+        working-directory: ade/ui
+        run: |
+          result=0
+          pnpm exec tsc --noEmit || result=1
+          npx --yes @biomejs/biome@2.4.10 check src/configuration-forms/specs/collections-agents.ts configuration-forms.test.mjs || result=1
+          pnpm test || result=1
+          exit "$result"
