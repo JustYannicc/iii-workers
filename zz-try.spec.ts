@@ -964,7 +964,7 @@ test('rowide: beside the IDE, and closing', async ({ page, stack }) => {
 })
 
 test('rowphone: at the width of a phone, and after a reload', async ({ page, stack }) => {
-  const { step, shot, all, end } = await rowOf(page, stack, 'rowphone', ['Pears', 'Quinces'])
+  const { step, shot, all, tab, end } = await rowOf(page, stack, 'rowphone', ['Pears', 'Quinces'])
   await step('1 after a reload', async () => {
     await page.reload()
     await expect(page.locator('[data-chat-session-id]')).toHaveCount(1, { timeout: 20_000 })
@@ -985,6 +985,22 @@ test('rowphone: at the width of a phone, and after a reload', async ({ page, sta
     await page.waitForTimeout(800)
     await expect(all).toHaveCount(2)
     await shot('1-phone')
+  })
+  await step('3 a finger sees the close of every tab, and it closes', async () => {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+    console.log('TRY touch screen', coarse)
+    if (!coarse) return
+    await page.waitForTimeout(400)
+    await shot('2-touch')
+    for (const title of ['Pears', 'Quinces']) {
+      const close = tab(title).getByRole('button', { name: `Close ${title}`, exact: true })
+      await expect(close).toBeInViewport()
+      expect(await close.evaluate((one) => getComputedStyle(one.parentElement as Element).opacity)).toBe('1')
+    }
+    await tab('Quinces').getByRole('button', { name: 'Close Quinces', exact: true }).click()
+    await expect(all).toHaveCount(1, { timeout: 8_000 })
   })
   end()
 })
