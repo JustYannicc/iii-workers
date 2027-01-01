@@ -65,6 +65,10 @@ export const settings = defineSettings({
         "personAnyHarness",
       ],
     },
+    {
+      title: "Less in the chats of some harnesses",
+      fields: ["limitedHarnesses", "limitedToTurns", "limitedNever"],
+    },
     { title: "Chats' own files and messages", fields: ["ownSessionReads"] },
     { title: "Without the approval gate", fields: ["changesNeedGate"] },
   ],
@@ -173,6 +177,18 @@ export const settings = defineSettings({
     personAnyHarness: ids(
       "Functions open in every harness",
       "For these of the functions above, count chats in any harness, going by who began the turn alone in iii’s own chats, each written as a function ID or namespace/ID."
+    ),
+    limitedHarnesses: ids(
+      "Harnesses with less access",
+      "Hold chats in the harnesses named here, such as claude-code, to the two lists below, with an empty list limiting none."
+    ),
+    limitedToTurns: ids(
+      "Only in a person's turn there",
+      "In the chats of those harnesses, block matching functions while something from outside, such as an email or a schedule nobody asked for, began or joined the current turn, using * for any text."
+    ),
+    limitedNever: ids(
+      "Never there",
+      "In the chats of those harnesses, always block matching functions, using * for any text."
     ),
   }),
 });

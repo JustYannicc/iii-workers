@@ -13,6 +13,8 @@ import { decide, decideRegistered } from "./decide.ts";
 import type { Basis, Known, Verdict } from "./decide.ts";
 import { gateHolds, PAGE_SESSION } from "./gate.ts";
 import { firstMatch, inventoryMatcher } from "./globs.ts";
+import { isNamed } from "./limited-harnesses.ts";
+import type { Asked, AskedBy } from "./limited-harnesses.ts";
 import { markOfFunction } from "./marks.ts";
 import { holdsFile, otherSession, scopeOf, unchecked } from "./own-session.ts";
 import type { CallArguments } from "./own-session.ts";
@@ -31,6 +33,9 @@ export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
       asks: current.asks,
       classes: yield* Ref.get(classes),
       deny: current.deny,
+      limitedHarnesses: current.limitedHarnesses,
+      limitedNever: current.limitedNever,
+      limitedToTurns: current.limitedToTurns,
       mode: current.mode,
       personAnyHarness: current.personAnyHarness,
       personChats: current.personChats,
@@ -54,6 +59,10 @@ const REFUSED: Readonly<
 > = {
   called_by: (id, by) =>
     `${id}${by} is not for agents: its worker says who calls it, and asks no one's approval (agent-guard). ${FOR_THE_PERSON}`,
+  harness_never: (id) =>
+    `${id} did not run. It is not for agents in this kind of chat (agent-guard). Tell the person at once and don't look for another way: they can do it themselves.`,
+  harness_turn: (id) =>
+    `${id} did not run. In this kind of chat it runs only in a turn the person started, and something else began or joined this one (agent-guard). Tell the person at once and don't look for another way: their next message here makes it possible again.`,
   definition: (id, by) =>
     `${id}${by} is never for agents on this engine (agent-guard). ${FOR_THE_PERSON}`,
   list: (id, _by, matched) =>
@@ -134,6 +143,8 @@ const lacksGate = (verdict: Verdict) =>
 
 /** What decides by where the call comes from: the wide event says what the harness said of it. */
 const BY_ORIGIN: ReadonlySet<Basis> = new Set([
+  "harness_never",
+  "harness_turn",
   "persons_chat",
   "not_persons_chat",
   "not_persons_turn",
@@ -145,29 +156,52 @@ const BY_ORIGIN: ReadonlySet<Basis> = new Set([
  */
 const CALLER_WITHIN = Duration.seconds(1);
 
-/** Whether the harness itself asks, as the engine has it. Not known in time is no. */
-const asksAsHarness = knownCaller.pipe(
-  Effect.map(
-    ({ name, recognition }) => recognition === "recognised" && name === HARNESS
-  ),
+/** Who asks, as the engine has it: the harness itself, another worker, or not known in time. */
+const whoAsks = knownCaller.pipe(
+  Effect.map(({ name, recognition }): AskedBy => {
+    if (recognition === "console") {
+      return "other";
+    }
+    if (recognition !== "recognised" || name === undefined) {
+      return "unknown";
+    }
+    return name === HARNESS ? "harness" : "other";
+  }),
   // Inside the hook's own time, so the agent hears a reason and not that the hook was late.
   Effect.timeoutOption(CALLER_WITHIN),
-  Effect.map(Option.getOrElse(() => false))
+  Effect.map(Option.getOrElse((): AskedBy => "unknown"))
 );
 
+/** Whether the harness itself asks. Not known in time is no. */
+const asksAsHarness = whoAsks.pipe(Effect.map((by) => by === "harness"));
+
 /**
- * What the call says of where it comes from: the guard takes this from the harness's own call.
+ * Who asks and what they say of where the call comes from, asked only for a function whose verdict
+ * hangs on it: the guard takes this from the harness's own call.
  */
-const originFrom = (
-  { personChats, personTurns }: Known,
+const askedFrom = (
+  known: Known,
   functionId: string,
+  namespace: string | undefined,
   said: () => Origin
-) =>
-  [...personChats, ...personTurns].some(
+): Effect.Effect<Asked> => {
+  const isForPersons = [...known.personChats, ...known.personTurns].some(
     (entry) => entry === functionId || entry.endsWith(`/${functionId}`)
-  )
-    ? asksAsHarness.pipe(Effect.map((harness) => (harness ? said() : UNSAID)))
-    : Effect.succeed(UNSAID);
+  );
+  // A call that names no namespace may reach each one the function is registered in.
+  const namespaces = [
+    namespace,
+    ...[...(known.registry?.values() ?? [])].flatMap((fn) =>
+      fn.function_id === functionId ? [fn.namespace] : []
+    ),
+  ];
+  // Where no list names it, nothing hangs on who asks.
+  return isForPersons || isNamed(known, functionId, namespaces)
+    ? whoAsks.pipe(
+        Effect.map((by) => ({ by, from: by === "harness" ? said() : UNSAID }))
+      )
+    : Effect.succeed({ by: "unknown", from: UNSAID });
+};
 
 const noteOrigin = ({ basis }: Verdict, from: Origin) =>
   Effect.gen(function* note() {
@@ -230,11 +264,20 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
         const known = yield* knownNow(registry, classes);
         const namespace =
           request.namespace ?? request.implicit_namespace ?? undefined;
-        const from = yield* originFrom(known, request.function_id, () =>
-          originOf(harness, by_person)
+        const asked = yield* askedFrom(
+          known,
+          request.function_id,
+          namespace,
+          () => originOf(harness, by_person)
         );
+        const { from } = asked;
         const verdict: Verdict = loaded
-          ? decide(known, { from, functionId: request.function_id, namespace })
+          ? decide(known, {
+              asked,
+              from,
+              functionId: request.function_id,
+              namespace,
+            })
           : { basis: "starting", decision: "deny" };
         yield* noteOrigin(verdict, from);
         // A session read kept to its own session: another session's is refused (src/own-session.ts).
@@ -398,6 +441,9 @@ export const statusLive = (
       const known = yield* knownNow(registry, classes);
       const {
         changesNeedGate,
+        limitedHarnesses,
+        limitedNever,
+        limitedToTurns,
         ownSessionReads,
         personAnyHarness,
         personChats,
@@ -420,6 +466,9 @@ export const statusLive = (
         deny: [...known.deny],
         gate: yield* gateStanding,
         hooked: observers === 1 && (yield* Ref.get(registered)),
+        limitedHarnesses: [...limitedHarnesses],
+        limitedNever: [...limitedNever],
+        limitedToTurns: [...limitedToTurns],
         mode: known.mode,
         observers,
         readOnlyOnly: [...readOnlyOnly],
