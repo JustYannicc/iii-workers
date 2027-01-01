@@ -18,6 +18,7 @@ import {
   placeOrder,
   ServiceRefused,
 } from "../src/contracts.ts";
+import type { Item } from "../src/contracts.ts";
 import {
   describeOrderLive,
   listItemsLive,
@@ -104,7 +105,13 @@ test("the next cursor reads the rest of the same account, even on a full last pa
   );
 });
 
-const failsTheRead = async (body: unknown) => {
+/** A page as the service sends it, which may leave out whether there is more. */
+interface SentPage {
+  readonly items: readonly Item[];
+  readonly next_cursor?: null;
+}
+
+const failsTheRead = async (body: SentPage) => {
   const { run, sent } = standIn({ body, status: 200 });
   const result = await run(call(listItems, {}));
   assert.ok(result._tag === "Failure");
