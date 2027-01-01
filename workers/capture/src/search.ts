@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 
 import type { Preview } from "./contracts.ts";
-import { displayTitle, readText, readTitle } from "./history.ts";
+import { clippedQuote, labelOf, readText, readTitle } from "./history.ts";
 import { graphemePrefix } from "./sample.ts";
 import { getSample } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
@@ -52,12 +52,13 @@ export const find = (
   words: readonly string[]
 ) =>
   Effect.gen(function* matchOne() {
-    const [note, speech, title] = yield* Effect.all([
+    const [note, speech, title, quote] = yield* Effect.all([
       contents(bucket, record.text),
       contents(bucket, record.transcript),
       readTitle(bucket, record),
+      contents(bucket, record.quote),
     ]);
-    const all = fold(`${title}\n${note}\n${speech}`);
+    const all = fold(`${title}\n${note}\n${speech}\n${quote}`);
     if (!words.every((word) => all.includes(word))) {
       return;
     }
@@ -71,8 +72,11 @@ export const find = (
       id: record.id,
       source: record.source,
       text,
-      title: title || displayTitle(note || speech, record.audio),
+      title: title || labelOf(note || speech, record),
       truncated: text.length < note.length + speech.length,
     };
-    return found;
+    // Beside the person's words, never among them: whoever reads a result must tell them apart.
+    return quote === ""
+      ? found
+      : { ...found, ...clippedQuote(excerpt(quote, words)) };
   });

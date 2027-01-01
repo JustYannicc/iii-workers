@@ -11,7 +11,8 @@ import { CallFailed } from "iii-effect/contract";
 import { RECENT_LIMIT } from "./contracts.ts";
 import type { Detail, Item, Preview } from "./contracts.ts";
 import {
-  displayTitle,
+  derivedText,
+  labelOf,
   previewOf,
   putDerived,
   readText,
@@ -49,7 +50,7 @@ export class StoreError extends Schema.TaggedError<StoreError>()("StoreError", {
 
 const missing = new StoreError({ reason: "missing" });
 const conflict = new StoreError({ reason: "conflict" });
-const unavailable = new StoreError({ reason: "unavailable" });
+export const unavailable = new StoreError({ reason: "unavailable" });
 
 // Said with the failing function and code only: never a key's content, an address or a payload.
 const fromCall = (failed: CallFailed | TransferFailed) =>
@@ -66,7 +67,7 @@ const recordOf = (
   audio: Uint8Array | Recording | undefined
 ): CaptureRecord => {
   const text = new TextEncoder().encode(item.text);
-  return {
+  const original = {
     audio: item.audio,
     createdAt: item.createdAt,
     id: item.id,
@@ -74,7 +75,10 @@ const recordOf = (
     text: text.byteLength === 0 ? null : refOf(item.id, "text", text),
     version: 1,
     wav: audio === undefined ? null : refOf(item.id, "wav", audio),
-  };
+  } as const;
+  return item.quote === undefined
+    ? original
+    : { ...original, quote: derivedText(item.id, "quote", item.quote).ref };
 };
 
 // A record whose own id is not the key it sits under is damage, not this capture.
@@ -87,7 +91,9 @@ const recordAt = (id: string) =>
   );
 
 const sizeOf = (record: CaptureRecord) =>
-  (record.text?.bytes ?? 0) + (record.wav?.bytes ?? 0);
+  (record.text?.bytes ?? 0) +
+  (record.quote?.bytes ?? 0) +
+  (record.wav?.bytes ?? 0);
 
 const checkCapacity = (bytes: number) =>
   Effect.gen(function* checkStoredTotal() {
@@ -124,6 +130,27 @@ const withWriter = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     const writer = yield* SaveWriter;
     return yield* writer.withPermit(work);
   });
+
+/** What a capture was sent with: each part, where it is kept, and its bytes. */
+const piecesOf = (
+  item: Item,
+  record: CaptureRecord,
+  audio: Uint8Array | Recording | undefined
+) => {
+  const encoder = new TextEncoder();
+  const parts = [
+    { bytes: encoder.encode(item.text), kind: "text", ref: record.text },
+    {
+      bytes: encoder.encode(item.quote ?? ""),
+      kind: "text",
+      ref: record.quote ?? null,
+    },
+    { bytes: audio, kind: "wav", ref: record.wav },
+  ] as const;
+  return parts.flatMap(({ bytes, kind, ref }) =>
+    ref === null || bytes === undefined ? [] : [{ bytes, kind, ref }]
+  );
+};
 
 /** Whether storage still has exactly these contents; if not, put them there again. */
 const mend = (
@@ -170,18 +197,9 @@ export const save = (
         yield* enrich(kept.value, kept.value);
         // The record outlives contents that a power cut took. Whoever asks again still has them,
         // and may delete its own copy on the strength of this answer.
-        const { text, wav } = original;
         const bucket = yield* StoreBucket;
-        if (text !== null) {
-          yield* mend(
-            bucket,
-            "text",
-            text,
-            new TextEncoder().encode(item.text)
-          );
-        }
-        if (wav !== null && audio !== undefined) {
-          yield* mend(bucket, "wav", wav, audio);
+        for (const { bytes, kind, ref } of piecesOf(item, original, audio)) {
+          yield* mend(bucket, kind, ref, bytes);
         }
         return { created: false, id: item.id };
       }
@@ -202,12 +220,8 @@ export const save = (
         ? { ...indexedOriginal, transcription: requested }
         : indexedOriginal;
     const bucket = yield* StoreBucket;
-    if (mine.text !== null) {
-      const text = new TextEncoder().encode(item.text);
-      yield* putObject(bucket, "text", mine.text, text);
-    }
-    if (mine.wav !== null && audio !== undefined) {
-      yield* putObject(bucket, "wav", mine.wav, audio);
+    for (const { bytes, kind, ref } of piecesOf(item, mine, audio)) {
+      yield* putObject(bucket, kind, ref, bytes);
     }
     const sample =
       item.text.length > SAMPLE_LIMIT
@@ -319,7 +333,9 @@ export const detail = (
     }
     // The engine serializes one whole RPC response. The device route streams instead.
     const size =
-      (found.value.text?.bytes ?? 0) + (found.value.transcript?.bytes ?? 0);
+      (found.value.text?.bytes ?? 0) +
+      (found.value.quote?.bytes ?? 0) +
+      (found.value.transcript?.bytes ?? 0);
     if (size > 4 * 1024 * 1024) {
       return yield* new StoreError({ reason: "too_large" });
     }
@@ -333,8 +349,11 @@ export const detail = (
     const { marks, seconds, words } = found.value;
     const original: DetailDraft = {
       ...item,
-      title: title || displayTitle(item.text || transcript, item.audio),
+      title: title || labelOf(item.text || transcript, found.value),
     };
+    if (found.value.quote !== undefined) {
+      original.quote = yield* readText(bucket, found.value.quote);
+    }
     if (seconds !== undefined) {
       original.seconds = seconds;
     }

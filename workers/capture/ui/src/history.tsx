@@ -13,6 +13,9 @@ import { CaptureDetail } from "./detail.tsx";
 import { captures, olderThan, when } from "./state.ts";
 
 const previewText = (item: Preview) => {
+  if (item.quote !== undefined && item.text === "…") {
+    return `“${item.quote}”`;
+  }
   if (item.text.trim()) {
     return item.text;
   }

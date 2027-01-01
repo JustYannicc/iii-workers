@@ -25,6 +25,7 @@ import { askedFor, page } from "./pages.ts";
 import type { Page } from "./pages.ts";
 import { ListenerFailed, listenerPlace } from "./place.ts";
 import type { Place } from "./place.ts";
+import { hasExactly } from "./same.ts";
 import { bindSocket, releaseSocket, SocketRefused } from "./socket.ts";
 import type { Bound } from "./socket.ts";
 import {
@@ -66,6 +67,7 @@ const reply = (
   sendBytes(res, data);
 };
 
+const SAME = "/same/";
 const MAX_MARKS_BYTES = 64 * 1024;
 const CAPTURES = "/v1/captures";
 const isCaptures = (path: string) =>
@@ -119,6 +121,11 @@ const routeItem = (
         return;
       }
       default: {
+        if (req.method === "GET" && part?.startsWith(SAME) === true) {
+          const digest = part.slice(SAME.length);
+          reply(res, delivery, 200, { same: yield* hasExactly(id, digest) });
+          return;
+        }
         reply(res, delivery, 404);
       }
     }
@@ -152,7 +159,7 @@ const route = (
       return;
     }
     const match =
-      /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/checksum|\/marks)?$/u.exec(
+      /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/checksum|\/marks|\/same\/[\da-f]{64})?$/u.exec(
         path
       );
     const id = match?.groups?.id;
@@ -170,7 +177,8 @@ const transferKind = (req: IncomingMessage) => {
   if (req.method === "PUT") {
     return req.url?.endsWith("/marks") === true ? "marks" : "upload";
   }
-  if (req.url?.endsWith("/checksum") === true) {
+  // Both read a whole recording back from storage.
+  if (/\/checksum$|\/same\/[^/]*$/u.test(req.url ?? "")) {
     return "checksum";
   }
   if (isCaptures(req.url ?? "")) {

@@ -37,8 +37,20 @@ export const displayTitle = (text: string, audio: Item["audio"]) => {
 export const isOwnTitle = (text: string) =>
   text.trim().length <= TITLE_LENGTH && !/[\r\n]/u.test(text.trim());
 
-/** What this worker makes from a capture and keeps beside it. */
-type Derived = "sample" | "title" | "transcript" | "words";
+/**
+ * The title of a capture that has none of its own. Text marked in another app never makes one: a
+ * title reads like the person's words.
+ */
+export const labelOf = (
+  text: string,
+  { audio, quote }: Pick<CaptureRecord, "audio" | "quote">
+) =>
+  audio === "" && quote !== undefined && !text.trim()
+    ? "Marked text"
+    : displayTitle(text, audio);
+
+/** What this worker keeps beside the text of a capture. */
+type Derived = "quote" | "sample" | "title" | "transcript" | "words";
 
 export const derivedText = (id: string, kind: Derived, value: string) => {
   const bytes = new TextEncoder().encode(value);
@@ -145,22 +157,29 @@ export const titleContext = (
     };
   });
 
+/** The beginning of marked text, in a field of its own wherever a capture is shown. */
+export const clippedQuote = (quote: string) => ({
+  quote: graphemePrefix(quote, PREVIEW_LENGTH),
+});
+
 const summary = (
   record: CaptureRecord,
   content: string,
-  title: string
+  title: string,
+  quote: string
 ): Preview => {
   const clipped = graphemePrefix(content, PREVIEW_LENGTH);
   const text = record.audio === "" && !clipped.trim() ? "…" : clipped;
-  return {
+  const preview = {
     audio: record.audio,
     createdAt: record.createdAt,
     id: record.id,
     source: record.source,
     text,
-    title: title || displayTitle(text, record.audio),
+    title: title || labelOf(clipped, record),
     truncated: clipped.length < content.length,
   };
+  return quote === "" ? preview : { ...preview, ...clippedQuote(quote) };
 };
 
 export const previewOf = (bucket: string, record: CaptureRecord) =>
@@ -174,5 +193,6 @@ export const previewOf = (bucket: string, record: CaptureRecord) =>
         indexed.sample ?? indexed.text ?? indexed.transcript
       ));
     const title = yield* readTitle(bucket, indexed);
-    return summary(indexed, content, title);
+    const quote = yield* excerpt(bucket, indexed.quote);
+    return summary(indexed, content, title, quote);
   });

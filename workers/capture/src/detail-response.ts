@@ -8,7 +8,7 @@ import type { IIIWorker } from "iii-effect";
 import { CaptureError } from "./contracts.ts";
 import { beginResponse, sendBytes } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
-import { displayTitle, readTitle, wordTimes } from "./history.ts";
+import { labelOf, readTitle, wordTimes } from "./history.ts";
 import { openPrivateFile, responseDirectory } from "./response-store.ts";
 import { prefix } from "./sample.ts";
 import { writeVerifiedText } from "./store-objects.ts";
@@ -201,6 +201,11 @@ export const sendDetail = (
         }
       });
       yield* append(spool, '"');
+      if (record.quote !== undefined) {
+        yield* append(spool, ',"quote":"');
+        yield* appendObjectText(spool, bucket, record.quote);
+        yield* append(spool, '"');
+      }
       if (record.transcript !== undefined) {
         yield* append(spool, ',"transcript":"');
         yield* appendObjectText(spool, bucket, record.transcript, (chunk) => {
@@ -210,7 +215,7 @@ export const sendDetail = (
         });
         yield* append(spool, '"');
       }
-      const visibleTitle = title || displayTitle(opening, record.audio);
+      const visibleTitle = title || labelOf(opening, record);
       const { heard, marks, seconds, transcription, words } = record;
       if (heard !== undefined) {
         yield* append(spool, ',"heard":"');

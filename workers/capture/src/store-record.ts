@@ -44,6 +44,8 @@ export const StoredCapture = Schema.Struct({
   heard: Schema.optionalKey(StoredObject),
   /** Moments marked while recording, in seconds from the start. */
   marks: Schema.optionalKey(Schema.Array(Schema.Int)),
+  /** Text marked in another app. Part of the original, and never the person's own words. */
+  quote: Schema.optionalKey(StoredObject),
   sample: Schema.optionalKey(StoredObject),
   /** The recording's length. Captures kept before it was written down have none. */
   seconds: Schema.optionalKey(Schema.Finite),
@@ -78,6 +80,7 @@ export const sameRecord = (a: CaptureRecord, b: CaptureRecord): boolean =>
   a.source === b.source &&
   a.audio === b.audio &&
   sameObject(a.text, b.text) &&
+  sameObject(a.quote ?? null, b.quote ?? null) &&
   sameObject(a.wav, b.wav);
 
 /** Until when a clean-up waits for the model's usage limit. A try under way is no such wait. */
@@ -88,6 +91,7 @@ export const limitedUntil = ({ cleanup }: CaptureRecord) =>
 export const keysOf = (record: CaptureRecord): readonly string[] =>
   [
     record.text?.key,
+    record.quote?.key,
     record.wav?.key,
     record.sample?.key,
     record.title?.key,

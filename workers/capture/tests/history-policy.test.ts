@@ -13,13 +13,13 @@ import { fillTitles } from "../src/title-worker.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 const id = "0b9e3c64-6a4f-4c8e-9a51-1f1f3f2d7c10";
-const note: Item = {
+const note = {
   audio: "",
   id,
   createdAt: 1,
   text: "Take snow chains and a shovel along for the drive to the Alps",
   source: "mac",
-};
+} as const satisfies Item;
 const olderId = "f39440d4-146c-42dc-bc2d-86fe069f5573";
 const configured = settings.of({
   transcribeNewRecordings: false,
