@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc
+  COMMIT: 3497ee3e73a58a6a9da9645458d76c2c87fe1862
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,16 +14,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc, workers: harness }
-          - { commit: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc, workers: llm-router }
-          - { commit: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc, workers: harness-tui }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: llm-router }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-openai }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-claude-code provider-command-code provider-kimi }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-openai-codex provider-gemini provider-zai }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-opencode-go provider-openrouter provider-github-copilot }
-          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-anthropic provider-xai }
+          - { commit: 3497ee3e73a58a6a9da9645458d76c2c87fe1862, workers: harness }
+          - { commit: 3497ee3e73a58a6a9da9645458d76c2c87fe1862, workers: llm-router }
+          - { commit: 3497ee3e73a58a6a9da9645458d76c2c87fe1862, workers: harness-tui }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: llm-router }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-openai }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-claude-code provider-command-code provider-kimi }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-openai-codex provider-gemini provider-zai }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-opencode-go provider-openrouter provider-github-copilot }
+          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-anthropic provider-xai }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
