@@ -2,7 +2,7 @@
 // client that answers from a table instead of a proxy. Every request it sees is recorded.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema, Tracer } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import type { Mutable } from "effect/Types";
@@ -166,8 +166,25 @@ export type Answer =
       /** Seconds of the test's clock before it comes. */
       readonly after?: number;
     }
+  | {
+      readonly status?: number;
+      /** The body as it is, in pieces of a few bytes. */
+      readonly text: string;
+    }
   | "silent"
   | "unreachable";
+
+const inPieces = (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      for (let at = 0; at < bytes.length; at += 5) {
+        controller.enqueue(bytes.slice(at, at + 5));
+      }
+      controller.close();
+    },
+  });
+};
 
 const resolve = defineFunction({
   description: "Stand-in for the secrets worker.",
@@ -218,6 +235,8 @@ export const harness = (
     readonly now?: () => number;
     /** The gateway's own note for its resets; without it one that allows none. */
     readonly resetNote?: ResetNotes;
+    /** What sees every span of the worker and its calls. */
+    readonly tracer?: Tracer.Tracer;
     /** iii's notify worker, where the test has one. */
     readonly notify?: ReturnType<typeof deviceQueue>["layer"];
   } = {}
@@ -252,6 +271,14 @@ export const harness = (
     }
     if (answer === "silent") {
       return Effect.never;
+    }
+    if (answer !== undefined && "text" in answer) {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(inPieces(answer.text), { status: answer.status ?? 200 })
+        )
+      );
     }
     const response = Response.json(answer?.body ?? { error: "not found" }, {
       headers: { ...answer?.headers },
@@ -457,7 +484,12 @@ export const harness = (
   );
   /** Runs calls against one worker, so state such as a refused key carries from one to the next. */
   const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-    await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
+    await Effect.runPromise(
+      Effect.result(effect).pipe(
+        Effect.provide(layer),
+        Effect.withTracer(options.tracer ?? Tracer.nativeTracer)
+      )
+    );
   /** What the one-time fetch runs on, a process of its own beside the worker: the same file, proxy and clock. */
   const beside = Layer.mergeAll(
     HistoryStore.layer.pipe(
