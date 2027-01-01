@@ -3,8 +3,8 @@
 // characters XML forbids dropped. Reading: block elements and line breaks become new lines, list
 // items bullets, a table row one line with its cells parted by bars; a block macro's parameters
 // are dropped and its body kept, code and link text included; inline pieces (a status, a Jira
-// issue, a mention, a link to a page or a file, a date) read as what they show, in their line;
-// entities decoded. Formatting is not kept. matchText is the page's text as Confluence matches
+// issue, a mention, a link to a page or a file, a date, an emoji) read as what they show, in their
+// line; a task starts with [x] when it is done and [ ] when it is open; entities decoded. Formatting is not kept. matchText is the page's text as Confluence matches
 // an inline comment's selection against it.
 
 const escape = (text: string) =>
@@ -103,6 +103,21 @@ const inlineMacro = (macro: string, name: string) => {
   return name === "jira" ? parameter(macro, "key") : "";
 };
 
+/**
+ * An emoji as its character; one without, such as a site's own, by its short name, and one written
+ * before Confluence kept either by its old name, `:tick:` or `:cross:`.
+ */
+const emoji = (tag: string) => {
+  const attribute = (name: string) =>
+    new RegExp(`ac:${name}="(?<value>[^"]+)"`, "iu").exec(tag)?.groups?.value;
+  const name = attribute("name");
+  return (
+    attribute("emoji-fallback") ??
+    attribute("emoji-shortname") ??
+    (name === undefined ? "" : `:${name}:`)
+  );
+};
+
 /** What the parts of a line show: inline macros, links, dates and emoticons as their text. */
 const inline = (storage: string) =>
   storage
@@ -115,10 +130,7 @@ const inline = (storage: string) =>
       /<time\b[^>]*datetime="(?<date>[^"]*)"[^>]*\/?>(?:<\/time>)?/giu,
       "$<date>"
     )
-    .replaceAll(
-      /<ac:emoticon\b[^>]*?(?:ac:emoji-fallback="(?<emoji>[^"]*)")?[^>]*\/>/giu,
-      (_, emoji: string | undefined) => emoji ?? ""
-    );
+    .replaceAll(/<ac:emoticon\b[^>]*>/giu, emoji);
 
 // CDATA is text as written: escaped, so the tags removed after and the entities decoded at the
 // end leave it as it was.
@@ -128,10 +140,15 @@ const cdata = (storage: string) =>
   );
 
 const SETTINGS = [
-  // A macro's parameters and a task's id and status are settings, not text.
+  // A macro's parameters and a task's id are settings, not text. So is its status where the page's own
+  // words are counted; storageToText has said it by then.
   /<ac:parameter\b[^>]*>[\s\S]*?<\/ac:parameter>/giu,
   /<ac:task-(?:id|status|uuid)\b[^>]*>[\s\S]*?<\/ac:task-(?:id|status|uuid)>/giu,
 ];
+
+// A task's status, and what parts it from the words of its body.
+const TASK_STATUS =
+  /<ac:task-status\b[^>]*>\s*(?<status>complete|incomplete)\s*<\/ac:task-status>\s*(?:<ac:task-body\b[^>]*>\s*(?:<p\b[^>]*>)?)?/giu;
 
 const BLOCK =
   /<\/?(?:p|div|h[1-6]|tr|table|tbody|thead|ul|ol|li|blockquote|pre|ac:structured-macro|ac:rich-text-body|ac:task|ac:task-list|ac:task-body|ac:plain-text-body)\b[^>]*>/giu;
@@ -163,7 +180,11 @@ export const matchText = (storage: string) => {
 
 /** The text of a storage-format body. */
 export const storageToText = (storage: string) => {
-  let text = inline(cdata(storage));
+  let text = inline(cdata(storage)).replaceAll(
+    TASK_STATUS,
+    (_, status: string) =>
+      status.toLowerCase() === "complete" ? "[x] " : "[ ] "
+  );
   for (const setting of SETTINGS) {
     text = text.replaceAll(setting, "");
   }
