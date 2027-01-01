@@ -131,11 +131,17 @@ export const listMemberships = defineFunction({
 
 export const listCampaigns = defineFunction({
   description:
-    "The campaigns of the creators the person is or was a member of on Patreon: name, page, what they make, how they charge, whether they offer a podcast feed. A campaign Patreon gives without an address (a creator who left) is left out.",
+    "The campaigns of the creators the person is or was a member of on Patreon: name, page, what they make, how they charge, whether they offer a podcast feed. An answer with neither the memberships list nor any member or campaign fails with UnexpectedAnswer.",
   error: Failure,
   id: "patreon::campaigns::list",
   input: Schema.Struct({ account }),
-  output: Schema.Struct({ campaigns: Schema.Array(Campaign) }),
+  output: Schema.Struct({
+    campaigns: Schema.Array(Campaign),
+    left_out: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description:
+        "How many campaigns may be missing: those Patreon gave no page address for, and the memberships it gave without saying whose they are.",
+    }),
+  }),
   readOnly: true,
 });
 

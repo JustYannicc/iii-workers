@@ -213,9 +213,23 @@ export const getQueueLive = implement(getQueue, ({ account }) =>
     const found = yield* service
       .send({ account, method: "GET", path: "/v1/me/player/queue" })
       .pipe(service.as(QueueAnswer));
-    const queue = found.queue.flatMap((item) => (item === null ? [] : [item]));
-    log.set({ spotify: { queued: queue.length } });
-    return { currently_playing: found.currently_playing ?? null, queue };
+    const missing_positions: number[] = [];
+    const queue: Playable[] = [];
+    for (const [position, item] of found.queue.entries()) {
+      if (item === null) {
+        missing_positions.push(position);
+      } else {
+        queue.push(item);
+      }
+    }
+    const left_out = missing_positions.length;
+    log.set({ spotify: { left_out, queued: queue.length } });
+    return {
+      currently_playing: found.currently_playing ?? null,
+      left_out,
+      missing_positions,
+      queue,
+    };
   })
 );
 

@@ -246,6 +246,16 @@ export const getQueue = defineFunction({
   input: Schema.Struct({ account }),
   output: Schema.Struct({
     currently_playing: Schema.NullOr(Playable),
+    left_out: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description:
+        "How many entries Spotify gave as null in the upcoming queue.",
+    }),
+    missing_positions: Schema.Array(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+    ).annotate({
+      description:
+        "The positions of those gaps in Spotify's original queue, starting at 0 for the next item to play.",
+    }),
     queue: Schema.Array(Playable),
   }),
   readOnly: true,

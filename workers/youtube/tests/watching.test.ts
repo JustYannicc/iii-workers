@@ -122,6 +122,10 @@ test("a playlist's items carry when they were added, and length from the videos'
     part: "snippet,contentDetails",
   });
   assert.equal(result.next_cursor, "p2");
+  assert.deepEqual(result.incomplete, {
+    code: "unreadable",
+    reason: "1 playlist entry on this page came without a video id.",
+  });
   assert.deepEqual(result.entries[0], {
     added_at: "2026-12-05T08:00:00Z",
     item: {
@@ -146,6 +150,48 @@ test("a playlist's items carry when they were added, and length from the videos'
   assert.equal(result.entries[1]?.item.live, true);
 });
 
+test("playlist pages count only entries with neither video id and keep the next token", async () => {
+  const { run, sent } = standIn((request) => {
+    if (resourceOf(request) === "videos") {
+      return ok(page([]));
+    }
+    return request.query?.pageToken === "next"
+      ? ok(page([entry("e5", "v5"), entry("e6", "v5")]))
+      : ok(
+          page(
+            [
+              entry("e1", ""),
+              entry("e2", undefined),
+              { ...entry("e3", "v3"), contentDetails: { videoId: "" } },
+              { ...entry("e4", undefined), contentDetails: { videoId: "v4" } },
+            ],
+            "next"
+          )
+        );
+  });
+  const input = { limit: 4, list: "PL1" };
+  const first = success(await run(call(watching.listItems, input)));
+  assert.deepEqual(first.incomplete, {
+    code: "unreadable",
+    reason: "2 playlist entries on this page came without a video id.",
+  });
+  assert.equal(sent[1]?.query?.id, "v3,v4");
+  assert.deepEqual(
+    first.entries.map(({ item }) => item.id),
+    ["v3", "v4"]
+  );
+  assert.equal(first.next_cursor, "next");
+  const last = success(
+    await run(call(watching.listItems, { ...input, cursor: first.next_cursor }))
+  );
+  assert.deepEqual(
+    last.entries.map(({ item }) => item.id),
+    ["v5", "v5"]
+  );
+  assert.equal(last.incomplete, undefined);
+  assert.equal(last.next_cursor, null);
+});
+
 test("Liked videos are read with myRating=like", async () => {
   const { run, sent } = standIn(() => ok(page([video("v9")])));
   const result = success(
@@ -158,6 +204,20 @@ test("Liked videos are read with myRating=like", async () => {
   });
   assert.equal(result.entries[0]?.item.id, "v9");
   assert.equal(result.next_cursor, null);
+});
+
+test("liked videos without an id are counted and the others still come", async () => {
+  const { run } = standIn(() => ok(page([{}, video(""), video("v1")], "next")));
+  const result = success(await run(call(watching.listItems, { list: "LL" })));
+  assert.deepEqual(
+    result.entries.map(({ item }) => item.id),
+    ["v1"]
+  );
+  assert.deepEqual(result.incomplete, {
+    code: "unreadable",
+    reason: "2 playlist entries on this page came without a video id.",
+  });
+  assert.equal(result.next_cursor, "next");
 });
 
 test("Watch later and the history are refused with the web session route, without asking YouTube", async () => {

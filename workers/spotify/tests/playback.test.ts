@@ -221,11 +221,11 @@ test("no active device reaches the caller as a refusal with its status", async (
   assert.ok(!result.failure.message.includes("No active device"));
 });
 
-test("the queue skips what Spotify cannot show and keeps episodes", async () => {
+test("the queue keeps tracks and episodes in order and reports the original positions of gaps", async () => {
   const { run } = withConnect(functions, {
     body: {
       currently_playing: track("t1"),
-      queue: [track("t2"), null, episode],
+      queue: [null, track("t2"), null, null, episode, null],
     },
     status: 200,
   });
@@ -236,6 +236,21 @@ test("the queue skips what Spotify cannot show and keeps episodes", async () => 
     ["spotify:track:t2", "spotify:episode:e1"]
   );
   assert.equal(result.success.currently_playing?.uri, "spotify:track:t1");
+  assert.equal(result.success.left_out, 4);
+  assert.deepEqual(result.success.missing_positions, [0, 2, 3, 5]);
+});
+
+test("nothing playing adds no gap to a complete queue", async () => {
+  const { run } = withConnect(functions, {
+    body: { currently_playing: null, queue: [episode] },
+    status: 200,
+  });
+  const result = await run(call(getQueue, {}));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.currently_playing, null);
+  assert.equal(result.success.left_out, 0);
+  assert.deepEqual(result.success.missing_positions, []);
+  assert.equal(result.success.queue.length, 1);
 });
 
 test("a playlist where a track belongs, or a track where a context belongs, is refused before anything is sent", async () => {

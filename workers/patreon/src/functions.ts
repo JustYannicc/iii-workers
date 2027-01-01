@@ -59,9 +59,25 @@ export const listMembershipsLive = implement(
 
 export const listCampaignsLive = implement(listCampaigns, ({ account }) =>
   // Campaigns need no tiers: asking without them is lighter and does not time out.
-  Effect.map(readIdentity(account, { tiers: false }), ({ campaigns }) => ({
-    campaigns,
-  }))
+  Effect.gen(function* campaignsList() {
+    const {
+      campaigns,
+      campaignsLeftOut: left_out,
+      listed,
+    } = yield* readIdentity(account, { tiers: false });
+    // With nothing named at all, only an empty memberships list says that there are none.
+    if (campaigns.length + left_out === 0 && !listed) {
+      return yield* new UnexpectedAnswer({
+        reason:
+          "Patreon gave neither the memberships list nor any member or campaign.",
+        service: service.service.name,
+      });
+    }
+    (yield* EvlogLogger).set({
+      campaigns: { count: campaigns.length, left_out },
+    });
+    return { campaigns, left_out };
+  })
 );
 
 export const listPostsLive = refuse(listPosts, POSTS);

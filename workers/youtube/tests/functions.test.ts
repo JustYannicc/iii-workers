@@ -131,24 +131,54 @@ test("a refused search cursor never falls back to the first page", async () => {
   );
 });
 
-test("videos come with how the person rated each", async () => {
+test("missing videos and unanswered ratings are separate from an explicit lack of a rating", async () => {
   const { run } = standIn((request) =>
     resourceOf(request) === "videos/getRating"
       ? ok({
           items: [
             { rating: "like", videoId: "v1" },
             { rating: "unspecified", videoId: "v2" },
+            { rating: "none", videoId: "v3" },
+            { rating: "like", videoId: "gone" },
+            { videoId: "v5" },
           ],
         })
-      : ok(page([video("v1"), video("v2")]))
+      : ok(page(["v5", "v4", "v3", "v1", "v2"].map((id) => video(id))))
   );
-  const { videos } = success(
-    await run(call(getVideos, { ids: ["v1", "v2", "gone"] }))
+  const { missing_ids, videos } = success(
+    await run(
+      call(getVideos, {
+        ids: ["v1", "gone", "v2", "v3", "lost", "v4", "v5", "gone"],
+      })
+    )
   );
+  assert.deepEqual(missing_ids, ["gone", "lost", "gone"]);
   assert.deepEqual(
-    videos.map(({ item, rating }) => `${item.id}:${rating}`),
-    ["v1:like", "v2:none"]
+    videos.map(({ item, ...rest }) => ({ id: item.id, ...rest })),
+    [
+      { id: "v1", rating: "like" },
+      { id: "v2", rating: "none" },
+      { id: "v3", rating: "none" },
+      { id: "v4" },
+      { id: "v5" },
+    ]
   );
+});
+
+test("all 50 videos can come back even when YouTube answers no ratings", async () => {
+  const ids = Array.from({ length: 50 }, (_, i) => `v${i}`);
+  const { run } = standIn((request) =>
+    resourceOf(request) === "videos/getRating"
+      ? ok({})
+      : ok(page(ids.map((id) => video(id))))
+  );
+  const result = success(await run(call(getVideos, { ids })));
+  assert.deepEqual(result.missing_ids, []);
+  assert.deepEqual(
+    result.videos.map(({ item }) => item.id),
+    ids
+  );
+  assert.ok(result.videos.every((one) => !("rating" in one)));
 });
 
 test("rating sends videos.rate as YouTube (changes), once the person allowed it", async () => {

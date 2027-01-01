@@ -101,8 +101,14 @@ export const getVideosLive = implement(getVideos, ({ account, ids }) =>
     const ratingOf = new Map(
       ratings.items.map(({ rating, videoId }) => [videoId, rating])
     );
-    yield* note({ units: 2, videos: details.size });
+    const missing_ids = ids.filter((id) => !details.has(id));
+    yield* note({
+      missing: missing_ids.length,
+      units: 2,
+      videos: details.size,
+    });
     return {
+      missing_ids,
       videos: ids.flatMap((id) => {
         const video = details.get(id);
         const rating = ratingOf.get(id);
@@ -111,10 +117,9 @@ export const getVideosLive = implement(getVideos, ({ account, ids }) =>
           : [
               {
                 item: itemOfVideo(video),
-                rating:
-                  rating === "unspecified" || rating === undefined
-                    ? "none"
-                    : rating,
+                ...(rating !== undefined && {
+                  rating: rating === "unspecified" ? "none" : rating,
+                }),
               },
             ];
       }),

@@ -101,7 +101,7 @@ test("memberships count missing details before filtering by status", async () =>
   assert.deepEqual(result.success, { left_out: 1, memberships: [] });
 });
 
-test("an empty memberships list is a readable answer", async () => {
+test("an empty memberships list establishes there are no campaigns either", async () => {
   const { body, status } = identity();
   const data = { ...body.data, relationships: { memberships: { data: [] } } };
   const { run } = withConnect(
@@ -114,6 +114,9 @@ test("an empty memberships list is a readable answer", async () => {
   const result = await run(call(listMemberships, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { left_out: 0, memberships: [] });
+  const campaigns = await run(call(listCampaigns, {}));
+  assert.ok(campaigns._tag === "Success");
+  assert.deepEqual(campaigns.success, { campaigns: [], left_out: 0 });
 });
 
 test("members sent along without the list itself still answer", async () => {
@@ -162,11 +165,133 @@ test("campaigns are the creators' campaigns in full, asked for without tiers", a
     result.success.campaigns.map(({ name }) => name),
     ["Alpha", "Bravo", "Charlie"]
   );
+  assert.equal(result.success.left_out, 0);
   const [alpha] = result.success.campaigns;
   assert.equal(alpha?.has_rss, true);
   assert.equal(alpha?.rss_feed_title, "Alpha Audio");
   assert.equal(alpha?.summary, "<p>Hello</p>");
   assert.equal(alpha?.image_url, undefined);
+});
+
+test("campaigns sent without the memberships list still count, once per campaign id", async () => {
+  const { body, status } = identity(false);
+  const absent = { id: "104", type: "campaign" };
+  const included = [
+    ...body.included.filter(({ type }) => type === "campaign"),
+    absent,
+    absent,
+    { attributes: { url: "" }, id: "105", type: "campaign" },
+    { attributes: { url: "" }, id: "101", type: "campaign" },
+  ];
+  const data = { ...body.data, relationships: {} };
+  const { run } = withConnect(
+    served(),
+    { body: { data, included }, status },
+    {
+      service: description,
+    }
+  );
+  const result = await run(call(listCampaigns, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.campaigns.map(({ id }) => id),
+    ["101", "102", "103"]
+  );
+  assert.equal(result.success.left_out, 2);
+});
+
+test("campaigns all missing their addresses are counted even with no pages to show", async () => {
+  const { body, status } = identity(false);
+  const included = body.included.map((resource) =>
+    resource.type === "campaign" ? { ...resource, attributes: {} } : resource
+  );
+  const { run } = withConnect(
+    served(),
+    { body: { ...body, included }, status },
+    {
+      service: description,
+    }
+  );
+  const result = await run(call(listCampaigns, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { campaigns: [], left_out: 3 });
+});
+
+const { body: identityBody } = identity(false);
+for (const [what, body] of [
+  [
+    "missing memberships",
+    { data: { ...identityBody.data, relationships: {} }, included: [] },
+  ],
+  [
+    "a null list",
+    {
+      data: {
+        ...identityBody.data,
+        relationships: { memberships: { data: null } },
+      },
+    },
+  ],
+] as const) {
+  test(`campaigns refuse an empty answer with ${what}`, async () => {
+    const { run } = withConnect(
+      served(),
+      { body, status: 200 },
+      {
+        service: description,
+      }
+    );
+    const result = await run(call(listCampaigns, {}));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+    );
+  });
+}
+
+const members = identityBody.included.filter(({ type }) => type === "member");
+for (const [what, included, leftOut] of [
+  ["memberships named and not sent", [], 3],
+  ["members whose campaigns were not sent", members, 3],
+  [
+    "members of one campaign and one that names none",
+    members.map((member, index) => ({
+      ...member,
+      relationships:
+        index === 0
+          ? {}
+          : { campaign: { data: { id: "101", type: "campaign" } } },
+    })),
+    2,
+  ],
+] as const) {
+  test(`campaigns count ${what}`, async () => {
+    const { run } = withConnect(
+      served(),
+      { body: { ...identityBody, included }, status: 200 },
+      { service: description }
+    );
+    const result = await run(call(listCampaigns, {}));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success, { campaigns: [], left_out: leftOut });
+  });
+}
+
+test("a campaign named and not sent is counted beside the others", async () => {
+  const included = identityBody.included.filter(
+    ({ id, type }) => type !== "campaign" || id !== "102"
+  );
+  const { run } = withConnect(
+    served(),
+    { body: { ...identityBody, included }, status: 200 },
+    { service: description }
+  );
+  const result = await run(call(listCampaigns, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.campaigns.map(({ id }) => id),
+    ["101", "103"]
+  );
+  assert.equal(result.success.left_out, 1);
 });
 
 test("a sign-in that ended reaches the caller with the link to sign in again", async () => {
@@ -251,4 +376,5 @@ test("a campaign Patreon gives without an address is left out with its membershi
   const campaigns = await run(call(listCampaigns, {}));
   assert.ok(campaigns._tag === "Success");
   assert.equal(campaigns.success.campaigns.length, 2);
+  assert.equal(campaigns.success.left_out, 1);
 });

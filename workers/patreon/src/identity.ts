@@ -148,6 +148,11 @@ const tierAnswer = (wanted: boolean, given: boolean) => {
 export interface Identity {
   /** Every campaign the person is or was a member of, in full. */
   readonly campaigns: readonly Campaign[];
+  /**
+   * How many campaigns may be missing from `campaigns`: each one named or included without an address, once,
+   * and one for every membership that came without naming its campaign.
+   */
+  readonly campaignsLeftOut: number;
   readonly memberships: readonly Membership[];
   /** Whether the answer had the memberships relationship at all; without it, they were not read. */
   readonly listed: boolean;
@@ -209,9 +214,11 @@ export const readIdentity = (
     const byKey = new Map(
       included.map((each) => [`${each.type}:${each.id}`, each])
     );
+    const campaignIds = new Set<string>();
     const campaigns = new Map<string, Campaign>();
     for (const resource of included) {
       if (resource.type === "campaign") {
+        campaignIds.add(resource.id);
         const campaign = yield* campaignOf(resource);
         if (Option.isSome(campaign)) {
           campaigns.set(resource.id, campaign.value);
@@ -236,11 +243,17 @@ export const readIdentity = (
         ? named
         : included.filter(({ type }) => type === "member");
     const memberships: Membership[] = [];
+    let unnamedCampaigns = skipped.length;
     // A membership whose campaign Patreon did not include, or gave without an address (a creator
     // who left, say), has nothing to open it by: it is counted on the wide event and left out.
     for (const member of members) {
       const attributes = yield* attributesOf(MemberAttributes, member);
       const [campaignRef] = refsOf(member, "campaign");
+      if (campaignRef === undefined) {
+        unnamedCampaigns += 1;
+      } else {
+        campaignIds.add(campaignRef.id);
+      }
       const campaign =
         campaignRef === undefined ? undefined : campaigns.get(campaignRef.id);
       if (campaign === undefined) {
@@ -271,6 +284,7 @@ export const readIdentity = (
     });
     return {
       campaigns: [...campaigns.values()],
+      campaignsLeftOut: campaignIds.size - campaigns.size + unnamedCampaigns,
       // A list, even an empty one: a relationship without data (links only, or null) is unread.
       listed: Array.isArray(document.data.relationships?.memberships?.data),
       memberships,
