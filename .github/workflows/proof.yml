@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Standing rules and a session's end, the page and the design rules", commit: aa6d4b1c483a4ea6c747f73250dc72309e2d77a1, dir: ade/web, what: page }
-          - { name: "Standing rules, harness", commit: 210425c9663fc51be6459defe1fb2520917ad2ec, dir: harness, what: tests }
-          - { name: "A session's end, harness", commit: aa6d4b1c483a4ea6c747f73250dc72309e2d77a1, dir: harness, what: tests }
-          - { name: "Standing rules, harness, Clippy and format", commit: 210425c9663fc51be6459defe1fb2520917ad2ec, dir: harness, what: lint }
-          - { name: "A session's end, harness, Clippy and format", commit: aa6d4b1c483a4ea6c747f73250dc72309e2d77a1, dir: harness, what: lint }
+          - { name: "Standing rules and a session's end, the page and the design rules", commit: 161935e0b54ce615ec4988c6b28a6ac90f421702, dir: ade/web, what: page }
+          - { name: "Standing rules, harness", commit: e65183d85ad3ace30f87ec0a7a79e8fa412ccf89, dir: harness, what: tests }
+          - { name: "A session's end, harness", commit: 161935e0b54ce615ec4988c6b28a6ac90f421702, dir: harness, what: tests }
+          - { name: "Standing rules, harness, Clippy and format", commit: e65183d85ad3ace30f87ec0a7a79e8fa412ccf89, dir: harness, what: lint }
+          - { name: "A session's end, harness, Clippy and format", commit: 161935e0b54ce615ec4988c6b28a6ac90f421702, dir: harness, what: lint }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
