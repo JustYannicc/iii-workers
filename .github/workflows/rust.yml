@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d8db9062d3e4860ce15af782eee0adf1a1f60e0 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9bdb84b793a64a5f9afc44359ace4074fe236ec0 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Voice build deps (whisper.cpp vulkan + sherpa), as iii's CI
