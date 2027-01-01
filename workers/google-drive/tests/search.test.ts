@@ -10,6 +10,7 @@ import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
 
+import { list as listFiles } from "../live/fake-files.ts";
 import { searchFiles, ServiceRefused } from "../src/contracts.ts";
 import { searchFilesLive, searchOf } from "../src/search.ts";
 import { service } from "../src/service.ts";
@@ -112,10 +113,108 @@ test("searches every account with Drive on, newest first, each file with its acc
     [
       ["work", "w1"],
       ["personal", "p2"],
+      ["personal", "p1"],
     ]
   );
   assert.deepEqual(result.success.missed, []);
+  assert.deepEqual(result.success.next_pages, []);
   assert.equal(result.success.incomplete, false);
+});
+
+test("a page token without an account is refused before asking connect", async () => {
+  const { run, sent } = withConnect(serve(searchFilesLive), byAccount({}));
+  const result = await run(call(searchFiles, { page_token: "second" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.match(result.failure.message, /account/u);
+  assert.deepEqual(sent, []);
+});
+
+test("even an empty page can lead to another page in just that account", async () => {
+  const { run, sent } = withConnect(
+    serve(searchFilesLive, accounts(BOTH)),
+    (asked) => ({
+      body:
+        asked.query?.pageToken === "work2"
+          ? { files: [file("w2", "2026-12-04")] }
+          : { files: [], nextPageToken: `${asked.account}2` },
+      status: 200,
+    }),
+    { service: service.service }
+  );
+  const first = await run(call(searchFiles, { text: "budget" }));
+  assert.ok(first._tag === "Success");
+  assert.equal(first.success.incomplete, false);
+  assert.deepEqual(first.success.next_pages, [
+    { account: "personal", page_token: "personal2" },
+    { account: "work", page_token: "work2" },
+  ]);
+  const next = await run(
+    call(searchFiles, { text: "budget", ...first.success.next_pages[1] })
+  );
+  assert.ok(next._tag === "Success");
+  assert.deepEqual(next.success.next_pages, []);
+  assert.equal(next.success.files[0]?.id, "w2");
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2]?.account, "work");
+  assert.deepEqual(sent[2]?.query, { ...sent[0]?.query, pageToken: "work2" });
+});
+
+test("three accounts with long names fit in parts, including every file on later Drive pages", async () => {
+  const names = ["personal", "work", "team"];
+  const rows = names.map((name) => account(name, ["google-drive"]));
+  const files = Array.from({ length: 43 }, (_, i) => ({
+    ...file(`f${i}`, `2026-11-${String((i % 27) + 1).padStart(2, "0")}`),
+    content: "",
+    name: `Notes ${"日".repeat(1500)}`,
+  }));
+  const { run } = withConnect(
+    serve(searchFilesLive, accounts(rows)),
+    (asked) => listFiles(files, asked.query ?? {}),
+    { service: service.service }
+  );
+  const first = await run(call(searchFiles, { text: "Notes" }));
+  assert.ok(first._tag === "Success");
+  const { success } = first;
+  assert.ok(Buffer.byteLength(JSON.stringify(success)) < 80_000);
+  assert.equal(success.incomplete, false);
+  assert.deepEqual(
+    success.next_pages.map((page) => page.account),
+    names
+  );
+  for (const page of success.next_pages) {
+    const shown = success.files.filter((each) => each.account === page.account);
+    assert.equal(page.left_out, 20 - shown.length);
+  }
+  const seen = [...success.files];
+  const pending = [...success.next_pages];
+  const rest = await run(
+    Effect.gen(function* readOn() {
+      while (pending.length > 0) {
+        const page = pending.shift();
+        assert.ok(page);
+        const { account: name, page_token } = page;
+        const result = yield* call(searchFiles, {
+          account: name,
+          page_token,
+          text: "Notes",
+        });
+        assert.ok(Buffer.byteLength(JSON.stringify(result)) < 80_000);
+        assert.ok(result.files.length > 0);
+        seen.push(...result.files);
+        assert.ok(seen.length <= files.length * names.length);
+        pending.push(...result.next_pages);
+      }
+    })
+  );
+  assert.ok(rest._tag === "Success");
+  assert.deepEqual(
+    seen.map((each) => `${each.account}/${each.id}`).toSorted(),
+    names
+      .flatMap((name) => files.map((each) => `${name}/${each.id}`))
+      .toSorted()
+  );
 });
 
 test("an account that fails is listed in missed and the others still answer", async () => {

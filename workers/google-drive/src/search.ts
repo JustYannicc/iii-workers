@@ -1,11 +1,12 @@
 // Search across every connected Google account: one page from each, merged newest first.
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { searchFiles } from "./contracts.ts";
+import { searchFiles, ServiceRefused } from "./contracts.ts";
 import type { FileType } from "./contracts.ts";
-import { listPage, quoted, shaped } from "./drive.ts";
+import { listPage, quoted, refuse, shaped } from "./drive.ts";
+import { searchPage } from "./search-page.ts";
 import { service } from "./service.ts";
 
 // https://developers.google.com/workspace/drive/api/guides/search-files
@@ -52,23 +53,28 @@ export const searchFilesLive = implement(searchFiles, (input) =>
         type: input.type ?? null,
       },
     });
-    // Each account's best `limit`: by date, or by relevance when there are words (Drive will not
-    // sort those), then the newest of them all.
-    const { missed, results } = yield* everyAccount(
-      service.id,
-      input.account,
-      (account) => listPage(account, { q, size: limit })
+    const page = input.page_token;
+    if (page !== undefined && input.account === undefined) {
+      return yield* refuse(400, "pass the account that came with page_token");
+    }
+    const token = Predicate.isString(page)
+      ? page
+      : (page?.start_page_token ?? undefined);
+    const found = yield* everyAccount(service.id, input.account, (account) =>
+      listPage(account, { q, size: limit, token })
     );
-    const files = results
+    const files = found.results
       .flatMap(({ account, value }) =>
         value.files.map((file) => ({ ...shaped(file), account }))
       )
-      .toSorted((a, b) => b.modified_at.localeCompare(a.modified_at))
-      .slice(0, limit);
-    const incomplete = results.some(
-      ({ value }) => value.incompleteSearch === true
-    );
-    log.set({ search: { files: files.length, incomplete } });
-    return { files, incomplete, missed };
+      .toSorted((a, b) => b.modified_at.localeCompare(a.modified_at));
+    const answer = searchPage(found, files, q, limit, page);
+    if (answer instanceof ServiceRefused) {
+      return yield* answer;
+    }
+    log.set({
+      search: { files: answer.files.length, incomplete: answer.incomplete },
+    });
+    return answer;
   })
 );

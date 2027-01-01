@@ -1,7 +1,7 @@
 /* oxlint-disable no-barrel-file -- callers import every contract from <package>/contracts, and pack-worker reads them from this module. */
 // What the worker offers: ids, typed input and output, typed failures, one module per kind of
 // thing in Drive. Every function takes `account`, the name of a connected Google account; without
-// it the default account is used.
+// it search asks every account and the other functions use the default.
 export * from "./contracts/common.ts";
 export * from "./contracts/files.ts";
 export * from "./contracts/deletions.ts";

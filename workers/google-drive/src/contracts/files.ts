@@ -1,12 +1,12 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Finding and reading files.
-import { blanked } from "connect/service-contract";
+import { AccountLabel, blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
 import { ID, LINK } from "../links.ts";
-import { account, Failure, FileId } from "./common.ts";
+import { account, Failure, FileId, Fingerprint } from "./common.ts";
 
 /** A file that cannot be read as text, such as an image or a PDF. */
 export class NotText extends Schema.TaggedError<NotText>()("NotText", {
@@ -69,10 +69,7 @@ export const FileDetails = Schema.Struct({
 });
 export type FileDetails = typeof FileDetails.Type;
 
-const Limit = (what: string) =>
-  Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate({
-    description: `Most files ${what}, 20 unless given.`,
-  });
+const Limit = Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 }));
 
 const DriveQuery = Schema.String.annotate({
   description:
@@ -87,7 +84,9 @@ export const listFiles = defineFunction({
   id: "google-drive::files::list",
   input: Schema.Struct({
     account,
-    limit: Schema.optionalKey(Limit("on a page")),
+    limit: Schema.optionalKey(
+      Limit.annotate({ description: "Most files on a page, 20 unless given." })
+    ),
     order: Schema.optionalKey(
       Schema.Literals([
         "modified",
@@ -126,15 +125,41 @@ export const FileType = Schema.Literals([
   "folder",
 ]);
 
+// Drive's own token between pages. Within one page, remember where to resume it.
+const SearchToken = Schema.Union([
+  Schema.NonEmptyString,
+  Schema.Struct({
+    start_page_token: Schema.NullOr(Schema.String),
+    fingerprint: Fingerprint,
+    offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }),
+]);
+
 export const searchFiles = defineFunction({
   ...reads,
   description:
-    "Searches Google Drive in every connected Google account at once, or in the one named, shared drives included, and answers the newest files first, each with the account it is in. Give plain words as text, Drive's search language as query, or both. Trashed files are left out.",
+    "Searches Google Drive in every connected Google account at once, or in the one named, shared drives included, and answers the newest files first, each with the account it is in. Give plain words as text, Drive's search language as query, or both. Trashed files are left out. The limit applies to each account. Follow next_pages for the rest.",
   error: Failure,
   id: "google-drive::files::search",
   input: Schema.Struct({
-    account,
-    limit: Schema.optionalKey(Limit("in the answer, across every account")),
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "Search only this account. Required with page_token. Leave out to search every connected account with Drive.",
+      })
+    ),
+    limit: Schema.optionalKey(
+      Limit.annotate({
+        description:
+          "Most files per account. The default of 20 can return up to 60 files across three accounts.",
+      })
+    ),
+    page_token: Schema.optionalKey(
+      SearchToken.annotate({
+        description:
+          "Pass the page_token from next_pages unchanged, with its account and the same search and limit.",
+      })
+    ),
     query: Schema.optionalKey(DriveQuery),
     text: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
@@ -155,6 +180,30 @@ export const searchFiles = defineFunction({
         }),
       })
     ),
+    oversized_file: Schema.optionalKey(
+      Schema.Struct({
+        account: Schema.String,
+        id: FileId,
+      }).annotate({
+        description:
+          "One file too large to include even by itself. Use its account and id with google-drive::files::get. Follow next_pages for the files after it.",
+      })
+    ),
+    next_pages: Schema.Array(
+      Schema.Struct({
+        account: Schema.String,
+        page_token: SearchToken,
+        left_out: Schema.optionalKey(
+          Schema.Int.annotate({
+            description:
+              "Files on this account's current page that did not fit. The token resumes that page first.",
+          })
+        ),
+      })
+    ).annotate({
+      description:
+        "Pass each account and page_token to search again with the same arguments, even if files was empty. Empty when no pages remain.",
+    }),
     missed: Schema.Array(Missed).annotate({
       description:
         "Accounts that could not be searched, and why; empty when every account answered.",
