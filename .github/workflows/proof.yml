@@ -1,0 +1,55 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 0da60e9cc6705b7cfa04404b884f01db14aaf4fd
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  simulators:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { COMMIT: 0da60e9cc6705b7cfa04404b884f01db14aaf4fd }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Build the page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ios-simulator session-manager
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/ios-simulator && cargo test --locked --all-features --no-fail-fast
+      - name: The page's tests, and the lists of CI
+        if: always()
+        run: |
+          cd code && pnpm --dir ios-simulator/ui test
+          python3 -m venv ../py && ../py/bin/pip -q install pytest pyyaml && ../py/bin/python -m pytest -q .github/scripts/tests
+      - name: Two chats on one simulator, with a real engine
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version
+          cd code/ios-simulator
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml --bin session-manager
+          export III_ENGINE_BIN=$(command -v iii) III_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager
+          cargo test --locked --all-features --test simctl -- --ignored
+      - name: Format and Clippy
+        if: always()
+        run: cd code/ios-simulator && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: What reads iii-permissions.yaml
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
