@@ -12,7 +12,12 @@ import {
   updateNotificationSettings,
 } from "./account.ts";
 import { describesLive, writesLive } from "./approval.ts";
-import { listCampaigns, listMemberships, listPosts } from "./contracts.ts";
+import {
+  listCampaigns,
+  listMemberships,
+  listPosts,
+  UnexpectedAnswer,
+} from "./contracts.ts";
 import { readIdentity } from "./identity.ts";
 import {
   listChats,
@@ -32,13 +37,23 @@ export const listMembershipsLive = implement(
     Effect.gen(function* memberships() {
       const log = yield* EvlogLogger;
       const identity = yield* readIdentity(account);
+      // Without the list, members Patreon sent along still answer; nothing at all is no empty list.
+      if (
+        !identity.listed &&
+        identity.memberships.length + identity.skipped.length === 0
+      ) {
+        return yield* new UnexpectedAnswer({
+          reason: "Patreon answered without a memberships list.",
+          service: service.service.name,
+        });
+      }
       const wanted =
         status === undefined ? undefined : new Set<string | null>(status);
       const kept = identity.memberships.filter(
         ({ patron_status }) => wanted === undefined || wanted.has(patron_status)
       );
       log.set({ memberships: { kept: kept.length } });
-      return { memberships: kept };
+      return { left_out: identity.skipped.length, memberships: kept };
     })
 );
 

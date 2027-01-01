@@ -12,6 +12,7 @@ import {
   listMemberships,
   listPosts,
   NotOffered,
+  UnexpectedAnswer,
 } from "../src/contracts.ts";
 import { description, identity, served } from "./fixtures.ts";
 
@@ -33,6 +34,7 @@ test("memberships come from the identity, with campaign, tier and pledge, nulls 
   assert.match(sent[0]?.query?.["fields[campaign]"] ?? "", /\burl\b/u);
   assert.equal(sent[0]?.query?.["fields[tier]"], "amount_cents,title,url");
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.left_out, 0);
   const [active, free, former] = result.success.memberships;
   assert.deepEqual(active, {
     campaign: {
@@ -75,11 +77,79 @@ test("memberships filter by status", async () => {
     call(listMemberships, { status: ["active_patron", "declined_patron"] })
   );
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.left_out, 0);
   assert.deepEqual(
     result.success.memberships.map(({ id }) => id),
     ["m-active"]
   );
 });
+
+test("memberships count missing details before filtering by status", async () => {
+  const { body, status } = identity();
+  const included = body.included.filter(({ id }) => id !== "m-free");
+  const { run } = withConnect(
+    served(),
+    { body: { ...body, included }, status },
+    {
+      service: description,
+    }
+  );
+  const result = await run(
+    call(listMemberships, { status: ["declined_patron"] })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { left_out: 1, memberships: [] });
+});
+
+test("an empty memberships list is a readable answer", async () => {
+  const { body, status } = identity();
+  const data = { ...body.data, relationships: { memberships: { data: [] } } };
+  const { run } = withConnect(
+    served(),
+    { body: { data }, status },
+    {
+      service: description,
+    }
+  );
+  const result = await run(call(listMemberships, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { left_out: 0, memberships: [] });
+});
+
+test("members sent along without the list itself still answer", async () => {
+  const { body, status } = identity();
+  const data = { ...body.data, relationships: { memberships: {} } };
+  const { run } = withConnect(
+    served(),
+    { body: { ...body, data }, status },
+    { service: description }
+  );
+  const result = await run(call(listMemberships, {}));
+  assert.ok(result._tag === "Success");
+  assert.ok(result.success.memberships.length > 0);
+});
+
+for (const [what, relationships] of [
+  ["missing", {}],
+  ["null", { memberships: { data: null } }],
+  ["links-only", { memberships: {} }],
+] as const) {
+  test(`memberships refuse a ${what} list`, async () => {
+    const { body, status } = identity();
+    const data = { ...body.data, relationships };
+    const { run } = withConnect(
+      served(),
+      { body: { data }, status },
+      {
+        service: description,
+      }
+    );
+    const result = await run(call(listMemberships, {}));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+    );
+  });
+}
 
 test("campaigns are the creators' campaigns in full, asked for without tiers", async () => {
   const { run, sent } = withConnect(served(), identity(false), {
@@ -147,6 +217,7 @@ test("a membership whose campaign Patreon left out is left out, not the whole an
   );
   const result = await run(call(listMemberships, {}));
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.left_out, 1);
   assert.deepEqual(
     result.success.memberships.map(({ id }) => id),
     ["m-active", "m-free"]
@@ -172,6 +243,7 @@ test("a campaign Patreon gives without an address is left out with its membershi
   );
   const memberships = await run(call(listMemberships, {}));
   assert.ok(memberships._tag === "Success");
+  assert.equal(memberships.success.left_out, 1);
   assert.deepEqual(
     memberships.success.memberships.map(({ id }) => id),
     ["m-active", "m-free"]

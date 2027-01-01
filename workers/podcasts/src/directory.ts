@@ -27,13 +27,16 @@ const webFetch = defineFunction({
 const Listing = Schema.Struct({
   artistName: Schema.optionalKey(Schema.String),
   artworkUrl600: Schema.optionalKey(Schema.String),
-  collectionName: Schema.optionalKey(Schema.String),
-  feedUrl: Schema.optionalKey(Schema.String),
+  collectionName: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  feedUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
   trackCount: Schema.optionalKey(Schema.Int),
 });
 const Found = Schema.fromJsonString(
   Schema.Struct({ results: Schema.Array(Listing) })
 );
+
+const hasText = (value: string | null | undefined): value is string =>
+  (value?.trim() ?? "") !== "";
 
 /** A show Apple lists, when it has a feed: some play in Apple's own app only. */
 const listed = ({
@@ -43,7 +46,7 @@ const listed = ({
   feedUrl,
   trackCount,
 }: typeof Listing.Type) => {
-  if (feedUrl === undefined || collectionName === undefined) {
+  if (!(hasText(feedUrl) && hasText(collectionName))) {
     return;
   }
   const show: Types.Mutable<(typeof search.output.Type)["podcasts"][number]> = {
@@ -93,7 +96,11 @@ export const searchLive = implement(search, ({ limit = 10, query }) =>
       answer.ok ? answer.body : undefined
     ).pipe(Effect.mapError(silent));
     const podcasts = results.flatMap((each) => listed(each) ?? []);
-    (yield* EvlogLogger).set({ podcasts: { found: podcasts.length } });
-    return { podcasts };
+    const left_out = results.length - podcasts.length;
+    const more = results.length >= limit;
+    (yield* EvlogLogger).set({
+      podcasts: { found: podcasts.length, left_out, more },
+    });
+    return { left_out, more, podcasts };
   })
 );

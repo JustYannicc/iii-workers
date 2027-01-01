@@ -41,7 +41,7 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 
 ## Functions
 
-- `spotify::catalog::search` — tracks, albums, artists or playlists matching a query.
+- `spotify::catalog::search` — tracks, albums, artists or playlists matching a query. `left_out` counts withheld playlists. For each kind in `pages`, pass its `next_offset` as `offset` with just that kind in `types`. If it is null and `more` is true, narrow the search.
 - `spotify::playlists::list` / `spotify::playlists::get` — the person's playlists; one playlist's details and how many items it holds.
 - `spotify::playlists::create` / `spotify::playlists::remove` — make an empty, private playlist; remove one of the person's own from the library.
 - `spotify::playlists::remove-followed` — remove somebody else's, or one Spotify does not name, from the library; asks the person.

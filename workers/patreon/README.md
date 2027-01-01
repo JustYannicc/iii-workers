@@ -18,7 +18,7 @@ With an account connected (below):
 
 ```sh
 iii call patreon::memberships::list status='["active_patron"]'
-# { "memberships": [ { "id": "…", "patron_status": "active_patron",
+# { "left_out": 0, "memberships": [ { "id": "…", "patron_status": "active_patron",
 #   "campaign": { "id": "…", "name": "…", "url": "https://www.patreon.com/…", "currency": "USD" },
 #   "tiers": [ { "id": "…", "title": "Supporter", "amount_cents": 500 } ],
 #   "currently_entitled_amount_cents": 500, "next_charge_date": "…" } ] }
@@ -54,7 +54,7 @@ Every function takes `account`, the name of a connected Patreon account, and use
 
 | In Patreon's own app | Through the API | Needs another route | Not possible |
 | --- | --- | --- | --- |
-| See every membership: creator, tier, status, what they pay, have paid, next charge | `patreon::memberships::list` |  |  |
+| See memberships, tiers, payments and the next charge | `patreon::memberships::list` counts memberships missing details or a campaign page in `left_out` before filtering by status. An answer with neither the list nor any member fails with `UnexpectedAnswer`. |  |  |
 | See the creators' campaigns: page, what they make, how they charge, podcast feed on/off | `patreon::campaigns::list` |  |  |
 | See whom they support, beside every other watching service | `patreon::watching::subscriptions::list` |  |  |
 | Hear when a membership starts, ends, changes or is about to lapse | `patreon::on-membership`, looked for every `poll_minutes` while something observes it |  |  |

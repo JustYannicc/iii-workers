@@ -22,7 +22,7 @@ It needs iii's `cron`, `database` with a SQLite connection (the one named `prima
 
 ```sh
 iii call podcasts::search query="night trains"
-# { "podcasts": [ { "title": "…", "author": "…", "address": "https://example.com/feed.xml" } ] }
+# { "left_out": 0, "more": false, "podcasts": [ { "title": "…", "author": "…", "address": "https://example.com/feed.xml" } ] }
 
 iii call podcasts::feeds::follow address=https://example.com/feed.xml public=true
 # { "id": "…", "title": "…", "episodes": 212, "latest_at": "…", … }
@@ -57,7 +57,7 @@ A write refuses a call with a field it does not take, names the field (`it takes
 
 | Function | Does | Fails with |
 | --- | --- | --- |
-| `podcasts::search` | Finds shows by name in Apple's public directory; the words go to Apple, so what looks like an address is not sent | `DirectoryUnavailable` |
+| `podcasts::search` | Finds shows by name in Apple's public directory. The words go to Apple, so anything resembling an address stays here. `more` means Apple filled the limit and may have more matches. `left_out` counts matches without a feed address or title. | `DirectoryUnavailable` |
 | `podcasts::feeds::follow` | Follows an address with `public: true`, or a private one by the name of the secret holding it; with `once` it is only read now, see [One episode](#one-episode) | `FeedRefused`, `AlreadyFollowed`, `PrivateAddress`, `StoreUnavailable` |
 | `podcasts::feeds::list`, `podcasts::feeds::get` | The feeds, and why one could not be read lately | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::refresh` | Reads one feed now | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |

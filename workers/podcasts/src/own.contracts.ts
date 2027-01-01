@@ -50,6 +50,14 @@ export const search = defineFunction({
     query: Schema.NonEmptyString.check(Schema.isMaxLength(200)),
   }),
   output: Schema.Struct({
+    left_out: Schema.Int.annotate({
+      description:
+        "How many matches Apple returned without a feed address or title.",
+    }),
+    more: Schema.Boolean.annotate({
+      description:
+        "True when Apple returned as many matches as requested and there may be more, even if some were left out.",
+    }),
     podcasts: Schema.Array(
       Schema.Struct({
         address: Schema.String.annotate({

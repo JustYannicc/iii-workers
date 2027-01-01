@@ -27,7 +27,7 @@ import {
 import type { Play } from "watching/contracts";
 import { untilSettled } from "watching/testing";
 
-import { checkPlays, onPlay } from "../src/contracts.ts";
+import { checkPlays, onPlay, searchItems } from "../src/contracts.ts";
 import type { PlayEvent } from "../src/contracts.ts";
 import { makeFollower } from "../src/follow.ts";
 import { functionsLive } from "../src/functions.ts";
@@ -139,6 +139,42 @@ test("connect takes every description of the suite: one sign-in by code at plex.
     );
   }
 });
+
+for (const [what, groups, more] of [
+  ["exactly enough across groups", [[film], [episode]], false],
+  ["one full group", [[film, episode]], true],
+  [
+    "a full group of songs",
+    [
+      [film],
+      [episode],
+      [
+        { ratingKey: "1", type: "track" },
+        { ratingKey: "2", type: "track" },
+      ],
+    ],
+    false,
+  ],
+  [
+    "a cut across groups",
+    [[film], [episode], [{ type: "show", ratingKey: "303" }]],
+    true,
+  ],
+] as const) {
+  test(`search reports whether there may be more with ${what}`, async () => {
+    const Hub = groups.map((Metadata) => ({ Metadata }));
+    const { run } = standIn(
+      plexAnswers({ "/hubs/search": { MediaContainer: { Hub } } })
+    );
+    const result = await run(call(searchItems, { limit: 2, query: "film" }));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(
+      result.success.items.map(({ id }) => id),
+      ["101", "202"]
+    );
+    assert.equal(result.success.more, more);
+  });
+}
 
 test("lists On Deck, the watchlist and the server's video playlists", async () => {
   const { run } = standIn(

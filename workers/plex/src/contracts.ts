@@ -200,7 +200,7 @@ export const getItem = defineFunction({
 
 export const searchItems = defineFunction({
   description:
-    "Finds films, shows and episodes on the person's Plex server by title.",
+    "Finds films, shows, seasons and episodes on the person's Plex server by title.",
   error: Failure,
   id: "plex::items::search",
   input: Schema.Struct({
@@ -211,7 +211,13 @@ export const searchItems = defineFunction({
     ),
     query: Schema.NonEmptyString,
   }),
-  output: Schema.Struct({ items: Schema.Array(Item) }),
+  output: Schema.Struct({
+    items: Schema.Array(Item),
+    more: Schema.Boolean.annotate({
+      description:
+        "True when the combined matches exceeded the limit or a group reached it and Plex may have more.",
+    }),
+  }),
   readOnly: true,
 });
 
