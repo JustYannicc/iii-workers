@@ -214,23 +214,36 @@ export const discoveriesLive = implement(
   ({ account, guest, site }) =>
     Effect.gen(function* handle() {
       yield* siteFor(site, "account");
-      const only = yield* listAccounts(site).pipe(
-        Effect.orElseSucceed(() => [])
-      );
-      const who =
-        guest === true
-          ? GUEST
-          : (account ??
-            (only.length === 1 ? only[0]?.account : undefined) ??
-            "");
+      let who = guest === true ? GUEST : account;
+      if (who === undefined) {
+        const accounts = yield* Effect.result(listAccounts(site));
+        if (accounts._tag === "Failure") {
+          return {
+            dropped: 0,
+            problems: ["accounts_unavailable"] as const,
+            seen: [],
+          };
+        }
+        const [only, ...others] = accounts.success;
+        if (only === undefined || others.length > 0) {
+          return {
+            dropped: 0,
+            problems: ["account_required"] as const,
+            seen: [],
+          };
+        }
+        who = only.account;
+      }
       const value = yield* call(stateGet, {
         key: `${site}/${who}`,
         scope: SCOPE,
       }).pipe(Effect.orDie);
-      const kept = Option.getSuccess(Schema.decodeUnknownResult(Kept)(value));
-      return Option.match(kept, {
-        onNone: () => ({ dropped: 0, seen: [] }),
-        onSome: (found) => found,
-      });
+      if (value === null) {
+        return { dropped: 0, problems: [], seen: [] };
+      }
+      const kept = Schema.decodeUnknownOption(Kept)(value);
+      return Option.isNone(kept)
+        ? { dropped: 0, problems: ["discovery_unreadable"] as const, seen: [] }
+        : { ...kept.value, problems: [] };
     })
 );

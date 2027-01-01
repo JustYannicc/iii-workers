@@ -79,7 +79,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 - `web-sessions::accounts::discard` — for Connect: drop the sign-in kept as `not_confirmed`; the account's own session stays, and is checked on the site.
 - `web-sessions::accounts::forget` — for Connect and service workers: forget an account's saved session.
 - `web-sessions::discover` — for Connect and service workers: open a site for the person in iii's Browser app and record which endpoints its pages call, to write a site's description.
-- `web-sessions::discoveries::get` — for Connect and service workers: the endpoints the last discovery saw, as method, host and path pattern.
+- `web-sessions::discoveries::get` — for Connect and service workers: the endpoints the last discovery saw, as method, host and path pattern. Report any `problems` before interpreting an empty list. With `account_required`, name the account or use `guest` for a visitor's discovery.
 - `web-sessions::routes::for-host` — for iii's browser filtering proxy: before dialing a host, return its site-level route or a refusal.
 - `web-sessions::routes::list` — only apps may read which route each site and account is set to.
 - `web-sessions::accounts::on-changed` — event: an account turned connected or needs its person; observe it, never call it.
