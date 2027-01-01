@@ -1,4 +1,5 @@
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 // The mailbox as a whole: profile, history, conversations, import and insert, watch.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -23,6 +24,7 @@ import {
   Watching,
 } from "./mailbox-contracts.ts";
 import { SPAM } from "./modify.ts";
+import { listThreadsByTools } from "./read-by-tools.ts";
 import { service } from "./service.ts";
 import { importLine, watchLine } from "./setting-lines.ts";
 import { settings } from "./settings.ts";
@@ -145,6 +147,20 @@ export const startWatchLive = implement(startWatch, (input) =>
   })
 );
 
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/list#response-body
+const ThreadPage = Schema.Struct({
+  nextPageToken: Schema.optionalKey(Schema.String),
+  threads: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        historyId: Schema.optionalKey(Schema.String),
+        id: Schema.String,
+        snippet: Schema.optionalKey(Schema.String),
+      })
+    )
+  ),
+});
+
 export const mailboxFunctions = [
   thin(
     getProfile,
@@ -172,40 +188,35 @@ export const mailboxFunctions = [
     }),
     (list) => ({ ...list, history: list.history ?? [] })
   ),
-  thin(
-    listThreads,
-    (input) => ({
-      method: "GET",
-      path: `${ME}/threads`,
-      query: {
-        includeSpamTrash: input.include_spam_trash,
-        labelIds: input.label_id,
-        maxResults: input.limit ?? 20,
-        pageToken: input.page_token,
-        q: input.query,
-      },
-    }),
-    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/list#response-body
-    Schema.Struct({
-      nextPageToken: Schema.optionalKey(Schema.String),
-      threads: Schema.optionalKey(
-        Schema.Array(
-          Schema.Struct({
-            historyId: Schema.optionalKey(Schema.String),
-            id: Schema.String,
-            snippet: Schema.optionalKey(Schema.String),
+  implement(listThreads, (input) =>
+    byRoute({
+      api: () =>
+        service
+          .send({
+            account: input.account,
+            method: "GET",
+            path: `${ME}/threads`,
+            query: {
+              includeSpamTrash: input.include_spam_trash,
+              labelIds: input.label_id,
+              maxResults: input.limit ?? 20,
+              pageToken: input.page_token,
+              q: input.query,
+            },
           })
-        )
-      ),
-    }),
-    (list) => ({
-      next_page_token: list.nextPageToken ?? null,
-      threads: (list.threads ?? []).map((each) => ({
-        history_id: each.historyId ?? null,
-        id: each.id,
-        snippet: each.snippet ?? "",
-      })),
-    })
+          .pipe(
+            service.as(ThreadPage),
+            Effect.map((list) => ({
+              next_page_token: list.nextPageToken ?? null,
+              threads: (list.threads ?? []).map((each) => ({
+                history_id: each.historyId ?? null,
+                id: each.id,
+                snippet: each.snippet ?? "",
+              })),
+            }))
+          ),
+      tools: () => listThreadsByTools(input),
+    }).pipe(onItsWay(service, input.account))
   ),
   importMessageLive,
   describing(describeImportMessage, importLine),

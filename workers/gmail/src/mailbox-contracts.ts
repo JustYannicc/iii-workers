@@ -1,4 +1,5 @@
 import { Id } from "connect/service";
+import { toolFailures } from "connect/tool-contract";
 // The mailbox as a whole: who it is and how big, what changed since a point, conversations by
 // search, messages put in without sending them, and push notifications to a Pub/Sub topic.
 import { Schema } from "effect";
@@ -15,6 +16,7 @@ import {
 } from "./asks.ts";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { LabelNotFound } from "./label-failures.ts";
+import { LeftOut } from "./message-contracts.ts";
 import { service } from "./service.ts";
 import { importLine, watchLine } from "./setting-lines.ts";
 
@@ -104,7 +106,7 @@ export const listThreads = defineFunction({
   ...reads,
   description:
     "Lists conversations of a Gmail account, newest first, by Gmail search or label: each one's id and first words. Read one with gmail::threads::read.",
-  error: Failure,
+  error: Schema.Union([Failure, ...toolFailures]),
   id: "gmail::threads::list",
   input: Schema.Struct({
     account,
@@ -122,6 +124,7 @@ export const listThreads = defineFunction({
   }),
   output: Schema.Struct({
     next_page_token: Schema.NullOr(Schema.String),
+    left_out: LeftOut,
     threads: Schema.Array(
       Schema.Struct({
         history_id: Schema.NullOr(Schema.String),

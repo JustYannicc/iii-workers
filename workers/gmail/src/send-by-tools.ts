@@ -18,7 +18,7 @@ import { gmailTools } from "./tools.ts";
 const Shown = Schema.Struct({ messageId: Schema.optionalKey(Schema.String) });
 
 /** Whether Gmail's tool itself says that there is no such draft: a 404 without its code says less. */
-const saysGone = (why: { readonly _tag: string }): boolean =>
+export const saysGone = (why: { readonly _tag: string }): boolean =>
   why instanceof ServiceRefused &&
   why.status === 404 &&
   why.code === "NOT_FOUND";
@@ -63,10 +63,10 @@ const lookByTools = Effect.fnUntraced(function* lookByTools(
   );
 });
 
-const Sent = Schema.Struct({
-  id: Schema.String,
+export const Sent = Schema.Struct({
+  id: Schema.NonEmptyString,
   labelIds: Schema.optionalKey(Schema.Array(Schema.String)),
-  threadId: Schema.String,
+  threadId: Schema.NonEmptyString,
 });
 
 /** https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/send_message */

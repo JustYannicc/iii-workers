@@ -1,4 +1,5 @@
 import { Id } from "connect/service";
+import { toolFailures } from "connect/tool-contract";
 // Filters: what Gmail does to a message as it arrives, by who sent it, its subject or a search.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
@@ -19,10 +20,18 @@ export const listFilters = defineFunction({
   ...reads,
   description:
     "Lists the filters of a Gmail account: what each matches as mail arrives, and the labels it adds or removes.",
-  error: Failure,
+  error: Schema.Union([Failure, ...toolFailures]),
   id: "gmail::filters::list",
   input: Schema.Struct({ account }),
-  output: Schema.Struct({ filters: Schema.Array(Filter) }),
+  output: Schema.Struct({
+    filters: Schema.Array(Filter),
+    incomplete: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Google's tools do not show forwarding or whether chats are excluded. Check the filters in Gmail.",
+      })
+    ),
+  }),
 });
 
 export const createFilter = defineFunction({

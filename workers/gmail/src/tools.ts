@@ -1,8 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Gmail's own tools at Google (its MCP server), and a search through them. A draft goes out through
-// them in send-by-tools.ts. Which way a function goes is the kit's to say (`byRoute`): the API
-// everywhere, for now.
+// Gmail's tools and the fields shared by a search, a message and a draft.
 // https://developers.google.com/workspace/gmail/api/reference/mcp
+import { ServiceUnavailable, UnexpectedAnswer } from "connect/service";
 import { defineTools } from "connect/tools";
 import { Effect, Schema } from "effect";
 
@@ -13,6 +12,12 @@ import { service, TOOL_MARKS } from "./service.ts";
 const tools = defineTools(service.service, TOOL_MARKS);
 export { tools as gmailTools };
 
+export const cannot = (reason: string) =>
+  new ServiceUnavailable({ reason, service: service.id });
+
+export const unreadable = (reason: string) =>
+  new UnexpectedAnswer({ reason, service: service.id });
+
 const Name = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String),
   emailAddress: Schema.optionalKey(Schema.String),
@@ -21,38 +26,62 @@ const Name = Schema.Struct({
 const Addresses = Schema.optionalKey(Schema.Array(Schema.String));
 
 /** A message as Google's tools give it: every field is left out where it is empty. */
-const ToolMessage = Schema.Struct({
-  addressDisplayNames: Schema.optionalKey(Schema.Array(Name)),
+export const Envelope = {
+  ccRecipients: Addresses,
+  plaintextBody: Schema.optionalKey(Schema.String),
   date: Schema.optionalKey(Schema.String),
-  id: Schema.String,
-  internalDate: Schema.optionalKey(Schema.String),
+  id: Schema.NonEmptyString,
   labelIds: Schema.optionalKey(Schema.Array(Schema.String)),
   sender: Schema.optionalKey(Schema.String),
   snippet: Schema.optionalKey(Schema.String),
   subject: Schema.optionalKey(Schema.String),
   threadId: Schema.optionalKey(Schema.String),
   toRecipients: Addresses,
+};
+export const ToolMessage = Schema.Struct({
+  ...Envelope,
+  addressDisplayNames: Schema.optionalKey(Schema.Array(Name)),
+  internalDate: Schema.optionalKey(Schema.String),
 });
 type ToolMessage = typeof ToolMessage.Type;
 
-const Threads = Schema.Struct({
+const ListFields = Schema.Record(Schema.String, Schema.Unknown);
+
+/** Google spells an empty list {}. A different answer must not turn into one when decoding drops unknown keys. */
+export const listAnswer = <Fields extends Schema.Struct.Fields>(
+  fields: Fields
+) =>
+  ListFields.check(
+    Schema.makeFilter((answer: typeof ListFields.Type) =>
+      Object.keys(answer).every((name) => Object.hasOwn(fields, name))
+    )
+  ).pipe(Schema.decodeTo(Schema.Struct(fields)));
+
+export const Page = {
   nextPageToken: Schema.optionalKey(Schema.String),
   omittedContent: Schema.optionalKey(
     Schema.Struct({
       omittedReasonCounts: Schema.optionalKey(
         Schema.Array(
           Schema.Struct({
-            omittedCount: Schema.optionalKey(Schema.Int),
+            omittedCount: Schema.optionalKey(
+              Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+            ),
             reason: Schema.optionalKey(Schema.String),
           })
         )
       ),
     })
   ),
+};
+
+const Threads = listAnswer({
+  resultCountEstimate: Schema.optionalKey(Schema.String),
+  ...Page,
   threads: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
-        id: Schema.String,
+        id: Schema.NonEmptyString,
         messages: Schema.optionalKey(Schema.Array(ToolMessage)),
       })
     )
@@ -63,7 +92,7 @@ const Threads = Schema.Struct({
 const PLAIN_NAME = /^[\p{L}\p{N} .'_-]+$/u;
 
 /** An address with its name as a message's header writes it. */
-const written =
+export const written =
   ({ addressDisplayNames: names = [] }: ToolMessage) =>
   (address: string): string => {
     const name = names.find(
@@ -84,7 +113,7 @@ const receivedAt = ({ date, internalDate }: ToolMessage): string => {
     : at.toISOString();
 };
 
-const summaryOf = (threadId: string, message: ToolMessage): Message => {
+export const summaryOf = (threadId: string, message: ToolMessage): Message => {
   const { sender, toRecipients = [] } = message;
   const said = written(message);
   return {
@@ -105,8 +134,28 @@ const isReason = Schema.is(LeftOutReason);
 const reasonOf = (reason: string | undefined): LeftOutReason =>
   isReason(reason) ? reason : "OMISSION_REASON_UNSPECIFIED";
 
+/** A page can have no rows even when it has a continuation or Google withheld matches. */
+export const pageOf = ({
+  nextPageToken,
+  omittedContent,
+}: Pick<typeof Threads.Type, "nextPageToken" | "omittedContent">) => {
+  const counts = omittedContent?.omittedReasonCounts ?? [];
+  return {
+    next_page_token: nextPageToken === "" ? null : (nextPageToken ?? null),
+    ...(omittedContent !== undefined && {
+      left_out:
+        counts.length === 0
+          ? [{ count: null, reason: reasonOf(undefined) }]
+          : counts.map(({ omittedCount, reason }) => ({
+              count: omittedCount ?? null,
+              reason: reasonOf(reason),
+            })),
+    }),
+  };
+};
+
 /** The most conversations one call answers. */
-const PAGE = 50;
+export const PAGE = 50;
 /** Google may answer an empty page with more behind it; each page counts as ten of the day's calls. */
 const MOST_PAGES = 4;
 

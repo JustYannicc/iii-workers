@@ -1,7 +1,7 @@
 // Drafts: created, read, listed and sent; draft-changes.ts changes them, deletes.ts deletes them. A
 // draft's message is composed in compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell
 // "gone" from a refusal.
-import { onItsWay } from "connect/tools";
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect } from "effect";
 import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { readHtml } from "google-suite/html-text";
@@ -21,6 +21,7 @@ import {
   sendDraft,
 } from "./contracts.ts";
 import { deletableOf } from "./deletable.ts";
+import { draftByTools, draftsByTools } from "./drafts-by-tools.ts";
 import { filesHeld } from "./goes.ts";
 import { AT_ONCE, Draft, DraftList, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
@@ -36,7 +37,7 @@ import { startOf } from "./words.ts";
 
 export const DRAFT = `${ME}/drafts/{id}`;
 
-export const listDraftsLive = implement(listDrafts, (input) =>
+const listByApi = (input: typeof listDrafts.input.Type) =>
   Effect.gen(function* list() {
     const found = yield* service
       .send({
@@ -72,7 +73,13 @@ export const listDraftsLive = implement(listDrafts, (input) =>
       { concurrency: AT_ONCE }
     );
     return { drafts, next_page_token: found.nextPageToken ?? null };
-  })
+  });
+
+export const listDraftsLive = implement(listDrafts, (input) =>
+  byRoute({
+    api: () => listByApi(input),
+    tools: () => draftsByTools(input),
+  }).pipe(onItsWay(service, input.account))
 );
 
 export const noted = (fields: Record<string, string>) =>
@@ -183,9 +190,12 @@ const fitDraft = (draft: typeof getDraft.output.Type) => {
   };
 };
 
-export const getDraftLive = implement(getDraft, ({ account, id }) =>
+const getByApi = (
+  account: string | undefined,
+  id: string,
+  maxBodyChars: number
+) =>
   Effect.gen(function* get() {
-    const { maxBodyChars } = yield* settings.get;
     const draft = yield* service
       .send({
         account,
@@ -201,7 +211,7 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
     const isLeftOut =
       html !== null &&
       (html.length > maxBodyChars || !isReadWhole(draft.message.payload));
-    return fitDraft({
+    return {
       deletable: deletableOf(draft.message),
       files: filesHeld(draft.message.payload),
       html: isLeftOut ? null : html,
@@ -211,6 +221,18 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
       message: readOf(draft.message, maxBodyChars, said.sendable?.text),
       not_sendable: said.why_not,
       sendable: said.sendable,
-    });
-  })
+    };
+  });
+
+export const getDraftLive = implement(getDraft, ({ account, id }) =>
+  settings.get.pipe(
+    Effect.flatMap(({ maxBodyChars }) =>
+      byRoute({
+        api: () => getByApi(account, id, maxBodyChars),
+        tools: () => draftByTools(account, id, maxBodyChars),
+      })
+    ),
+    Effect.map(fitDraft),
+    onItsWay(service, account)
+  )
 );

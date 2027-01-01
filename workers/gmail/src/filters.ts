@@ -2,6 +2,7 @@
 // Filters, as users.settings.filters keeps them.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.filters
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect, Equal, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
@@ -15,6 +16,7 @@ import {
 } from "./filter-asks-contracts.ts";
 import { createFilter, deleteFilter, listFilters } from "./filter-contracts.ts";
 import { createFilterLine, deleteFilterLine } from "./filter-lines.ts";
+import { filtersByTools } from "./filters-by-tools.ts";
 import { ME } from "./google.ts";
 import { labelsOf } from "./labels.ts";
 import { labelChanges, SPAM } from "./modify.ts";
@@ -80,9 +82,19 @@ export const filtersOf = (account: string | undefined) =>
   );
 
 export const listFiltersLive = implement(listFilters, ({ account }) =>
-  filtersOf(account).pipe(
-    Effect.map((filters) => ({ filters: filters.map(asListed) }))
-  )
+  byRoute({
+    api: () =>
+      filtersOf(account).pipe(
+        Effect.map((filters) => ({ filters: filters.map(asListed) }))
+      ),
+    tools: () =>
+      filtersByTools(account).pipe(
+        Effect.map((filters) => ({
+          filters: filters.map(asListed),
+          incomplete: true as const,
+        }))
+      ),
+  }).pipe(onItsWay(service, account))
 );
 
 const TRASH = "TRASH";

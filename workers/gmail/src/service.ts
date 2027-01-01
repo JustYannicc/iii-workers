@@ -43,6 +43,11 @@ const google = suites.google({
 /** Google's own Gmail tools the worker calls (tools.ts), each with what doing it twice means. */
 export const TOOL_MARKS = {
   get_draft: "reads",
+  get_message: "reads",
+  get_thread: "reads",
+  list_drafts: "reads",
+  list_filters: "reads",
+  list_labels: "reads",
   search_threads: "reads",
   send_message: "once",
 } as const;

@@ -19,7 +19,7 @@ import { service } from "./service.ts";
 const SEND = { id: "gmail::messages::send" };
 
 const ONE_EACH =
-  "one entry for each person, as ada@example.com or Ada Lovelace <ada@example.com>";
+  "one entry for each person, as ada@example.com or Ada Lovelace <ada@example.com>. Google's tools send only the address";
 
 const send = askedWithTotals(
   Schema.Struct({
@@ -39,7 +39,7 @@ const send = askedWithTotals(
     ),
     from: Schema.String.annotate({
       description:
-        "The address it is sent from, which the person reads too: the account's own or a verified send-as alias, as gmail::send-as::list has them. On an answer the one of them the mail came to. Without a name it goes out with the one in Gmail's settings.",
+        "The address it is sent from, which the person reads too: the account's own or a verified send-as alias, as gmail::send-as::list has them. On an answer the one of them the mail came to. Without a name it goes out with the one in Gmail's settings. Through Google's tools only the account's default sending address and configured sender name work. The worker checks this with gmail::send-as::list.",
     }),
     reply_to_message_id: Schema.optionalKey(
       Id.annotate({
@@ -52,7 +52,7 @@ const send = askedWithTotals(
         "The subject. On an answer the one of the mail answered, with Re: before it unless it has that already, or Gmail starts a new conversation.",
     }),
     to: Schema.Array(Schema.String).annotate({
-      description: `Recipients, ${ONE_EACH}. On an answer everyone in reply_to of gmail::messages::read, or its from where that is null or only the person; where the person wrote that mail themself, its to.`,
+      description: `Recipients, ${ONE_EACH}. On an answer everyone in reply_to of gmail::messages::read, or its from where that is null or only the person; where the person wrote that mail themself, its to. Where gmail::messages::read says reply_to_unknown, the person checks the reply address in Gmail first.`,
     }),
   }),
   writtenLine,
