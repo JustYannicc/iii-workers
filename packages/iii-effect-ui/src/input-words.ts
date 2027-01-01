@@ -90,16 +90,15 @@ const inputWords = (failure: CallFailed) => {
 };
 
 /** Only a page makes one, after the call has decoded the worker's failure. */
-export class PageInputError extends CallFailed {
-  constructor(failure: CallFailed) {
-    super({
-      code: failure.code,
-      functionId: failure.functionId,
-      message: inputWords(failure),
-      origin: failure.origin,
-    });
-  }
-}
+export class PageInputError extends CallFailed {}
+
+const forPage = (failure: CallFailed) =>
+  new PageInputError({
+    code: failure.code,
+    functionId: failure.functionId,
+    message: inputWords(failure),
+    origin: failure.origin,
+  });
 
 // A refusal passed through another worker keeps its invocation_failed code and names
 // both functions in its summary. Show the fallback for that one too.
@@ -112,6 +111,6 @@ export const presentFailure = (failure: CallFailed): CallFailed => {
   return code === "invalid_input" ||
     forwarded ||
     message.startsWith(prefixOf(failure))
-    ? new PageInputError(failure)
+    ? forPage(failure)
     : failure;
 };
