@@ -12,9 +12,9 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "80be751d4a3f3418f1592e26d6ce7d7c0675e34b", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
-          - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "80be751d4a3f3418f1592e26d6ce7d7c0675e34b", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
-          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "80be751d4a3f3418f1592e26d6ce7d7c0675e34b", folder: home, run: "cargo test --locked --no-fail-fast" }
+          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "404e592af078a47dc7ce75e3433d4cf94ada7c22", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "404e592af078a47dc7ce75e3433d4cf94ada7c22", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "404e592af078a47dc7ce75e3433d4cf94ada7c22", folder: home, run: "cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
