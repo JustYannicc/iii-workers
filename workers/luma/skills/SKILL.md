@@ -13,7 +13,8 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 ## When to Use
 
 - For personal alerts, watch a public calendar or Discover feed and configure `notify` for the person's own chat. Set `alerts.on` and `alerts.interests` for whole words or phrases in new events' names or places. Use `alerts.sources` to narrow existing watches. Set `alerts.updates` for time and place changes after a confirmed alert.
-- To be told when something changes: `luma::watch::add` with a calendar, Discover or event id, then observe `luma::on-change`. Resolve calendar and event links with Luma's MCP server. For a city or community, take `id` from the Discover page's public iCal subscription link. Hosted calendars and the person's own feed are watched without adding them. `luma::watch::check` looks now instead of waiting.
+- For a place freeing up or another change to one event, use `luma::events::watch` with a connected Luma Plus calendar key. Observe first as described below.
+- For a calendar or Discover page, observe `luma::on-change` and call `luma::watch::add` with its id. If the answer includes a non-null `notice`, tell the person how to hear changes before promising alerts. Resolve calendar and event links with Luma's MCP server. For a city or community, take `id` from the Discover page's public iCal subscription link. Hosted calendars and the person's own feed are watched without adding them. `luma::watch::check` looks now instead of waiting.
 - Use `luma::calendars::events` for upcoming events on a public calendar or Discover page. If either count in `unreadable_events` is nonzero, say the feed had unreadable events and the list may be incomplete.
 - A host cancels an event for good: `luma::events::cancel::preview`, then `luma::events::cancel` with what it answered, and `refund` when guests paid.
 - A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`. The person approving is shown the whole call, every address in it. To invite them instead, use Luma's MCP server.
@@ -30,13 +31,17 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - `OutcomeUnknown`: the action acted or was sent, and what happened could not be read back; look with `luma::tickets::mine` (for a check-in, on the event's check-in page) before preparing it again, never retry blindly.
 - `luma::tickets::mine` never returns the ticket's QR code or key: they are an entry pass.
 - `luma::events::cancel` deletes the event; nothing brings it back. Luma tells its guests, after the event's end only those it refunds, and does not refund crypto. `EventChanged`: Luma has the event otherwise than the call said, and nothing was sent.
-- Changes are looked for every `checkEveryMinutes` (10 by default), not as they happen. The first look at a source only remembers it. A watched event's watch ends when the event has ended or is gone.
+- Scheduled checks run only while observed, every `checkEveryMinutes` (10 by default). At 0 they pause and new event watches fail. The first check records a baseline.
 - A feed has times, place and link, never registration or price.
 - `luma::account::change` always fails with `NotPossible`.
 
 ## Functions
 
-- `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — add or remove by `id` (`cal-…`, `discplace-…` or `evt-…`), list watches or look now. Removing one hands it back with its note.
+- `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — add or remove by `id` (`cal-…` or `discplace-…`), list watches or look now. Removing one hands it back with its note.
+- `luma::events::watch` — follow one event until it ends or is canceled.
+- `luma::events::watch-status`, `luma::events::unwatch` — read the last state and untold changes, or stop the watch.
+- `luma::events::on-event` — changes for this watch and its final event.
+- `luma::events::watch-look`, `luma::on-account-removed` — internal checks and account cleanup. Never call them directly.
 - `luma::on-change` — raised for each change a look finds; observe it, never call it.
 - `luma::alert` — internal observer for public event alerts through `notify::send`. Never call it directly.
 - `luma::watch::tick` — the scheduled look; the engine's cron calls it.
@@ -51,17 +56,25 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Observing events
 
-`luma::on-change` can be raised more than once for a change. Deduplicate on the event and what changed. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined; or no longer listed on a watched Discover page, which never says why), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `event` (watched event), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
+1. Choose a `watch_id` and observe `luma::events::on-event` filtered on `input.watch_id` before calling `luma::events::watch`. Pass the same ID, `thing` with `event_id` and optional `account`, and `expires_at` within 30 days. Remove the observer if starting fails.
+2. Act on each new item in `items` once by its `event_id`. Check `item.kind` for `spot_freed`, `registration_opened`, `registration_closed`, `rescheduled`, `place_changed`, `ended` or `canceled`. Read details through Luma's MCP server.
+3. Unless `final_event` is true, observe again before your turn ends and check `luma::events::watch-status` for `untold`. An hour without an observer ends the watch. To resume, call `watch` again with the same ID and handle any unseen items in its answer, which counts as told.
+
+`luma::on-change` can be raised more than once for a change. Deduplicate on the event and what changed. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined; or no longer listed on a watched Discover page, which never says why), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
 
 ```ts
 worker.registerFunction("myapp::on-luma-spot", async ({ input }) => {
-  await notify(`A place freed up at ${input.event.name}: ${input.event.url}`);
+  for (const item of input.items) {
+    if (item.kind === "spot_freed")
+      await reportOnce(item.event_id, input.snapshot.event_id);
+  }
   return null;
 });
 worker.observe(
   {
-    function_id: "luma::on-change",
-    filters: { "input.kind": { $eq: "spot.freed" } },
+    function_id: "luma::events::on-event",
+    capture: ["input"],
+    filters: { "input.watch_id": { $eq: watchId } },
   },
   "myapp::on-luma-spot"
 );

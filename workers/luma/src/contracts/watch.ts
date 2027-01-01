@@ -4,21 +4,17 @@
 //
 // - watched calendars and Discover pages, through their public iCal feeds: events added, moved,
 //   cancelled (a calendar), or no longer listed (event.left, a Discover page);
-// - watched events, through Luma's API with a connected key: registration opening, a place
-//   freeing, a new time or place, cancelled;
 // - the hosted calendars (hostAccounts): their events' changes, and each guest registering or
 //   changing status or checking in;
 // - the person's own feed, when connected: a new registration, a new time or place, and an event
 //   leaving it (event.left: cancelled, or the person cancelled or was declined).
-//
-// A watched event's watch ends once the event has ended or is gone.
 //
 // Webhooks would tell sooner, but Luma sends them only to a public address; the engine has none.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { takesOnly } from "person-approval/line";
 
-import { ApprovalStatus, EventId, PublicFeedId } from "./shapes.ts";
+import { ApprovalStatus, PublicFeedId } from "./shapes.ts";
 
 export const ChangeKind = Schema.Literals([
   "event.added",
@@ -33,12 +29,7 @@ export const ChangeKind = Schema.Literals([
 ]);
 export type ChangeKind = typeof ChangeKind.Type;
 
-export const SourceKind = Schema.Literals([
-  "calendar",
-  "event",
-  "hosted",
-  "mine",
-]);
+export const SourceKind = Schema.Literals(["calendar", "hosted", "mine"]);
 export type SourceKind = typeof SourceKind.Type;
 
 /** What a look keeps of one event, and what a change shows before and after. */
@@ -112,7 +103,7 @@ export const alert = defineFunction({
 export const Watch = Schema.Struct({
   added_at: Schema.String,
   id: Schema.String,
-  kind: Schema.Literals(["calendar", "event"]),
+  kind: Schema.Literal("calendar"),
   note: Schema.NullOr(Schema.String),
 });
 export type Watch = typeof Watch.Type;
@@ -127,11 +118,21 @@ export class LookUnavailable extends Schema.TaggedError<LookUnavailable>()(
   }
 }
 
-const WatchId = Schema.Union([PublicFeedId, EventId]);
+const isFeedId = Schema.is(PublicFeedId);
+const WatchId = Schema.String.check(
+  Schema.makeFilter(
+    (id: string) =>
+      isFeedId(id) ||
+      "use a calendar (cal-…) or Discover id (discplace-…) here; for one event (evt-…) use luma::events::watch"
+  )
+).annotate({
+  description:
+    "A calendar's id (cal-…), from Luma's MCP server resolving its link, or a city or community's Discover id (discplace-…), from the id parameter in its public iCal subscription link.",
+});
 
 export const addWatch = defineFunction({
   description:
-    "Watch a public calendar (cal-…) or city or community Discover feed (discplace-…) without an account. Both report as calendar. Watching an event (evt-…) needs a connected key and ends with the event. The first look records the baseline for luma::on-change.",
+    "Watch a public calendar (cal-…) or city or community Discover feed (discplace-…) without an account. Both report as calendar. For a single event use luma::events::watch. The first look records the baseline for luma::on-change.",
   error: LookUnavailable,
   id: "luma::watch::add",
   onBehalf: "nobody_else",
@@ -145,12 +146,18 @@ export const addWatch = defineFunction({
       ),
     })
   ),
-  output: Schema.Struct({ watch: Watch }),
+  output: Schema.Struct({
+    watch: Watch,
+    notice: Schema.NullOr(Schema.String).annotate({
+      description:
+        "When nobody is listening for changes, what to do to hear them. Null when there is an observer.",
+    }),
+  }),
 });
 
 export const removeWatch = defineFunction({
   description:
-    "Stops watching a calendar, Discover page or event, and hands the watch back with its note: luma::watch::add with its id and note watches it again; leave note out when it is null.",
+    "Stops watching a calendar or Discover page, and hands the watch back with its note: luma::watch::add with its id and note watches it again; leave note out when it is null.",
   error: LookUnavailable,
   id: "luma::watch::remove",
   keeps:
@@ -167,7 +174,7 @@ export const removeWatch = defineFunction({
 
 export const listWatches = defineFunction({
   description:
-    "What luma watches for changes: calendars, Discover pages and events added with luma::watch::add, and which hosted calendars and feeds a look reads.",
+    "What luma watches for changes: calendars and Discover pages added with luma::watch::add, and which hosted calendars and feeds a look reads.",
   error: LookUnavailable,
   id: "luma::watch::list",
   input: Schema.Struct({}),
@@ -189,7 +196,7 @@ export const CheckReport = Schema.Struct({
   ),
   checked: Schema.Array(Schema.String).annotate({
     description:
-      "Each source read, such as calendar:cal-…, calendar:discplace-…, event:evt-…, hosted:work, mine:default.",
+      "Each source read, such as calendar:cal-…, calendar:discplace-…, hosted:work, mine:default.",
   }),
   first_look: Schema.Array(Schema.String).annotate({
     description: "Sources seen for the first time: remembered, nothing raised.",
@@ -202,7 +209,7 @@ export type CheckReport = typeof CheckReport.Type;
 
 export const check = defineFunction({
   description:
-    "Looks at everything watched now, instead of waiting for the next scheduled look, raises luma::on-change for what changed, and says what it read and skipped.",
+    "Checks feeds and hosted calendars now, even without observers, and raises luma::on-change for what changed, and says what it read and skipped.",
   error: LookUnavailable,
   id: "luma::watch::check",
   onBehalf: "nobody_else",

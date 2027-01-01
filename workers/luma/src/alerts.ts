@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Layer, Predicate } from "effect";
 import {
@@ -8,10 +9,11 @@ import {
   implement,
   neverLanded,
   observe,
+  observerFilters,
 } from "iii-effect";
 import { notify } from "notify/contracts";
 
-import { identity, message, qualifies } from "./alert-event.ts";
+import { alertsEnabled, identity, message, qualifies } from "./alert-event.ts";
 import { finish, reserve } from "./alert-state.ts";
 import { alert, onChange } from "./contracts.ts";
 import { stores } from "./record.ts";
@@ -48,15 +50,27 @@ const unavailable = (failure: Failure) =>
     return {};
   });
 
+const alertFilters = {
+  "input.source.kind": { $eq: "calendar" },
+  "input.kind": { $in: ["event.added", "event.changed"] },
+};
+
+// The SDK exposes filters here, not observer ids. Discount only our own subscription.
+// A second observer counts even if it uses precisely the same filters.
+export const changesObserved = Effect.gen(function* changesObserved() {
+  const filters = yield* observerFilters(onChange);
+  if (filters.length !== 1 || !isDeepStrictEqual(filters[0], alertFilters)) {
+    return filters.length > 0;
+  }
+  return alertsEnabled((yield* settings.get).alerts);
+});
+
 export const observeAlerts = Layer.effectDiscard(
   observe(
     {
       function_id: onChange.id,
       capture: ["input"],
-      filters: {
-        "input.source.kind": { $eq: "calendar" },
-        "input.kind": { $in: ["event.added", "event.changed"] },
-      },
+      filters: alertFilters,
     },
     alert,
     {

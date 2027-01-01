@@ -41,9 +41,11 @@ const moved = ({ before, event, fields }: Change) =>
     (before.start_at !== event.start_at || before.end_at !== event.end_at)) ||
     (fields.includes("place") && before.place !== event.place));
 
+export const alertsEnabled = (alerts: Alerts) =>
+  alerts.on && alerts.interests.some((interest) => words(interest) !== "");
+
 export const qualifies = (change: Change, alerts: Alerts) =>
-  alerts.on &&
-  alerts.interests.some((interest) => words(interest) !== "") &&
+  alertsEnabled(alerts) &&
   change.account === null &&
   change.source.kind === "calendar" &&
   isFeed(change.source.id) &&

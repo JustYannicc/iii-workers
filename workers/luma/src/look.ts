@@ -7,16 +7,9 @@ import { Clock, Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 import { withLock } from "iii-effect-adapters/lock";
 
-import {
-  byId,
-  seenOfEvent,
-  seenOfFeed,
-  watchedEventChanges,
-} from "./changes.ts";
-import type { Seens } from "./changes.ts";
+import { byId, seenOfFeed } from "./changes.ts";
 import type { CheckReport, Watch } from "./contracts.ts";
 import { readMyFeed, readPublicFeed } from "./feeds.ts";
-import { readEvent } from "./host.ts";
 import { lookAtHosted } from "./hosted.ts";
 import { within } from "./ics.ts";
 import { compareSource, forgetDue } from "./raise.ts";
@@ -62,39 +55,6 @@ const lookAtCalendar = (look: Look, id: string) =>
     Effect.catch(skip(look, `calendar:${id}`))
   );
 
-/** A watched event that could not be read is reported, and its watch goes on. */
-const notEnded = (look: Look, id: string) => (failure: unknown) =>
-  skip(look, `event:${id}`)(failure).pipe(Effect.as(false));
-
-/**
- * A watched event, through Luma's API: registration, places, time, place. Luma no longer having it
- * means cancelled. Says whether it has ended or is gone, so the watch can end with it.
- */
-const lookAtEvent = (look: Look, id: string) =>
-  attempt(look, `event:${id}`).pipe(
-    Effect.andThen(readEvent(undefined, id)),
-    Effect.map((event): Seens => ({ [id]: seenOfEvent(event) })),
-    Effect.catchTag("ServiceRefused", (refused) =>
-      refused.status === 404 ? Effect.succeed<Seens>({}) : Effect.fail(refused)
-    ),
-    Effect.tap((read) =>
-      compareSource(look, { account: null, id, kind: "event" }, read, {
-        compare: (before) => ({
-          found: watchedEventChanges(before[id], read[id]),
-          next: read,
-        }),
-      })
-    ),
-    Effect.map((read) => {
-      const seen = read[id];
-      return (
-        seen === undefined ||
-        Date.parse(seen.end_at ?? seen.start_at) < look.now.getTime()
-      );
-    }),
-    Effect.catch(notEnded(look, id))
-  );
-
 /** The person's own feed: new registrations, new times and places, events they left. */
 const lookAtMine = (look: Look) =>
   Effect.gen(function* mine() {
@@ -115,9 +75,9 @@ export const editWatches = <E, R>(
 ) =>
   Effect.gen(function* editing() {
     const { watchList } = yield* stores;
-    const before = yield* watchList.get;
+    const { feeds: before, migrated } = yield* watchList.read;
     const after = yield* edit(before);
-    if (after !== before) {
+    if (migrated || after !== before) {
       yield* watchList.set(after);
     }
     return { after, before };
@@ -169,34 +129,21 @@ const looking = Effect.gen(function* looking() {
     tried: new Set(),
   };
   const kept = yield* stores;
-  const list = yield* kept.watchList.get;
-  yield* Effect.forEach(
-    list.filter((w) => w.kind === "calendar"),
-    (w) => lookAtCalendar(look, w.id),
-    { concurrency: FEEDS_AT_ONCE, discard: true }
-  );
-  // Events share the default calendar's quota with its hosted look: one at a time.
-  const ended: string[] = [];
-  for (const watch of list.filter((w) => w.kind === "event")) {
-    if (yield* lookAtEvent(look, watch.id)) {
-      ended.push(watch.id);
-    }
+  const { feeds, migrated } = yield* kept.watchList.read;
+  if (migrated) {
+    // Re-read under the list lock so a concurrent edit survives the upgrade.
+    yield* editWatches((list) => Effect.succeed(list));
   }
+  yield* Effect.forEach(feeds, (w) => lookAtCalendar(look, w.id), {
+    concurrency: FEEDS_AT_ONCE,
+    discard: true,
+  });
   for (const named of current.hostAccounts.length > 0
     ? current.hostAccounts
     : [undefined]) {
     yield* lookAtHosted(look, named, current.mostHostedEvents);
   }
   yield* lookAtMine(look);
-  // A watched event that has ended or is gone has nothing more to tell: its watch ends.
-  if (ended.length > 0) {
-    yield* editWatches((watches) =>
-      Effect.succeed(watches.filter((w) => !ended.includes(w.id)))
-    );
-    for (const id of ended) {
-      look.looked.delete(`event:${id}`);
-    }
-  }
   yield* forget(look);
   yield* kept.lastCheck.set(look.now.toISOString());
   const log = yield* EvlogLogger;
@@ -213,7 +160,6 @@ const looking = Effect.gen(function* looking() {
     luma: {
       changes: look.report.changes.length,
       checked: look.report.checked.length,
-      ended: ended.length,
       skipped: look.report.skipped.length,
     },
   });

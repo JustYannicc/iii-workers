@@ -5,6 +5,7 @@ import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { sweepAlerts } from "./alert-state.ts";
+import { changesObserved } from "./alerts.ts";
 import {
   addWatch,
   check,
@@ -14,7 +15,7 @@ import {
 } from "./contracts.ts";
 import type { Watch } from "./contracts.ts";
 import { editWatches, lookIfDue, lookNow } from "./look.ts";
-import { stores, unavailable, watchKindOf } from "./record.ts";
+import { stores, unavailable } from "./record.ts";
 import { store } from "./routes.ts";
 import { settings } from "./settings.ts";
 
@@ -23,7 +24,7 @@ export const addWatchLive = implement(addWatch, ({ id, note }) =>
     const made: Watch = {
       added_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
       id,
-      kind: watchKindOf(id),
+      kind: "calendar",
       note: note ?? null,
     };
     const { after } = yield* editWatches((list) =>
@@ -31,7 +32,10 @@ export const addWatchLive = implement(addWatch, ({ id, note }) =>
     );
     const watch = after.find((w) => w.id === id) ?? made;
     (yield* EvlogLogger).set({ luma: { already: watch !== made, watch: id } });
-    return { watch };
+    const notice = (yield* changesObserved)
+      ? null
+      : "Nobody is told of changes for now. Observe luma::on-change or turn on alerts.on and set alerts.interests for public events.";
+    return { watch, notice };
   }).pipe(Effect.mapError(unavailable))
 );
 
@@ -93,14 +97,14 @@ export const tick = schedule(
   {
     cron: "* * * * *",
     description:
-      "Looks for changes to raise as luma::on-change when checkEveryMinutes have passed.",
+      "Looks for changes to raise as luma::on-change while observed, when checkEveryMinutes have passed.",
     // The engine calls it; iii-permissions.yaml denies it to agents.
     id: `${manifest.name}::watch::tick`,
   },
   () =>
     Effect.gen(function* ticking() {
       const { checkEveryMinutes } = yield* settings.get;
-      if (checkEveryMinutes > 0) {
+      if (checkEveryMinutes > 0 && (yield* changesObserved)) {
         yield* lookIfDue(
           (last, now) =>
             last === null ||

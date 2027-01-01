@@ -28,15 +28,30 @@ export const sourceKey = (source: {
   readonly id: string;
 }) => `${source.kind}:${source.id}`;
 
-export const watchKindOf = (id: string) =>
-  id.startsWith("evt-") ? "event" : "calendar";
+// Earlier lists also held event ids. Discard those without losing the other rows.
+const storedWatch = Schema.Union([
+  Watch,
+  Schema.Struct({ ...Watch.fields, kind: Schema.Literal("event") }),
+]);
 
 const unchanged = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 export const stores = KeyValueStore.KeyValueStore.pipe(
   Effect.map((kv) => {
-    const watches = KeyValueStore.toSchemaStore(kv, Schema.Array(Watch));
+    const watches = KeyValueStore.toSchemaStore(kv, Schema.Array(storedWatch));
+    const read = watches.get("watches").pipe(
+      Effect.map((stored) => {
+        const rows: readonly (typeof storedWatch.Type)[] = Option.getOrElse(
+          stored,
+          () => []
+        );
+        const feeds = rows.flatMap((row): Watch[] =>
+          row.kind === "calendar" ? [row] : []
+        );
+        return { feeds, migrated: feeds.length !== rows.length };
+      })
+    );
     const strings = KeyValueStore.toSchemaStore(
       kv,
       Schema.Array(Schema.String)
@@ -63,9 +78,8 @@ export const stores = KeyValueStore.KeyValueStore.pipe(
         Schema.Record(Schema.String, Seen)
       ),
       watchList: {
-        get: watches
-          .get("watches")
-          .pipe(Effect.map(Option.getOrElse((): readonly Watch[] => []))),
+        read,
+        get: read.pipe(Effect.map(({ feeds }) => feeds)),
         set: (list: readonly Watch[]) => watches.set("watches", list),
       },
     };

@@ -27,6 +27,10 @@ rules:
   - "!luma::on-config-change"
   - "!luma::alert"
   - "!luma::watch::tick"
+  - "!luma::on-account-removed"
+  - "!luma::events::watch-look"
+  # watch and unwatch keep the default. Leave on-event open for observers.
+  - luma::events::watch-status
   # The account itself is the person's alone, never an agent's: it refuses every call.
   - "!luma::account::change"
   - luma::calendars::events

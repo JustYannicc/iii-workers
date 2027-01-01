@@ -173,6 +173,10 @@ export const raiseChanges = (
 export const forgetDue = (look: Look, key: string) =>
   Effect.gen(function* forgetting() {
     const due = yield* dueStore;
+    // Pending changes of retired event watches have the old source schema.
+    if (key.startsWith("event:")) {
+      return yield* due.remove(key);
+    }
     const left = yield* due.get(key);
     if (Option.isSome(left)) {
       look.gaveUp.push(
@@ -184,19 +188,13 @@ export const forgetDue = (look: Look, key: string) =>
 
 /**
  * Compare a source's events with the last look's, raise what changed, keep what was read. Says
- * which events were added (none on a first look). `compare` replaces sourceChanges for a source
- * that is one event.
+ * which events were added (none on a first look).
  */
 export const compareSource = (
   look: Look,
   source: Source,
   read: Seens,
-  options: SourceOptions & {
-    readonly compare?: (before: Seens) => {
-      readonly found: Found[];
-      readonly next: Seens;
-    };
-  } = {}
+  options: SourceOptions = {}
 ) =>
   Effect.gen(function* comparing() {
     const { seen } = yield* stores;
@@ -209,9 +207,12 @@ export const compareSource = (
       yield* seen.set(key, read);
       return new Set<string>();
     }
-    const { found, next } =
-      options.compare?.(before.value) ??
-      sourceChanges(before.value, read, look.now, options);
+    const { found, next } = sourceChanges(
+      before.value,
+      read,
+      look.now,
+      options
+    );
     yield* raiseChanges(
       look,
       source,
