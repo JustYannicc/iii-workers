@@ -1,72 +1,133 @@
-name: Proof of a public commit
+name: Chat links and running servers
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+
+# Unchanged from main plus #2693 and #2943, already tested at these commits.
+# #2693 204d6902724eb262671fcb0d7d2686f81ed5eedf (ADE, IDE page and calling-chat)
+# https://github.com/JustYannicc/iii-workers/actions/runs/53122878534
+# #2943 5638f26941a82744caf057ee785999f47f335464 (IDE, tmux, harness, code-runner,
+# processes, calling-chat and policy.sh including fp and approval-gate)
+# https://github.com/JustYannicc/iii-workers/actions/runs/53119188823
+env:
+  COMMIT: 513fdb9132aea6addab12413af186fb1dc138c2c
+  III_TELEMETRY_ENABLED: "false"
+  III_NATIVE_UI_BUDGET_SCALE: "4"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        run:
-          - cargo test --locked --no-fail-fast
+  browser:
+    name: Browser worker with iii, Chromium and ffmpeg
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: c9a16c6b21fc55f5c4d7c9b60be10f3de0094590
-      FOLDER: browser
       SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+      BROWSER_TEST_REQUIRE_ENGINE: "1"
+      PYTHONHASHSEED: "0"
     steps:
-      - name: Get the commit
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the browser and dependency pages
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get what the real tests need
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" browser
+      - name: Install the engine for the integration tests
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          III_RELEASE_TAG: iii/v0.27.0
         run: |
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; "$HOME/.local/bin/iii" --version
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh
+          sh "$RUNNER_TEMP/iii.sh"
+          bin="$HOME/.local/bin/iii"
+          if [ ! -x "$bin" ]; then bin="$HOME/.iii/bin/iii"; fi
+          "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+          dirname "$bin" >> "$GITHUB_PATH"
+      - name: Check Chromium and install ffmpeg
+        run: |
           google-chrome --version
-          sudo apt-get update -q && sudo apt-get install -yq ffmpeg && ffmpeg -version | head -1
-          echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
-      - name: Does this Chrome write its profile's lock without a window
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          cat > "$RUNNER_TEMP/lock-probe.sh" <<'PROBE'
-          #!/bin/bash
-          # lock-probe.sh CHROMIUM: does a headless Chromium write SingletonLock into its profile, and does `ps` find its main
-          # process by the profile? Each mode on a throwaway profile, about 6 seconds each. Ends only what it started.
-          C=$1
-          for mode in --headless=new --headless; do
-            D=$(mktemp -d)
-            "$C" $mode --no-sandbox --disable-gpu --no-first-run --user-data-dir="$D/profile" --remote-debugging-port=0 about:blank >/dev/null 2>"$D/err" &
-            W=$!
-            for _ in $(seq 1 80); do [ -s "$D/profile/DevToolsActivePort" ] && break; sleep 0.25; done
-            [ -s "$D/profile/DevToolsActivePort" ] && echo "$mode is up, pid $W" || { echo "$mode did NOT start"; tail -3 "$D/err"; }
-            for t in 0 1 4; do sleep $t; echo "  +${t}s lock files: $(ls -a "$D/profile" 2>/dev/null | grep Singleton | tr '\n' ' ')"; done
-            echo "  main process by profile: $(ps -Aww -o pid=,args= | grep -F "user-data-dir=$D/profile" | grep -v -e '--type=' -e 'grep' | awk '{print $1}' | tr '\n' ' ')"
-            kill "$W"; wait "$W" 2>/dev/null; sleep 0.5; rm -rf "$D"
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          sudo apt-get update -qq
+          for attempt in 1 2 3 4 5 6; do
+            timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break
           done
-          PROBE
-          bash "$RUNNER_TEMP/lock-probe.sh" "$(command -v google-chrome)"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+          ffmpeg -version
+      - name: Check formatting and Clippy
+        working-directory: browser
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
+          cargo +1.97.1 fmt --all -- --check
+          cargo +1.97.1 clippy --locked --all-targets -- -D warnings
+      # As in the standard browser build. The certified scrapling-compat
+      # artifacts belong to browser-scrapling-e2e.yml.
+      - name: Run every browser test target
+        working-directory: browser
+        run: cargo +1.97.1 test --locked --no-fail-fast
+
+  pages:
+    name: ${{ matrix.page }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [browser/ui, ade/web]
+    env:
+      III_ENGINE_URL: "ws://127.0.0.1:9"
+      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+      III_URL: "ws://127.0.0.1:9"
+      III_CONSOLE_URL: "http://127.0.0.1:9"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked workspace
+        run: |
+          npm install -g pnpm@11.13.1
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the browser page
+        if: matrix.page == 'browser/ui'
+        run: pnpm --dir browser/ui build
+      - name: Check the console with TypeScript 6
+        if: matrix.page == 'ade/web'
+        run: pnpm --dir ade/web typecheck
+      - name: Biome and design lint on the console files changed by this topic
+        if: matrix.page == 'ade/web'
+        working-directory: ade/web
+        run: |
+          files=(
+            src/components/chat/ChatContextPanel.tsx
+            src/components/chat/mentions/MentionPreviewCard.tsx
+            src/components/chat/mentions/WorkerMentionPill.tsx
+            src/components/chat/mentions/open-mention.ts
+            src/components/shadcn/dropdown-menu.tsx
+            src/hooks/use-web-link.tsx
+            src/lib/markdown.tsx
+            src/lib/open-link.test.tsx
+            src/lib/open-link.ts
+            src/pages/Configuration/lib/general-settings-index.ts
+            src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+            src/pages/Configuration/tabs/LinkBrowserRow.tsx
+          )
+          pnpm exec biome check "${files[@]}"
+          # lint:design is eslint src. Limit it to the same files as Biome.
+          pnpm exec eslint "${files[@]}"
+      - name: Run all page tests
+        if: "!cancelled()"
+        run: pnpm --dir "${{ matrix.page }}" test
