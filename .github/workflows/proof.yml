@@ -1,39 +1,61 @@
-name: Proof of a public commit
+name: How a macOS alert answers to keys
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: ubuntu-24.04
+  alert:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 2c2a5a5814747ec360e77ce8880cd205f179d1b5
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
-      III_TELEMETRY_ENABLED: "false"
     steps:
-      - name: Get the commit
+      - name: Write the alert
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q "$COMMIT"
-          git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Install the browser page dependencies
+          cat > ask.swift <<'S'
+          import CoreFoundation
+          import Foundation
+          import Security
+          var id = SecuritySessionId(0), bits = SessionAttributeBits(rawValue: 0)
+          let got = SessionGetInfo(SecuritySessionId.max, &id, &bits)
+          let seconds = Double(CommandLine.arguments[1])!
+          print("session \(got) id \(id) graphic \(bits.contains(.sessionHasGraphicAccess)) remote \(bits.contains(.sessionIsRemote))")
+          if CommandLine.arguments.count > 2 { exit(0) }
+          var answer: CFOptionFlags = 99
+          let from = Date()
+          let status = CFUserNotificationDisplayAlert(seconds, kCFUserNotificationCautionAlertLevel, nil, nil, nil,
+            "Go on with this?" as CFString, "Only a test.\n\nhttps://xn--bcher-kva.example:8443" as CFString, "Stop" as CFString, "Go on" as CFString, nil, &answer)
+          print("status \(status) answer \(answer & 3) after \(Int(Date().timeIntervalSince(from))) s (0 Stop, 1 Go on, 3 closed)")
+          S
+          swiftc -O ask.swift -o ask && mkdir -p shots
+      - name: No key at all, it has to close by itself
+        run: ./ask 10
+      - name: Each key
         run: |
-          npm install --global pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/browser-ui --filter @iii-workers/icons --filter @iii-dev/console-ui
-      - name: Test the browser page
-        run: pnpm --dir browser/ui test
-      - name: Check types, build the page and check design rules
-        run: pnpm --dir browser/ui build
-      - name: Check terminology
+          for key in "36 Return" "76 Enter" "53 Escape" "49 Space" "48 Tab"; do
+            set -- $key
+            ./ask 12 > out.txt & pid=$!
+            sleep 4; screencapture -x "shots/$2.png" || true
+            osascript -e "tell application \"System Events\" to key code $1" || echo "key not sent"
+            [ "$2" != Tab ] || { sleep 1; osascript -e 'tell application "System Events" to key code 49' || true; }
+            wait $pid; echo "$2: $(tail -1 out.txt)"
+          done
+          ./ask 12 > out.txt & pid=$!
+          sleep 4; osascript -e 'tell application "System Events" to keystroke "." using command down' || true
+          wait $pid; echo "Command+.: $(tail -1 out.txt)"
+      - name: From a remote shell
         if: "!cancelled()"
         run: |
-          sudo apt-get update -qq && sudo apt-get install -yq --no-install-recommends ripgrep
-          scripts/check-terminology.sh browser/README.md browser/ui/styles.css \
-            browser/ui/src/lib/{browser,events,events.test}.ts \
-            browser/ui/src/page/{SessionView.tsx,Viewport.tsx,TypingField.tsx,stream-input.ts,typing.ts,typing.test.ts}
+          sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist || sudo systemsetup -setremotelogin on || true
+          ssh-keygen -q -t ed25519 -N '' -f ./key && mkdir -p ~/.ssh && cat key.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          sleep 3
+          ssh -i ./key -o StrictHostKeyChecking=no -o BatchMode=yes localhost "$PWD/ask 8" || echo "no remote shell here"
+      - name: As another user without a desktop
+        if: "!cancelled()"
+        run: sudo launchctl asuser 0 sudo -u nobody "$PWD/ask" 8 || true
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled()"
+        with: { name: "shots-${{ matrix.os }}", path: shots, if-no-files-found: ignore }
