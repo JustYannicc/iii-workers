@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 25
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c59a157d9353812a4df7129eca8182c4b440c546 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f74298eca21b058d18f3e2b505de6365d5860677 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { path: try }
-      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c59a157d9353812a4df7129eca8182c4b440c546 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
+      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f74298eca21b058d18f3e2b505de6365d5860677 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && cd w && pnpm install --frozen-lockfile --ignore-scripts
