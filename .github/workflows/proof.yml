@@ -17,6 +17,8 @@ jobs:
             run: pnpm exec vitest run src/components/chat --shard=1/2
           - name: all chat tests, 2 of 2
             run: pnpm exec vitest run src/components/chat --shard=2/2
+          - name: style
+            run: pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/ChatView.queue-read.test.tsx src/components/chat/stop-queued.ts src/components/chat/stop-queued.test.ts src/components/chat/use-queued-edits.ts src/components/chat/use-queued-edits.test.tsx src/lib/backend/real.ts src/lib/backend/real-remove-queued.test.ts src/lib/backend/types.ts src/hooks/use-conversations.draft-elsewhere.test.tsx
           - name: types
             run: pnpm exec tsc -p tsconfig.app.json --noEmit
     name: ${{ matrix.name }}
@@ -24,7 +26,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8616cae65316bbdeff051a96b5ab1a4662f406c8 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6fc86412feafb58d7ecc11930b7c46632c6b1d61 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Install
