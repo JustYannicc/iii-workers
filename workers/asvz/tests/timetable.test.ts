@@ -152,3 +152,89 @@ test("the class's next lessons are found at the same local time each week and ch
   // The other class was fetched, and turned away by its class id alone.
   assert.ok(sent.some((request) => request.path === "/Lessons/810000"));
 });
+
+/** One lesson of `class_id` a week after the stand-in's, as the timetable and its page give it. */
+interface Starting {
+  readonly class_id: number;
+  readonly hall?: string;
+  readonly id: number;
+  readonly sport: string;
+  readonly title?: string;
+}
+
+/** What is found a week on among `starting`, and the lessons read for it, in order. */
+const weekOn = async (starting: readonly Starting[]) => {
+  const { run, sent } = standIn((request) => {
+    if (request.path === "/asvz_api/event_search") {
+      return ok(
+        search(
+          starting.map(({ hall, id, sport, title }) => ({
+            ...hit(
+              id,
+              "2026-12-22T07:00:00Z",
+              "2026-12-22T07:55:00Z",
+              title ?? "Training"
+            ),
+            facility_name: [hall ?? "Sport Centre East"],
+            sport_name: sport,
+          }))
+        )
+      );
+    }
+    const id = Number(request.path.split("/")[2]);
+    const found = starting.find((one) => one.id === id);
+    return ok(
+      lesson({
+        eventId: found?.class_id ?? 700_001,
+        id,
+        title: found?.title ?? "Training",
+      })
+    );
+  });
+  const result = await run(call(nextLessons, { count: 1, lesson_id: 800_001 }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return {
+    found: result.success.lessons.map(({ id }) => id),
+    // The first read is the lesson the search starts from.
+    read: sent
+      .filter(({ path }) => path.startsWith("/Lessons/"))
+      .slice(1)
+      .map(({ path }) => Number(path.split("/")[2])),
+  };
+};
+
+const others = ["Rowing", "Karate", "Pump", "Games", "Boxing", "Judo"].map(
+  (sport, index) => ({ class_id: 700_100 + index, id: 810_001 + index, sport })
+);
+
+test("among many lessons of one name at one time, the class's sport finds it with a single read", async () => {
+  const own = { class_id: 700_001, id: 800_002, sport: "Strength" };
+  const { found, read } = await weekOn([...others, own]);
+  assert.deepEqual(found, [own.id]);
+  assert.deepEqual(read, [own.id]);
+});
+
+test("every lesson of the class's sport is looked at, the one of its name and hall first", async () => {
+  const same = { class_id: 700_200, sport: "Strength" };
+  const own = { class_id: 700_001, sport: "Strength", title: "Renamed" };
+  const { found, read } = await weekOn([
+    ...others,
+    { ...own, hall: "Sport Centre West", id: 800_002 },
+    { ...same, hall: "Sport Centre West", id: 820_001 },
+    { ...same, id: 820_002 },
+    { ...same, id: 820_003, title: "Stretching" },
+  ]);
+  assert.deepEqual(found, [800_002]);
+  assert.deepEqual(read, [820_002, 820_001, 820_003, 800_002]);
+});
+
+test("a class whose sport has another name now is still found by its own, after three reads at most", async () => {
+  const renamed = { class_id: 700_001, id: 800_002, sport: "Strength New" };
+  const named = others.map((one) => ({ ...one, title: "Course" }));
+  assert.deepEqual(await weekOn([...named, renamed]), {
+    found: [renamed.id],
+    read: [renamed.id],
+  });
+  const { found, read } = await weekOn(others);
+  assert.deepEqual([found, read.length], [[], 3]);
+});
