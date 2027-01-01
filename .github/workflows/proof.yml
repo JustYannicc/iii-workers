@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 0db962806b8fa8969dd058d804b84df41e64fd3e
+  COMMIT: 7f437e090e597fafa980975cb854cc128c9677ed
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -43,6 +43,12 @@ jobs:
             (cd $w && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings) || failed="$failed $w-clippy"
           done
           [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+      - name: The test of two at the same moment, 150 times
+        if: always()
+        run: |
+          cd code/devices && T=$(cargo test --locked --test expo --no-run 2>&1 | grep -o 'target/debug/deps/expo-[0-9a-f]*' | tail -1); [ -x "$T" ] || { echo "::error::no test program"; exit 1; }
+          red=0; for i in $(seq 150); do "$T" --exact a_lower_price_or_another_source_gets_no_more_minutes > one.txt 2>&1 || { red=$((red+1)); [ $red = 1 ] && cat one.txt; }; done
+          echo "150 times, red: $red"; [ $red = 0 ]
   rules:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
