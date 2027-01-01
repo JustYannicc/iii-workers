@@ -1,0 +1,135 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: "the form in a browser"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+      - name: The form and the chips in a browser, with a made-up worker
+        working-directory: ade/web
+        run: |
+          mkdir .form-look shots && echo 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 | base64 -d | tar xJ -C .form-look
+          pnpm exec vite build --config .form-look/vite.config.mjs
+          node .form-look/look.mjs "$PWD/.form-dist" "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: ade/web/shots, retention-days: 5 }
+  j1:
+    name: "console types and lint"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && { errs(){ o=$(node_modules/.bin/biome check --colors=off --files-ignore-unknown=true --no-errors-on-unmatched "$1" 2>&1) && r=0 || r=1; n=$(echo "$o" | sed -nE "s/^Found ([0-9]+) errors?\..*/\1/p"); [ $r = 0 ] && n=0; echo "${n:-999}"; }; git fetch -q --depth 1 https://github.com/iii-hq/workers.git 91143707ca724fd89de964b437851dacb845c218; bad=0; files=0; for f in $(git diff --relative --name-only --diff-filter=d 91143707ca724fd89de964b437851dacb845c218 HEAD -- .); do files=$((files+1)); now=$(errs "$f"); [ "$now" = 0 ] && continue; was=0; if git cat-file -e "91143707ca724fd89de964b437851dacb845c218:./$f" 2>/dev/null; then cp "$f" "$RUNNER_TEMP/kept"; git show "91143707ca724fd89de964b437851dacb845c218:./$f" > "$f"; was=$(errs "$f"); cp "$RUNNER_TEMP/kept" "$f"; fi; echo "$f: $now errors, $was in main"; [ "$was" != 999 ] && [ "$now" -le "$was" ] || { bad=1; node_modules/.bin/biome check --colors=off "$f" || true; }; done; echo "$files files compared with main"; [ $files -gt 0 ] && [ $bad = 0 ]; }
+  j2:
+    name: "console tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run
+  j3:
+    name: "design lint"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          pnpm --filter chat-app lint:design
+  j4:
+    name: "ade and the secrets helper"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ade
+      - name: Run it
+        working-directory: ade
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cd ../crates/secrets-manager && cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  j5:
+    name: "policy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The tests that read the policy
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
+  j6:
+    name: "words"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Words iii no longer uses
+        run: |
+          sudo apt-get install -y ripgrep >/dev/null
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 91143707ca724fd89de964b437851dacb845c218
+          git diff --name-only --diff-filter=d 91143707ca724fd89de964b437851dacb845c218 HEAD | xargs -d '\n' scripts/check-terminology.sh
