@@ -43,6 +43,7 @@ import {
   squashesAs,
 } from "./held.ts";
 import { filesOf, isAddedAt, positionOf } from "./line-place.ts";
+import { cleanMessages } from "./merge-messages.ts";
 import { branchAt, startsNothing } from "./no-pipeline.ts";
 import { alone, asOneMerge } from "./one-at-a-time.ts";
 import { editsAlone } from "./own-edit.ts";
@@ -56,6 +57,7 @@ import {
   sayingWhichIsOpen,
   sayingWhy,
 } from "./refusals.ts";
+import { removesCredits } from "./repository-settings.ts";
 import {
   below,
   change,
@@ -206,6 +208,7 @@ const merging = ({
   squash,
   title_now,
   when_pipeline_succeeds,
+  without_agent_credits,
   ...fields
 }: typeof mergeMr.input.Type) =>
   Effect.gen(function* merge() {
@@ -263,6 +266,26 @@ const merging = ({
       now === checks || now === "passed",
       "other_checks"
     );
+    const squashes =
+      squash === true ||
+      squash_on_merge === true ||
+      there.squash_option === "always";
+    const writesMessage = there.merge_method !== "ff" || squashes;
+    const clean =
+      writesMessage &&
+      (without_agent_credits ??
+        (yield* removesCredits(before.web_url, there.path_with_namespace)));
+    const messages = clean
+      ? yield* cleanMessages({
+          account,
+          iid,
+          merge: fields.merge_commit_message,
+          project: there,
+          sha: before.sha,
+          squash: squashes,
+          title: title_now,
+        })
+      : {};
     // Once more with nothing in between: GitLab's merge takes neither the title nor the target.
     yield* isMr({ account, iid, into, project, title_now });
     const answered = yield* write(
@@ -272,6 +295,7 @@ const merging = ({
       Merging,
       {
         ...fields,
+        ...messages,
         // auto_merge from GitLab 17.11; older instances know only the first name.
         auto_merge: when_pipeline_succeeds,
         merge_when_pipeline_succeeds: when_pipeline_succeeds,
@@ -284,6 +308,9 @@ const merging = ({
     return {
       ...answered,
       ...outcomeOf(answered, when_pipeline_succeeds === true),
+      ...(Object.keys(messages).length > 0 && {
+        agent_credits_removed: true as const,
+      }),
     };
   });
 

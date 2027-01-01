@@ -4,6 +4,7 @@
 import { given } from "connect/service";
 import { Option, Schema } from "effect";
 import type { Who } from "item-pages";
+import { waitsFor } from "item-pages/format";
 import type {
   Checks,
   Item,
@@ -252,10 +253,13 @@ export const mergeState = (
 ): Merge["state"] => {
   const status = mr.detailedMergeStatus;
   // GitLab says no conflict while it has not looked, and draft for a draft that has one.
+  if (status !== undefined && status !== null && UNSETTLED.has(status)) {
+    return "unknown";
+  }
   if (status === "CONFLICT" || mr.conflicts === true) {
     return "conflict";
   }
-  if (status === undefined || status === null || UNSETTLED.has(status)) {
+  if (status === undefined || status === null) {
     return "unknown";
   }
   if (status === "MERGEABLE") {
@@ -351,7 +355,7 @@ export const mrRow = (who: Who, mr: MrNode): Item => {
   const { fullPath: scope, visibility } = mr.project;
   const category = categoryOf(mr.state, mr.draft === true);
   const isOpen = category === "open" || category === "draft";
-  return {
+  const row = {
     ...rowOf(who, "pull_request", scope, mr),
     ...given({
       branch: branchIn(mr),
@@ -365,6 +369,7 @@ export const mrRow = (who: Who, mr: MrNode): Item => {
     review: reviewIn(mr, who.me),
     state: { category, ...(mr.state === "locked" && { name: "Merging" }) },
   };
+  return { ...row, waits_for: waitsFor(row, row.merge?.name === "need_rebase") };
 };
 
 /** The project of an issue, which GraphQL names only in its address. */
@@ -381,6 +386,7 @@ export const issueRow = (who: Who, issue: IssueNode, scope: string): Item => ({
   ...rowOf(who, "issue", scope, issue),
   ...(issue.confidential === true && { private: true }),
   state: { category: categoryOf(issue.state, false) },
+  waits_for: null,
 });
 /** Undefined for one whose address names no project. */
 export const listedIssue = (who: Who, issue: IssueNode): Item | undefined => {

@@ -49,6 +49,7 @@ export const environmentsUp = (account: string | undefined, project: string) =>
 export const Merges = Schema.Struct({
   ...Rebases.fields,
   builds_access_level: maybe(Schema.String),
+  path_with_namespace: maybe(Schema.String),
   squash_option: Project.fields.squash_option,
 });
 /** What a merge there may start, as a call says it: with CI/CD off there is nothing to deploy. */

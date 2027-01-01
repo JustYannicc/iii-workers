@@ -255,6 +255,7 @@ const HELD: readonly Held[] = [
       sha: [{ sha }],
       squash: [{ squash: false }],
       when_pipeline_succeeds: [{ when_pipeline_succeeds: true }],
+      without_agent_credits: [{ without_agent_credits: true }],
     }
   ),
   held(contracts.approveMrAny, contracts.describeApproveMrAny, onIssue, {

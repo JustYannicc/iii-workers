@@ -71,6 +71,7 @@ test("what is mine on every site is one list, with one request for each", async 
     title: "The till of OPS-7",
     updated_at: "2026-12-20T09:55:00.000Z",
     url: "https://work.atlassian.net/browse/OPS-7",
+    waits_for: null,
   });
   assert.equal(there.take().length, 2);
   // Another window with the same question asks Jira nothing.

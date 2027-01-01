@@ -23,6 +23,7 @@ const row = (key: string, at: string): Row => ({
     title: key,
     updated_at: at,
     url: `https://example.com/${key}`,
+    waits_for: null,
   },
 });
 const at = (second: number) =>
