@@ -27,6 +27,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 - `swiss-open-data::weather::warnings` without a place leaves out the long texts, and `left_out` counts what one answer doesn't hold: never say that these are all while it has entries.
 - `swiss-open-data::datasets::fetch` reads CSV, JSON and GeoJSON from the catalogue's own links, up to a size limit; other formats come back as their link to use elsewhere.
 - Waste calendars exist only where a municipality publishes one; elsewhere the call fails with `NotPublished`. When `next_from` isn't `null`, the days go on: ask again with it as `from`.
+- Journeys don't tell whether a train is cancelled: `cancelled` is `null` there, which means not known, never "no". Look at the departures of the station where the train is boarded.
 - `swiss-open-data::transit::disruptions` reads SBB's open list, which can stand still for weeks. Then `unknown` says since when and `disruptions` is `null`: pass it on as "I don't know", never as "none". `swiss-open-data::transit::departures` shows cancellations and delays as they happen.
 - `SourceUnavailable` means a public service is busy or down: try again later rather than at once.
 

@@ -73,6 +73,7 @@ test("a departure board carries delays, changed platforms and occupancy", async 
         station: BERN,
         stationboard: [
           {
+            cancelled: false,
             capacity1st: 1,
             capacity2nd: 2,
             category: "IR",
@@ -109,6 +110,7 @@ test("a departure board carries delays, changed platforms and occupancy", async 
   assert.equal(first?.at.delay_minutes, 4);
   assert.equal(first?.at.expected_platform, "9");
   assert.equal(first?.occupancy_second, "medium");
+  assert.equal(first?.at.cancelled, false);
 });
 
 test("a station id is sent as an id, and an unknown station is NotFound", async () => {
@@ -149,6 +151,19 @@ test("journeys send via, time and arrive-by, and come back with every leg", asyn
     date: "2026-12-11",
     id: ".ojp-91-1-D.1.TA.2384.j26",
   });
+});
+
+test("a journey doesn't say that its train runs, since the planner never tells", async () => {
+  const { result } = await run(
+    call(journeys, { from: "Basel SBB", to: "Bern" }),
+    () => ({ json: { connections: [connection], from: BASEL, to: BERN } })
+  );
+  const [journey] = success(result).journeys;
+  const [leg] = journey?.legs ?? [];
+  assert.deepEqual(
+    [journey?.from, leg?.from, leg?.stops[0]].map((each) => each?.cancelled),
+    [null, null, null]
+  );
 });
 
 test("a fare prices the very connection that leaves at the given time", async () => {

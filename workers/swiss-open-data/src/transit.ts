@@ -107,7 +107,7 @@ export const departuresLive = implement(departures, (input) =>
       return yield* new NotFound({ given: input.station, what: "station" });
     }
     const board = (answer.stationboard ?? []).map((ride) => ({
-      at: callOf(ride.stop ?? {}, ride.cancelled === true),
+      at: callOf(ride.stop ?? {}, ride.cancelled),
       line: lineOf(ride),
       occupancy_first: occupancyOf(ride.capacity1st),
       occupancy_second: occupancyOf(ride.capacity2nd),
@@ -215,9 +215,7 @@ export const tripLive = implement(trip, (input) =>
     }
     return {
       line: lineOf(ride),
-      stops: (ride.passList ?? []).map((stop) =>
-        callOf(stop, ride.cancelled === true)
-      ),
+      stops: (ride.passList ?? []).map((stop) => callOf(stop, ride.cancelled)),
     };
   })
 );
