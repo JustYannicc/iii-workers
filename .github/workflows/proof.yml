@@ -16,9 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "2909: the pages of Cron and Agents & Skills", at: a6a750fa9e8ed406e631dac1f7c5a6ed6f3224fd, folder: ".", run: "code=0; for p in cron/ui iii-directory/ui; do pnpm --dir $p build && pnpm --dir $p test && for f in page.js page-body.js; do [ ! -e $p/dist/$f ] || echo \"SIZE $p $f $(gzip -c $p/dist/$f | wc -c)\"; done || code=1; done; bash scripts/check-terminology.sh || code=1; exit $code" }
-          - { name: "3009: session-manager, style and tests", at: c67d005ca0142cfe846f27b7d2c514b6bbb2fa39, folder: "session-manager", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "3009: session-manager through a real engine", at: c67d005ca0142cfe846f27b7d2c514b6bbb2fa39, folder: "session-manager", run: "printf 'workers:\\n  - name: iii-worker-manager\\n    config:\\n      host: 127.0.0.1\\n      port: 32150\\n' > /tmp/engine.yaml; (cd /tmp && nohup \"$III_ENGINE_BIN\" --no-update-check --config /tmp/engine.yaml > /tmp/engine.log 2>&1 < /dev/null &) ; sleep 5; tail -5 /tmp/engine.log; export III_ENGINE_WS_URL=ws://127.0.0.1:32150; cargo test --locked --test bdd > /tmp/bdd.log 2>&1 && code=0 || code=$?; grep -aE '\\[skip\\]|scenarios|steps|refused over the bus' /tmp/bdd.log || true; grep -aq '\\[skip\\]' /tmp/bdd.log && code=1 || true; [ $code = 0 ] || tail -60 /tmp/bdd.log; exit $code" }
+          - { name: "3840: session-manager, style and tests", at: 8f3d7a80a272b653b8f7991f4e1e4c298e5f52c2, folder: "session-manager", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3840: session-manager through a real engine", at: 8f3d7a80a272b653b8f7991f4e1e4c298e5f52c2, folder: "session-manager", run: "printf 'workers:\\n  - name: iii-worker-manager\\n    config:\\n      host: 127.0.0.1\\n      port: 32150\\n' > /tmp/engine.yaml; (cd /tmp && nohup \"$III_ENGINE_BIN\" --no-update-check --config /tmp/engine.yaml > /tmp/engine.log 2>&1 < /dev/null &) ; sleep 5; tail -5 /tmp/engine.log; export III_ENGINE_WS_URL=ws://127.0.0.1:32150; cargo test --locked --test bdd > /tmp/bdd.log 2>&1 && code=0 || code=$?; grep -aE '\\[skip\\]|scenarios|steps|refused over the bus' /tmp/bdd.log || true; grep -aq '\\[skip\\]' /tmp/bdd.log && code=1 || true; [ $code = 0 ] || tail -60 /tmp/bdd.log; exit $code" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -28,7 +27,6 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
@@ -52,34 +50,3 @@ jobs:
         run: |
           [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  sdk:
-    name: "the browser SDK's tests, types and a real engine"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_TELEMETRY_ENABLED: "false" }
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 2a999b92945088949471b1115d8db7be95fb7c28 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...'
-      - name: Get the engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Types and unit tests
-        working-directory: sdk/packages/node/iii-browser
-        run: pnpm exec tsc --noEmit && npx --yes @biomejs/biome@2.3.10 check src/iii.ts src/connection-watch.ts tests/connection-watch.test.ts && pnpm exec vitest run
-      - name: On a real engine
-        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
-        run: |
-          cp "$III_BIN" ./iii && chmod +x ./iii
-          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199
-          cd sdk/packages/node/iii-browser && pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
