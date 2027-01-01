@@ -144,6 +144,12 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
     // The service's machine code, when its description declares it among its errors; other
     // when it is not one of them. What a worker branches on, never the service's words.
     code: Schema.optionalKey(Schema.String),
+    fields: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "The names of the fields the service objected to, when it lists them: never what it said of them.",
+      })
+    ),
     may_have_run: MayHaveRun,
     reason: SaidReason,
     // Beside the reason, which holds connect's own words alone.
@@ -173,9 +179,16 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
         ? ""
         : ` It leads to ${this.redirected_to}.`;
     const start = `${this.service} answered HTTP ${this.status}${code}: `;
-    return this.may_have_run === true
-      ? `${start}${unended(this.reason)}.${to} It may have been done all the same: look before trying again.`
-      : `${start}${this.reason}${to}`;
+    const objected =
+      this.fields === undefined || this.fields.length === 0
+        ? ""
+        : `It objected to: ${this.fields.join(", ")}.`;
+    if (this.may_have_run === true) {
+      return `${start}${unended(this.reason)}.${to}${objected === "" ? "" : ` ${objected}`} It may have been done all the same: look before trying again.`;
+    }
+    return objected === ""
+      ? `${start}${this.reason}${to}`
+      : `${start}${unended(this.reason)}.${to} ${objected}`;
   }
 }
 

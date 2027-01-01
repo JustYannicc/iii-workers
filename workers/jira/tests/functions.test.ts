@@ -541,3 +541,36 @@ test("without a default account a call fails with connect's AccountNotFound, whi
   // Named, the same account works.
   ok(await run(call(getIssue, { account: "work", key: "PROJ-1" })));
 });
+
+test("a refused issue says which fields Jira objected to, by their ids and not in Jira's words", async () => {
+  const { approved } = worker({
+    instead: (request) =>
+      request.method === "POST" && request.path.endsWith("/issue")
+        ? {
+            body: {
+              errorMessages: [],
+              errors: {
+                customfield_10020: "Colour is required.",
+                priority: "Priority 'High' is not valid",
+              },
+            },
+            status: 400,
+          }
+        : undefined,
+  });
+  const result = await approved(createIssue, {
+    issue_type: "Task",
+    names: { project: "Project" },
+    project: "PROJ",
+    summary: "Buy tiles",
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.deepEqual(result.failure.fields, ["customfield_10020", "priority"]);
+  assert.match(
+    result.failure.message,
+    /did not accept the request\. It objected to: customfield_10020, priority\.$/u
+  );
+  assert.doesNotMatch(result.failure.message, /Colour|High/u);
+});

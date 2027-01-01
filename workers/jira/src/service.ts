@@ -60,4 +60,7 @@ export const service = defineService({
     // When Jira answered, by its own clock: what the event goes on from (jira-time.ts).
     pass_headers: ["date"],
   },
+  // Jira lists the fields it objects to by their ids, each with a sentence of its own: the ids alone
+  // reach whoever asked, so that "did not accept the request" says where to look.
+  refused_fields: "/errors",
 });

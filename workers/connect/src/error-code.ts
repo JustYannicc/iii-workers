@@ -50,6 +50,35 @@ const codeAt = (body: Json, pointer: string): string | undefined => {
   return isWholeNumber(found) ? String(found) : undefined;
 };
 
+/** How many fields a refusal names at most, and how a name looks: never a sentence, never a value. */
+const MOST_FIELDS = 20;
+const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
+
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+
+/**
+ * The fields a service objects to, where its description says a refusal lists them
+ * (`refused_fields`): the keys of that object alone. What stands behind each key is the service's
+ * own text, which may echo what was sent, so it is not read; a key that is no plain name is left
+ * out. Undefined when the refusal names none.
+ */
+export const fieldsIn = (
+  service: Pick<Service, "refused_fields">,
+  { body }: Pick<Refusal, "body">
+): readonly string[] | undefined => {
+  if (service.refused_fields === undefined || !isJson(body)) {
+    return undefined;
+  }
+  const found = pointerAt(body, service.refused_fields);
+  if (!isObject(found) || Array.isArray(found)) {
+    return undefined;
+  }
+  const names = Object.keys(found)
+    .filter((name) => FIELD_NAME.test(name))
+    .slice(0, MOST_FIELDS);
+  return names.length === 0 ? undefined : names;
+};
+
 /**
  * A refusal's machine code, as the service's description declares its errors: the first of its
  * places, in order, that holds one of its codes, else `other`. A place holding a code the
