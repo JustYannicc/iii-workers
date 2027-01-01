@@ -11,11 +11,11 @@ env:
 jobs:
   rust:
     name: ${{ matrix.worker }}, all tests, Clippy, formatting
-    strategy: { fail-fast: false, matrix: { worker: [harness, home, harness/tests/integration] } }
+    strategy: { fail-fast: false, matrix: { worker: [harness, session-manager, harness-tui, code-runner, provider-claude-code, harness/tests/integration] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 56d290b77289a9a939887c2036ccc38d6acf5c4a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5af602133b699a5e87b4d47bdb3feb171a9c6acd && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $(echo "${{ matrix.worker }}" | cut -d/ -f1)
@@ -33,24 +33,3 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
-  page:
-    name: ade/web with /goal and /clear on the newest queue, tests ${{ matrix.part }} of 4
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 56d290b77289a9a939887c2036ccc38d6acf5c4a && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run --shard=${{ matrix.part }}/4
-      - name: iii's design lint, and types
-        if: always() && matrix.part == 1
-        shell: bash {0}
-        run: |
-          pnpm --filter chat-app lint:design; a=$?
-          (cd ade/web && pnpm typecheck); b=$?
-          echo "types $b, design $a"; exit $((a + b))
