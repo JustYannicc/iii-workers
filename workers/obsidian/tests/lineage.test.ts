@@ -173,6 +173,39 @@ test("a deleted note brought back with an older text is that note, one written a
   );
 });
 
+test("of two notes deleted at one place, the one whose text is brought back comes back", async () => {
+  const root = await vault({});
+  const { first, second } = await ok(
+    root,
+    Effect.gen(function* twoFromOneTemplate() {
+      const one = yield* call(create, { content: "day\n", path: "Day" });
+      yield* call(append, { path: "Day", text: "met Ann" });
+      yield* call(remove, { path: "Day" });
+      const two = yield* call(create, { content: "day\n", path: "Day" });
+      yield* call(append, { path: "Day", text: "met Bo" });
+      yield* call(append, { path: "Day", text: "met Cy" });
+      yield* call(remove, { path: "Day" });
+      return { first: one.commit, second: two.commit };
+    })
+  );
+  await ok(root, call(restore, { path: "Day", revision: first }));
+  assert.deepEqual(await told(root), [
+    "Day.md | 2 texts",
+    "Day.md | 3 texts | gone by agent Agent",
+  ]);
+  await ok(
+    root,
+    Effect.gen(function* theOther() {
+      yield* call(remove, { path: "Day" });
+      yield* call(restore, { path: "Day", revision: second });
+    })
+  );
+  assert.deepEqual(await told(root), [
+    "Day.md | 2 texts | gone by agent Agent",
+    "Day.md | 3 texts",
+  ]);
+});
+
 test("two notes made from one template stay two, whichever goes first", async () => {
   const template = "# Day\n\n- [ ] \n";
   const root = await vault({ "Mon.md": template });

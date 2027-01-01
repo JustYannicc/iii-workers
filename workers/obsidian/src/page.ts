@@ -159,6 +159,7 @@ export const bringBackLive = implement(bringBack, ({ commit, id }) =>
           edits: [{ content: bytes, path: note.path }],
           path: note.path,
           size: bytes.length,
+          textFrom: commit,
         };
       }),
     PERSON

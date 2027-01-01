@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { agent, deviceAuthor } from "./context.ts";
 import { bringBack, restore } from "./contracts.ts";
 import { gitFields, gitText } from "./git.ts";
-import { MAIN } from "./repository.ts";
+import { MAIN, TEXT_FROM } from "./repository.ts";
 
 /** Who took a note away, by the address the worker gives each author. */
 export type Remover = "agent" | "device" | "folder";
@@ -60,6 +60,8 @@ interface Step {
   readonly by: Change;
   /** Whether it brought a text back: only the worker writes such a message. */
   readonly bringsBack: boolean;
+  /** The change that text is from, where the message says it. */
+  readonly textFrom: string;
   readonly changes: FileChange[];
 }
 
@@ -102,7 +104,7 @@ const stepsOf = (dir: string) =>
       "--raw",
       "--no-renames",
       "--no-abbrev",
-      `--format=${RECORD}%ae${UNIT}%an${UNIT}%cI${UNIT}%H${UNIT}%s`,
+      `--format=${RECORD}%ae${UNIT}%an${UNIT}%cI${UNIT}%H${UNIT}%s${UNIT}%(trailers:key=${TEXT_FROM},valueonly)`,
       MAIN,
     ],
     { accept: [128] }
@@ -122,8 +124,14 @@ const stepsOf = (dir: string) =>
           });
           raw = undefined;
         } else if (text.startsWith(RECORD)) {
-          const [email = "", name = "", time = "", commit = "", said = ""] =
-            text.slice(1).split(UNIT);
+          const [
+            email = "",
+            name = "",
+            time = "",
+            commit = "",
+            said = "",
+            textFrom = "",
+          ] = text.slice(1).split(UNIT);
           steps.push({
             by: {
               by: removerOf(email),
@@ -134,6 +142,7 @@ const stepsOf = (dir: string) =>
             },
             bringsBack: BROUGHT.some((begins) => said.startsWith(begins)),
             changes: [],
+            textFrom: textFrom.trim(),
           });
         } else if (text.startsWith(":")) {
           raw = text.split(" ");
@@ -186,15 +195,36 @@ export const otherNames = (notes: readonly Note[], path: string) => {
  * The note that went and has this text: one that went with it is that note, moved; one that went
  * before is that note, brought back to a place of its own, or anywhere if the text tells it. An
  * older text of it tells it only when it was brought back: a note written anew from the same
- * template is another one, and the one that was deleted has to stay in the bin.
+ * template is another one, and the one that was deleted has to stay in the bin. Two that were deleted
+ * at one place may share a text, so the change it is from says which of them came back.
  */
 const sameAs = (
   after: string,
   path: string,
   gone: readonly Note[],
   notes: readonly Note[],
-  { bringsBack, telling }: { bringsBack: boolean; telling: ReadonlySet<string> }
+  {
+    bringsBack,
+    telling,
+    textFrom,
+  }: {
+    bringsBack: boolean;
+    telling: ReadonlySet<string>;
+    textFrom: string;
+  }
 ) => {
+  const source = bringsBack
+    ? notes.find(({ paths, versions }) =>
+        versions.some(
+          ({ at, blob }) =>
+            at.commit === textFrom && blob === after && paths.has(path)
+        )
+      )
+    : undefined;
+  if (source !== undefined) {
+    // One that is still there, at another place, goes on there: this is a copy.
+    return source.deleted === undefined ? undefined : source;
+  }
   const went = ({ blob, deleted }: Note) =>
     after !== EMPTY && blob === after && deleted !== undefined;
   return (
@@ -246,7 +276,7 @@ const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
     note.deleted = undefined;
     live.set(path, note);
   };
-  for (const { bringsBack, by, changes } of steps) {
+  for (const { bringsBack, by, changes, textFrom } of steps) {
     const gone: Note[] = [];
     for (const { after, path } of changes) {
       const note = after === undefined ? live.get(path) : undefined;
@@ -264,6 +294,7 @@ const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
         const same = sameAs(after, path, gone, notes, {
           bringsBack,
           telling,
+          textFrom,
         });
         const next = same ?? {
           blob: after,

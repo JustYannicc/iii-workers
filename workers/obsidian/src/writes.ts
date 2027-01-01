@@ -39,6 +39,8 @@ interface Planned {
   readonly created: boolean;
   /** Bytes of the note after the write; 0 when it was deleted. */
   readonly size: number;
+  /** For a text brought back: the change that gave the note that text. */
+  readonly textFrom?: string;
 }
 
 type Context = Effect.Success<typeof current> & {
@@ -86,6 +88,7 @@ export const write = <E>(
             edits: plannedHere.edits,
             message: `${label} ${plannedHere.path}`,
             operation: `agent-${randomUUID()}`,
+            textFrom: plannedHere.textFrom,
           });
           return {
             landing: yield* land(context.dir, commit, author),
@@ -241,6 +244,20 @@ const known = (dir: string, head: string | undefined, revision: string) =>
     }
   });
 
+/** The change on main that gave the file at `path` the text it has at `revision`. */
+const lastChange = (dir: string, revision: string, path: string) =>
+  gitText(dir, [
+    "--literal-pathspecs",
+    "log",
+    "-1",
+    "--first-parent",
+    "-m",
+    "--format=%H",
+    revision,
+    "--",
+    path,
+  ]);
+
 export const restoreLive = implement(restore, ({ path: given, revision }) =>
   write("obsidian::restore", (context) =>
     Effect.gen(function* planRestore() {
@@ -257,6 +274,7 @@ export const restoreLive = implement(restore, ({ path: given, revision }) =>
         edits: [{ content: bytes, path }],
         path,
         size: bytes.length,
+        textFrom: yield* lastChange(context.dir, revision, path),
       } satisfies Planned;
     })
   )
