@@ -52,7 +52,7 @@ const Release = Schema.Struct({
     key: Schema.String.check(Schema.isMinLength(1)),
   }).annotate({
     description:
-      "The .tgz that npm pack made, in iii's storage worker (put it there with storage::presignUrl). At most 10 MiB, and 100 MiB unpacked.",
+      "The .tgz that npm pack made, in iii's storage worker (put it there with storage::presignUrl), in the bucket NPM_BUCKET names in this worker's environment, files unless set. Any other is refused. At most 10 MiB, and 100 MiB unpacked.",
   }),
   integrity: Schema.String.check(
     Schema.isPattern(/^sha512-[A-Za-z0-9+/]{86}==$/u)

@@ -291,10 +291,22 @@ const whyNot = (
     : undefined;
 };
 
+/** The one bucket package files are read from: NPM_BUCKET in the environment, else `files`. */
+const packageBucket = () => {
+  const named = process.env.NPM_BUCKET;
+  return named === undefined || named === "" ? "files" : named;
+};
+
 /** The document npm's registry takes for one release, its file inside. */
 export const documentFor = Effect.fnUntraced(function* documentFor(
   release: Release
 ) {
+  // Before storage is asked anything: what another bucket holds is not said.
+  if (release.file.bucket !== packageBucket()) {
+    return yield* refused(
+      "package files are read from one bucket only, which whoever runs the engine names in NPM_BUCKET (files unless set)."
+    );
+  }
   const stored = yield* call(getObject, release.file).pipe(
     Effect.mapError(() =>
       refused(

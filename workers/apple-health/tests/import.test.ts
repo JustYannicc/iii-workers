@@ -610,7 +610,7 @@ test("refuses a missing object and a missing storage worker; what is not an expo
   assert.ok(missing instanceof ImportRefused, JSON.stringify(missing));
   assert.equal(missing.reason, "No object at that bucket and key.");
   assert.ok(otherBucket instanceof ImportRefused);
-  assert.equal(otherBucket.reason, "storage has no bucket by that name.");
+  assert.match(otherBucket.reason, /^Exports are read from one bucket only/u);
   assert.equal(notes.status, "failed");
   assert.equal(notes.failure, "not_an_export");
   assert.match(notes.reason ?? "", /No Apple Health export found/u);
