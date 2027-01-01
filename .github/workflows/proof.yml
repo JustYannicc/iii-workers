@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 49a3d5c02d1eff6d67272c2b99da5cb071ce1698 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4967eff294bdcc98fe39548f4f1cade74d440c2b && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 49a3d5c02d1eff6d67272c2b99da5cb071ce1698 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4967eff294bdcc98fe39548f4f1cade74d440c2b && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -75,7 +75,7 @@ jobs:
     steps:
       - name: The pull request, with the diff of 3847
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 49a3d5c02d1eff6d67272c2b99da5cb071ce1698 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4967eff294bdcc98fe39548f4f1cade74d440c2b && git checkout -q FETCH_HEAD
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/3847.diff" https://github.com/iii-hq/workers/pull/3847.diff && git apply "$RUNNER_TEMP/3847.diff"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -92,7 +92,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 49a3d5c02d1eff6d67272c2b99da5cb071ce1698 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4967eff294bdcc98fe39548f4f1cade74d440c2b && git checkout -q FETCH_HEAD
       - name: Engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
