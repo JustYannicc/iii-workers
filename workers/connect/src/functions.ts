@@ -45,6 +45,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { dropAgentsOf, sweepAgents } from "./agents-account.ts";
+import { withAgentsTools } from "./agents-way-list.ts";
 import { forgetAgentsWay, keptWayOf, sweepAgentsWays } from "./agents-way.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
@@ -255,9 +256,12 @@ export const listAccountsLive = implement(listAccounts, (input) =>
       ])
     );
     const enabled = yield* agentsOn;
+    const toolsFor = withAgentsTools(stored, enabled);
     const pageRows = yield* Effect.all(
       rows.map((row) =>
-        isServiceAccount(row) ? withChoice(row, enabled) : Effect.succeed(row)
+        isServiceAccount(row)
+          ? withChoice(row, enabled).pipe(Effect.map(toolsFor))
+          : Effect.succeed(row)
       )
     );
     return {

@@ -24,7 +24,7 @@ export const TokenUseNow = Context.Reference<TokenUse>("connect/TokenUse", {
 });
 
 /** From when agents reach the service through its tools or not at all, where the date decides. */
-const FROM = Date.parse("2027-02-01T00:00:00+01:00");
+export const FROM = Date.parse("2027-02-01T00:00:00+01:00");
 
 const isOff = (record: Pick<AccountRecord, "left_out" | "service">) =>
   OWN.some(

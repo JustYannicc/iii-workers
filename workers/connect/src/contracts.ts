@@ -3347,6 +3347,16 @@ export type KeptAgentsWay = typeof KeptAgentsWay.Type;
 const ServiceAccountRow = Schema.Struct({
   ...Account.fields,
   account_id: AccountWithId.fields.account_id,
+  agents_tools: Schema.optionalKey(
+    Schema.Struct({
+      ready: Schema.Boolean,
+      switched_off: Schema.optionalKey(Schema.Literal(true)),
+      api_until: Schema.optionalKey(Schema.String),
+    }).annotate({
+      description:
+        "Whether the sign-in for agents is ready and, after unticking tools, when the ordinary sign-in stops working for agents.",
+    })
+  ),
   agents_way: Schema.optionalKey(
     Schema.Union([KeptAgentsWay, Schema.Literal("unknown")]).annotate({
       description:
