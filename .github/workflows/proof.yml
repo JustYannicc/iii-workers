@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: bd27650612ac1ea14e4ecab9c02b5d2089cefdc9
+  COMMIT: 05a8beeaf9b9714b035faab9a65dfc9e64b70b64
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
@@ -52,7 +52,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bd27650612ac1ea14e4ecab9c02b5d2089cefdc9 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 05a8beeaf9b9714b035faab9a65dfc9e64b70b64 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
