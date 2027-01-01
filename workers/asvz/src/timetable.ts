@@ -10,7 +10,7 @@ import {
   NoSuchLesson,
   searchLessons,
 } from "./contracts.ts";
-import type { Lesson } from "./contracts.ts";
+import type { Hit, Lesson } from "./contracts.ts";
 import { accepted, publicly } from "./http.ts";
 import { hitOf, LessonAnswer, lessonOf, SearchAnswer, local } from "./raw.ts";
 
@@ -160,12 +160,23 @@ export const getLessonLive = implement(getLesson, ({ lesson_id }) =>
   })
 );
 
-// Rows looked at per week for the class's lesson; more would be a search, not a person's look.
+// Rows looked at per week, whatever their sport, should ASVZ have renamed the class's: more would be
+// a search, not a person's look. Rows of its own sport are few at one time, and all are looked at.
 const MOST_CANDIDATES = 3;
 
 /**
+ * How much a row looks like the class. The sport says most: a dozen lessons at one time can be
+ * called just "Training". The hall says least, since a lesson can move.
+ */
+const likeness = (hit: Hit, seed: Lesson) =>
+  (hit.sport === seed.sport.name ? 4 : 0) +
+  (hit.title === seed.title ? 2 : 0) +
+  (seed.facilities.some(({ name }) => hit.facilities.includes(name)) ? 1 : 0);
+
+/**
  * The class's lesson `weeks` after `seed`: the timetable at the same local day and time that
- * week, each lesson starting then checked against the class. Null when none is that class.
+ * week, the lessons starting then checked against the class, the likeliest first. Null when none
+ * is that class.
  */
 export const sameClassIn = (seed: Lesson, weeks: number) =>
   Effect.gen(function* lookingAhead() {
@@ -181,11 +192,10 @@ export const sameClassIn = (seed: Lesson, weeks: number) =>
           !hit.cancelled &&
           hit.starts.slice(0, 16) === `${day}T${time}`
       )
-      .toSorted(
-        (a, b) =>
-          Number(b.title === seed.title) - Number(a.title === seed.title)
-      )
-      .slice(0, MOST_CANDIDATES);
+      .toSorted((a, b) => likeness(b, seed) - likeness(a, seed))
+      .filter(
+        (hit, place) => place < MOST_CANDIDATES || hit.sport === seed.sport.name
+      );
     for (const candidate of candidates) {
       if (candidate.id === null) {
         continue;
