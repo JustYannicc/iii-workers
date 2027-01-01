@@ -195,3 +195,13 @@ test("warnings: in force, at the point, at the level asked, in the language aske
   }));
   assert.equal(success(everything.result).warnings.length, 2);
 });
+
+test("the warnings of a stormy day are read, although the feed is twice its usual size", async () => {
+  const { result } = await run(
+    call(warnings, {}),
+    () => ({ json: { ...FEED, padding: "x".repeat(18_300_000) } }),
+    {},
+    { webMaxBytes: 40 * 1_048_576 }
+  );
+  assert.equal(success(result).warnings.length, 1);
+});
