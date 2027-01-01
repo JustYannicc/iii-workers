@@ -417,33 +417,24 @@ test("a renewal of a working account that connect no longer knows says so, never
 });
 
 for (const before of ["new", "signed out"] as const) {
-  test(`after a reload with a code still open a sign-in starts afresh, for ${before === "new" ? "a new account" : "one signed out"}`, async () => {
+  test(`a page opened again while a code waits shows the same one, for ${before === "new" ? "a new account" : "one signed out"}`, async () => {
     const page = await mounted(before);
-    const begin = async () => {
-      await (before === "new"
-        ? page.start()
-        : page.press(signInLabel(page.container)));
-    };
-    await begin();
+    await (before === "new"
+      ? page.start()
+      : page.press(signInLabel(page.container)));
     await awsPage();
     const asked = page.stand.startUrls.length;
-    // The page is made anew: it knows nothing of the code it showed.
+    page.stand.userCode = "NEXT-0002";
     await page.reload();
     assert.equal(dialogNow(), undefined);
-    page.stand.userCode = "NEXT-0002";
     await vi.waitFor(() => {
-      page.button("Add account for AWS");
-      if (before === "signed out") {
-        signInLabel(page.container);
-      }
+      assert.match(page.text(), /WXYZ-1234/u);
     });
-    await begin();
-    await awsPage();
-    assert.match(dialogText(), /NEXT-0002/u);
-    assert.equal(page.stand.startUrls.length, asked + 1);
+    assert.equal(page.stand.startUrls.length, asked);
     page.stand.answer = "approve";
     await vi.waitFor(() => {
       assert.match(page.text(), /Connected/u);
+      assert.doesNotMatch(page.text(), /WXYZ-1234/u);
     });
   });
 }
