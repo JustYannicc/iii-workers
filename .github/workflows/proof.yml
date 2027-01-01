@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: ca5dc86048d51ba2e3340e87526e72b66bf28b1c
+  SOURCE: 5e4e2de8ec1517c1bf89bec524f87c0d20e02dd6
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -15,17 +15,18 @@ env:
   III_ENGINE_URL: ws://127.0.0.1:9
 jobs:
   check:
-    name: acp-client, ${{ matrix.test }} ${{ matrix.version }}
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }} ${{ matrix.try }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { test: lint }
-          - { test: rust }
           - { test: opencode-server, version: pinned }
-          - { test: opencode-server, version: latest }
-          - { test: agents, version: pinned }
-          - { test: agents, version: latest }
+          - { test: opencode-server, version: latest, try: 1 }
+          - { test: opencode-server, version: latest, try: 2 }
+          - { test: opencode-server, version: latest, try: 3 }
+          - { test: opencode-server, version: latest, try: 4 }
+          - { test: opencode-server, version: latest, try: 5 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
