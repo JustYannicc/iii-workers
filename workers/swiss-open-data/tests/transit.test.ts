@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import { departures, disruptions, fare, journeys } from "../src/contracts.ts";
 import { failure, run, success } from "./stand-in.ts";
+import type { Sent } from "./stand-in.ts";
 
 const station = (id: string, name: string, x: number, y: number) => ({
   coordinate: { type: "WGS84", x, y },
@@ -252,9 +253,46 @@ test("disruptions ask SBB's dataset for what is current and mentions the line", 
     'enddatetime >= now() and "S12 \\"x\\""'
   );
   assert.equal(
-    success(result).disruptions[0]?.title,
+    success(result).disruptions?.[0]?.title,
     "Interrupted service: Kölliken - Safenwil"
   );
+});
+
+/** SBB's list with its newest notice this many days old, and nothing in effect now. */
+const quietFor = (days: number) => (request: Sent) => {
+  const newest = request.url.searchParams.get("select") === "published";
+  return {
+    json: {
+      results: newest
+        ? [{ published: new Date(Date.now() - days * 86_400_000) }]
+        : [],
+      total_count: newest ? 1 : 0,
+    },
+  };
+};
+
+test("no disruption is an empty list only while SBB's list is kept up", async () => {
+  const fresh = await run(call(disruptions, {}), quietFor(2));
+  assert.deepEqual(success(fresh.result).disruptions, []);
+  assert.equal(success(fresh.result).unknown, null);
+
+  const old = await run(call(disruptions, { query: "S12" }), quietFor(45));
+  const still = success(old.result);
+  assert.equal(still.disruptions, null);
+  const since = new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "long",
+    timeZone: "Europe/Zurich",
+  }).format(Date.parse(still.newest_notice ?? ""));
+  assert.match(still.unknown ?? "", /^I don't know/u);
+  assert.ok((still.unknown ?? "").includes(`nothing new since ${since}`));
+});
+
+test("a list without any notice is not known to be up to date", async () => {
+  const { result } = await run(call(disruptions, {}), () => ({
+    json: { results: [], total_count: 0 },
+  }));
+  assert.equal(success(result).disruptions, null);
+  assert.match(success(result).unknown ?? "", /holds no dated notice/u);
 });
 
 test("a busy service is SourceUnavailable, and failures are not cached", async () => {
