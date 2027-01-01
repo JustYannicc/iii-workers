@@ -1,11 +1,11 @@
-name: "#2914 with #2742, iii's newest main, and Pin and Snooze for the whole group"
+name: "#2862 with #2984, #3532 and the bell"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 875fefc494c5440727850e2e0d2f60ec69d98c7a
+  COMMIT: 715831df6def6a637546ba88b43034b80c4ab8ae
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
@@ -17,7 +17,7 @@ jobs:
           - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
           - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style", run: "pnpm exec biome check src/components/sidebar/groups/use-list-groups.tsx src/components/sidebar/ConversationSidebar.groups.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.group-settle.test.tsx" }
+          - { what: "style", run: "pnpm exec biome check src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/LimitCard.test.tsx src/components/chat/LimitCard.tsx src/components/chat/MessageList.tsx src/components/chat/SnoozeMenu.tsx src/components/chat/SystemNotice.test.tsx src/components/chat/SystemNotice.tsx src/components/chat/use-snooze-actions.ts src/components/sidebar/ArrangeMenu.tsx src/components/sidebar/ConversationGroupHeader.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.redraw.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ListedConversationRow.tsx src/components/sidebar/OlderChats.tsx src/components/sidebar/RowSnooze.tsx src/components/sidebar/UndoNotice.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/use-undoable-list.ts src/hooks/use-chat-placement.ts src/hooks/use-chat-settings.ts src/hooks/use-conversations-with-limit-waits.test.ts src/hooks/use-conversations-with-limit-waits.ts src/hooks/use-conversations.snooze.test.tsx src/hooks/use-conversations.ts src/hooks/use-limit-waits.test.tsx src/hooks/use-limit-waits.ts src/hooks/use-placed-sessions.ts src/lib/backend/needs-you.test.ts src/lib/backend/translate.test.ts src/lib/backend/translate.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-row-activity.ts src/lib/chat-snooze.test.ts src/lib/chat-snooze.ts src/lib/composer-model.test.ts src/lib/conversation-groups.ts src/lib/conversation-list-heights.ts src/lib/limit-bells.test.ts src/lib/limit-bells.ts src/lib/limit-card.test.ts src/lib/limit-card.ts src/lib/limit-wait-words.test.ts src/lib/limit-wait-words.ts src/lib/limit-waits.ts src/lib/list-failure.ts src/lib/list-sections.ts src/lib/menu-group-label-conformance.test.ts src/lib/only-moved.ts src/lib/session-marks.ts src/lib/sessions/api.ts src/lib/utils.test.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts src/types/iii-agent-event.ts" }
     name: "web: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -52,7 +52,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 875fefc494c5440727850e2e0d2f60ec69d98c7a && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 715831df6def6a637546ba88b43034b80c4ab8ae && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
