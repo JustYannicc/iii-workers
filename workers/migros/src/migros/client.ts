@@ -107,10 +107,10 @@ const ENTRY = /^\d+$/u;
 const WITHHELD = "[withheld]";
 
 /** An answer comes as JSON; anything else stands for nothing. */
-const isJson = Schema.is(Schema.Json);
+export const isJson = Schema.is(Schema.Json);
 
 /** What stands where something else was expected, by its kind alone. */
-const kindOf = (value: Schema.Json | undefined) => {
+export const kindOf = (value: Schema.Json | undefined) => {
   if (value === undefined) {
     return "missing";
   }

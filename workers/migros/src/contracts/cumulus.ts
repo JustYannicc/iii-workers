@@ -21,12 +21,11 @@ import {
 export const viewCumulus = defineFunction({
   ...readOnly,
   description:
-    "Reads the account's Cumulus card: its number, holder and the points collected this period.",
+    "Reads the account's Cumulus card: its number and the points collected this period.",
   error: Failure,
   id: "migros::cumulus::view",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
-    holder: Schema.optionalKey(Schema.String),
     number: Schema.String,
     points: Schema.Int,
   }),
@@ -41,6 +40,10 @@ export const Coupon = Schema.Struct({
   expires: Schema.optionalKey(Schema.String),
   id: Id,
   minimumPurchase: Schema.optionalKey(Money),
+  minimumPurchaseUnknown: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "true when the shop names a minimum that cannot be read: say that there may be one.",
+  }),
   name: Schema.String,
   state: Schema.Literals(["available", "active", "preview"]).annotate({
     description:
@@ -102,8 +105,14 @@ export const listVouchers = defineFunction({
 });
 
 export const Receipt = Schema.Struct({
-  date: Schema.String,
-  id: Id,
+  date: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "Missing while it is not known what the shop calls it: say so, never guess a day.",
+  }),
+  id: Schema.optionalKey(Id).annotate({
+    description:
+      "For migros::cumulus::receipt; missing when the shop's answer has none that can be read.",
+  }),
   points: Schema.Finite,
   store: Schema.String,
   total: Money,
@@ -112,7 +121,7 @@ export const Receipt = Schema.Struct({
 export const listReceipts = defineFunction({
   ...readOnly,
   description:
-    "Lists receipts of purchases with the Cumulus card, in stores and online: date, store, total and points.",
+    "Lists receipts of purchases with the Cumulus card, in stores and online: store, total and points, and the date where the shop's answer has one that can be read.",
   error: Failure,
   id: "migros::cumulus::receipts",
   input: Schema.Struct({
@@ -126,7 +135,13 @@ export const listReceipts = defineFunction({
       "Most receipts; 20 unless given."
     ),
   }),
-  output: Schema.Struct({ receipts: Schema.Array(Receipt) }),
+  output: Schema.Struct({
+    mayHaveMore: Schema.Boolean.annotate({
+      description:
+        "true when as many came as `limit` allows: others since `from` can be missing, so a sum of these is no total. Ask with a higher limit, or at 100, the most there is, say that it may not be all.",
+    }),
+    receipts: Schema.Array(Receipt),
+  }),
 });
 
 export const viewReceipt = defineFunction({

@@ -269,6 +269,8 @@ const signedIn: Record<string, Handler> = {
     ),
   [`GET ${CUSTOMER}/cumulus-profile`]: () =>
     ok({
+      // The real shop's is no text; what it is has not been seen, and nothing here reads it.
+      cumulusCardOwner: true,
       cumulusNumber: "0000000000000",
       memberships: [],
       periodToDatePointsBalance: 1234,

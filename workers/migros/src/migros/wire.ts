@@ -195,8 +195,8 @@ export const readEach = <
 
 /**
  * A list's id. Whether the shop says it as text or as a number has not been seen, so both are read,
- * and it goes back to the shop the way it came (checkout, whose requests are guesses, says it as text). One that `web-sessions` withheld fails here: no list
- * can be asked for by the blank.
+ * and it goes back to the shop the way it came (checkout, whose requests are guesses, says it as
+ * text). One that `web-sessions` withheld fails here: no list can be asked for by the blank.
  */
 export const ListId = Schema.Union([Id, Schema.Int]);
 export type ListId = typeof ListId.Type;

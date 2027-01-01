@@ -373,7 +373,7 @@ test("Cumulus: card, coupons on and off, vouchers, receipts and a receipt's line
   assert.ok(result._tag === "Success");
   const { activated, before, card, receipt, receipts, vouchers } =
     result.success;
-  assert.equal(card.points, 1234);
+  assert.deepEqual(card, { number: "0000000000000", points: 1234 });
   assert.deepEqual(
     before.coupons.map((coupon) => [
       coupon.discount,
