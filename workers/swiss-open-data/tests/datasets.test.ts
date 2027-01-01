@@ -134,6 +134,25 @@ test("fetch reads GeoJSON features as rows with their geometry", async () => {
   });
 });
 
+test.each([
+  ["PK\u0003\u0004\u0014\u0000\u0000table.csv;x", "a ZIP archive"],
+  ["\u001F\uFFFD\u0008\u0000table.csv", "a compressed or binary file"],
+  ["<!DOCTYPE html>\n<title>Moved</title>", "a web page"],
+])(
+  "fetch refuses a file that is not what the catalogue calls it: %#",
+  async (file, kind) => {
+    const { result } = await run(
+      call(fetchDataset, { dataset: "hundebestand" }),
+      answers("https://data.bs.ch/a.csv", file)
+    );
+    const refused = failure(result);
+    assert.equal(refused._tag, "UnreadableFormat");
+    const format = "format" in refused ? refused.format : "";
+    assert.ok(format.startsWith(kind), format);
+    assert.match(format, /the catalogue calls it CSV/u);
+  }
+);
+
 test("fetch refuses a file at a private address and never asks for it", async () => {
   const { result, sent } = await run(
     call(fetchDataset, { dataset: "hundebestand" }),
