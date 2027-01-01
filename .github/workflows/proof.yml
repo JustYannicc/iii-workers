@@ -1,0 +1,57 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  j0:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: build, format, vet
+            run: |
+              go build -o /tmp/server ./cmd/server
+              f=$(gofmt -l $(git diff --name-only --diff-filter=d $BASE_SHA HEAD | grep '\.go$' || true)); echo "unformatted: [$f]"; [ -z "$f" ]
+              go vet ./internal/config ./internal/watcher/... ./internal/runtime/executor/...
+            ondev: go vet ./internal/config ./internal/watcher/... ./internal/runtime/executor/...
+          - name: executor tests
+            run: go test ./internal/runtime/executor/...
+            ondev: go test ./internal/runtime/executor/...
+          - name: config, watcher, handlers, integration tests
+            run: go test ./internal/config ./internal/watcher/... ./sdk/api/handlers/... ./test/...
+            ondev: go test ./internal/config ./internal/watcher/... ./sdk/api/handlers/... ./test/...
+          - name: new tests repeated, with race detector
+            run: go test -race -count=20 -run Bootstrap ./internal/runtime/executor/ ./internal/runtime/executor/helps/
+            ondev: "true"
+          - name: new test fails on the old code
+            run: |
+              git checkout -q HEAD~1 -- internal/runtime/executor/claude_executor_stream.go
+              if go test -run KeepsUsageOfFailedAttempt ./internal/runtime/executor/ > out.txt 2>&1; then cat out.txt; echo "did not fail"; exit 1; fi
+              cat out.txt; grep -q -- '--- FAIL' out.txt
+            ondev: "true"
+    env:
+      HEAD_SHA: b4b4a39174c37605bca6babfd5fb5e7afccd6edc
+      BASE_SHA: c6fec0f7ef7177751001634308b77ad8360b3475
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 2 https://github.com/JustYannicc/CLIProxyAPI.git $HEAD_SHA
+          git fetch -q --depth 1 https://github.com/router-for-me/CLIProxyAPI.git $BASE_SHA
+          git checkout -q $HEAD_SHA
+          git log --oneline -1
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - name: Run it
+        run: |
+          ${{ matrix.run }}
+      - name: The same on plain dev
+        if: failure()
+        run: |
+          git checkout -qf $BASE_SHA
+          ${{ matrix.ondev }}
