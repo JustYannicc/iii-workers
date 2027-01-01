@@ -1,0 +1,107 @@
+{
+  "tools": {
+    "read_doc": {
+      "input": {
+        "properties": {
+          "commentsIncluded": {
+            "type": "boolean"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "suggestionsViewMode": {
+            "enum": [
+              "DEFAULT_FOR_CURRENT_ACCESS",
+              "SUGGESTIONS_INLINE",
+              "PREVIEW_SUGGESTIONS_ACCEPTED",
+              "PREVIEW_WITHOUT_SUGGESTIONS"
+            ],
+            "type": "string"
+          }
+        },
+        "required": ["documentId"],
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "content": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "update_doc": {
+      "input": {
+        "$defs": {
+          "WriteControl": {
+            "properties": {
+              "requiredRevisionId": {
+                "type": "string"
+              },
+              "targetRevisionId": {
+                "type": "string"
+              },
+              "writeMode": {
+                "enum": ["WRITE_MODE_UNSPECIFIED", "EDIT", "SUGGEST"],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "writeControl": {
+            "$ref": "#/$defs/WriteControl"
+          }
+        },
+        "required": ["documentId"],
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "WriteControl": {
+            "properties": {
+              "requiredRevisionId": {
+                "type": "string"
+              },
+              "targetRevisionId": {
+                "type": "string"
+              },
+              "writeMode": {
+                "enum": ["WRITE_MODE_UNSPECIFIED", "EDIT", "SUGGEST"],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "replies": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "writeControl": {
+            "$ref": "#/$defs/WriteControl"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "url": "https://docsmcp.googleapis.com/mcp/v1"
+}

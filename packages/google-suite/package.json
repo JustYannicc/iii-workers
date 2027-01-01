@@ -19,6 +19,7 @@
     "./link-places": "./src/link-places.ts",
     "./testing": "./src/testing.ts",
     "./testing/tools": "./src/testing/tools.ts",
+    "./tool-content": "./src/tool-content.ts",
     "./words": "./src/words.ts"
   },
   "scripts": {

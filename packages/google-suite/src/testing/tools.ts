@@ -4,11 +4,21 @@
 import type { PublishedTools, ToolReply } from "connect/testing";
 import { toolReply } from "connect/testing";
 
+import calendar from "./calendar-tools.json" with { type: "json" };
+import docs from "./docs-tools.json" with { type: "json" };
+import drive from "./drive-tools.json" with { type: "json" };
 import gmail from "./gmail-tools.json" with { type: "json" };
+import sheets from "./sheets-tools.json" with { type: "json" };
+import slides from "./slides-tools.json" with { type: "json" };
 
 export { googleToolTable, unsortedFunctions } from "./tools-sorted.ts";
 
+export const calendarTools: PublishedTools = calendar;
+export const docsTools: PublishedTools = docs;
+export const driveTools: PublishedTools = drive;
 export const gmailTools: PublishedTools = gmail;
+export const sheetsTools: PublishedTools = sheets;
+export const slidesTools: PublishedTools = slides;
 
 /** A failed call with Google's own error beside its sentence. */
 export const googleRefusal = (
