@@ -18,23 +18,23 @@ jobs:
       matrix:
         include:
           - name: "#2664: harness, format, Clippy, every test"
-            commit: ce8c29e44de7c610d71bdaaa3965425e8903ee35
+            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#2664: code-runner, format, Clippy, every test"
-            commit: ce8c29e44de7c610d71bdaaa3965425e8903ee35
+            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
             dir: code-runner
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2664: home, every test"
-            commit: ce8c29e44de7c610d71bdaaa3965425e8903ee35
+            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
             dir: home
             run: cargo test --locked --all-features --no-fail-fast
           - name: "#2664: approval-gate and eval build with their lock files"
-            commit: ce8c29e44de7c610d71bdaaa3965425e8903ee35
+            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
             dir: approval-gate
             run: cargo check --locked --all-targets --all-features && cd ../eval && cargo check --locked --all-targets --all-features
           - name: "#2664: permissions: fp, approval-gate, workflow, opengantry; retired words"
-            commit: ce8c29e44de7c610d71bdaaa3965425e8903ee35
+            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
             dir: .
             run: policy
     runs-on: ubuntu-24.04
