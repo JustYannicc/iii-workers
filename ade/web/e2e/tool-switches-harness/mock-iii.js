@@ -57,6 +57,7 @@ if (parameters.has('many')) {
 const SERVERS = [
   {
     name: 'linear-work',
+    manual: true,
     target: 'https://mcp.linear.app/mcp',
     state: 'ready',
     server_info: { name: 'linear', title: 'Linear', version: '1' },

@@ -9,6 +9,8 @@ export interface McpServerEntry {
   title?: string
   /** Turned off for the whole engine, on the MCP client page. */
   disabled: boolean
+  /** Only entries from the console configuration can be edited here. */
+  manual?: boolean
 }
 
 export async function listMcpServers(
@@ -19,6 +21,7 @@ export async function listMcpServers(
       name: string
       target?: string
       state?: string
+      manual?: boolean
       server_info?: { name?: string; title?: string | null } | null
     }[]
   }>('mcp-client::servers::list', {}, { timeoutMs: 10_000 })
@@ -29,6 +32,7 @@ export async function listMcpServers(
       target: server.target ?? '',
       ...(title ? { title } : {}),
       disabled: server.state === 'disabled',
+      manual: server.manual,
     }
   })
 }

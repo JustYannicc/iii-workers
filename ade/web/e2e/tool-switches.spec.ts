@@ -211,6 +211,13 @@ test('the project part fits a phone with dozens of skills', async ({
   await expect(page.locator('[data-tool-row]')).toHaveCount(65)
   // The table scrolls in its frame, and Save stays in reach.
   await item(page, 'servers:linear-work').scrollIntoViewIfNeeded()
+  const add = project(page).getByRole('link', { name: 'Add an MCP server' })
+  const edit = project(page).getByRole('link', { name: 'Edit linear-work' })
+  for (const link of [add, edit]) {
+    await link.scrollIntoViewIfNeeded()
+    await expect(link).toBeInViewport({ ratio: 1 })
+    await expect(link).toHaveAttribute('target', '_blank')
+  }
   await expect(page.getByRole('button', { name: 'Save' })).toBeInViewport({
     ratio: 1,
   })

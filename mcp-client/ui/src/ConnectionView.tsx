@@ -7,6 +7,7 @@ import {
   MetaRow,
   type SecretKeyFieldProps,
   SegmentedControl,
+  Select,
   SettingsField,
   type SettingsFieldControlProps,
   SettingsList,
@@ -29,6 +30,7 @@ import {
 import { effectLine } from './effect-line'
 import { KeyValueRows, SecretValue } from './KeyValueRows'
 import { advertisesText, stageTrack } from './presentation'
+import type { ProjectChoice } from './project-scope'
 import { effectSentences, removeLines } from './save'
 import type { Issue, Server } from './types'
 
@@ -137,6 +139,8 @@ export function ConnectionView({
   host,
   server,
   draft,
+  projectChoice,
+  onProjectChange,
   onDraft,
   errors,
   setDirty,
@@ -153,6 +157,8 @@ export function ConnectionView({
   host: Host
   server: Server | null
   draft: Draft
+  projectChoice: ProjectChoice | null
+  onProjectChange: (value: string) => void
   onDraft: (d: Draft) => void
   errors: Issue[]
   setDirty: (dirty: boolean) => void
@@ -478,6 +484,22 @@ export function ConnectionView({
           />
         </div>
         <div className="mcp-ui-card-body">
+          {projectChoice ? (
+            <SettingsList className="mcp-ui-settings">
+              {field('project', 'Use it in', (props) => (
+                <Select
+                  {...props}
+                  sheetTitle="Use it in"
+                  options={projectChoice.options}
+                  value={projectChoice.value}
+                  disabled={saving}
+                  onChange={onProjectChange}
+                />
+              ), projectChoice.value
+                ? 'Applies to agents that follow project switches. Other projects can still switch this server on.'
+                : undefined)}
+            </SettingsList>
+          ) : null}
           {fe[''] ? <StatusPanel variant="alert" headline={fe['']} /> : null}
           {json ? (
             <>

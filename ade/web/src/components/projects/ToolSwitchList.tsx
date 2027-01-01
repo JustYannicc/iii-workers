@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Button } from '@/components/shadcn/button'
 import { Badge } from '@/components/ui/Badge'
+import { Button as LinkButton } from '@/components/ui/Button'
 import { SearchField } from '@/components/ui/SearchField'
 import { hashForWorkerPage } from '@/hooks/use-hash-route'
 import {
@@ -58,6 +59,7 @@ export function ToolSwitchList({
   hint,
   error,
   inForm = false,
+  projectId,
 }: {
   kinds: readonly ToolKind[]
   /** The switches this table edits: their names show even when not installed. */
@@ -75,6 +77,8 @@ export function ToolSwitchList({
    * frame, and the names with a switch come first.
    */
   inForm?: boolean
+  /** A new project gets an id only once it is saved. */
+  projectId?: string
 }) {
   const ids = useId()
   const catalog = useToolCatalog(true)
@@ -113,12 +117,18 @@ export function ToolSwitchList({
           const { state, rows: listed } = catalog[kind]
           const unread = state === 'missing' || state === 'failed'
           const shown = filterToolRows(rows[kind], query)
+          const empty =
+            inForm && kind === 'servers'
+              ? 'No MCP servers yet.'
+              : NOTES[kind].ready
           const note =
-            state !== 'ready' || rows[kind].length === 0
+            state !== 'ready'
               ? NOTES[kind][state]
-              : shown.length === 0
-                ? 'Nothing matches.'
-                : null
+              : !rows[kind].length
+                ? empty
+                : shown.length === 0
+                  ? 'Nothing matches.'
+                  : null
           return (
             <section
               key={kind}
@@ -127,13 +137,22 @@ export function ToolSwitchList({
               aria-labelledby={`${ids}-${kind}`}
               className="flex min-w-0 flex-col gap-2"
             >
-              <div className="flex items-baseline justify-between gap-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h3
                   id={`${ids}-${kind}`}
                   className="text-sm font-semibold text-ink"
                 >
                   {HEADINGS[kind]}
                 </h3>
+                {kind === 'servers' && inForm && state !== 'missing' ? (
+                  projectId ? (
+                    <ServerLink context={{ addForProject: projectId }} />
+                  ) : (
+                    <p className="text-xs text-ink-faint">
+                      Save the project first to add an MCP server here.
+                    </p>
+                  )
+                ) : null}
                 {controlLabel && shown.length > 0 ? (
                   <span aria-hidden className="text-xs text-ink-faint">
                     {controlLabel}
@@ -146,6 +165,7 @@ export function ToolSwitchList({
                     <ToolRowItem
                       key={row.key}
                       row={row}
+                      inForm={inForm}
                       control={control(row)}
                       hint={hint?.(row)}
                       error={error?.(row)}
@@ -178,13 +198,36 @@ export function ToolSwitchList({
   )
 }
 
+/** Keep the dialog and its unsaved choices open. The list refreshes on return. */
+function ServerLink({
+  context,
+}: {
+  context: { server: string } | { addForProject: string }
+}) {
+  const edit = 'server' in context
+  return (
+    <LinkButton asChild size="sm" variant={edit ? 'quiet' : 'secondary'}>
+      <a
+        href={hashForWorkerPage('mcp-client', 'mcp-client-servers', context)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={edit ? `Edit ${context.server}` : undefined}
+      >
+        {edit ? 'Edit' : 'Add an MCP server'}
+      </a>
+    </LinkButton>
+  )
+}
+
 function ToolRowItem({
   row,
+  inForm,
   control,
   hint,
   error,
 }: {
   row: ToolRow
+  inForm: boolean
   control: ReactNode
   hint?: string
   error?: string
@@ -209,6 +252,12 @@ function ToolRowItem({
             </span>
           ) : null}
           {row.installed === false ? <Badge>Not installed</Badge> : null}
+          {inForm && row.manual === true ? (
+            <ServerLink context={{ server: row.name }} />
+          ) : null}
+          {inForm && row.manual === false ? (
+            <Badge>Managed by another worker</Badge>
+          ) : null}
         </div>
         {row.description ? (
           <p className="line-clamp-2 text-xs leading-5 wrap-anywhere text-ink-faint">

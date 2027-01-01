@@ -232,9 +232,15 @@ export function ProjectDialog({
   // Skills and MCP servers, on a harness that can switch them.
   const { toolSwitches } = useChatProjects(realBackend && open)
   const [toolDraft, setToolDraft] = useState<ToolDraft>({})
+  // A server added in another tab can change the switches while this draft stays open.
+  const latest = projects.find((p) => p.id === project?.id)
+  const latestTools =
+    latest && project && latest.updated_at_ms > project.updated_at_ms
+      ? latest.tools
+      : project?.tools
   const storedTools = useMemo(
-    () => parseToolSwitches(project?.tools),
-    [project?.tools],
+    () => parseToolSwitches(latestTools),
+    [latestTools],
   )
   const [name, setName] = useState('')
   const [color, setColor] = useState<ProjectColor>('blue')
@@ -735,6 +741,7 @@ export function ProjectDialog({
 
           {toolSwitches.length > 0 ? (
             <ProjectToolsSection
+              projectId={project?.id}
               kinds={toolSwitches}
               stored={storedTools}
               draft={toolDraft}

@@ -57,11 +57,13 @@ import {
   reviewAccessPanel,
   statusBarText,
 } from './presentation'
+import { finishSwitches, panelProject, saveConnection, type Unfinished } from './project-scope'
 import { ServerContents } from './ServerContents'
 import { ServerList } from './ServerList'
 import { SignIn } from './SignIn'
-import { approveEntry, removeEntry, type SaveDeps, saveBefore, saveEntry, setDisabled, shareEntry } from './save'
+import { approveEntry, removeEntry, type SaveDeps, saveBefore, setDisabled, shareEntry } from './save'
 import type { Issue, Selection, Server, ServersList } from './types'
+import { useProjectScope } from './use-project-scope'
 import { useServers } from './use-servers'
 
 const SKELETON_ROWS = [0, 1, 2, 3]
@@ -89,6 +91,8 @@ export function McpServersPage({
   // The Connection form's draft: of the selected server, or of the server being added.
   const [draft, setDraft] = useState<Draft | null>(null)
   const [adding, setAdding] = useState(false)
+  const { begin, choice, choose, blocked, retry: retryProject } = useProjectScope(host.iii)
+  const [unfinished, setUnfinished] = useState<Unfinished[]>([])
   // What the open view reports: refused JSON text, or the Edit as JSON text.
   const [viewDirty, setViewDirty] = useState(false)
   // Edit as JSON's map as it opened: a refresh that cannot read the config leaves the view and its edits.
@@ -247,6 +251,19 @@ export function McpServersPage({
     setLevel('contents')
     return true
   }
+  const startAdd = useCallback((projectId = '') => {
+    begin(projectId)
+    setJsonOpen(null)
+    setErrors(NO_ISSUES)
+    setFailure(null)
+    setAdding(true)
+    setDraft(emptyDraft())
+    setSelection({ server: null, item: { kind: 'connection' } })
+    setLevel('detail')
+  }, [begin])
+  const onAdd = useCallback(async () => {
+    if (await leave.current()) startAdd()
+  }, [startAdd])
   // Consume each request once. Never discard a draft or defer a switch until after a save.
   const opened = useRef<number | null>(null)
   useEffect(() => {
@@ -255,6 +272,11 @@ export function McpServersPage({
     opened.current = panelContext.id
     if (dirty || working || adding || importing || jsonOpen || startSignal || data.stale || !data.list || !data.config)
       return
+    const projectId = panelProject(panelContext.context)
+    if (projectId) {
+      startAdd(projectId)
+      return
+    }
     const name = panelServer(panelContext.context, data.list.servers, data.config)
     if (name === null) return
     const entry = data.config[name]
@@ -264,22 +286,12 @@ export function McpServersPage({
     setDraft(draftFromEntry(name, entry))
     setSelection({ server: name, item: { kind: 'connection' } })
     setLevel('detail')
-  }, [panelContext, data, dirty, working, adding, importing, jsonOpen, startSignal])
+  }, [panelContext, data, dirty, working, adding, importing, jsonOpen, startSignal, startAdd])
 
-  const onAdd = useCallback(async () => {
-    if (!(await leave.current())) return
-    setJsonOpen(null)
-    setErrors(NO_ISSUES)
-    setFailure(null)
-    setAdding(true)
-    setDraft(emptyDraft())
-    setSelection({ server: null, item: { kind: 'connection' } })
-    setLevel('detail')
-  }, [])
   useEffect(() => setDirty?.(dirty ? 'MCP server' : false), [dirty, setDirty])
 
   const onSave = async () => {
-    if (!draft || working) return
+    if (!draft || working || (adding && blocked)) return
     const { name } = draft
     if (adding && configured.includes(name)) {
       setErrors([{ path: `/mcpServers/${name}`, message: `A server named \`${name}\` already exists.` }])
@@ -294,9 +306,14 @@ export function McpServersPage({
     setSaving(true)
     setFailure(null)
     try {
-      const result = await saveEntry(deps, name, entry, saveBefore(adding, name, data.config, data.list?.servers))
+      const result = await saveConnection(
+        deps, name, entry, saveBefore(adding, name, data.config, data.list?.servers),
+        adding ? choice?.value ?? '' : '',
+      )
       if (result.message) fail(result.message)
       if (result.saved) {
+        const pending = result.unfinished
+        if (pending) setUnfinished((others) => [...others, pending])
         data.refresh()
         announce(`${name} saved`)
       }
@@ -314,6 +331,17 @@ export function McpServersPage({
       fail(errorMessage(err))
     } finally {
       setSaving(false)
+    }
+  }
+  const retrySwitches = async (pending: Unfinished) => {
+    if (working) return
+    setBusy(true)
+    try {
+      const left = await finishSwitches(host.iii, pending)
+      setUnfinished((all) => all.flatMap((item) => item === pending ? left ?? [] : item))
+      if (!left) announce(`Saved where to use ${pending.name}`)
+    } finally {
+      setBusy(false)
     }
   }
   const onDiscard = () => {
@@ -353,6 +381,7 @@ export function McpServersPage({
   const remove = (s: Server) =>
     attempt('Could not remove', async () => {
       if (!(await removeEntry(deps, s))) return false
+      setUnfinished((all) => all.filter((item) => item.name !== s.name))
       setSelection({ server: null, item: null })
       setDraft(null)
       setLevel('servers')
@@ -593,6 +622,21 @@ export function McpServersPage({
             action={retry}
           />
         ) : null}
+        {unfinished.map((pending) => (
+          <StatusPanel
+            key={pending.name}
+            className="mcp-ui-stale"
+            variant="alert"
+            role="alert"
+            headline="The server is saved"
+            detail={pending.message}
+            action={
+              <Button variant="secondary" size="sm" disabled={working} onClick={() => void retrySwitches(pending)}>
+                Try again
+              </Button>
+            }
+          />
+        ))}
         <PageBody side={panelSide}>
           {state === 'config_down' && !jsonOpen ? (
             <PageMain className="mcp-ui-whole">
@@ -732,7 +776,9 @@ export function McpServersPage({
                               onDiscard={onDiscard}
                               onRemove={server && !adding ? () => void remove(server) : null}
                               saving={saving}
-                              blocked={data.workerDown ? WORKER_DOWN : null}
+                              projectChoice={adding ? choice : null}
+                              onProjectChange={choose}
+                              blocked={data.workerDown ? WORKER_DOWN : adding ? blocked : null}
                               action={
                                 server && !adding ? (
                                   <>
@@ -751,6 +797,14 @@ export function McpServersPage({
                                 ) : null
                               }
                             >
+                              {adding && retryProject ? (
+                                <StatusPanel
+                                  variant="alert"
+                                  role="alert"
+                                  headline="Could not find this project"
+                                  action={<Button variant="secondary" size="sm" onClick={retryProject}>Try again</Button>}
+                                />
+                              ) : null}
                               {failure ? (
                                 <StatusPanel
                                   variant="alert"
