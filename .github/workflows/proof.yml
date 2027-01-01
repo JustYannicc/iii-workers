@@ -1,10 +1,10 @@
-name: A repository's settings for texts, found in any spelling
+name: The router's settings page after its review
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: 83b069adab0119af0d39ae7ad4b65c68a06d86a0, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: a4b082fd5de97a23dd6dcace3abf4176f34baaab, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
 jobs:
   router:
     name: llm-router, ${{ matrix.part }}
@@ -27,11 +27,27 @@ jobs:
         working-directory: llm-router
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
   page:
-    name: The page's comment, format and scope tests
+    name: The router's page
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - *get
       - *node
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - run: pnpm --dir ide/ui exec vitest run src/page/__tests__/writing-scope.test.ts && npx --yes @biomejs/biome@2.4.10 check ide/ui/src/page/writing-scope.ts
+      - run: |
+          pnpm --dir llm-router/ui test || bad="$bad tests"; pnpm --dir llm-router/ui build || bad="$bad build"
+          pnpm --dir ide/ui exec vitest run src/page/__tests__/writing-scope.test.ts || bad="$bad ide"
+          npx --yes @biomejs/biome@2.4.10 check llm-router/ui/page.tsx llm-router/ui/styles.css llm-router/ui/src/window llm-router/ui/src/writing ide/ui/src/page/writing-scope.ts || bad="$bad format"
+          echo "red:${bad:- nothing}"; [ -z "${bad:-}" ]
+  policy:
+    name: The tests that read iii-permissions.yaml, and Home's list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *get
+      - *node
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" $TOOLS/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - if: success() || failure()
+        working-directory: home
+        run: cargo test --locked --all-features every_function_of_the_repository_has_its_line_written_down
