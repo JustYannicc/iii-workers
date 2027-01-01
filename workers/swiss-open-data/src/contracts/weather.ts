@@ -14,7 +14,7 @@ const where = {
 
 export const forecast = defineFunction({
   description:
-    "MeteoSwiss's daily forecast at the forecast station nearest a postcode or a point, up to nine days: low and high temperature, rain, and MeteoSwiss's weather symbol.",
+    "MeteoSwiss's daily forecast for a postcode or a point, up to nine days: low and high temperature, rain, and MeteoSwiss's weather symbol. It is the forecast of the station that fits the place best by distance and height; caution says when that one still lies much higher, lower or further away.",
   error: Schema.Union([SourceFailure, NotFound]),
   id: "swiss-open-data::weather::forecast",
   input: Schema.Struct({
@@ -26,12 +26,27 @@ export const forecast = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    caution: Schema.NullOr(Schema.String).annotate({
+      description:
+        "What to say along with the forecast because the station doesn't fit the place well; null when it does.",
+    }),
+    place: Schema.Struct({
+      name: Schema.NullOr(Schema.String).annotate({
+        description:
+          "The postcode's place the forecast is for, the first where a postcode has several; null for a point.",
+      }),
+      height_meters: Schema.NullOr(Schema.Finite),
+    }),
     station: Schema.Struct({
       name: Schema.String,
       height_meters: Schema.NullOr(Schema.Finite),
       location: Point,
       distance_meters: Schema.Int.annotate({
         description: "How far it is from the place asked about.",
+      }),
+      above_place_meters: Schema.NullOr(Schema.Int).annotate({
+        description:
+          "How much higher than the place it lies, negative when lower; null when the place's height isn't known.",
       }),
     }),
     issued: Schema.String.annotate({

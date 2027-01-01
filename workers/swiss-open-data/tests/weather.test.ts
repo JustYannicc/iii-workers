@@ -5,7 +5,7 @@ import { test } from "vitest";
 
 import { forecast, warnings } from "../src/contracts.ts";
 import { failure, run, success } from "./stand-in.ts";
-import type { Sent } from "./stand-in.ts";
+import type { Answer, Sent } from "./stand-in.ts";
 
 const POINTS = [
   "point_id;point_type_id;station_abbr;postal_code;point_name;point_type_de;point_type_fr;point_type_it;point_type_en;point_height_masl;point_coordinates_lv95_east;point_coordinates_lv95_north;point_coordinates_wgs84_lat;point_coordinates_wgs84_lon",
@@ -90,6 +90,9 @@ test("a postcode's forecast is its nearest station's, from the newest complete r
   );
   const answer = success(result);
   assert.equal(answer.station.name, "Bern / Zollikofen");
+  assert.deepEqual(answer.place, { height_meters: 540, name: "Bern" });
+  assert.equal(answer.station.above_place_meters, 12);
+  assert.equal(answer.caution, null);
   assert.ok(
     answer.station.distance_meters > 1000 &&
       answer.station.distance_meters < 6000
@@ -103,6 +106,77 @@ test("a postcode's forecast is its nearest station's, from the newest complete r
     precipitation_mm: 0,
     symbol: 2,
   });
+});
+
+const HEADER = POINTS.slice(0, POINTS.indexOf("\n"));
+const EGGISHORN = "904;1;EGH;;Eggishorn;S;S;S;S;2892.0;0;0;46.4265;8.0926";
+const FIESCHERTAL = "905;1;FIT;;Fieschertal;S;S;S;S;1203.0;0;0;46.4275;8.1463";
+const LAX = "399400;2;;3994;Lax;P;P;P;P;1057.0;0;0;46.388894;8.117236";
+
+/** MeteoSwiss with these points, and the federal elevation model with this answer. */
+const withPoints =
+  (points: readonly string[], height?: Answer) =>
+  (sent: Sent): Answer | undefined => {
+    if (sent.url.pathname.endsWith("meta_point.csv")) {
+      return { latin1: true, text: [HEADER, ...points].join("\n") };
+    }
+    return sent.url.host === "api3.geo.admin.ch"
+      ? height
+      : forecastAnswers(sent);
+  };
+
+test("a village gets the station at its height, not a nearer one on the summit", async () => {
+  const { result } = await run(
+    call(forecast, { postcode: "3994" }),
+    withPoints([EGGISHORN, FIESCHERTAL, LAX])
+  );
+  const { caution, place, station } = success(result);
+  assert.equal(station.name, "Fieschertal");
+  assert.equal(station.above_place_meters, 146);
+  assert.deepEqual(place, { height_meters: 1057, name: "Lax" });
+  assert.equal(caution, null);
+});
+
+test("a forecast from a station much higher up says so", async () => {
+  const { result } = await run(
+    call(forecast, { postcode: "3994" }),
+    withPoints([EGGISHORN, LAX])
+  );
+  const { caution, station } = success(result);
+  assert.equal(station.above_place_meters, 1835);
+  assert.match(caution ?? "", /1835 m higher .* 12 degrees warmer/u);
+});
+
+test("a point's height comes from the federal elevation model", async () => {
+  const near = { latitude: 46.388894, longitude: 8.117236 };
+  const known = await run(
+    call(forecast, { near }),
+    withPoints([EGGISHORN, FIESCHERTAL], { json: { height: "1057.3" } })
+  );
+  assert.equal(success(known.result).station.name, "Fieschertal");
+  const asked = known.sent.find(({ url }) => url.pathname.endsWith("/height"));
+  // MeteoSwiss's own list has Lax at 2652199, 1137729.
+  const easting = Number(asked?.url.searchParams.get("easting"));
+  const northing = Number(asked?.url.searchParams.get("northing"));
+  assert.ok(Math.abs(easting - 2_652_199) <= 2, String(easting));
+  assert.ok(Math.abs(northing - 1_137_729) <= 2, String(northing));
+
+  const unknown = await run(
+    call(forecast, { near }),
+    withPoints([EGGISHORN, FIESCHERTAL], { status: 400, text: "out of bounds" })
+  );
+  const answer = success(unknown.result);
+  assert.equal(answer.place.height_meters, null);
+  assert.equal(answer.station.above_place_meters, null);
+  assert.match(answer.caution ?? "", /isn't known/u);
+});
+
+test("a station far away says so", async () => {
+  const { result } = await run(
+    call(forecast, { postcode: "3994" }),
+    withPoints(["59;1;INT;;Interlaken;S;S;S;S;1000.0;0;0;46.672;7.87", LAX])
+  );
+  assert.match(success(result).caution ?? "", /3\d km away/u);
 });
 
 test("an unknown postcode is NotFound", async () => {

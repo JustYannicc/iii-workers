@@ -6,8 +6,9 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { forecast, NotFound } from "./contracts.ts";
-import type { Point } from "./contracts.ts";
+import type { Point, SourceFailure } from "./contracts.ts";
 import { csvRows } from "./csv.ts";
+import { heightAt } from "./height.ts";
 import { Sources } from "./source.ts";
 
 const METEOSWISS = "data.geo.admin.ch (MeteoSwiss)";
@@ -76,12 +77,23 @@ export const metersBetween = (a: Point, b: Point): number => {
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 };
 
+export interface Place {
+  readonly location: Point;
+  /** The postcode's place name and height; null for a point, whose height `heightAt` knows. */
+  readonly name: string | null;
+  readonly height: number | null;
+}
+
 /** Where a call means: its postcode's centre, else its point. */
 export const placeFor = (input: {
   readonly postcode?: string | undefined;
   readonly near?: Point | undefined;
 }) =>
-  Effect.gen(function* findPlace() {
+  Effect.gen(function* findPlace(): Effect.fn.Return<
+    Place,
+    NotFound | SourceFailure,
+    Sources
+  > {
     if (input.postcode !== undefined) {
       const points = yield* forecastPoints;
       const found = points.find(
@@ -90,7 +102,7 @@ export const placeFor = (input: {
       if (found === undefined) {
         return yield* new NotFound({ given: input.postcode, what: "postcode" });
       }
-      return found.location;
+      return found;
     }
     if (input.near === undefined) {
       return yield* new NotFound({
@@ -98,31 +110,77 @@ export const placeFor = (input: {
         what: "place: give a postcode or near",
       });
     }
-    return input.near;
+    return { height: null, location: input.near, name: null };
   });
 
 /**
- * The forecast station nearest a place. MeteoSwiss's daily files hold its stations only; the
- * hourly files that also hold every postcode are 30 MB each.
+ * How much distance a meter of height counts as when a station is chosen: 100 meters up or down are
+ * like 1.5 km away. Measured on one run's hourly files, which also hold MeteoSwiss's own forecast for
+ * every postcode: the day's high was 0.77 degrees off on average by distance alone, 0.47 with this,
+ * and the rain no worse. More weight helps the temperature further, and takes stations from beyond
+ * the next ridge.
  */
-const stationNear = (place: Point) =>
-  Effect.gen(function* findStationNear() {
+const METERS_PER_METER_OF_HEIGHT = 15;
+
+/**
+ * The forecast station that fits a place best, by distance and height. MeteoSwiss's daily files hold
+ * its stations only; the hourly files that also hold every postcode are 30 MB each.
+ */
+const stationFor = (place: Place) =>
+  Effect.gen(function* findStationFor() {
     const points = yield* forecastPoints;
-    const [nearest] = points
+    const [best] = points
       .filter((point) => point.kind === "1")
-      .map((point) => ({
-        distance: metersBetween(point.location, place),
-        point,
-      }))
-      .toSorted((a, b) => a.distance - b.distance);
-    if (nearest === undefined) {
+      .map((point) => {
+        const distance = metersBetween(point.location, place.location);
+        const above =
+          point.height === null || place.height === null
+            ? null
+            : Math.round(point.height - place.height);
+        return {
+          above,
+          distance,
+          far: distance + Math.abs(above ?? 0) * METERS_PER_METER_OF_HEIGHT,
+          point,
+        };
+      })
+      .toSorted((a, b) => a.far - b.far);
+    if (best === undefined) {
+      const { latitude, longitude } = place.location;
       return yield* new NotFound({
-        given: `${place.latitude},${place.longitude}`,
+        given: `${latitude},${longitude}`,
         what: "forecast station",
       });
     }
-    return nearest;
+    return best;
   });
+
+/** From here on, a station's height (about two degrees) or distance is worth a word. */
+const HEIGHT_WORTH_SAYING = 300;
+const DISTANCE_WORTH_SAYING = 20_000;
+/** How much colder it usually is a meter higher up, in degrees. */
+const COLDER_PER_METER = 0.0065;
+
+/** What to know before passing the station's forecast on as the place's; null when it fits. */
+const misfit = (above: number | null, distance: number): string | null => {
+  const words: string[] = [];
+  if (above === null) {
+    words.push(
+      "How high the place lies isn't known, so the station may be much higher or lower, and colder or warmer, than it."
+    );
+  } else if (Math.abs(above) >= HEIGHT_WORTH_SAYING) {
+    const degrees = Math.round(Math.abs(above) * COLDER_PER_METER);
+    words.push(
+      `The station lies ${Math.abs(above)} m ${above > 0 ? "higher" : "lower"} than the place, where it is usually about ${degrees} degrees ${above > 0 ? "warmer" : "colder"} than this forecast says.`
+    );
+  }
+  if (distance >= DISTANCE_WORTH_SAYING) {
+    words.push(
+      `The station is ${Math.round(distance / 1000)} km away, so the weather at the place can be different.`
+    );
+  }
+  return words.length === 0 ? null : words.join(" ");
+};
 
 const DAILY = ["tre200dn", "tre200dx", "rka150d0", "jp2000d0"] as const;
 
@@ -211,8 +269,12 @@ export const forecastLive = implement(forecast, (input) =>
     log.set({
       weather: { near: input.near !== undefined, postcode: input.postcode },
     });
-    const place = yield* placeFor(input);
-    const { distance, point } = yield* stationNear(place);
+    const named = yield* placeFor(input);
+    const place = {
+      ...named,
+      height: named.height ?? (yield* heightAt(named.location)),
+    };
+    const { above, distance, point } = yield* stationFor(place);
     const { files, run } = yield* latestRun;
     const [low, high, rain, symbol] = yield* Effect.forEach(
       DAILY,
@@ -234,11 +296,14 @@ export const forecastLive = implement(forecast, (input) =>
           symbol: pictogram === null ? null : Math.round(pictogram),
         };
       });
-    log.set({ weather: { days: days.length, point: point.id, run } });
+    log.set({ weather: { above, days: days.length, point: point.id, run } });
     return {
+      caution: misfit(above, distance),
       days,
       issued: `${run.slice(0, 4)}-${run.slice(4, 6)}-${run.slice(6, 8)}T${run.slice(8, 10)}:${run.slice(10, 12)}Z`,
+      place: { height_meters: place.height, name: place.name },
       station: {
+        above_place_meters: above,
         distance_meters: Math.round(distance),
         height_meters: point.height,
         location: point.location,

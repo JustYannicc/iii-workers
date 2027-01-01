@@ -159,7 +159,7 @@ export const warningsLive = implement(warnings, (input) =>
     const at =
       input.postcode === undefined && input.near === undefined
         ? undefined
-        : yield* placeFor(input);
+        : (yield* placeFor(input)).location;
     const regions = yield* warningsInForce(language, input.minimum_level ?? 2);
     const found = regions
       .filter((region) => at === undefined || covers(region, at))
