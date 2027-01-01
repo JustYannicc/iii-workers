@@ -176,12 +176,13 @@ export const readLive = implement(read, (input) =>
       )
     );
     if (Option.isNone(waited)) {
+      yield* readings.notify(running);
       const answer: Working = {
         ...working(running),
         id: readId,
         kind: running.progress.kind,
         link: input.link,
-        hint: "Still reading. Call reader::read again now with the same link: it waits for this same read and returns the text when it is there. Do not pass fresh.",
+        hint: `If observing reader::on-read-finished, wait for input.id = ${readId} and read again. Otherwise call reader::read again now with the same link. Leave out fresh.`,
       };
       log.set({
         reader: {
