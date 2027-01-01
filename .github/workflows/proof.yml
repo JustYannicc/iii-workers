@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
   actions: read
-env: { WRITING: 500fc5ae0821a08731ad132a1ac4eb03a4e81083 }
+env: { WRITING: 5a5c8395ff9f726190d0cb7621b23d5e7f9386f6 }
 jobs:
   page:
     name: page, ${{ matrix.half }}
@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: writing help, sha: 500fc5ae0821a08731ad132a1ac4eb03a4e81083 }
+          - { half: writing help, sha: 5a5c8395ff9f726190d0cb7621b23d5e7f9386f6 }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -92,7 +92,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: writing help, sha: 500fc5ae0821a08731ad132a1ac4eb03a4e81083, from: JustYannicc, only: "0" }
+          - { half: writing help, sha: 5a5c8395ff9f726190d0cb7621b23d5e7f9386f6, from: JustYannicc, only: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/${{ matrix.from }}/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - env: { GITHUB_TOKEN: "${{ github.token }}" }
@@ -130,7 +130,7 @@ jobs:
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 500fc5ae0821a08731ad132a1ac4eb03a4e81083 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5a5c8395ff9f726190d0cb7621b23d5e7f9386f6 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
