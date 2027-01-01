@@ -1,0 +1,116 @@
+name: A cut-off call says that its effect is unknown
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: "harness tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 1d9a742b4697619a67266c16b3aa5e1a32528652 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness
+      - name: The engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Repair of one random test (3270)
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/3270.diff" https://github.com/iii-hq/workers/pull/3270.diff
+          grep -q "now_ms() + 1" harness/tests/accounts_engine.rs && echo "in already" || git apply "$RUNNER_TEMP/3270.diff"
+      - name: Run it
+        working-directory: harness
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast
+  j1:
+    name: "harness clippy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 1d9a742b4697619a67266c16b3aa5e1a32528652 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Run it
+        working-directory: harness
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  j2:
+    name: "scenario crate and Claude Code"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 1d9a742b4697619a67266c16b3aa5e1a32528652 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness
+      - name: The engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked -p harness-integration && make integration-validate && cd ../provider-claude-code && cargo test --locked --all-features --no-fail-fast
+  console:
+    name: "the console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: tests 1 of 2, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: tests 2 of 2, run: "pnpm exec vitest run --shard=2/2" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: design rules, run: "pnpm lint:design" }
+          - { name: format, run: "pnpm exec biome check src/lib/turn-summary.ts src/lib/turn-summary.test.ts src/components/chat/Message.tsx src/components/chat/Message.test.tsx" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1d9a742b4697619a67266c16b3aa5e1a32528652 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  words:
+    name: iii's own check of the words
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1d9a742b4697619a67266c16b3aa5e1a32528652 && git checkout -q FETCH_HEAD
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
