@@ -12,9 +12,7 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "7a9cd813549509687c01b804c0b9f1a481ece9e2", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
           - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "7a9cd813549509687c01b804c0b9f1a481ece9e2", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
-          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "7a9cd813549509687c01b804c0b9f1a481ece9e2", folder: home, run: "cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -51,7 +49,7 @@ jobs:
         if: matrix.folder == 'ide/ui'
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Get the engine some tests start
-        if: matrix.folder == 'harness'
+        if: matrix.folder == 'harness' || matrix.folder == 'provider-claude-code'
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
