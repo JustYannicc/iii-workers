@@ -270,6 +270,65 @@ test("warnings: in force, at the point, at the level asked, in the language aske
   assert.equal(success(everything.result).warnings.length, 2);
 });
 
+/** A storm over this many regions: level 4 in every fifth, level 3 in the others. */
+const storm = (regions: number, text: string) => ({
+  warnings: Array.from({ length: regions }, (_, index) => ({
+    alert: {
+      identifier: `storm-${index}`,
+      info: [
+        info("en", {
+          description: text,
+          event: index % 5 === 0 ? "Very strong gale" : "Strong gale",
+          instruction: text,
+          parameter: [
+            {
+              value: index % 5 === 0 ? "4; red; Extreme" : "3; orange; Severe",
+              valueName: "awareness_level",
+            },
+          ],
+        }),
+      ],
+      msgType: "Alert",
+    },
+  })),
+});
+
+test("all of Switzerland on a stormy day is a short answer that says what it left out", async () => {
+  const text = "Stay away from forests. ".repeat(50);
+  const feed = () => ({ json: storm(400, text) });
+  const unasked = await run(call(warnings, {}), feed);
+  const short = success(unasked.result);
+  assert.equal(short.total, 400);
+  assert.equal(short.warnings.length, 50);
+  assert.ok(short.warnings.every(({ level }) => level === 4));
+  assert.equal(short.warnings[0]?.description, null);
+  assert.equal(short.warnings[0]?.instruction, null);
+  assert.deepEqual(short.left_out, [
+    { event: "Very strong gale", level: 4, regions: 30 },
+    { event: "Strong gale", level: 3, regions: 320 },
+  ]);
+
+  // However much is asked for, the answer stays one that a chat takes.
+  const asked = await run(call(warnings, { limit: 500, texts: true }), feed);
+  const full = success(asked.result);
+  assert.equal(full.warnings[0]?.description, text);
+  assert.ok(full.warnings.length > 10);
+  assert.ok(JSON.stringify(full).length < 70_000);
+  const left = full.left_out.reduce((sum, { regions }) => sum + regions, 0);
+  assert.equal(full.warnings.length + left, 400);
+});
+
+test("a place's warnings come with their texts, and nothing is left out", async () => {
+  const { result } = await run(
+    call(warnings, { near: { latitude: 46.85, longitude: 9.88 } }),
+    () => ({ json: FEED })
+  );
+  const answer = success(result);
+  assert.equal(answer.warnings[0]?.description, "snow (en)");
+  assert.equal(answer.total, 1);
+  assert.deepEqual(answer.left_out, []);
+});
+
 test("the warnings of a stormy day are read, although the feed is twice its usual size", async () => {
   const { result } = await run(
     call(warnings, {}),

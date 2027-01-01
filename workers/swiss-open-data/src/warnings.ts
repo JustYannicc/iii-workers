@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { warnings } from "./contracts.ts";
 import type { Point, Warning } from "./contracts.ts";
+import { fitting } from "./fitting.ts";
 import { settings } from "./settings.ts";
 import { Sources } from "./source.ts";
 import { placeFor } from "./weather.ts";
@@ -149,6 +150,25 @@ export const warningsInForce = (language: string, minimum: number) =>
 export const covers = (region: RegionWarning, point: Point): boolean =>
   region.rings.some((ring) => inside(point, ring));
 
+/** A warning as answered: its long texts may be left out. */
+type Shown = Omit<Warning, "description"> & {
+  readonly description: string | null;
+};
+
+/** What an answer leaves out, counted by kind and level. */
+const kindsOf = (left: readonly Warning[]) => {
+  const kinds = new Map<
+    string,
+    { event: string; level: number; regions: number }
+  >();
+  for (const { event, level } of left) {
+    const key = `${level} ${event}`;
+    const regions = (kinds.get(key)?.regions ?? 0) + 1;
+    kinds.set(key, { event, level, regions });
+  }
+  return [...kinds.values()];
+};
+
 export const warningsLive = implement(warnings, (input) =>
   Effect.gen(function* warningsHandler() {
     const log = yield* EvlogLogger;
@@ -163,8 +183,24 @@ export const warningsLive = implement(warnings, (input) =>
     const regions = yield* warningsInForce(language, input.minimum_level ?? 2);
     const found = regions
       .filter((region) => at === undefined || covers(region, at))
-      .map(({ warning }) => warning);
-    log.set({ weather: { warnings: found.length } });
-    return { warnings: found.toSorted((a, b) => b.level - a.level) };
+      .map(({ warning }) => warning)
+      .toSorted((a, b) => b.level - a.level);
+    const texts = input.texts ?? at !== undefined;
+    const shown = fitting<Shown>(
+      texts
+        ? found
+        : found.map((each) => ({
+            ...each,
+            description: null,
+            instruction: null,
+          })),
+      input.limit ?? 50
+    );
+    log.set({ weather: { shown: shown.length, warnings: found.length } });
+    return {
+      left_out: kindsOf(found.slice(shown.length)),
+      total: found.length,
+      warnings: shown,
+    };
   })
 );

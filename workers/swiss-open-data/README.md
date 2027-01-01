@@ -62,7 +62,7 @@ The two sizes are in MiB (1,048,576 bytes). Checks run on the engine's cron ever
 | A journey's single ticket, both classes, full and Half Fare | `swiss-open-data::transit::fare` | transport.opendata.ch (NOVA) |
 | Interruptions, replacement buses and works on the railway, as far as SBB's open list has them; when nothing was added for more than three days, it says that it doesn't know | `swiss-open-data::transit::disruptions` | SBB, data.sbb.ch |
 | Daily forecast for a postcode or point, from the station that fits it best by distance and height; `caution` says when even that one lies much higher, lower or further away | `swiss-open-data::weather::forecast` | MeteoSwiss open data |
-| Official warnings in force or announced at a postcode or point, or everywhere | `swiss-open-data::weather::warnings` | MeteoSwiss, in CAP through MeteoAlarm |
+| Official warnings in force or announced at a postcode or point, or everywhere (then without their long texts, and `left_out` counts what one answer doesn't hold) | `swiss-open-data::weather::warnings` | MeteoSwiss, in CAP through MeteoAlarm |
 | Official building addresses with building id and municipality | `swiss-open-data::addresses::search` | geo.admin.ch, federal address register |
 | Find a federal geodata layer (noise, solar, hazards, zoning, …) | `swiss-open-data::geo::layers` | geo.admin.ch |
 | What those layers say at a point | `swiss-open-data::geo::identify` | geo.admin.ch |
