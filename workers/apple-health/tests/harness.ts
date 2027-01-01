@@ -29,6 +29,7 @@ import { exportReadsLayer } from "../src/scan.ts";
 import { settings } from "../src/settings.ts";
 
 export const BUCKET = "bucket-7f3a";
+process.env.APPLE_HEALTH_BUCKET = BUCKET;
 
 export interface Stored {
   readonly bytes: Uint8Array;

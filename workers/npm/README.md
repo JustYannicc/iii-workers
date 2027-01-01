@@ -47,7 +47,9 @@ npm pack --json   # filename and integrity
 
 ## Configuration
 
-This worker has no settings. On the **Connections** page, choose **npm** and paste a [granular access token](https://docs.npmjs.com/creating-and-viewing-access-tokens/):
+This worker has no settings. Package files are read from one bucket: `files`, or the one `NPM_BUCKET` names in its environment. Any other is refused before storage is asked.
+
+On the **Connections** page, choose **npm** and paste a [granular access token](https://docs.npmjs.com/creating-and-viewing-access-tokens/):
 
 - **Bypass two-factor authentication** ticked. Without it npm asks for a code on every publish, and `npm::packages::publish` answers `ServiceRefused` with status 401.
 - **Read and write (publish and stage)** for **All Packages**.
@@ -78,7 +80,7 @@ Every function takes `account`, the name of a connected npm account, and uses th
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `PackageRefused` | The file is not the package, version or integrity the call names, or its `package.json` forbids it. Nothing was sent | Pack again and name the new file |
+| `PackageRefused` | The file is in another bucket than the one package files are read from, is not the package, version or integrity the call names, or its `package.json` forbids it. Nothing was sent | Pack again and name the new file |
 | `NeedsPersonApproval` | No person approved exactly this call | Ask again with the arguments the person should approve |
 | `ServiceRefused` | npm said no: 401 on a write is a token without the bypass, 403 a version that exists or a package the token may not write, `E_STAGE_REQUIRED` a token that may only stage | Make a new token, raise the version, or stage it |
 | `ServiceUnavailable` | npm or connect did not answer. The version may be out | Read `npm::packages::get` first |

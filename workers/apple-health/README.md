@@ -17,13 +17,13 @@ iii call compose::add worker=apple-health
 With the export in a bucket (see [Getting the export](#getting-the-export)):
 
 ```sh
-iii call apple-health::import bucket=imports key=export.zip
+iii call apple-health::import bucket=files key=export.zip
 # { "import": "4f1c…", "key": "export.zip", "key_hash": "Qm3…", "status": "running" }
 
 iii call apple-health::imports::get import=4f1c…
 # { "status": "running", "bytes_read": 1048576000, "bytes_total": 3221225472, "xml_bytes": 14680064000, "records_seen": 1874210, "records_sent": 1702000, "changed": 1702000, "by_kind": { "steps": { "count": 412093, "first": "2016-09-14", "last": "2026-12-01" }, "sleep": { … } }, "skipped_by_type": { "HKQuantityTypeIdentifierDietaryWater": 812 }, "ignored_by_element": { "Correlation": 2210, "Audiogram": 3, "Workout/WorkoutEvent": 9120, … }, … }
 
-iii call apple-health::characteristics::get bucket=imports key=export.zip
+iii call apple-health::characteristics::get bucket=files key=export.zip
 # { "found": true, "date_of_birth": "…", "biological_sex": "…", "blood_type": "…", "skin_type": "…", "attributes": { … } }
 ```
 
@@ -51,10 +51,10 @@ Importing and cancelling refuse a call with a field they do not take, name the f
 ## Getting the export
 
 1. On the iPhone, open the Health app, tap the profile picture, then **Export All Health Data**, and share the `export.zip` it makes. It must be the iPhone that holds the history, or one restored from an iCloud backup with Health turned on in iCloud; a new phone that was not restored has only what it recorded itself.
-2. Put the zip into a storage bucket. From a computer, ask `storage` for an upload address and send the file to it:
+2. Put the zip into the storage bucket this worker reads exports from: `files`, or the one `APPLE_HEALTH_BUCKET` names in its environment. It's no setting, since every program on the engine can change one. Any other bucket is refused before storage is asked. From a computer, ask `storage` for an upload address and send the file to it:
 
    ```sh
-   iii call storage::presignUrl bucket=imports key=export.zip method=PUT expires_in_seconds=3600
+   iii call storage::presignUrl bucket=files key=export.zip method=PUT expires_in_seconds=3600
    curl --upload-file export.zip "<url from the answer>"
    ```
 
@@ -149,7 +149,7 @@ A failed or cancelled import is never resumed: importing the export again starts
 
 ```sh
 iii call health::sources::forget provider=apple-health
-iii call apple-health::import bucket=imports key=export.zip
+iii call apple-health::import bucket=files key=export.zip
 ```
 
 ## Functions
@@ -174,7 +174,7 @@ iii call apple-health::import bucket=imports key=export.zip
 | `apple-health::nested-records::list` | Always refuses: `health::samples::list` reaches them | `NotOffered` |
 
 - `ImportRunning`: one import runs at a time; it names the running one. Follow it with `apple-health::imports::get`, or stop it with `apple-health::imports::cancel`.
-- `ImportRefused`: no object at that bucket and key, no such bucket, a key storage refuses, the storage worker not on the engine, or the `time_zone` setting is not an IANA zone. The reason says which, never the bucket or key.
+- `ImportRefused`: another bucket than the one exports are read from, no object at that bucket and key, no such bucket, a key storage refuses, the storage worker not on the engine, or the `time_zone` setting is not an IANA zone. The reason says which, never the bucket or key.
 - `CallFailed`: the state worker failed or is not running.
 - `NoSuchImport`: no import with that id; `apple-health::imports::list` names them.
 - `ImportNotRunning`: the import asked to stop has ended, or ran in a process before this one; it names its status.

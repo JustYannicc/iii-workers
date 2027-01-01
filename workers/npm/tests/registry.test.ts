@@ -95,20 +95,24 @@ const releaseOf = (bytes: Uint8Array) =>
 
 const standIn = (
   bytes: Uint8Array,
-  answer: Parameters<typeof withConnect>[1]
+  answer: Parameters<typeof withConnect>[1],
+  asked: string[] = []
 ) =>
   withConnect(
     serve(
       ...Object.values(functions),
       gate.consume,
-      implement(getObject, () =>
-        Effect.succeed({
-          body_base64: Buffer.from(bytes).toString("base64"),
-          content_type: "application/gzip",
-          etag: "e1",
-          length: bytes.length,
-          offset: 0,
-          size: bytes.length,
+      implement(getObject, ({ bucket }) =>
+        Effect.sync(() => {
+          asked.push(bucket);
+          return {
+            body_base64: Buffer.from(bytes).toString("base64"),
+            content_type: "application/gzip",
+            etag: "e1",
+            length: bytes.length,
+            offset: 0,
+            size: bytes.length,
+          };
         })
       )
     ),
@@ -276,6 +280,47 @@ for (const [what, manifest, change] of refusals) {
     assert.ok(
       result._tag === "Failure" && result.failure instanceof PackageRefused
     );
+    assert.deepEqual(sent, []);
+  });
+}
+
+type Release = ReturnType<typeof releaseOf>;
+type Elsewhere = Omit<Release, "file"> & {
+  readonly file: { bucket: string; key: string };
+};
+const sends: readonly (readonly [string, (release: Elsewhere) => Asked])[] = [
+  [
+    "published",
+    (release) => {
+      gate.allow(publishPackage, release, "s_1");
+      return call(publishPackage, release, fromSession).pipe(Effect.asVoid);
+    },
+  ],
+  [
+    "staged",
+    (release) => {
+      gate.allow(stagePackage, release, "s_1");
+      return call(stagePackage, release, fromSession).pipe(Effect.asVoid);
+    },
+  ],
+];
+
+for (const [what, send] of sends) {
+  test(`nothing in another bucket is ${what}, and storage is not asked`, async () => {
+    const bytes = await pack(plain);
+    const asked: string[] = [];
+    const { run, sent } = standIn(bytes, ok, asked);
+    const result = await run(
+      send({
+        ...releaseOf(bytes),
+        file: { bucket: "elsewhere", key: "tool.tgz" },
+      })
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof PackageRefused
+    );
+    assert.match(result.failure.reason, /^package files are read from one/u);
+    assert.deepEqual(asked, []);
     assert.deepEqual(sent, []);
   });
 }

@@ -45,6 +45,12 @@ const STORAGE_CODES: ReadonlyMap<string, string> = new Map([
   ["UNKNOWN_BUCKET", "storage has no bucket by that name."],
 ]);
 
+/** The one bucket exports are read from: APPLE_HEALTH_BUCKET in the environment, else `files`. */
+const exportBucket = () => {
+  const named = process.env.APPLE_HEALTH_BUCKET;
+  return named === undefined || named === "" ? "files" : named;
+};
+
 /** Why storage refused to open an object, never with the bucket or key in it. */
 const refusal = (error: CallFailed) => {
   if (error.code === "function_not_found") {
@@ -65,6 +71,13 @@ export const openObject = (
   retryBase: Duration.Input
 ) =>
   Effect.gen(function* openStored() {
+    // Before storage is asked anything: what another bucket holds is not said.
+    if (bucket !== exportBucket()) {
+      return yield* new ImportRefused({
+        reason:
+          "Exports are read from one bucket only, which whoever runs the engine names in APPLE_HEALTH_BUCKET (files unless set).",
+      });
+    }
     const head = yield* call(headObject, { bucket, key }).pipe(
       Effect.mapError(refusal)
     );
