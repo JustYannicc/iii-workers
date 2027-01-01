@@ -1,0 +1,113 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "When they're done (#3588): ade, every test", folder: ade, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "When they're done (#3588): ade, Clippy and format", folder: ade, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "When they're done (#3588): harness, unit tests", folder: harness, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo test --locked --all-features --no-fail-fast --lib" }
+          - { what: "When they're done (#3588): harness, every other test", folder: harness, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo test --locked --all-features --no-fail-fast --bins --examples --test '*'" }
+          - { what: "When they're done (#3588): harness, Clippy and format", folder: harness, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "When they're done (#3588): code-runner, every test", folder: code-runner, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "env -u III_ENGINE_WS_URL cargo test --locked --all-features --no-fail-fast" }
+          - { what: "When they're done (#3588): code-runner, Clippy and format", folder: code-runner, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "When they're done (#3588): Home's list of functions", folder: home, commit: b1caa5313235af75fb17f285881a29b7d9310195, run: "cargo test --locked --all-features every_function_of_the_repository" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    name: "When they're done (#3588): the Workers page, ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b1caa5313235af75fb17f285881a29b7d9310195 && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests, types, format of the changed files
+        if: matrix.part == '1/3'
+        working-directory: ade/web
+        run: |
+          pnpm exec vitest run src/pages/Workers src/components/ui src/lib/icon-size-conformance.test.ts
+          pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
+          pnpm exec biome check src/components/ui/ConfirmDialog.tsx src/pages/Workers/WhenDoneLine.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/container.tsx src/pages/Workers/index.tsx src/pages/Workers/interruptions.test.ts src/pages/Workers/interruptions.ts src/pages/Workers/project.tsx src/pages/Workers/source.tsx src/pages/Workers/when-done.test.ts src/pages/Workers/when-done.ts e2e/workers-when-done.spec.ts e2e/workers-settings.spec.ts e2e/workers-harness/mock-iii.js e2e/workers-harness/playwright.config.ts
+          pnpm exec eslint src/components/ui/ConfirmDialog.tsx src/pages/Workers/WhenDoneLine.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/container.tsx src/pages/Workers/index.tsx src/pages/Workers/interruptions.test.ts src/pages/Workers/interruptions.ts src/pages/Workers/project.tsx src/pages/Workers/source.tsx src/pages/Workers/when-done.test.ts src/pages/Workers/when-done.ts
+      - name: The page in a browser, whole suite in three parts
+        working-directory: ade/web
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts --shard ${{ matrix.part }}
+  policy:
+    name: "When they're done (#3588): the tests that read the permissions file"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b1caa5313235af75fb17f285881a29b7d9310195 && git checkout -q FETCH_HEAD
+      - name: fp, approval-gate, workflow and opengantry
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          (cd fp && cargo fmt --all -- --check)
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
