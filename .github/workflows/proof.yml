@@ -1,0 +1,73 @@
+name: The test suite for chat agents
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: f4d4ce8e89f5cf953c3a760728ca26803076969d
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [the kit and its made-up agent, acp-client]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: iii's engine and its released workers
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          iii=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$iii" --version
+          bin=$RUNNER_TEMP/bin; mkdir -p "$bin" "$RUNNER_TEMP/stack"; ln -s "$iii" "$bin/iii"
+          workers="state queue cron session-manager context-manager approval-gate harness"
+          # The manifests carry the published versions.
+          { printf 'namespace: default\nstartup_timeout: 180s\nengine: { url: "ws://127.0.0.1:27630" }\ncontainers:\n'
+            for w in $workers; do printf '  %s: { worker: "package://%s", version: "%s" }\n' "$w" "$w" "$(sed -n 's/^version = "\(.*\)"/\1/p' "$w/Cargo.toml" | head -1)"; done; } > "$RUNNER_TEMP/stack/worker-compose.yaml"
+          cat "$RUNNER_TEMP/stack/worker-compose.yaml"
+          ( cd "$RUNNER_TEMP/stack" && env -u III_URL -u III_ENGINE_WS_URL -u III_ENGINE_URL "$iii" compose --up -f worker-compose.yaml > compose.log 2>&1 ) & up=$!
+          for w in $workers; do
+            for _ in $(seq 150); do
+              there=$(find "$HOME/.iii/compose/packages" -maxdepth 2 -type f -path "*/$w-[0-9]*/$w" 2>/dev/null | head -1)
+              [ -n "$there" ] && break; sleep 2
+            done
+            [ -n "$there" ] || { echo "no released $w"; tail -40 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+            ln -s "$there" "$bin/$w"; echo "$w $there"
+          done
+          sleep 5; pkill -TERM -P "$up" || true; kill "$up" || true; sleep 5
+          echo "III_WORKERS_DIR=$bin" >> "$GITHUB_ENV"
+      - name: The kit
+        if: matrix.part != 'acp-client'
+        working-directory: crates/agent-contract
+        run: |
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --all-targets -- -D warnings || result=1
+          cargo test --no-fail-fast -- --include-ignored --test-threads=1 || result=1
+          timeout 600 target/debug/agent-contract --worker "$PWD/target/debug/pine" --id pine --script examples/pine.json || result=1
+          exit "$result"
+      - name: acp-client, with its scripted agent
+        if: matrix.part == 'acp-client'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+          cargo build --manifest-path crates/agent-contract/Cargo.toml --bins
+          cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bins
+          timeout 600 python3 crates/agent-contract/examples/acp.py crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent
