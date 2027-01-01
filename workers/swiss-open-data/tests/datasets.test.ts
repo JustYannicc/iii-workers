@@ -113,6 +113,19 @@ test("fetch reads the first readable file, filters, picks columns, and caps rows
   assert.deepEqual(page.rows, [{ Name: "Bello; der Gute" }, { Name: "Rex" }]);
 });
 
+test("a filter on a column the file doesn't have is NotFound, not zero rows", async () => {
+  const { result } = await run(
+    call(fetchDataset, { dataset: "hundebestand", where: { rasse: "Pudel" } }),
+    answers("https://data.bs.ch/a.csv", CSV)
+  );
+  const refused = failure(result);
+  assert.equal(refused._tag, "NotFound");
+  assert.match(
+    "what" in refused ? refused.what : "",
+    /it has Jahr, Rasse, Name/u
+  );
+});
+
 test("fetch reads GeoJSON features as rows with their geometry", async () => {
   const geojson = JSON.stringify({
     features: [
