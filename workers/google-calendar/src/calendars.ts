@@ -1,4 +1,5 @@
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 // Calendars themselves: read, made, changed, deleted, cleared and given away, with their working
 // hours, event labels and public addresses.
 import { Effect } from "effect";
@@ -33,6 +34,7 @@ import {
   readCalendar,
 } from "./sharing.ts";
 import { takesAll } from "./takes.ts";
+import { calendarByTools } from "./tool-calendars.ts";
 import { when } from "./when.ts";
 
 const DAYS = new Set([
@@ -145,9 +147,10 @@ const logged = (what: string) =>
   });
 
 export const getCalendarLive = implement(getCalendar, (input) =>
-  readCalendar(input.account, input.calendar_id ?? PRIMARY).pipe(
-    Effect.map(infoOf)
-  )
+  byRoute({
+    api: () => readCalendar(input.account, input.calendar_id ?? PRIMARY),
+    tools: () => calendarByTools(input.account, input.calendar_id ?? PRIMARY),
+  }).pipe(onItsWay(service, input.account), Effect.map(infoOf))
 );
 
 export const createCalendarLive = implement(createCalendar, (input) =>

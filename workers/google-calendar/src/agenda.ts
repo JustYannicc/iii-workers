@@ -1,76 +1,24 @@
 // The functions that read across accounts: the agenda, the calendars and when a person is busy.
 // Each asks every connected Google account with Calendar on (or the one named) through
 // google-suite's everyAccount, and says which accounts and calendars it could not read.
+import { byRoute, onItsWay } from "connect/tools";
 import { Clock, Effect } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { agendaCalendars } from "./agenda-calendars.ts";
+import { eventsOf } from "./agenda-events.ts";
+import type { AgendaWindow } from "./agenda-events.ts";
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
 import { entryOf } from "./google-resources.ts";
-import type { CalendarEntry } from "./google-resources.ts";
-import { EventList, eventsAt, FreeBusyAnswer, toEvent, V3 } from "./google.ts";
-import type { GoogleEvent } from "./google.ts";
+import { FreeBusyAnswer, toEvent, V3 } from "./google.ts";
 import { listed } from "./listed.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import type { AgendaEvent } from "./shapes.ts";
 import { merged, rangeOf, startsAt } from "./time-math.ts";
-
-// The most events Google gives in one page.
-const PAGE = 2500;
-
-interface Window {
-  readonly from: string;
-  readonly to: string;
-  readonly query: string | undefined;
-  readonly timeZone: string | undefined;
-  readonly most: number;
-}
-
-/** One calendar's events in the window, repeating ones as single occurrences, up to `most`. */
-const eventsOf = (
-  account: string | undefined,
-  calendarId: string,
-  window: Window
-) =>
-  Effect.gen(function* events() {
-    const found: GoogleEvent[] = [];
-    let pageToken: string | undefined;
-    // The zone the calendar's all-day events start their day in.
-    let zone = window.timeZone;
-    for (;;) {
-      const list: typeof EventList.Type = yield* service
-        .send({
-          account,
-          method: "GET",
-          ...eventsAt(calendarId),
-          query: {
-            maxResults: Math.min(PAGE, window.most - found.length),
-            orderBy: "startTime",
-            pageToken,
-            q: window.query,
-            singleEvents: true,
-            timeMax: window.to,
-            timeMin: window.from,
-            timeZone: window.timeZone,
-          },
-        })
-        .pipe(service.as(EventList));
-      found.push(...(list.items ?? []));
-      zone ??= list.timeZone;
-      pageToken = list.nextPageToken;
-      if (pageToken === undefined) {
-        return { events: found, truncated: false, zone };
-      }
-      if (found.length >= window.most) {
-        return { events: found.slice(0, window.most), truncated: true, zone };
-      }
-    }
-  });
-
-/** The calendars shown in Google Calendar: ticked in the list, and not hidden. */
-const shown = (entry: CalendarEntry) =>
-  entry.selected === true && entry.hidden !== true;
+import { calendarsByTools, toolEntryOf } from "./tool-calendars.ts";
+import { unsupported } from "./tools.ts";
 
 export const agendaLive = implement(agenda, (input) =>
   Effect.gen(function* readAgenda() {
@@ -84,26 +32,39 @@ export const agendaLive = implement(agenda, (input) =>
     if (typeof span === "string") {
       return yield* new BadTimes({ reason: span });
     }
-    const window: Window = {
+    // Keep the same tool arguments if Google asks the person and the call runs again.
+    const defaultWeek =
+      input.from === undefined &&
+      input.to === undefined &&
+      (input.days ?? current.agendaDays) === 7;
+    const window: AgendaWindow = {
+      tools: {
+        ...(input.from !== undefined && { from: span.from }),
+        ...(!defaultWeek && { to: span.to }),
+        query: input.query,
+        time_zone: input.time_zone,
+      },
       ...span,
       most: current.mostEvents,
       query: input.query,
       timeZone: input.time_zone,
     };
+    const forAccount = agendaCalendars(
+      input.calendar_ids,
+      window.tools,
+      !defaultWeek && input.from === undefined && input.to === undefined
+    );
     const { missed, results } = yield* everyAccount(
       service.id,
       input.account,
-      (account) =>
-        Effect.gen(function* readAccount() {
-          const ids =
-            input.calendar_ids ??
-            (yield* listed(account, false)).entries
-              .filter(shown)
-              .map((each) => each.id);
+      (account) => {
+        const { choose, settle } = forAccount(account);
+        return Effect.gen(function* readAccount() {
+          const calendars = yield* choose;
           const read = yield* Effect.forEach(
-            ids,
-            (id) =>
-              Effect.result(eventsOf(account, id, window)).pipe(
+            calendars.entries,
+            ({ id, timeZone }: { id: string; timeZone?: string }) =>
+              Effect.result(eventsOf(account, id, window, timeZone)).pipe(
                 Effect.map((result) => ({ id, result }))
               ),
             { concurrency: current.concurrency }
@@ -111,18 +72,32 @@ export const agendaLive = implement(agenda, (input) =>
           const failures = read.flatMap(({ id, result }) =>
             result._tag === "Failure" ? [{ failure: result.failure, id }] : []
           );
+          const question = failures.find(
+            ({ failure }) => failure._tag === "QuestionOpen"
+          );
+          if (question !== undefined) {
+            return yield* Effect.fail(question.failure);
+          }
           // Not one calendar answered: the account's trouble, not the calendars'.
           const [first] = failures;
           if (first !== undefined && failures.length === read.length) {
             return yield* Effect.fail(first.failure);
           }
           return {
+            automatic: calendars.automatic,
+            more: calendars.truncated,
             failures,
             read: read.flatMap(({ id, result }) =>
               result._tag === "Success" ? [{ id, ...result.success }] : []
             ),
           };
-        }),
+        }).pipe(
+          onItsWay(service, account),
+          // Also release a turn if choosing a route or a calendar fails,
+          // is interrupted or stops for Google's question.
+          Effect.ensuring(settle)
+        );
+      },
       { concurrency: current.concurrency }
     );
     // Sorted by the moment each starts, so calendars in different time zones interleave rightly;
@@ -150,9 +125,11 @@ export const agendaLive = implement(agenda, (input) =>
         reason: failure.message,
       }))
     );
-    const truncated = results.some(({ value }) =>
-      value.read.some((each) => each.truncated)
-    );
+    const moreCalendars = results.some(({ value }) => value.more);
+    const ticksUnknown = results.some(({ value }) => value.automatic);
+    const truncated =
+      moreCalendars ||
+      results.some(({ value }) => value.read.some((each) => each.truncated));
     // Counts only: titles, guests and calendar ids (often a person's address) stay off the event.
     log.set({
       agenda: {
@@ -169,6 +146,8 @@ export const agendaLive = implement(agenda, (input) =>
       events,
       missed,
       missed_calendars: missedCalendars,
+      ...(ticksUnknown && { ticks_unknown: true as const }),
+      ...(moreCalendars && { more_calendars: true as const }),
       truncated,
     };
   })
@@ -182,14 +161,35 @@ export const listCalendarsLive = implement(listCalendars, (input) =>
       service.id,
       input.account,
       (account) =>
-        listed(account, true).pipe(Effect.map(({ entries }) => entries)),
+        byRoute({
+          api: () =>
+            listed(account, true).pipe(
+              Effect.map(({ entries }) => ({
+                entries: entries.map(entryOf),
+                truncated: false,
+              }))
+            ),
+          tools: () =>
+            calendarsByTools(account).pipe(
+              Effect.map(({ entries, truncated }) => ({
+                entries: entries.map(toolEntryOf),
+                truncated,
+              }))
+            ),
+        }).pipe(onItsWay(service, account)),
       { concurrency: current.concurrency }
     );
     const calendars = results.flatMap(({ account, value }) =>
-      value.map((entry) => ({ ...entryOf(entry), account }))
+      value.entries.map((entry) => ({ ...entry, account }))
     );
     log.set({ calendars: { count: calendars.length } });
-    return { calendars, missed };
+    return {
+      calendars,
+      missed,
+      ...(results.some(({ value }) => value.truncated) && {
+        truncated: true as const,
+      }),
+    };
   })
 );
 
@@ -210,15 +210,22 @@ export const freeBusyLive = implement(freeBusy, (input) =>
       service.id,
       input.account,
       (account) =>
-        service
-          .send({
-            account,
-            body: { items, timeMax: span.to, timeMin: span.from },
-            method: "POST",
-            path: `${V3}/freeBusy`,
-            reads: true,
-          })
-          .pipe(service.as(FreeBusyAnswer)),
+        byRoute({
+          api: () =>
+            service
+              .send({
+                account,
+                body: { items, timeMax: span.to, timeMin: span.from },
+                method: "POST",
+                path: `${V3}/freeBusy`,
+                reads: true,
+              })
+              .pipe(service.as(FreeBusyAnswer)),
+          tools: () =>
+            unsupported(
+              "Google’s tools suggest free slots. They cannot give exact busy intervals without reading event details."
+            ),
+        }).pipe(onItsWay(service, account)),
       { concurrency: current.concurrency }
     );
     const accounts = results.map(({ account, value }) => ({

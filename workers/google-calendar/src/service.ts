@@ -2,6 +2,7 @@
 // Google suite: one Google sign-in serves Gmail, Drive, Calendar and any other Google service a
 // person turns on.
 import { defineService, suites } from "connect/service";
+import { googleTools } from "google-suite";
 
 import { WITHOUT_TOOL } from "./without-tool.ts";
 
@@ -29,12 +30,30 @@ const google = suites.google({
   scopes: ["https://www.googleapis.com/auth/calendar"],
 });
 
+export const TOOL_MARKS = {
+  get_event: "reads",
+  list_calendars: "reads",
+  list_events: "reads",
+} as const;
+
 export const service = defineService(
   {
     ...google,
     // The version of an event a change is meant for: Google refuses it once the event has another.
     // https://developers.google.com/workspace/calendar/api/guides/version-resources
-    api: { ...google.api, send_headers: ["if-match"] },
+    api: {
+      ...google.api,
+      send_headers: ["if-match"],
+      tools: googleTools({
+        names: Object.keys(TOOL_MARKS),
+        // https://developers.google.com/workspace/guides/configure-mcp-servers
+        scopes: [
+          "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+          "https://www.googleapis.com/auth/calendar.events.readonly",
+        ],
+        url: "https://calendarmcp.googleapis.com/mcp/v1",
+      }),
+    },
   },
   { withoutTool: WITHOUT_TOOL }
 );

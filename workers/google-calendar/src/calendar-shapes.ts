@@ -17,7 +17,7 @@ export const Notification = Schema.Literals([
 ]);
 
 /** A calendar as it is in an account's list: how this account sees and shows it. */
-export const ListEntry = Schema.Struct({
+export const ApiListEntry = Schema.Struct({
   access_role: Schema.String.annotate({
     description:
       "owner, writer, reader or freeBusyReader: what the account may do with it.",
@@ -51,6 +51,48 @@ export const ListEntry = Schema.Struct({
       "Its name, as the person renamed it for themselves if they did.",
   }),
   time_zone: Schema.NullOr(Schema.String),
+});
+// Only the API returns the account's list settings. Writes keep that stricter shape.
+export const ListEntry = Schema.Struct({
+  ...ApiListEntry.fields,
+  access_role: Schema.NullOr(Schema.String).annotate({
+    description:
+      "What the account may do. Null when Google's tools do not say.",
+  }),
+  calendar_name: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The calendar's own name. Null when Google's tools do not give a title.",
+  }),
+  color: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The calendar colour in #rrggbb. Null when Google does not say.",
+  }),
+  default_reminders: Schema.NullOr(Schema.Array(Reminder)).annotate({
+    description:
+      "Reminders for new events. Null when Google's tools do not say.",
+  }),
+  email_notifications: Schema.NullOr(Schema.Array(Notification)).annotate({
+    description:
+      "What Google emails the account about. Null when Google's tools do not say.",
+  }),
+  hidden: Schema.NullOr(Schema.Boolean).annotate({
+    description: "Hidden from the list. Null when Google's tools do not say.",
+  }),
+  primary: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      "The account's own calendar. Null when Google's tools do not say.",
+  }),
+  selected: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      "Ticked to show its events. Null when Google's tools do not say.",
+  }),
+  summary: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The person's name for it when available, otherwise the title. Null when Google's tools give neither.",
+  }),
+  time_zone: Schema.NullOr(Schema.String).annotate({
+    description: "The calendar's time zone. Null when Google does not say.",
+  }),
 });
 export type ListEntry = typeof ListEntry.Type;
 

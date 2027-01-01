@@ -23,7 +23,12 @@ import {
   updateCalendarLine,
 } from "./calendar-lines.ts";
 import { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
-import { account, calendarId, Failure, WriteFailure } from "./common.ts";
+import {
+  ToolReadFailure,
+  account,
+  calendarId,
+  WriteFailure,
+} from "./common.ts";
 import { CalendarId, Email, TimeZone } from "./shapes.ts";
 
 const which = CalendarId.annotate({
@@ -43,7 +48,7 @@ export const getCalendar = defineFunction({
   ...reads,
   description:
     "Reads a calendar itself: its name, description, place, time zone and, for a secondary calendar, who owns it.",
-  error: Failure,
+  error: ToolReadFailure,
   id: "google-calendar::calendars::get",
   input: Schema.Struct({ account, calendar_id: calendarId }),
   output: CalendarInfo,

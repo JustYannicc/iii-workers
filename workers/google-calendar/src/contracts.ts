@@ -9,7 +9,7 @@ import { defineFunction } from "iii-effect/contract";
 import { accountRemoved } from "removed-accounts/contract";
 
 import { Calendar } from "./calendar-shapes.ts";
-import { account, BadTimes, Failure } from "./common.ts";
+import { ToolReadFailure, account, BadTimes, Failure } from "./common.ts";
 import {
   AgendaEvent,
   CalendarId,
@@ -180,8 +180,8 @@ const range = {
 export const agenda = defineFunction({
   ...reads,
   description:
-    "Lists events between two times (now to the agendaDays setting unless given) from every calendar shown in Google Calendar, of every connected Google account or the one named, sorted by when they start. Repeating events come as their single occurrences.",
-  error: Schema.Union([Failure, BadTimes]),
+    "Lists events between two times (now to the agendaDays setting unless given) from shown calendars of every connected Google account or the one named, sorted by start. When Google's tools cannot tell which are shown, it reads up to 25 listed calendars across those accounts. Repeating events come as their single occurrences.",
+  error: Schema.Union([ToolReadFailure, BadTimes]),
   id: "google-calendar::agenda",
   input: Schema.Struct({
     account,
@@ -190,7 +190,7 @@ export const agenda = defineFunction({
         .check(Schema.isMinLength(1), Schema.isMaxLength(50))
         .annotate({
           description:
-            "Read only these calendars, in each account asked, in place of the ones shown.",
+            "Read only these calendars, in each account asked, in place of the ones shown or listed.",
         })
     ),
     ...range,
@@ -216,9 +216,21 @@ export const agenda = defineFunction({
       description: "Accounts that could not be asked, and why.",
     }),
     missed_calendars: Schema.Array(MissedCalendar),
+    ticks_unknown: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Google did not say which calendars are ticked. The agenda may include calendars the person has hidden.",
+      })
+    ),
+    more_calendars: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "The automatic agenda left calendars out. Give calendar_ids to choose which ones to read.",
+      })
+    ),
     truncated: Schema.Boolean.annotate({
       description:
-        "A calendar had more events than the mostEvents setting allows (Google offered another page); narrow the range.",
+        "There are more events or calendars. Narrow the range or choose calendar_ids.",
     }),
   }),
 });
@@ -226,12 +238,17 @@ export const agenda = defineFunction({
 export const listCalendars = defineFunction({
   ...reads,
   description:
-    "Lists the calendars in Google Calendar of every connected Google account, or the one named, with their ids, time zones, what the account may do with each and whether it is shown.",
-  error: Failure,
+    "Lists the calendars in Google Calendar of every connected Google account, or the one named, with their ids, time zones and any known list settings. Null means unknown.",
+  error: ToolReadFailure,
   id: "google-calendar::calendars::list",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
     calendars: Schema.Array(Calendar),
+    truncated: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description: "Google offered more calendars after ten pages.",
+      })
+    ),
     missed: Schema.Array(Missed),
   }),
 });
