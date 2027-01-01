@@ -11,14 +11,15 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - test -z "$(gofmt -l .)" && go vet . && go test -race -v -count=10 -timeout 300s -run 'TestEachObserver|TestConfigurationTells' . 2>&1 | tail -60
+          - test -z "$(gofmt -l .)" && go vet ./... && go test ./... && go test -race -count=5 -run 'Told|Config|Observer' .
+          - go test -v -race -run 'TestCloudEnvironmentEngine|TestEngineSmoke' . | tee out.txt; ! grep -E "^ *--- (SKIP|FAIL)|^FAIL" out.txt && grep -c "^--- PASS" out.txt | grep -qx 2
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 41b68372d801e31150751545b1676616f8f0b4f2
+      COMMIT: 04fd94043187528c1e5b83a6e24b685c26ae9c20
       FOLDER: whatsapp
-      ALSO: ""
+      ALSO: "database"
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -57,10 +58,6 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Apply the repair of the test
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/wa-test.diff" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/pictures/wa-test.diff"
-          git apply "$RUNNER_TEMP/wa-test.diff" && git diff --stat
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         shell: bash
@@ -68,4 +65,5 @@ jobs:
           export GOWORK=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local
           make build
           export III_BINARY="$III_ENGINE_BIN" WHATSAPP_BINARY="$PWD/bin/whatsapp" DATABASE_BINARY="$(ls "$PWD"/../database/target/debug/database "$PWD"/../target/debug/database 2>/dev/null | head -1)"
+          ls -la "$III_BINARY" "$WHATSAPP_BINARY" "$DATABASE_BINARY"
           ${{ matrix.run }}
