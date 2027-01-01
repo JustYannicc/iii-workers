@@ -999,6 +999,10 @@ test('rowphone: at the width of a phone, and after a reload', async ({ page, sta
     if (!coarse) return
     await page.waitForTimeout(400)
     await shot('2-touch')
+    // Every tab fits: nothing may fade at the row's end.
+    const strip = page.locator('[role="tablist"]').filter({ has: all.first() })
+    await expect(strip).toHaveCount(1)
+    await expect(strip).not.toHaveAttribute('data-overflow-end', /.*/)
     for (const title of ['Pears', 'Quinces']) {
       const close = tab(title).getByRole('button', { name: `Close ${title}`, exact: true })
       await expect(close).toBeInViewport()
