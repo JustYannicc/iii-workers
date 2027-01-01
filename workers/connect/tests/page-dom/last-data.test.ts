@@ -787,7 +787,7 @@ test("the lists from before a sign-in that still waited when the person left are
       third.unmount();
       assert.doesNotMatch(text, /songs/u);
     },
-    { interval: 700, timeout: 5000 }
+    { interval: 100, timeout: 5000 }
   );
 });
 

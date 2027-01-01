@@ -43,8 +43,8 @@ const makeStore = (
   memory: Memory | undefined,
   gone: () => void
 ): PageStore => {
+  // No idle time, as in a page's own store: what no copy shows any more is let go at once.
   const registry = AtomRegistry.make({
-    defaultIdleTTL: 400,
     initialValues: [
       [consoleClient, iii],
       [pageMemory, memory],
