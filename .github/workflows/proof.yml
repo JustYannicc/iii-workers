@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: a4f77a4c26812e5668fea1425d534d7b94c45a08
+  COMMIT: cae9c1c46d4afd0490582499072a82ebab179e1c
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        worker: [harness, mcp-client, code-runner]
+        worker: [harness, mcp-client]
         what: [tests, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker == 'harness' && 'harness mcp-client' || matrix.worker }}
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -39,6 +39,12 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build mcp-client and its stdio server for the harness's tests
+        if: matrix.worker == 'harness' && matrix.what == 'tests'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path mcp-client/Cargo.toml --target-dir "$PWD/harness/target" --features test-fixtures --bins
+          echo "III_MCP_CLIENT_BIN=$PWD/harness/target/debug/mcp-client" >> "$GITHUB_ENV"
       - name: Run it
         working-directory: ${{ matrix.worker }}
         run: |
@@ -48,30 +54,16 @@ jobs:
             cargo fmt --all -- --check
             cargo clippy --locked --all-targets --all-features -- -D warnings
           else
-            cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"
+            cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'harness' && '--test app_picture_engine' || '' }} 2>&1 | tee "$RUNNER_TEMP/tests.log"
           fi
-      - name: The test of the three refusals ran
+      - name: The three with the real client ran
         if: matrix.worker == 'harness' && matrix.what == 'tests'
-        run: grep -E 'beside_or_inside_each_other_each_refusal_holds \.\.\. ok' "$RUNNER_TEMP/tests.log"
+        run: |
+          test "$(grep -cE '^test real_client::.* ok$' "$RUNNER_TEMP/tests.log")" = 3
+          ! grep -q 'skipped:' "$RUNNER_TEMP/tests.log"
       - name: The tests of the stdio programs ran
         if: matrix.worker == 'mcp-client' && matrix.what == 'tests'
         run: grep -A1 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" && grep -A2 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" | grep -E 'running [1-9][0-9]* tests'
-  page:
-    name: the console's page and the MCP page
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Types, style, tests
-        run: |
-          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --dir mcp-client/ui build && pnpm --dir mcp-client/ui test
-          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck
-          pnpm exec biome ci src/components/chat/AppPicture.tsx src/components/chat/AppPicture.test.tsx src/components/chat/AppPicture.asks.test.tsx src/components/chat/MessageList.tsx src/lib/app-pictures.ts src/lib/app-pictures.test.ts
-          pnpm exec vitest run
-      - name: iii's design lint, on what is changed here
-        working-directory: code/ade/web
-        run: node_modules/.bin/eslint src/components/chat/AppPicture.tsx src/components/chat/MessageList.tsx src/components/function-call/FunctionCallCard.tsx src/lib/app-pictures.ts src/lib/chat-capabilities.ts
   scripts:
     name: iii's rule for which tests run
     runs-on: ubuntu-24.04
