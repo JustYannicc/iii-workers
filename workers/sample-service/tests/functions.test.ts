@@ -98,23 +98,29 @@ test("the next cursor reads the rest of the same account, even on a full last pa
   assert.ok(last._tag === "Success");
   assert.equal(last.success.next_cursor, null);
   assert.deepEqual([...first.success.items, ...last.success.items], items);
-  assert.deepEqual(sent.map(({ account }) => account), ["home", "home"]);
+  assert.deepEqual(
+    sent.map(({ account }) => account),
+    ["home", "home"]
+  );
 });
 
-test("a missing cursor or a page too large to deliver fails the read", async () => {
-  for (const body of [
-    { items: [] },
-    {
-      items: [{ id: "i1", name: "é".repeat(50_000), price: 100 }],
-      next_cursor: null,
-    },
-  ]) {
-    const { run, sent } = standIn({ body, status: 200 });
-    const result = await run(call(listItems, {}));
-    assert.ok(result._tag === "Failure");
-    assert.equal(result.failure._tag, "UnexpectedAnswer");
-    assert.deepEqual(sent[0]?.query, { limit: "20" });
-  }
+const failsTheRead = async (body: unknown) => {
+  const { run, sent } = standIn({ body, status: 200 });
+  const result = await run(call(listItems, {}));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "UnexpectedAnswer");
+  assert.deepEqual(sent[0]?.query, { limit: "20" });
+};
+
+test("a page that does not say whether there is more fails the read", async () => {
+  await failsTheRead({ items: [] });
+});
+
+test("a page too large to deliver fails the read", async () => {
+  await failsTheRead({
+    items: [{ id: "i1", name: "é".repeat(50_000), price: 100 }],
+    next_cursor: null,
+  });
 });
 
 test("an answer the service refuses reaches the caller as a typed failure with its status and code", async () => {

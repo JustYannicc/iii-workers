@@ -90,7 +90,8 @@ test("each account has its own cursor and a refusal leaves the others running", 
       ["home", "GET", "/v1/items/changes", "home-1"],
     ]
   );
-  assert.ok(result.looks?.find(({ key }) => key === "work")?.failed);
+  const refused = result.looks?.find(({ key }) => key === "work");
+  assert.ok(refused?.failed !== undefined);
   // Only the account that answered advances. Each cursor still names its owner.
   const place = (account: string) =>
     readPlace(
