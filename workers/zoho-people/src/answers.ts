@@ -155,3 +155,7 @@ export const numberOf = (value: unknown): number | undefined => {
 /** Zoho answered without something this worker needs. */
 export const unexpected = (reason: string) =>
   new UnexpectedAnswer({ reason, service: NAME });
+
+/** Omit the count on a complete page. Pagination always counts Zoho's original rows. */
+export const leftOut = (count: number) =>
+  count === 0 ? {} : { left_out: count };

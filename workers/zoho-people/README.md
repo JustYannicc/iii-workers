@@ -109,6 +109,8 @@ Of the 28 things below, 21 go through Zoho's API, 7 through another route (2 bui
 
 Every function takes `account`; most take `employee`, another employee's email, and are about the person the account signed in as without it. Reads are marked read-only and open to agents. The person's own time and timers run without asking; every other write runs only once the person approved exactly that call, but for `pages::sign-in` ([Permissions](#permissions)).
 
+A list includes `left_out` only when it skipped rows it could not read. For leave and holidays this also counts unreadable days of entries it kept. A time log whose duration cannot be read stays in the list with `hours: null`. A recorded zero stays zero.
+
 | Function | Does |
 | --- | --- |
 | `zoho-people::attendance::get` | One day: status, first in, last out, hours, breaks, every punch |

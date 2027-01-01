@@ -4,7 +4,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { given, string } from "./answers.ts";
+import { given, leftOut, string } from "./answers.ts";
 import {
   getAttendance,
   listAttendance,
@@ -97,7 +97,8 @@ export const listAttendanceLive = implement(listAttendance, (input) =>
         sdate: input.from,
       },
     }).pipe(service.as(ReportAnswer));
-    const days: ReportDay[] = Object.entries(body)
+    const rows = Object.entries(body);
+    const days: ReportDay[] = rows
       .flatMap(([date, day]) => {
         const iso = dayOf(date, format);
         if (iso === undefined) {
@@ -128,7 +129,7 @@ export const listAttendanceLive = implement(listAttendance, (input) =>
         ];
       })
       .toSorted((a, b) => a.date.localeCompare(b.date));
-    return { days };
+    return { days, ...leftOut(rows.length - days.length) };
   })
 );
 
@@ -183,6 +184,6 @@ export const listEntriesLive = implement(listEntries, (input) =>
             },
           ];
     });
-    return { entries };
+    return { entries, ...leftOut(body.data.length - entries.length) };
   })
 );

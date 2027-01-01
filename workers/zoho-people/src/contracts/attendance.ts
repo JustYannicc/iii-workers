@@ -12,6 +12,7 @@ import {
   account,
   employee,
   optional,
+  leftOutField,
   reads,
   text,
 } from "../shapes.ts";
@@ -92,7 +93,10 @@ export const listAttendance = defineFunction({
   error: Failure,
   id: "zoho-people::attendance::list",
   input: Schema.Struct({ account, employee, ...range }),
-  output: Schema.Struct({ days: Schema.Array(ReportDay) }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    days: Schema.Array(ReportDay),
+  }),
 });
 
 export const Entry = Schema.Struct({
@@ -119,5 +123,8 @@ export const listEntries = defineFunction({
   error: Failure,
   id: "zoho-people::attendance-entries::list",
   input: Schema.Struct({ account, employee, ...range }),
-  output: Schema.Struct({ entries: Schema.Array(Entry) }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    entries: Schema.Array(Entry),
+  }),
 });

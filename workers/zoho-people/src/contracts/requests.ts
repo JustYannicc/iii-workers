@@ -16,6 +16,7 @@ import {
   limit,
   offset,
   optional,
+  leftOutField,
   reads,
   text,
 } from "../shapes.ts";
@@ -61,7 +62,10 @@ export const listRemoteWork = defineFunction({
       "The person's team's requests, for a manager."
     ),
   }).check(inOrder),
-  output: Schema.Struct({ requests: Schema.Array(RemoteWork) }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    requests: Schema.Array(RemoteWork),
+  }),
 });
 
 // On duty ---------------------------------------------------------------------------------------
@@ -74,6 +78,7 @@ export const listOnDutyTypes = defineFunction({
   id: "zoho-people::duty-requests::types",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
+    left_out: leftOutField,
     half_days: Schema.Boolean,
     hours: Schema.Boolean,
     quarter_days: Schema.Boolean,
@@ -101,7 +106,10 @@ export const listOnDuty = defineFunction({
   error: Failure,
   id: "zoho-people::duty-requests::list",
   input: Schema.Struct({ account, ...range, offset }).check(inOrder),
-  output: Schema.Struct({ requests: Schema.Array(OnDuty) }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    requests: Schema.Array(OnDuty),
+  }),
 });
 
 // Hourly permission -----------------------------------------------------------------------------
@@ -114,6 +122,7 @@ export const listPermissionTypes = defineFunction({
   id: "zoho-people::permissions::types",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
+    left_out: leftOutField,
     types: Schema.Array(
       Schema.Struct({
         allowed_hours: optional(Hours, "How many hours it allows."),
@@ -143,7 +152,10 @@ export const listPermissions = defineFunction({
   error: Failure,
   id: "zoho-people::permissions::list",
   input: Schema.Struct({ account, ...range, offset }).check(inOrder),
-  output: Schema.Struct({ requests: Schema.Array(Permission) }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    requests: Schema.Array(Permission),
+  }),
 });
 
 // Compensatory off ------------------------------------------------------------------------------
@@ -183,6 +195,7 @@ export const listCompOff = defineFunction({
     to: optional(Day, "Only days worked up to this one."),
   }),
   output: Schema.Struct({
+    left_out: leftOutField,
     more: Schema.Boolean,
     requests: Schema.Array(CompOff),
   }),
@@ -214,5 +227,9 @@ export const listGrants = defineFunction({
     status: statusFilter,
     to: optional(Day, "Only grants effective up to this day."),
   }),
-  output: Schema.Struct({ grants: Schema.Array(Grant), more: Schema.Boolean }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    grants: Schema.Array(Grant),
+    more: Schema.Boolean,
+  }),
 });

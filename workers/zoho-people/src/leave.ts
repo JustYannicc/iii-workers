@@ -4,7 +4,16 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { Listed, Row, at, given, idOf, numberOf, string } from "./answers.ts";
+import {
+  Listed,
+  Row,
+  at,
+  given,
+  idOf,
+  leftOut,
+  numberOf,
+  string,
+} from "./answers.ts";
 import {
   getEmployee,
   leaveBalance,
@@ -50,14 +59,15 @@ export const leaveBalanceLive = implement(leaveBalance, (input) =>
         Schema.Struct({ leavetypes: Schema.optionalKey(Schema.Array(Row)) })
       )
     );
-    const balances: Balance[] = (body.leavetypes ?? []).flatMap((row) => {
+    const rows = body.leavetypes ?? [];
+    const balances: Balance[] = rows.flatMap((row) => {
       const type = typeOf(row);
       const available = numberOf(row.available);
       return type === undefined || available === undefined
         ? []
         : [{ available, booked: Math.abs(numberOf(row.taken) ?? 0), type }];
     });
-    return { balances };
+    return { balances, ...leftOut(rows.length - balances.length) };
   })
 );
 
@@ -104,6 +114,7 @@ export const listLeaveLive = implement(listLeave, (input) =>
       },
     }).pipe(service.as(Listed));
     const rows = body.data ?? [];
+    let missedDays = 0;
     const requests: Leave[] = rows.flatMap((row) => {
       const id = idOf(row.leave_id);
       const type = typeOf(row.leave_type);
@@ -119,7 +130,8 @@ export const listLeaveLive = implement(listLeave, (input) =>
       ) {
         return [];
       }
-      const days = entriesOf(row.days).flatMap(([date, day]) => {
+      const dates = entriesOf(row.days);
+      const days = dates.flatMap(([date, day]) => {
         const iso = dayOf(date, format);
         const count = numberOf(at(day, "leave_count"));
         return iso === undefined || count === undefined
@@ -135,6 +147,7 @@ export const listLeaveLive = implement(listLeave, (input) =>
               },
             ];
       });
+      missedDays += dates.length - days.length;
       return [
         {
           days,
@@ -154,7 +167,11 @@ export const listLeaveLive = implement(listLeave, (input) =>
       ];
     });
     log.set({ "zoho-people": { dropped: rows.length - requests.length } });
-    return { leave: requests, more: rows.length === limit };
+    return {
+      ...leftOut(rows.length - requests.length + missedDays),
+      leave: requests,
+      more: rows.length === limit,
+    };
   })
 );
 
@@ -175,6 +192,7 @@ export const listHolidaysLive = implement(listHolidays, (input) =>
       },
     }).pipe(service.as(Listed));
     const rows = body.data ?? [];
+    let missedDays = 0;
     const found: Holiday[] = rows.flatMap((row) => {
       const id = idOf(row.holiday_id);
       const name = string(row.holiday_name);
@@ -188,13 +206,15 @@ export const listHolidaysLive = implement(listHolidays, (input) =>
       ) {
         return [];
       }
-      const days = entriesOf(row.days).flatMap(([date, day]) => {
+      const dates = entriesOf(row.days);
+      const days = dates.flatMap(([date, day]) => {
         const iso = dayOf(date, format);
         const count = numberOf(at(day, "holiday_count"));
         return iso === undefined || count === undefined
           ? []
           : [{ count, date: iso }];
       });
+      missedDays += dates.length - days.length;
       return [
         {
           days,
@@ -208,6 +228,10 @@ export const listHolidaysLive = implement(listHolidays, (input) =>
       ];
     });
     log.set({ "zoho-people": { dropped: rows.length - found.length } });
-    return { holidays: found, more: rows.length === limit };
+    return {
+      ...leftOut(rows.length - found.length + missedDays),
+      holidays: found,
+      more: rows.length === limit,
+    };
   })
 );

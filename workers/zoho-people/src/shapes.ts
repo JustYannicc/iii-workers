@@ -107,6 +107,10 @@ export const Named = Schema.Struct({ id: Id, name: Schema.String });
 export type Named = typeof Named.Type;
 
 const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const leftOutField = optional(
+  Schema.Int.check(Schema.isGreaterThan(0)),
+  "Rows Zoho returned that could not be read, including individual days of a leave or holiday. Absent when every row was read."
+);
 export const offset = optional(
   Index,
   "How many to skip, for the page after one that said more: true. 0 unless given."

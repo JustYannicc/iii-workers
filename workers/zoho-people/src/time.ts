@@ -9,6 +9,7 @@ import {
   at,
   given,
   idOf,
+  leftOut,
   numberOf,
   string,
   unexpected,
@@ -22,7 +23,13 @@ import {
   listTimesheets,
   updateTimeLog,
 } from "./contracts/time.ts";
-import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
+import type {
+  Job,
+  ListedTimeLog,
+  Project,
+  TimeLog,
+  Timesheet,
+} from "./contracts/time.ts";
 import { clockOf, clockOfMinutes, dayOf, hoursOf, inMinutes } from "./dates.ts";
 import { dayNotSubmitted, isTimed, ownOpenTimeLog } from "./owner.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
@@ -44,10 +51,21 @@ const named = (id: unknown, name: unknown) => {
     : { id: known, name: called };
 };
 
+const loggedHours = (row: typeof Row.Type) => {
+  const hours = hoursOf(row.hours);
+  if (hours !== undefined && Number.isFinite(hours)) {
+    return hours;
+  }
+  const seconds = numberOf(row.totaltime);
+  return seconds === undefined
+    ? null
+    : Math.round((seconds / 3600) * 100) / 100;
+};
+
 const timeLogOf = (
   row: Record<string, unknown>,
   format: string
-): TimeLog | undefined => {
+): typeof ListedTimeLog.Type | undefined => {
   const id = idOf(row.timelogId);
   // Asked for in ISO; Zoho's own sample answers workDate in another format beside an ISO
   // db_workDate, so both are read.
@@ -64,9 +82,7 @@ const timeLogOf = (
   return {
     billable: string(row.billingStatus)?.toLowerCase() === "billable",
     date,
-    hours:
-      hoursOf(row.hours) ??
-      Math.round(((numberOf(row.totaltime) ?? 0) / 3600) * 100) / 100,
+    hours: loggedHours(row),
     id,
     job,
     running: row.isCurrentlyRunning === true,
@@ -129,7 +145,11 @@ export const listTimeLogsLive = implement(listTimeLogs, (input) =>
     // A row that cannot be read is left out; the wide event says how many were.
     log.set({ "zoho-people": { dropped: rows.length - read.length } });
     // Zoho says isNextAvailable only when there is more.
-    return { more: body.response.isNextAvailable === true, time_logs: read };
+    return {
+      ...leftOut(rows.length - read.length),
+      more: body.response.isNextAvailable === true,
+      time_logs: read,
+    };
   })
 );
 
@@ -180,14 +200,14 @@ const BILLINGS: ReadonlySet<unknown> = new Set(Object.values(BILLING));
 /** A text, or none: Zoho leaves an empty one out. Anything else there is not known to be none. */
 const isTextOrNone = Schema.is(Schema.NullishOr(Schema.String));
 
-/**
- * Zoho said how long and whether billable, which timeLogOf otherwise takes as 0 and not, and gave its
- * texts as texts.
- */
-const isWhole = (row: typeof Row.Type, read: TimeLog) =>
+/** A change must be able to restore the original duration, billing status and text. */
+const isWhole = (
+  row: typeof Row.Type,
+  read: typeof ListedTimeLog.Type
+): read is TimeLog =>
   isTextOrNone(row.description) &&
   isTextOrNone(row.taskName) &&
-  (hoursOf(row.hours) ?? numberOf(row.totaltime)) !== undefined &&
+  read.hours !== null &&
   BILLINGS.has(string(row.billingStatus)?.toLowerCase()) &&
   (String(row.type) !== "1" ||
     (read.from !== undefined && read.to !== undefined));
@@ -349,7 +369,7 @@ export const listJobsLive = implement(listJobs, (input) =>
             },
           ];
     });
-    return { jobs, more };
+    return { jobs, more, ...leftOut(rows.length - jobs.length) };
   })
 );
 
@@ -386,7 +406,7 @@ export const listProjectsLive = implement(listProjects, (input) =>
               },
             ];
       });
-      return { more, projects };
+      return { more, projects, ...leftOut(rows.length - projects.length) };
     })
   )
 );
@@ -405,10 +425,8 @@ export const listClientsLive = implement(listClients, (input) =>
     service.as(Listed),
     Effect.map((body) => {
       const { more, rows } = listOf(body);
-      return {
-        clients: rows.flatMap((row) => named(row.id, row.name) ?? []),
-        more,
-      };
+      const clients = rows.flatMap((row) => named(row.id, row.name) ?? []);
+      return { clients, more, ...leftOut(rows.length - clients.length) };
     })
   )
 );
@@ -453,6 +471,10 @@ export const listTimesheetsLive = implement(listTimesheets, (input) =>
             },
           ];
     });
-    return { more: rows.length === limit, timesheets: sheets };
+    return {
+      ...leftOut(rows.length - sheets.length),
+      more: rows.length === limit,
+      timesheets: sheets,
+    };
   })
 );

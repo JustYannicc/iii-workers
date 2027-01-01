@@ -4,7 +4,16 @@
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
-import { Listed, Row, at, given, idOf, numberOf, string } from "./answers.ts";
+import {
+  Listed,
+  Row,
+  at,
+  given,
+  idOf,
+  leftOut,
+  numberOf,
+  string,
+} from "./answers.ts";
 import {
   listCompOff,
   listGrants,
@@ -26,13 +35,16 @@ import { ask, formatFor } from "./people.ts";
 import { service } from "./service.ts";
 
 const Result = Schema.Struct({ result: Schema.optionalKey(Row) });
-const rowsOf = (value: unknown): Record<string, unknown>[] =>
-  Array.isArray(value)
-    ? value.filter(
-        (each): each is Record<string, unknown> =>
-          typeof each === "object" && each !== null
-      )
-    : [];
+const rowsOf = (value: unknown) => {
+  const raw: readonly unknown[] = Array.isArray(value) ? value : [];
+  return {
+    count: raw.length,
+    rows: raw.filter(
+      (each): each is Record<string, unknown> =>
+        typeof each === "object" && each !== null
+    ),
+  };
+};
 const entriesOf = (value: unknown): [string, unknown][] =>
   typeof value === "object" && value !== null ? Object.entries(value) : [];
 /** Zoho's word for a request's state, or its number when it gives no word. */
@@ -57,34 +69,33 @@ export const listRemoteWorkLive = implement(listRemoteWork, (input) =>
       },
     }).pipe(service.as(Result));
     const used = string(body.result?.dateFormat) ?? format;
-    const requests: RemoteWork[] = rowsOf(body.result?.requests).flatMap(
-      (row) => {
-        const id = idOf(row.recordId);
-        const from = dayOf(row.fromDate, used);
-        const to = dayOf(row.toDate, used);
-        if (id === undefined || from === undefined || to === undefined) {
-          return [];
-        }
-        const who = idOf(row.erecno);
-        const name = string(row.employeeName);
-        return [
-          {
-            from,
-            id,
-            to,
-            ...approvalOf(row.approvalStatus),
-            ...given({
-              description: string(row.description),
-              employee:
-                who === undefined || name === undefined
-                  ? undefined
-                  : { id: who, name },
-            }),
-          },
-        ];
+    const { count, rows } = rowsOf(body.result?.requests);
+    const requests: RemoteWork[] = rows.flatMap((row) => {
+      const id = idOf(row.recordId);
+      const from = dayOf(row.fromDate, used);
+      const to = dayOf(row.toDate, used);
+      if (id === undefined || from === undefined || to === undefined) {
+        return [];
       }
-    );
-    return { requests };
+      const who = idOf(row.erecno);
+      const name = string(row.employeeName);
+      return [
+        {
+          from,
+          id,
+          to,
+          ...approvalOf(row.approvalStatus),
+          ...given({
+            description: string(row.description),
+            employee:
+              who === undefined || name === undefined
+                ? undefined
+                : { id: who, name },
+          }),
+        },
+      ];
+    });
+    return { requests, ...leftOut(count - requests.length) };
   })
 );
 
@@ -97,19 +108,24 @@ export const onDutyTypes = (account: string | undefined) =>
     path: "/people/api/attendance/getAllODTypes",
   }).pipe(
     service.as(Result),
-    Effect.map(({ result }) => ({
-      half_days: at(result, "isOnDutyHalfDayEnabled") === true,
-      hours: at(result, "isOnDutyHoursEnabled") === true,
-      quarter_days: at(result, "isOnDutyQuatDayEnabled") === true,
-      types: entriesOf(at(result, "odTypes")).flatMap(([id, name]) => {
+    Effect.map(({ result }) => {
+      const rows = entriesOf(at(result, "odTypes"));
+      const types = rows.flatMap(([id, name]) => {
         const known = idOf(id);
         const called = string(name);
         return known === undefined || called === undefined
           ? []
           : [{ id: known, name: called }];
-      }),
-      whole_days: at(result, "isOnDutyFullDayEnabled") !== false,
-    }))
+      });
+      return {
+        types,
+        ...leftOut(rows.length - types.length),
+        half_days: at(result, "isOnDutyHalfDayEnabled") === true,
+        hours: at(result, "isOnDutyHoursEnabled") === true,
+        quarter_days: at(result, "isOnDutyQuatDayEnabled") === true,
+        whole_days: at(result, "isOnDutyFullDayEnabled") !== false,
+      };
+    })
   );
 
 export const listOnDutyTypesLive = implement(listOnDutyTypes, (input) =>
@@ -133,7 +149,8 @@ export const listOnDutyLive = implement(listOnDuty, (input) =>
       },
     }).pipe(service.as(Result));
     const used = string(body.result?.dateFormat) ?? format;
-    const requests: OnDuty[] = rowsOf(body.result?.list).flatMap((row) => {
+    const { count, rows } = rowsOf(body.result?.list);
+    const requests: OnDuty[] = rows.flatMap((row) => {
       const id = idOf(row.recordId);
       const form = idOf(row.formId);
       const from = dayOf(row.startDate, used);
@@ -167,7 +184,7 @@ export const listOnDutyLive = implement(listOnDuty, (input) =>
         },
       ];
     });
-    return { requests };
+    return { requests, ...leftOut(count - requests.length) };
   })
 );
 
@@ -183,33 +200,31 @@ export const permissionTypes = (account: string | undefined) =>
     service.as(Result),
     Effect.map(({ result }) => {
       const applicable = at(result, "isApplicable");
-      return {
-        types: entriesOf(at(result, "allPermissionList")).flatMap(
-          ([id, name]) => {
-            const known = idOf(id);
-            const called = string(name);
-            if (known === undefined || called === undefined) {
-              return [];
-            }
-            const rule = at(applicable, id);
-            const seconds = numberOf(at(rule, "allowedTimeInSecs"));
-            return [
-              {
-                applicable: rule !== undefined,
-                id: known,
-                name: called,
-                ...given({
-                  allowed_hours:
-                    seconds === undefined
-                      ? undefined
-                      : Math.round((seconds / 3600) * 100) / 100,
-                  most_times: numberOf(at(rule, "maxAllowedInstance")),
-                }),
-              },
-            ];
-          }
-        ),
-      };
+      const rows = entriesOf(at(result, "allPermissionList"));
+      const types = rows.flatMap(([id, name]) => {
+        const known = idOf(id);
+        const called = string(name);
+        if (known === undefined || called === undefined) {
+          return [];
+        }
+        const rule = at(applicable, id);
+        const seconds = numberOf(at(rule, "allowedTimeInSecs"));
+        return [
+          {
+            applicable: rule !== undefined,
+            id: known,
+            name: called,
+            ...given({
+              allowed_hours:
+                seconds === undefined
+                  ? undefined
+                  : Math.round((seconds / 3600) * 100) / 100,
+              most_times: numberOf(at(rule, "maxAllowedInstance")),
+            }),
+          },
+        ];
+      });
+      return { types, ...leftOut(rows.length - types.length) };
     })
   );
 
@@ -231,7 +246,8 @@ export const listPermissionsLive = implement(listPermissions, (input) =>
       },
     }).pipe(service.as(Result));
     const used = string(body.result?.dateFormat) ?? format;
-    const requests: Permission[] = rowsOf(body.result?.list).flatMap((row) => {
+    const { count, rows } = rowsOf(body.result?.list);
+    const requests: Permission[] = rows.flatMap((row) => {
       const id = idOf(row.recordId);
       const form = idOf(row.formId);
       const date = dayOf(row.date, used);
@@ -252,7 +268,7 @@ export const listPermissionsLive = implement(listPermissions, (input) =>
         },
       ];
     });
-    return { requests };
+    return { requests, ...leftOut(count - requests.length) };
   })
 );
 
@@ -311,7 +327,11 @@ export const listCompOffLive = implement(listCompOff, (input) =>
         },
       ];
     });
-    return { more: body.is_next_available ?? rows.length === limit, requests };
+    return {
+      ...leftOut(rows.length - requests.length),
+      more: body.is_next_available ?? rows.length === limit,
+      requests,
+    };
   })
 );
 
@@ -365,6 +385,7 @@ export const listGrantsLive = implement(listGrants, (input) =>
     });
     return {
       grants: found,
+      ...leftOut(rows.length - found.length),
       more: body.is_next_available ?? rows.length === limit,
     };
   })
