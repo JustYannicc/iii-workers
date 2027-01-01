@@ -6,17 +6,20 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-  III_URL: "ws://127.0.0.1:9"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  LINKS: 6772a163d254da3fb633fcb52bc52ddf13e3ef5d
+  CHAT: a815fa9f9fb6a8a0fa3ec6bbfb511861d7595872
+  MAIN: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
 jobs:
-  types:
-    name: types, format and lint of the changed files
+  page:
+    name: links open as web pages, types and style
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - &code
+      - &links
         name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 357fcd8c4f7c68385543ac8e7549c3477dd437ab && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $LINKS && git checkout -q FETCH_HEAD && git log --oneline -1
       - &packages
         name: Packages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
@@ -27,51 +30,81 @@ jobs:
         if: success() || failure()
         working-directory: ade/web
         run: |
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f296e1f4f98ef0b0a54911e1cfb40913dbe8723
-          F=$(git diff --name-only --relative --diff-filter=d FETCH_HEAD HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
-          echo "$F" | wc -l; pnpm exec biome format --write $F >/dev/null; echo "--- FORMATTING"; git diff; git checkout -q .; echo "--- END"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $(echo "$F" | grep -v "ui/Select.tsx")
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git $MAIN
+          F=$(git diff --name-only --relative --diff-filter=d $MAIN HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
+          echo "$F"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $F
       - name: Words
         if: success() || failure()
         run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
-  tests:
-    name: the console's tests, part ${{ matrix.part }} of 3
+  page-tests:
+    name: links open as web pages, the console's tests, part ${{ matrix.part }} of 3
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - *code
+      - *links
       - *packages
       - name: Tests
         working-directory: ade/web
         run: pnpm exec vitest run --shard=${{ matrix.part }}/3
-  browser:
-    name: the picker in Chromium
+  chat:
+    name: a chat out whole and back in, session-manager on a real engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1" }
+    defaults: { run: { working-directory: session-manager } }
     steps:
-      - *code
-      - *packages
-      - name: Chromium
-        working-directory: ade/web
-        run: for n in 1 2 3; do timeout 240 pnpm exec playwright install --with-deps chromium && break; done
-      - name: The picker
-        working-directory: ade/web
-        env: { PICKER_SHOTS: "${{ runner.temp }}/shots" }
-        run: mkdir -p "$PICKER_SHOTS" && pnpm exec playwright test e2e/model-picker.spec.ts e2e/worker-picker.spec.ts --max-failures=0
-      - name: Pictures
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: shots, path: "${{ runner.temp }}/shots", retention-days: 3 }
-  rust:
-    name: the ADE's settings on the engine
+      - &chat
+        name: Get the commit
+        working-directory: .
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $CHAT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Does it compile
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked --all-features --no-run
+      - name: All tests, on an engine of their own
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" > "$RUNNER_TEMP/iii.log" 2>&1 || { tail -20 "$RUNNER_TEMP/iii.log"; exit 1; }
+          I=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$I" --version
+          E=$RUNNER_TEMP/engine; mkdir -p "$E"
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 29555\n' > "$E/engine.yaml"
+          "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
+          for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:29555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
+          III_ENGINE_BIN=$I III_ENGINE_WS_URL=ws://127.0.0.1:29555 III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
+      - name: Clippy
+        if: success() || failure()
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Format
+        if: success() || failure()
+        run: cargo fmt --all --check
+  policy:
+    name: what reads iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *chat
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The tests that read it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  home:
+    name: home knows both functions (red on main itself for harness::peers and harness::tell, those two are allowed here)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - *code
-      - *packages
-      - name: Its page
-        working-directory: ade/web
-        run: pnpm build
-      - name: Its tests
-        working-directory: ade
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked configuration
+      - *chat
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Every function has its line
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+          cd home; rustup show active-toolchain || rustup toolchain install
+          set +e; cargo test --locked --all-features every_function_of_the_repository > "$RUNNER_TEMP/out" 2>&1; s=$?; set -e
+          tail -40 "$RUNNER_TEMP/out"
+          grep -q "running 1 test" "$RUNNER_TEMP/out"
+          [ $s = 0 ] && exit 0
+          N=$(grep -E '^ *left: ' "$RUNNER_TEMP/out" | grep -oE '"[a-z-]+(::[a-z_-]+)+' | tr -d '"' | sort -u); echo "named: $N"
+          [ "$N" = "$(printf 'harness::peers\nharness::tell')" ]
