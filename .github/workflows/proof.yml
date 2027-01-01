@@ -1,4 +1,4 @@
-name: "Two devices on one draft, random rounds: #2870 with iii's main, beside iii's main alone"
+name: "Two devices on one draft, random rounds with ids of their own: #2870 with iii's main, beside iii's main alone"
 on:
   push:
     branches: ["proof/**"]
@@ -40,3 +40,15 @@ jobs:
           a laptop asleep, typed on both, phone picked up|SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000
           a laptop asleep, typed on both, slow answers|SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=3000 FROM=96000
           SETS
+  why:
+    name: "why: the phone's words and the words left over, round by round on both"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the test
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 97f44c4594a8c5e208b54e826601a982d786b56c && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:draft-fuzz.test.tsx" > ade/web/src/hooks/draft-fuzz.test.tsx && git show "$GITHUB_SHA:why.sh" > "$RUNNER_TEMP/why.sh"
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Why
+        run: bash "$RUNNER_TEMP/why.sh"

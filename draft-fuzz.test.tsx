@@ -309,7 +309,8 @@ async function run(seed: number, withFile: boolean) {
       api.setDraftText('s_1', '')
     })
     void after(random() * 3000).then(metaNews)
-    const one = { id: `e_${(entry += 1)}`, text: words, files: along }
+    // Of this round alone: the page remembers between two rounds which ones waited.
+    const one = { id: `e_${seed}_${withFile ? 'f' : 'd'}_${(entry += 1)}`, text: words, files: along }
     if (ALONE)
       void after(random() * 600)
         .then(() => {
@@ -631,6 +632,7 @@ for (const withFile of [false, true])
       if (log.some((line) => line.includes(' CUT OTHER'))) did.cutAlone += 1
       const counts = apart[wasCut ? 'cut' : 'intact']
       counts.rounds += 1
+      if (process.env.ALWAYS) console.log(`seed ${seed}\n${log.join('\n')}\n${wrong || 'RIGHT'}`)
       if (!wrong) continue
       if (wrong.startsWith('the other browser shows SENT')) counts.leftOnTheSecond += 1
       else if (sentBack || sentHeld) counts.backAtTheSender += 1
@@ -660,7 +662,8 @@ for (const withFile of [false, true])
     }
     const split = `CAUSES (${withFile ? 'file' : 'empty'}): ${bad.length} of ${RUNS} ${JSON.stringify(causes)}\nAPART (${withFile ? 'file' : 'empty'}): INTACT ${JSON.stringify(apart.intact)}; CUT ${JSON.stringify(apart.cut)}; ${JSON.stringify(did)} ; left after a cut: ${keptAfterCut.slice(0, 6).join(' / ')}`
     console.log(`${told}\n${split}`)
+    const phone = bad.filter((one) => one.includes('LOST here')).map((one) => one.split(':')[0])
     if (process.env.TOLD)
-      appendFileSync(process.env.TOLD, `${told}\n${split}\n`)
+      appendFileSync(process.env.TOLD, `${told}\n${split}\nPHONE SEEDS ${phone.join(' ')}\n`)
     expect(faults).toEqual([])
   }, 600_000)
