@@ -23,7 +23,7 @@ With a Google account connected and Drive turned on for it (see Configuration):
 iii call google-drive::files::search text=budget limit=5
 # { "files": [ { "id": "…", "name": "Budget 2026", "mime_type": "application/vnd.google-apps.spreadsheet",
 #   "modified_at": "…", "web_link": "https://docs.google.com/spreadsheets/d/…/edit", "account": "work" } ],
-#   "missed": [], "incomplete": false }
+#   "missed": [], "incomplete": false, "next_pages": [] }
 
 iii call google-drive::files::read id=https://docs.google.com/document/d/<id>/edit
 # { "id": "…", "name": "Plan", "mime_type": "application/vnd.google-apps.document", "format": "markdown",
@@ -73,7 +73,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 
 | Function | Does |
 | --- | --- |
-| `google-drive::files::search` | Files matching plain words (`text`), Drive's search language (`query`) or a `type`, newest first across accounts, each with its `account`; accounts that could not be asked are in `missed`, and `incomplete` says Drive could not search every shared drive |
+| `google-drive::files::search` | Files matching plain words (`text`), Drive's search language (`query`) or a `type`, newest first across accounts, each with its `account`. See `next_pages` to read on, `missed` for accounts that failed and `incomplete` for shared drives Drive could not search |
 | `google-drive::files::list` | One account's files a page at a time: newest first, or by `order` as Drive's views sort (Recent: `opened`, Storage: `largest`, Shared with me: `shared`, `name`, `created`); by relevance when `query` has a fullText term |
 | `google-drive::files::get` | What Drive's details panel shows: type, size, folders, owner or not, shared or not, created, last opened, star, trash, lock, folder color, who may share and copy |
 | `google-drive::files::readers` | Who can read a file, as far as Google tells: whether strangers can, through the link or because it is published to the web (null when Google does not say), whether it is the account's own or in a shared drive it can read, and whether the account edited it before. The [`rules`](https://github.com/JustYannicc/iii-workers/tree/main/workers/rules) worker asks it before an agent writes into a document. |
@@ -212,6 +212,10 @@ How the search is built:
 - `query` is passed as Drive wrote it, in parentheses, so its `or` stays inside.
 - Trashed files are left out.
 - Drive refuses to sort a search with a fullText term ([Drive's errors](https://developers.google.com/workspace/drive/api/guides/handle-errors)) and answers it by relevance. Such a search takes each account's `limit` most relevant files and sorts those by date. Without words Drive sorts, newest first.
+- `limit` applies to each account. With three accounts, the default of 20 can return up to 60 files. Each answer stays under 80,000 bytes, including the account names, failures and tokens.
+- For each entry in `next_pages`, repeat the search with that `account` and its `page_token` unchanged. Keep the same search terms and `limit`. A token without an account fails before the worker asks Drive. Even an empty page can have a next one.
+- When part of a page did not fit, `left_out` counts its remaining files. The token then carries an offset and a fingerprint so the worker can read that page again before moving on. If the files changed order, start a fresh search. If one file cannot fit by itself, `oversized_file` gives its `account` and `id` for `google-drive::files::get`. Keep following `next_pages` for the files after it. A list of accounts and tokens too large to fit fails with status 413.
+- `incomplete` means Drive skipped some shared drives. It can be false even when `next_pages` has entries.
 - A file two connected accounts can both see comes once for each account: either can read it.
 
 **What the API cannot do yet.** Each of these is a function that fails with `NotOffered`, naming why and the route planned, so a caller sees the gap rather than nothing:

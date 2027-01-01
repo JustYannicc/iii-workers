@@ -180,9 +180,15 @@ export const list = (
     query.orderBy === "modifiedTime desc"
       ? found.toSorted((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))
       : found;
+  const start = Number(query.pageToken ?? 0);
+  if (!Number.isSafeInteger(start) || start < 0) {
+    return error(400, "Invalid page token.", "badRequest");
+  }
+  const end = start + Number(query.pageSize ?? 100);
   return {
     body: {
-      files: sorted.slice(0, Number(query.pageSize ?? 100)).map(resource),
+      files: sorted.slice(start, end).map(resource),
+      ...(end < sorted.length && { nextPageToken: String(end) }),
       incompleteSearch: false,
       kind: "drive#fileList",
     },

@@ -33,7 +33,8 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - Making someone owner needs `transfer_ownership` true and `owner_now`, and moves the file out of the person's control; a private Google account cannot do it here. Moving a file into a shared drive gives it to that drive's organisation (`to_drive`), and moving it out makes it the account's (`from_drive`). A folder in My Drive cannot be moved into a shared drive here.
 - In a comment, write each address with a space on both sides: one that could be missed is refused.
 - Words found by content come back in Drive's order of relevance per account, then newest first; narrow the words rather than raising `limit`. When `incomplete` is true, Drive skipped some shared drives.
-- `google-drive::files::search` answers one merged list; `google-drive::files::list` and other lists page with `next_page_token`.
+- `google-drive::files::search` takes `limit` per account. Before saying you found everything, follow every entry in `next_pages` even after an empty page. Repeat the same search and limit with that `account` and its whole `page_token`. Where `left_out` counts files that did not fit, the token resumes that page. If the page changed, start over. Use `oversized_file` with `google-drive::files::get` for a file too large to include by itself.
+- `google-drive::files::list` and other lists page with `next_page_token`.
 - Trashed files are left out of a search, not of a list.
 - `blanked: true` on a downloaded file or version, or on a text read: something in it was changed on the way, so it is not byte for byte Drive's. Tell the person, and never upload it in place of the original. A part (`range`) fails with `UnexpectedAnswer` instead, and `google-drive::files::replace` and `google-drive::revisions::restore` refuse such content with nothing done.
 
