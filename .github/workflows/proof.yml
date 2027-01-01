@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 8844466b4ed264a7262862b5b6d95dde2dd0006c
+  SOURCE: 4a358d36b2f7229b671837c40c7af08b809ceeb7
   MOVES: 4967eff294bdcc98fe39548f4f1cade74d440c2b
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [the kit and its made-up agent, acp-client, both with the harness of 3011]
+        part: [the kit and its made-up agent, acp-client, both with the harness of 3011, the race twenty times]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -94,3 +94,63 @@ jobs:
           ( cd crates/agent-contract && timeout 600 target/debug/agent-contract --worker "$PWD/target/debug/pine" --id pine --script examples/pine.json ) || result=1
           timeout 1200 python3 crates/agent-contract/examples/acp.py crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent || result=1
           exit "$result"
+      - name: A message as the turn ends, twenty times on ACP v2
+        if: matrix.part == 'the race twenty times'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+          cargo build --locked --manifest-path crates/agent-contract/Cargo.toml --bins
+          cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bins
+          cat > "$RUNNER_TEMP/rounds.py" <<'PY'
+          import collections, json, os, pathlib, shlex, subprocess, sys, tempfile
+          sys.path.insert(0, "crates/agent-contract/examples")
+          import acp
+          runner, client, fake = (pathlib.Path(p).resolve(strict=True) for p in sys.argv[1:])
+          env = dict(os.environ, III_URL="ws://127.0.0.1:9", III_ENGINE_WS_URL="ws://127.0.0.1:9")
+          seen, bad = collections.Counter(), 0
+          for n in range(1, 21):
+              with tempfile.TemporaryDirectory() as directory:
+                  root = pathlib.Path(directory)
+                  (root / "fixture.json").write_text(json.dumps(acp.fixture(2)))
+                  cases = acp.script(2, fake, root)
+                  cases = {k: cases[k] for k in ("settings", "discovery", "reply", "race")}
+                  (root / "contract.json").write_text(json.dumps(cases))
+                  run = subprocess.run([runner, "--worker", shlex.quote(str(client)), "--id", "acp-pine", "--script", root / "contract.json"],
+                                       env=env, capture_output=True, text=True, timeout=240)
+                  line = next((l for l in run.stdout.splitlines() if "  race  " in l), run.stdout[-400:] + run.stderr[-800:])
+                  print(n, line, flush=True)
+                  seen[line] += 1
+                  bad += not line.startswith("PASS")
+          print("rounds:", dict(seen))
+          sys.exit(1 if bad else 0)
+          PY
+          python3 "$RUNNER_TEMP/rounds.py" crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent
+  worker:
+    name: acp-client, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [format and lint, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.part != 'tests'
+        working-directory: acp-client
+        run: |
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          exit "$result"
+      - name: Tests
+        if: matrix.part == 'tests'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
