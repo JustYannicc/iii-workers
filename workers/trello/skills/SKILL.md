@@ -25,6 +25,8 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 
 ## Boundaries
 
+A full page of search results, comments or notifications may have more. Pass `next_page` as `page` when present. `more` stays true on a full last allowed page. In search it refers to cards, and `boards_more` covers boards separately. A card list sets `more` at Trello's 1,000-card limit.
+
 - What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
 - The functions marked "asks the person" fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is called now and where it is, which the person reads: `board_name` and `card_name`, `name_now`, a label's `color_now`, and `author`, `starts_with` and `more_characters` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again. The rest run without asking.
 - `AsksFirst` means nothing was changed because it tells someone, changes who sees something, or takes a board away from others: call the one in `function_id`, which asks the person.

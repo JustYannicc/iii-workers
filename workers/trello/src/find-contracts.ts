@@ -14,7 +14,7 @@ export const FoundCard = Schema.Struct({
 
 export const find = defineFunction({
   description:
-    "Searches the cards and boards the connected Trello account can see, in Trello's own search language: plain words, or operators such as @me, due:week, board:Roadmap or is:open.",
+    "Searches the cards and boards the connected Trello account can see, in Trello's own search language: plain words, or operators such as @me, due:week, board:Roadmap or is:open. A full page may have more cards (more) or boards (boards_more). Pass next_page as page for cards when available.",
   error: Failure,
   id: "trello::search::find",
   input: Schema.Struct({
@@ -34,6 +34,9 @@ export const find = defineFunction({
   }),
   output: Schema.Struct({
     boards: Schema.Array(Board),
+    boards_more: Schema.Boolean,
+    more: Schema.Boolean,
+    next_page: Schema.NullOr(Schema.Int),
     cards: Schema.Array(FoundCard),
   }),
   readOnly: true,
@@ -43,7 +46,7 @@ const Named = Schema.Struct({ id: Id, name: Schema.String });
 
 export const listNotifications = defineFunction({
   description:
-    "Lists what Trello told the connected account about, the newest first: mentions, comments, dates coming up. It marks nothing as read.",
+    "Lists what Trello told the connected account about, the newest first: mentions, comments, dates coming up. It marks nothing as read. A full page may have more notifications. Pass next_page as page when available.",
   error: Failure,
   id: "trello::notifications::list",
   input: Schema.Struct({
@@ -62,6 +65,8 @@ export const listNotifications = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    more: Schema.Boolean,
+    next_page: Schema.NullOr(Schema.Int),
     notifications: Schema.Array(
       Schema.Struct({
         board: optional(Named, "The board it is about."),

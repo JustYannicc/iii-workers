@@ -20,6 +20,11 @@ const Found = Schema.Struct({
   cards: Schema.optionalKey(Schema.Array(FoundCard)),
 });
 
+const paging = (count: number, size: number, page = 0) => ({
+  more: count >= size,
+  next_page: count >= size && page < 100 ? page + 1 : null,
+});
+
 export const findLive = implement(
   find,
   ({ account, board_id, limit, page, query }) =>
@@ -42,7 +47,12 @@ export const findLive = implement(
       })
       .pipe(
         service.as(Found),
-        Effect.map(({ boards = [], cards = [] }) => ({ boards, cards })),
+        Effect.map(({ boards = [], cards = [] }) => ({
+          boards,
+          boards_more: boards.length >= (limit ?? 10),
+          cards,
+          ...paging(cards.length, limit ?? 10, page),
+        })),
         Effect.tap(({ boards, cards }) =>
           note({ boards: boards.length, cards: cards.length })
         )
@@ -129,7 +139,10 @@ export const listNotificationsLive = implement(
       .pipe(
         service.as(Schema.Array(NotificationAnswer)),
         Effect.tap((found) => note({ notifications: found.length })),
-        Effect.map((found) => ({ notifications: found.map(toNotification) }))
+        Effect.map((found) => ({
+          ...paging(found.length, limit ?? 50, page),
+          notifications: found.map(toNotification),
+        }))
       )
 );
 

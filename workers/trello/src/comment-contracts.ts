@@ -49,7 +49,7 @@ const onComment = {
 
 export const listComments = defineFunction({
   description:
-    "Reads the comments on a Trello card, the newest first, 50 to a page.",
+    "Reads the comments on a Trello card, the newest first, 50 to a page. A full page may have more comments. Pass next_page as page when available.",
   error: Failure,
   id: "trello::comments::list",
   input: Schema.Struct({
@@ -61,6 +61,8 @@ export const listComments = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    more: Schema.Boolean,
+    next_page: Schema.NullOr(Schema.Int),
     comments: Schema.Array(
       Schema.Struct({
         ...Comment.fields,

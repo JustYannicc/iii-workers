@@ -72,6 +72,8 @@ test("a card's comments say who wrote them, unless that account is gone", async 
   const text = "Can never go wrong with bowie";
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    more: false,
+    next_page: null,
     comments: [
       {
         author: "Bentley Cook",
@@ -170,7 +172,13 @@ test("a search looks through cards and boards, by the start of a word too", asyn
     },
   ]);
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { boards: [BOARD], cards: [CARD_KEPT] });
+  assert.deepEqual(result.success, {
+    boards: [BOARD],
+    boards_more: false,
+    cards: [CARD_KEPT],
+    more: false,
+    next_page: null,
+  });
 });
 
 test("a found card may come without whether its date is done, and a member without a username", async () => {
@@ -180,7 +188,13 @@ test("a found card may come without whether its date is done, and a member witho
     call(find, { query: "report" })
   );
   assert.ok(found._tag === "Success");
-  assert.deepEqual(found.success, { boards: [], cards: [kept] });
+  assert.deepEqual(found.success, {
+    boards: [],
+    boards_more: false,
+    cards: [kept],
+    more: false,
+    next_page: null,
+  });
 
   const { username: _name, ...member } = WHO;
   const members = await standIn(
@@ -223,14 +237,20 @@ test("notifications say what happened, where and who did it, as far as Trello sa
       },
     ])
   );
-  const result = await run(call(listNotifications, { show: "unread" }));
+  const result = await run(
+    call(listNotifications, { limit: 2, page: 1, show: "unread" })
+  );
   assert.deepEqual(sent[0]?.query, {
     fields: "data,date,type,unread",
     memberCreator_fields: "fullName,username",
+    limit: "2",
+    page: "1",
     read_filter: "unread",
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    more: true,
+    next_page: 2,
     notifications: [
       {
         board: { id: BOARD_ID, name: "Roadmap" },
@@ -329,4 +349,29 @@ test("exactly the functions that change nothing are read-only, and only those ar
     ),
     ["trello::on-card-changed"]
   );
+});
+
+test("a full card page can continue independently of the boards", async () => {
+  const result = await standIn(ok({ cards: [CARD] })).run(
+    call(find, { limit: 1, page: 3, query: "report" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.more, true);
+  assert.equal(result.success.boards_more, false);
+  assert.equal(result.success.next_page, 4);
+  const boards = await standIn(ok({ boards: [BOARD] })).run(
+    call(find, { limit: 1, query: "Roadmap" })
+  );
+  assert.ok(boards._tag === "Success");
+  assert.equal(boards.success.boards_more, true);
+  assert.equal(boards.success.next_page, null);
+});
+
+test("a full final page of comments may leave older ones out", async () => {
+  const result = await standIn(
+    ok(Array.from({ length: 50 }, () => COMMENT))
+  ).run(call(listComments, { card_id: "AbCd1234", page: 19 }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.more, true);
+  assert.equal(result.success.next_page, null);
 });
