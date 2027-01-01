@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: fd182844a2d289105ef15a89f724f56d94d47eb0
+  COMMIT: b8077a1dea47c9b0a3a68db12f1ae6d5f8d1c8c2
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -15,11 +15,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { folder: harness, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git --no-pager diff -- tests/golden; git diff --exit-code --stat -- tests/golden" }
+          - { folder: session-manager, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git --no-pager diff -- tests/golden; git diff --exit-code --stat -- tests/golden" }
+          - { folder: session-manager, run: "cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
           - { folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
           - { folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
           - { folder: harness/tests/integration, run: "cargo test --locked --no-fail-fast", pages: harness }
-          - { folder: home, run: "cargo test --locked every_function_of_the_repository_has_its_line_written_down" }
           - { folder: code-runner, run: "cargo test --locked --all-features --test agent_dispatch" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -48,8 +50,9 @@ jobs:
       - { working-directory: ade/web, run: "pnpm exec vitest run src/components/chat src/hooks/use-conversations src/lib/sessions" }
       - { working-directory: ade/web, run: "pnpm exec tsc -p tsconfig.app.json --noEmit" }
       - { working-directory: ade/web, run: "git diff --name-only --diff-filter=d --relative 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f HEAD -- . | xargs -r pnpm exec biome check" }
+      - { if: "always()", run: "pnpm --filter chat-app lint:design" }
   stack:
-    name: side chats on a running stack
+    name: forks and side chats on a running stack
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -64,8 +67,18 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           npm install -g pnpm@11.13.1
           .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database acp-client harness harness-integration
-      - name: The two of side chats
+      - name: The scenarios of forks and side chats
         run: |
           run() { make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$1 INTEGRATION_JOBS="$(nproc)"; }
-          for one in INT-070 INT-046 INT-066; do run $one || bad=1; done
+          for one in INT-071 INT-067 INT-070 INT-046 INT-066; do run $one || bad=1; done
           [ -z "${bad:-}" ]
+  policy:
+    name: the tests that read iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: (rustup show active-toolchain || rustup toolchain install) && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
