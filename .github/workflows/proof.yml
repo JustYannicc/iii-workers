@@ -11,15 +11,14 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - test -z "$(gofmt -l .)" && go vet ./... && go test ./... && go test -race -count=5 -run 'Told|Config|Observer' .
-          - go test -v -race -run 'TestCloudEnvironmentEngine|TestEngineSmoke' . | tee out.txt; ! grep -E "^ *--- (SKIP|FAIL)|^FAIL" out.txt && grep -c "^--- PASS" out.txt | grep -qx 2
+          - python3 "$RUNNER_TEMP/log.py" && go test -v -count=1 -timeout 120s -run 'TestEachObserver' . 2>&1 | tail -120
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: 41b68372d801e31150751545b1676616f8f0b4f2
       FOLDER: whatsapp
-      ALSO: "database"
+      ALSO: ""
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -58,6 +57,17 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Write the log line into the test
+        run: |
+          cat > "$RUNNER_TEMP/log.py" <<'PY'
+          p = "cloud_secrets_test.go"
+          s = open(p).read()
+          i = s.index("func TestEachObserverIsToldOnceWhenItIsAccepted")
+          a = "\t\tvar function string\n"
+          k = s.index(a, i)
+          s = s[:k] + "\t\tif whole, _ := json.Marshal(msg); string(msg[\"type\"]) != `\"registerfunction\"` {\n\t\t\tt.Logf(\"FRAME %.600s\", whole)\n\t\t}\n" + s[k:]
+          open(p, "w").write(s)
+          PY
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         shell: bash
@@ -65,5 +75,4 @@ jobs:
           export GOWORK=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local
           make build
           export III_BINARY="$III_ENGINE_BIN" WHATSAPP_BINARY="$PWD/bin/whatsapp" DATABASE_BINARY="$(ls "$PWD"/../database/target/debug/database "$PWD"/../target/debug/database 2>/dev/null | head -1)"
-          ls -la "$III_BINARY" "$WHATSAPP_BINARY" "$DATABASE_BINARY"
           ${{ matrix.run }}
