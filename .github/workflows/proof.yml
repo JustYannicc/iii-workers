@@ -17,7 +17,7 @@ jobs:
           - { pr: "undo", at: e8af006287f6360166b707255e986a5f603551b8, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
           - { pr: "undo", at: e8af006287f6360166b707255e986a5f603551b8, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
           - { pr: "undo", at: e8af006287f6360166b707255e986a5f603551b8, what: "style", run: "cd ade/web && pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.narrow.test.tsx" }
-          - { pr: "undo", at: e8af006287f6360166b707255e986a5f603551b8, what: "the new test fails without the fix", run: "cd ade/web && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92 && git checkout -q FETCH_HEAD -- src/components/chat/ChatPanel.tsx && ! pnpm exec vitest run src/components/chat/ChatPanel.narrow.test.tsx > log.txt 2>&1; c=$?; cat log.txt; grep -q '1 failed | 3 passed' log.txt && exit $c" }
+          - { pr: "undo", at: e8af006287f6360166b707255e986a5f603551b8, what: "the new test fails without the fix", run: "cd ade/web && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92 && git checkout -q FETCH_HEAD -- src/components/chat/ChatPanel.tsx && ! NO_COLOR=1 pnpm exec vitest run src/components/chat/ChatPanel.narrow.test.tsx > log.txt 2>&1; c=$?; cat log.txt; grep -q '1 failed | 3 passed' log.txt && exit $c" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
