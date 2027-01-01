@@ -2064,7 +2064,12 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
  */
 export const signInsUnderWay = Atom.make((get) => {
   get.mount(startSignIn);
-  return get(waitState).waiting.length > 0;
+  const goesOn = get(currentWaits).waiting.length > 0;
+  // Only then is anything listened for: a page that is closed otherwise asks for nothing more.
+  if (goesOn) {
+    get.mount(waitState);
+  }
+  return goesOn;
 });
 
 /**

@@ -778,8 +778,17 @@ test("the lists from before a sign-in that still waited when the person left are
   });
   back.unmount();
   engine.hold(LISTS);
-  const third = await engine.open();
-  assert.doesNotMatch(third.text(), /songs/u);
+  // Opened again at once it is the same page still, with lists it kept current. Nothing keeps them
+  // so once it was closed for a moment.
+  await vi.waitFor(
+    async () => {
+      const third = await engine.open();
+      const text = third.text();
+      third.unmount();
+      assert.doesNotMatch(text, /songs/u);
+    },
+    { interval: 700, timeout: 5000 }
+  );
 });
 
 // 3. A sign-in's tab that came back.
