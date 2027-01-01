@@ -1,4 +1,4 @@
-// Chats of some harnesses may do less: what they may call only in a person's turn, and what never.
+// Chats of other harnesses may do less: what they may call only in a person's turn, and what never.
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Ref } from "effect";
@@ -37,7 +37,6 @@ const REGISTRY = new Map(
 const RULES = {
   asks: [ASKS],
   deny: ["tracker::issues::purge"],
-  limitedHarnesses: ["claude-code"],
   limitedNever: ["reader::*"],
   limitedToTurns: ["tracker::*"],
   personAnyHarness: [],
@@ -46,6 +45,7 @@ const RULES = {
   personTurns: [],
   reads: [READ, NEVER, FREE],
   reviewedWorkers: [],
+  unlimitedHarnesses: ["iii"],
 } as const;
 const known = (over: Partial<Known> = {}): Known => ({
   ...RULES,
@@ -96,18 +96,29 @@ test("what is never for it is refused in every turn", () => {
   );
 });
 
-test("other harnesses, and agents outside a chat, are not limited", () => {
+test("the harnesses named free, and agents outside a chat, are not limited", () => {
   const door: Asked = {
     by: "other",
     from: { chat: false, harness: undefined, turn: false },
   };
-  for (const asked of [
-    door,
-    asHarness({ ...LATER, harness: "iii" }),
-    asHarness({ ...LATER, harness: "claude-code-2" }),
-  ]) {
+  for (const asked of [door, asHarness({ ...LATER, harness: "iii" })]) {
     assert.equal(said(READ, asked), "goes on");
     assert.equal(said(NEVER, asked), "goes on");
+  }
+});
+
+// Prevents: an agent installed later, or found while the engine runs, getting more than the ones known.
+test("a harness nobody named is limited from its first call", () => {
+  for (const harness of ["brand-new-agent", "iii-2", "III", ""]) {
+    const from = { ...LATER, harness };
+    assert.equal(said(READ, asHarness(from)), "harness_turn", harness);
+    assert.equal(said(NEVER, asHarness(from)), "harness_never", harness);
+    assert.equal(said(FREE, asHarness(from)), "goes on", harness);
+    assert.equal(
+      said(READ, asHarness({ ...from, turn: true })),
+      "goes on",
+      harness
+    );
   }
 });
 
@@ -146,11 +157,15 @@ test("never wins over what is open in a person's turn", () => {
   assert.equal(said(NEVER, asHarness(TURN), open), "harness_never");
 });
 
-test("without a limited harness the other two do nothing", () => {
-  const none = { limitedHarnesses: [] };
-  for (const asked of [undefined, asHarness(LATER)]) {
-    assert.equal(said(READ, asked, none), "goes on");
-    assert.equal(said(NEVER, asked, none), "goes on");
+test("with no harness named free every one is limited, and with neither list none is", () => {
+  const own = asHarness({ ...LATER, harness: "iii" });
+  const noneFree = { unlimitedHarnesses: [] };
+  assert.equal(said(READ, own, noneFree), "harness_turn");
+  assert.equal(said(NEVER, own, noneFree), "harness_never");
+  const noLimits = { ...noneFree, limitedNever: [], limitedToTurns: [] };
+  for (const asked of [undefined, own, asHarness(LATER)]) {
+    assert.equal(said(READ, asked, noLimits), "goes on");
+    assert.equal(said(NEVER, asked, noLimits), "goes on");
   }
 });
 
@@ -246,10 +261,15 @@ test("on the worker: a read runs in a person's turn, and in another one the agen
   });
 });
 
-test("on the worker: what is never for these chats says so, and iii's own chats keep it", async () => {
-  const { answer } = await ask(of(NEVER, true), HARNESS);
-  assert.equal(answer.decision, "deny");
-  assert.match(answer.reason ?? "", /not for agents in this kind of chat/u);
+test("on the worker: what is never for these chats says so, a new harness's too, and iii's own chats keep it", async () => {
+  const refused = await Promise.all([
+    ask(of(NEVER, true), HARNESS),
+    ask(of(NEVER, true, "brand-new-agent"), HARNESS),
+  ]);
+  for (const { answer } of refused) {
+    assert.equal(answer.decision, "deny");
+    assert.match(answer.reason ?? "", /not for agents in this kind of chat/u);
+  }
   const own = await ask(of(NEVER, false, "iii"), HARNESS);
   assert.deepEqual(own.answer, { decision: "continue" });
 });

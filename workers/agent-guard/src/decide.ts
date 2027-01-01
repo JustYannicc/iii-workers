@@ -96,7 +96,7 @@ export interface Call {
   readonly namespace: string | undefined;
   /** Where the harness says the call comes from; left out, nothing is known of it. */
   readonly from?: Origin;
-  /** Who asks about it and what they said, for the limits of some harnesses; left out, it is not known. */
+  /** Who asks about it and what they said, for the limits of other harnesses; left out, it is not known. */
   readonly asked?: Asked;
 }
 

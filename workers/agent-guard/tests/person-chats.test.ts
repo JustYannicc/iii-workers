@@ -35,7 +35,7 @@ const registryOf = (...fns: readonly Registered[]): Registry =>
   new Map(fns.map((each) => [keyOf(each.namespace, each.function_id), each]));
 
 const RULES = {
-  limitedHarnesses: [],
+  unlimitedHarnesses: [],
   limitedNever: [],
   limitedToTurns: [],
   personAnyHarness: [],

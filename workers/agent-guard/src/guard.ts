@@ -33,7 +33,6 @@ export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
       asks: current.asks,
       classes: yield* Ref.get(classes),
       deny: current.deny,
-      limitedHarnesses: current.limitedHarnesses,
       limitedNever: current.limitedNever,
       limitedToTurns: current.limitedToTurns,
       mode: current.mode,
@@ -44,6 +43,7 @@ export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
       reads: current.reads,
       registry: yield* Ref.get(registry),
       reviewedWorkers: current.reviewedWorkers,
+      unlimitedHarnesses: current.unlimitedHarnesses,
     } satisfies Known;
   });
 
@@ -441,7 +441,6 @@ export const statusLive = (
       const known = yield* knownNow(registry, classes);
       const {
         changesNeedGate,
-        limitedHarnesses,
         limitedNever,
         limitedToTurns,
         ownSessionReads,
@@ -451,6 +450,7 @@ export const statusLive = (
         personTurns,
         readOnlyOnly,
         trustedMcpServers,
+        unlimitedHarnesses,
       } = yield* settings.get;
       const observers = yield* hooksNow.pipe(
         Effect.map(
@@ -466,7 +466,6 @@ export const statusLive = (
         deny: [...known.deny],
         gate: yield* gateStanding,
         hooked: observers === 1 && (yield* Ref.get(registered)),
-        limitedHarnesses: [...limitedHarnesses],
         limitedNever: [...limitedNever],
         limitedToTurns: [...limitedToTurns],
         mode: known.mode,
@@ -480,6 +479,7 @@ export const statusLive = (
         personTurns: [...personTurns],
         registry_loaded: known.registry !== undefined,
         unclassified: unclassifiedCount(known),
+        unlimitedHarnesses: [...unlimitedHarnesses],
       };
     })
   );

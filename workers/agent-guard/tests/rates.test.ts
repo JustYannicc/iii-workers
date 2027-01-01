@@ -156,7 +156,7 @@ const hookRun = async (
         readOnlyOnly: [],
         reads: [],
         reviewedWorkers: [],
-        limitedHarnesses: [],
+        unlimitedHarnesses: [],
         limitedNever: [],
         limitedToTurns: [],
         personAnyHarness: [],
