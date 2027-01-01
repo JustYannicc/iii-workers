@@ -108,7 +108,7 @@ export const get = defineFunction({
 export const search = defineFunction({
   callers: "any",
   description:
-    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Each result is an excerpt; read the capture by id for all of it. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched yet.",
+    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Each result is an excerpt; read the capture by id for all of it. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched yet. What was said in the recordings `unheard` counts wasn't searched either: mention them before saying that nothing is there.",
   error: CaptureError,
   id: "capture::search",
   input: Schema.Struct({
@@ -133,6 +133,13 @@ export const search = defineFunction({
   output: Schema.Struct({
     items: Schema.Array(PreviewSchema),
     next: Schema.NullOr(Schema.String),
+    unheard: Schema.Struct({
+      count: Schema.Int,
+      newest: Schema.Array(Schema.String),
+    }).annotate({
+      description:
+        "Recordings without a transcript that this call passed and didn't find: how many, and the ids of the newest 20",
+    }),
   }),
   readOnly: true,
 });

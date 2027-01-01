@@ -13,7 +13,7 @@ import {
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { WakeTitles } from "./enrichment.ts";
-import { isCursor, page } from "./pages.ts";
+import { isCursor, walk } from "./pages.ts";
 import { wordsOf } from "./search.ts";
 import type { Recording } from "./spool.ts";
 import { detail, recent, save } from "./store.ts";
@@ -93,7 +93,7 @@ export const searchLive = implement(
   ({ before = "", limit = 20, query }) =>
     before === "" || isCursor(before)
       ? searching
-          .withPermit(page({ before, limit, words: wordsOf(query) }))
+          .withPermit(walk({ before, limit, words: wordsOf(query) }))
           .pipe(Effect.mapError(storageFailure))
       : Effect.fail(invalid())
 );

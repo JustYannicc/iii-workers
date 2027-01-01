@@ -106,7 +106,7 @@ test("pages hold every capture once, also with equal times and after one was add
 });
 
 test("words are searched through all captures, encoded as an app sends them", async () => {
-  const { list, note } = await setup();
+  const { json, list, note } = await setup();
   await note(1, "Ölwechsel beim Motorrad");
   await note(2, "Milch kaufen");
   await note(3, "Motorrad waschen");
@@ -115,6 +115,8 @@ test("words are searched through all captures, encoded as an app sends them", as
     both.items.map((item) => item.id),
     [idOf(1)]
   );
+  const wire = await json("/v1/captures?q=motorrad");
+  assert.deepEqual(Object.keys(wire).toSorted(), ["items", "next"]);
   const one = await list("?q=motorrad&limit=1");
   assert.deepEqual(
     one.items.map((item) => item.id),
