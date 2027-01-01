@@ -1,12 +1,11 @@
-name: Files named in a chat, the right project only
+name: Files, folders and lines named in a chat open
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-  actions: read
 env:
-  COMMIT: 96ed2cd32e89dda2f8b10a6712b45ea9310bf967
+  COMMIT: 9ac2765b3e633da5a8481b5093cabfdc11e63fad
 jobs:
   types:
     name: types, style and words
@@ -16,5 +15,150 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && { pnpm exec biome check src/lib/onboarding/api.ts src/lib/onboarding/api.test.ts || { pnpm exec biome check --write src/lib/onboarding/api.ts src/lib/onboarding/api.test.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && { pnpm exec biome check src/components/chat/ChatView.file-links.test.tsx src/components/chat/ChatView.tsx src/components/chat/FileChoiceMenu.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/lexical/FileMentionNode.tsx src/components/shadcn/dropdown-menu.tsx src/hooks/use-harness-status.ts src/lib/agent-folders.test.ts src/lib/agent-folders.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/find-chat-file.real.test.ts src/lib/find-chat-file.test.ts src/lib/find-chat-file.ts src/lib/ide-setup.ts src/lib/inline-code-kind.test.ts src/lib/inline-code-kind.ts src/lib/markdown-file-link.ts src/lib/markdown-file-navigation.test.tsx src/lib/markdown-storage-link.test.tsx src/lib/markdown.tsx src/lib/onboarding/api.test.ts src/lib/onboarding/api.ts src/lib/prose-paths.test.ts src/lib/prose-paths.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/streaming-markdown.test.tsx src/lib/sub-agent-folders.test.ts src/lib/sub-agent-folders.ts src/lib/turn-summary.test.ts src/lib/turn-summary.ts src/lib/use-file-opening.tsx src/pages/Workers/api/workers.ts src/types/chat.ts || { pnpm exec biome check --write src/components/chat/ChatView.file-links.test.tsx src/components/chat/ChatView.tsx src/components/chat/FileChoiceMenu.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/lexical/FileMentionNode.tsx src/components/shadcn/dropdown-menu.tsx src/hooks/use-harness-status.ts src/lib/agent-folders.test.ts src/lib/agent-folders.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/find-chat-file.real.test.ts src/lib/find-chat-file.test.ts src/lib/find-chat-file.ts src/lib/ide-setup.ts src/lib/inline-code-kind.test.ts src/lib/inline-code-kind.ts src/lib/markdown-file-link.ts src/lib/markdown-file-navigation.test.tsx src/lib/markdown-storage-link.test.tsx src/lib/markdown.tsx src/lib/onboarding/api.test.ts src/lib/onboarding/api.ts src/lib/prose-paths.test.ts src/lib/prose-paths.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/streaming-markdown.test.tsx src/lib/sub-agent-folders.test.ts src/lib/sub-agent-folders.ts src/lib/turn-summary.test.ts src/lib/turn-summary.ts src/lib/use-file-opening.tsx src/pages/Workers/api/workers.ts src/types/chat.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
       - run: pnpm --filter chat-app lint:design
+  web:
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    name: the console's tests ${{ matrix.part }}/3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
+  page:
+    name: the IDE's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
+  worker:
+    name: the ide worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd ide && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - run: cd ide && cargo test --locked
+  harness:
+    name: the harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings
+      - run: cd harness && cargo test --locked
+  real:
+    strategy: { fail-fast: false, matrix: { engine: ["0.27.1", "0.28.0"] } }
+    name: the lookup, engine ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Engine
+        run: |
+          cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine }}/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" iii && ./iii --version
+      - name: Build the IDE worker
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          pnpm --dir ide/ui build && SKIP_UI_BUILD=1 cargo build --locked --manifest-path ide/Cargo.toml --bin ide
+      - name: File links with the real IDE worker
+        env: { III_E2E_REQUIRE: "1" }
+        run: III_IDE_BIN=$PWD/ide/target/debug/ide III_BIN=$RUNNER_TEMP/iii pnpm --dir ade/web exec vitest run src/lib/find-chat-file.real.test.ts
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness, workers: "harness" }
+          - { name: ide, workers: "ide state cron" }
+          - { name: console, workers: "ade" }
+          - { name: rest, workers: "queue iii-directory session-manager context-manager database" }
+    name: build ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.workers }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
+          [ "${{ matrix.name }}" != console ] || (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs && git diff --stat | grep compiled.rs
+          mkdir -p bin
+          for w in ${{ matrix.workers }}; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" || exit 1; cp target/all/debug/$w bin/; done
+          [ "${{ matrix.name }}" != harness ] || { cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration && cp target/all/debug/harness-integration bin/; }
+          ls -la bin; tar --zstd -cf bin.tar.zst bin $(ls -d ade/web/dist 2>/dev/null)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "bin-${{ matrix.name }}", path: bin.tar.zst, compression-level: 0, retention-days: 3 }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: look, tests: "e2e/zz-topic.spec.ts e2e/zz-try.spec.ts" }
+          - { name: "iii's own 1", tests: "--shard=1/3" }
+          - { name: "iii's own 2", tests: "--shard=2/3" }
+          - { name: "iii's own 3", tests: "--shard=3/3" }
+    name: in a console, ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - if: matrix.name == 'look'
+        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in zz-try zz-topic; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "bin-*", path: got }
+      - name: Programs, engine, packages and browser side by side
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          for t in got/*/bin.tar.zst; do tar --zstd -xf "$t"; done
+          (cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii") & engine=$!
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          wait $engine
+          if [ "${{ matrix.name }}" != look ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc && cp "$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" bin/iii; fi
+          chmod +x bin/*; bin/iii --version; ls bin ade/web/dist/index.html
+          cd ade/web && node scripts/generate-vendor-shims.mjs && { { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium; }
+      - name: The harness's own scenario of a chat that moves to another folder
+        if: matrix.name == 'look'
+        run: |
+          B=$PWD/bin; w=(); for n in queue iii-directory session-manager context-manager cron state database; do w+=(--worker-bin "$n=$B/$n"); done
+          III_TELEMETRY_ENABLED=false $B/harness-integration run --engine-bin $B/iii --harness-bin $B/harness "${w[@]}" --scenario binding-prefix-append-only --artifacts-dir target/integration
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test ${{ matrix.tests }} --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ strategy.job-index }}", path: pics/, retention-days: 3, if-no-files-found: ignore }
