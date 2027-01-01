@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 548cd90021d7e192b6d28663324ad5820be435c8
+  COMMIT: e814a8630ec0996b09351552e5ffa62b5ab6f051
 jobs:
   look:
     name: Desktop and phone, light and dark, with a made-up model

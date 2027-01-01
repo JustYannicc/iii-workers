@@ -13,8 +13,8 @@ createServer((request, response) => {
     const asked = JSON.parse(body || '{}')
     const prompt = JSON.stringify(asked.messages ?? asked.input ?? '')
     appendFileSync(LOG, `${JSON.stringify({ url: request.url, asked })}\n`)
-    const changes = prompt.includes('The previous draft:'), again = prompt.includes('wants another version')
-    const answer = !prompt.includes('<draft>') ? 'Made-up title' : changes ? (again ? AGAIN : SHORT) : MAIL
+    const changes = prompt.includes('The previous draft:'), again = prompt.includes('wants another version'), style = prompt.includes('is a finished text')
+    const answer = !prompt.includes('<draft>') ? 'Made-up title' : style ? 'Ada, meeting moved to 3, same room.' : changes ? (again ? AGAIN : SHORT) : MAIL
     setTimeout(() => {
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const say = (data) => response.write(`data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`)
