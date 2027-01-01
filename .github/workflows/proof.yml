@@ -9,54 +9,25 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  llm-router:
-    name: llm-router with router::goal-check, all tests, Clippy, formatting
+  page:
+    name: ade/web with the / menu and /usage-limits on iii's newest main, tests ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 499ba1a0ea72fc4245e1a405dda7ec8404f73457 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git be2e8e54e59514d3811582bc122907abdb88e25d && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
-      - name: The engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - working-directory: llm-router
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run --shard=${{ matrix.part }}/4
+      - name: iii's design lint, types, and the style of the changed files
+        if: always() && matrix.part == 1
         shell: bash {0}
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast; b=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          echo "formatting $a, tests $b, Clippy $c"
-          exit $((a + b + c))
-  home:
-    name: home, its list of functions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 499ba1a0ea72fc4245e1a405dda7ec8404f73457 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
-      - working-directory: home
-        shell: bash {0}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast every_function; b=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          echo "formatting $a, tests $b, Clippy $c"
-          exit $((a + b + c))
-  policy:
-    name: the tests that read iii-permissions.yaml
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 499ba1a0ea72fc4245e1a405dda7ec8404f73457 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+          pnpm --filter chat-app lint:design; a=$?
+          (cd ade/web && pnpm typecheck); b=$?
+          (cd ade/web && pnpm exec biome check src/hooks/use-usage-limits.ts src/lib/slash-lists.ts src/components/chat/UsageLimitsPanel.test.tsx); c=$?
+          echo "types $b, design $a, style $c"; exit $((a + b + c))
