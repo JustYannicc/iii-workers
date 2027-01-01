@@ -1,0 +1,35 @@
+name: A released dictation app from outside
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  window:
+    name: Mac, what a browser page sees when the app types
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: The app, a pretend microphone and the permissions
+        run: |
+          gh release download v3.9.1 -R anomalyco/hex -p hex-3.9.1-macos-arm64.zip
+          want=$(gh release view v3.9.1 -R anomalyco/hex --json assets --jq '.assets[]|select(.name=="hex-3.9.1-macos-arm64.zip")|.digest')
+          test "sha256:$(shasum -a 256 hex-3.9.1-macos-arm64.zip | cut -d' ' -f1)" = "$want"
+          unzip -q hex-3.9.1-macos-arm64.zip && mv "$(find . -name Hex.app -maxdepth 3 | head -1)" /Applications/
+          brew install -q blackhole-2ch switchaudio-osx; sudo killall coreaudiod; sleep 5
+          SwitchAudioSource -a; SwitchAudioSource -t output -s "BlackHole 2ch"; SwitchAudioSource -t input -s "BlackHole 2ch"
+          grant() { sudo sqlite3 "$1" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) VALUES('$2','anomaly.hex',0,2,4,1,0,'UNUSED',0);"; }
+          grant "$HOME/Library/Application Support/com.apple.TCC/TCC.db" kTCCServiceMicrophone
+          for s in Accessibility ListenEvent PostEvent; do grant "/Library/Application Support/com.apple.TCC/TCC.db" kTCCService$s; done
+          sudo killall tccd || true
+          for v in 155.0.8059.84 156.0.8078.80 159.0.8154.112; do mkdir "b$v"; curl -fsSL --retry 4 -o b.zip "https://storage.googleapis.com/chrome-for-testing-public/$v/mac-arm64/chrome-mac-arm64.zip"; ditto -x -k b.zip "b$v"; rm b.zip; done
+      - name: Dictate into a page
+        run: |
+          python3 -m venv v && v/bin/pip -q install soundfile==0.13.1 numpy
+          HEX=/Applications/Hex.app/Contents/MacOS/hex v/bin/python type.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: events, path: events.json, if-no-files-found: ignore, retention-days: 7 }
