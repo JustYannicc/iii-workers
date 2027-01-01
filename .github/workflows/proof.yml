@@ -1,0 +1,69 @@
+name: Quiet rows with iii's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 7726bf23aae58b0e8408c14b1b40721b7a580887
+  BASE: 0118d0929807d85cb07ee7b64b9c3ad09a8fa290
+jobs:
+  console:
+    name: "the console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: tests 1 of 2, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: tests 2 of 2, run: "pnpm exec vitest run --shard=2/2" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: design rules, run: "pnpm lint:design" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  scenarios:
+    name: the scenarios fit their own rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+      - run: cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration
+        env: { SKIP_UI_BUILD: "1" }
+      - run: make -C harness integration-validate
+        env: { SKIP_UI_BUILD: "1" }
+  gate:
+    name: approvals in the console, against the real gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install iii and the tools
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
+          printf '%s\n' "$HOME/.local/bin" "$HOME/.iii/bin" >> "$GITHUB_PATH"
+          npm install -g pnpm@11.13.1; rustup toolchain install 1.97.1 --profile minimal; rustup default 1.97.1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h / | tail -1
+      - name: Build the stack and the gate
+        run: .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/harness-stack-bin $(.github/scripts/harness_stack_bundle.sh list) approval-gate
+      - name: Install the console's packages and Chromium
+        working-directory: ade/web
+        run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium > /dev/null
+      - name: The two cases, twice
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/target/harness-stack-bin; iii --version
+          export III_BIN=$(command -v iii) HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database APPROVAL_GATE_BIN=$B/approval-gate CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm test:e2e e2e/approval-gate.spec.ts --repeat-each=2 --workers=1
