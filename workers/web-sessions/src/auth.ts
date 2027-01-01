@@ -18,6 +18,16 @@ const cookieFor = (saved: Saved, url: URL, name: string): string | undefined =>
     );
   })?.value;
 
+/** The key a step of a path names: itself, or for `*` the only one of `keys`, where there is only one. */
+const keyOf = (step: string, keys: readonly string[]): string | undefined => {
+  if (step !== "*") {
+    return step;
+  }
+  const [only, ...others] = keys;
+  return others.length === 0 ? only : undefined;
+};
+
+/** What a stored value holds, or its field at a dotted path, where `*` stands for an only key. */
 export const fieldOf = (
   value: string,
   field: string | undefined
@@ -31,8 +41,12 @@ export const fieldOf = (
   } catch {
     return undefined;
   }
-  for (const key of field.split(".")) {
-    if (current === null || typeof current !== "object" || !(key in current)) {
+  for (const step of field.split(".")) {
+    if (current === null || typeof current !== "object") {
+      return undefined;
+    }
+    const key = keyOf(step, Object.keys(current));
+    if (key === undefined || !(key in current)) {
       return undefined;
     }
     current = Reflect.get(current, key) as unknown;

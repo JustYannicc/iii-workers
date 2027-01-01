@@ -91,7 +91,8 @@ export const Auth = Schema.Union([
     ),
     field: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
-        description: "A dotted path into the stored value when it holds JSON",
+        description:
+          "A dotted path into the stored value when it holds JSON, such as session.token. * stands for a key that is another for each account, where there is only that one; with none or several there is no value, and the header is left out",
       })
     ),
     header: HeaderName,
