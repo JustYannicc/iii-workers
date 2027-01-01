@@ -36,16 +36,18 @@ test("annotations are listed without Grafana's blanks: no panel, no end, no dash
     ]),
   });
   const result = await run(
-    call(listAnnotations, { from: 500, tag: "deploy", to: 10_000 })
+    call(listAnnotations, { from: 500, limit: 2, tag: "deploy", to: 10_000 })
   );
   assert.deepEqual(sent[0]?.query, {
     from: "500",
-    limit: "100",
+    limit: "2",
     tags: "deploy",
     to: "10000",
     type: "annotation",
   });
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.more, true);
+  assert.equal(result.success.oldest, 1000);
   assert.deepEqual(result.success.annotations, [
     {
       dashboardUid: "api",

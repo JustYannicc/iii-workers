@@ -42,6 +42,7 @@ test("search asks for dashboards only, and names each one's folder", async () =>
     },
   ]);
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_cursor, null);
   assert.deepEqual(result.success.dashboards, [
     {
       folder: { title: "Platform", uid: "f1" },
@@ -349,4 +350,21 @@ test("a dashboard comes without the keys typed into its queries and variables, a
     "variables.0.query",
   ]);
   assert.doesNotMatch(JSON.stringify(result.success), /k\d/u);
+});
+
+test("a full dashboard page offers the next page with the same search", async () => {
+  const { run, sent } = grafana({
+    "GET /api/search": ok([{ title: "API", uid: "api", url: "/d/api" }]),
+  });
+  const result = await run(
+    call(searchDashboards, { cursor: 2, limit: 1, tag: "prod" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_cursor, 3);
+  assert.deepEqual(sent[0]?.query, {
+    limit: "1",
+    page: "2",
+    tag: "prod",
+    type: "dash-db",
+  });
 });
