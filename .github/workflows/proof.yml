@@ -1,0 +1,53 @@
+name: harness, the newest answer of secrets counts
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: https://github.com/JustYannicc/workers.git
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "harness tests", commit: 7373c11c94464b3d1deaaaf2c02c03653b5dfe8b, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 7373c11c94464b3d1deaaaf2c02c03653b5dfe8b, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "build this commit", commit: 7373c11c94464b3d1deaaaf2c02c03653b5dfe8b, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: this }
+          - { name: "build main", commit: d5ff1f19809adc1ca01dfaf672cd4ac95ac2cd1e, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: main }
+          - { name: "build secrets", commit: d5ff1f19809adc1ca01dfaf672cd4ac95ac2cd1e, pages: secrets, run: "cd secrets && cargo build --locked --bin secrets && mkdir -p ../out && cp target/debug/secrets ../out/", keep: secrets }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    env:
+      COMMIT: ${{ matrix.commit }}
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get the script that builds the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+      - name: Build the pages
+        run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.pages }}"
+      - name: Run it
+        run: ${{ matrix.run }}
+      - if: matrix.keep
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "${{ matrix.keep }}", path: out, retention-days: 2 }
