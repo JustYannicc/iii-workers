@@ -6,17 +6,15 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 73bdfbd7d683f3947e4967ef4a1f8bf12e831143
+  COMMIT: 6119ba2d344d0bd5761037791afcd3358d40801d
 jobs:
   worker:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, what: units }
           - { os: ubuntu-24.04, what: test }
           - { os: ubuntu-24.04, what: lint }
-          - { os: macos-latest, what: test-lib }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -53,66 +51,6 @@ jobs:
           "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
           for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:49555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
           III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --tests --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
-  console:
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - pnpm --filter chat-app test
-          - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && cd ade/web && pnpm exec biome check src/components/workspace/MachineTroubleNotice.test.tsx src/components/workspace/MachineTroubleNotice.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/use-machine-trouble.ts src/lib/machine-trouble.test.ts src/lib/machine-trouble.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: ${{ matrix.run }}
-  # A real volume that fills up, in a console with the real worker, then CPUs that are really overloaded.
-  try:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - name: Get the commit and the scripts
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
-          git show FETCH_HEAD:zz-disk.spec.ts > ade/web/e2e/zz-disk.spec.ts && git show FETCH_HEAD:cpu.sh > "$RUNNER_TEMP/cpu.sh"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: The engine, as iii's CI takes it
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
-          mkdir -p bin && cp "$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" bin/iii && bin/iii --version
-      - name: The harness stack of this commit
-        uses: ./.github/actions/harness-stack
-        with: { profile: ci, bin-dir: bin, compile-cache: "false" }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system && pnpm install --frozen-lockfile --ignore-scripts && ls -la bin
-      - name: The worker
-        working-directory: system
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && ls -la target/debug/system
-      - name: The console's pages and the browser
-        working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch(() => process.exit(1))"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      - name: A full disk, in the console
-        working-directory: ade/web
-        run: |
-          truncate -s 1G "$RUNNER_TEMP/small.img" && mkfs.ext4 -q -m 0 "$RUNNER_TEMP/small.img"
-          sudo mkdir -p /mnt/small && sudo mount -o loop "$RUNNER_TEMP/small.img" /mnt/small && sudo chown "$USER" /mnt/small && df -h / /mnt/small
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics TRY_SMALL=/mnt/small TRY_SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system
-          pnpm exec playwright test e2e/zz-disk.spec.ts --reporter=line --workers=1
-      - name: An overload, told and over again
-        run: III=$GITHUB_WORKSPACE/bin/iii SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system bash "$RUNNER_TEMP/cpu.sh"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+          # A slow machine: every processor busy four times over, five rounds.
+          for _ in $(seq $((4 * $(nproc)))); do yes > /dev/null & done
+          for n in 1 2 3 4 5; do echo "round $n"; III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --test e2e_sampling -- a_full_disk_is_told an_overload_is_told || exit 1; done
