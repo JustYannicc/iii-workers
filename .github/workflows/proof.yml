@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 3640a6509b7d695106b7b7c8aaacb3fdb9526a9f
+  COMMIT: 73bdfbd7d683f3947e4967ef4a1f8bf12e831143
 jobs:
   worker:
     strategy:
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: The worker's page
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/ui build && pnpm --dir system/native-ui build
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: system
       - name: Lint
@@ -91,7 +91,7 @@ jobs:
       - name: The harness stack of this commit
         uses: ./.github/actions/harness-stack
         with: { profile: ci, bin-dir: bin, compile-cache: "false" }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/ui build && pnpm --dir system/native-ui build && ls -la bin
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system && pnpm install --frozen-lockfile --ignore-scripts && ls -la bin
       - name: The worker
         working-directory: system
         run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && ls -la target/debug/system
