@@ -267,7 +267,16 @@ export const deploymentEventsLive = implement(deploymentEvents, (input) =>
     log.set({ vercel: { deployment, events: found.length, team } });
     const events = found.map(eventOf);
     // Read from the end, Vercel gives the newest line first; a log reads oldest first.
-    return { events: fromEnd ? events.toReversed() : events };
+    const more = events.length >= (limit ?? LOG_LINES);
+    const result = { events: fromEnd ? events.toReversed() : events, more };
+    if (!more) {
+      return result;
+    }
+    const boundary = events.at(-1)?.created;
+    const more_direction = fromEnd ? ("earlier" as const) : ("later" as const);
+    return boundary === undefined
+      ? { ...result, more_direction }
+      : { ...result, boundary, more_direction };
   })
 );
 

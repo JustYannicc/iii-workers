@@ -320,7 +320,7 @@ export const getDeployment = defineFunction({
 
 export const deploymentEvents = defineFunction({
   description:
-    "Reads a Vercel deployment's build log, oldest line first. By default the last lines, which is where a failed build says why.",
+    "Reads a Vercel deployment's build log, oldest line first. By default the last lines, which is where a failed build says why. A full log may have more lines in more_direction beyond the boundary timestamp.",
   error: Failure,
   id: "vercel::deployments::events",
   input: Schema.Struct({
@@ -336,7 +336,12 @@ export const deploymentEvents = defineFunction({
     ),
     team,
   }),
-  output: Schema.Struct({ events: Schema.Array(BuildEvent) }),
+  output: Schema.Struct({
+    boundary: Schema.optionalKey(Millis),
+    events: Schema.Array(BuildEvent),
+    more: Schema.Boolean,
+    more_direction: Schema.optionalKey(Schema.Literals(["earlier", "later"])),
+  }),
   readOnly: true,
 });
 

@@ -55,6 +55,8 @@ A team per account would need connect to keep a query value per account, and to 
 
 ## Functions
 
+A full build log sets `more` when additional lines may exist. `more_direction` says whether they would be earlier or later, and `boundary` gives the time of the edge line when known.
+
 Every function takes `account`, the name of a linked token, and uses the default account without it. All but `vercel::user::get` and `vercel::teams::list` take `team`.
 
 | Function | Does | Vercel |

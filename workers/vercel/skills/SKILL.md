@@ -23,6 +23,8 @@ One account can reach several teams. For projects, deployments and environment v
 
 ## Boundaries
 
+A full build log sets `more` when additional lines may exist. `more_direction` says whether they would be earlier or later, and `boundary` gives the time of the edge line when known.
+
 - It never returns an environment variable's value, nor a project's deploy hook addresses. Nothing here can read them.
 - It does not deploy, redeploy, promote, roll back, cancel, or change projects, domains or variables.
 - It reads a finished build log. It does not follow a running build or read runtime (request) logs.
