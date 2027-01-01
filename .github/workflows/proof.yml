@@ -11,10 +11,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 5 tests 1", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "part names 5 tests 2", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "part names 5 types, style, question card", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed f9395df5eaf7f3dd04975c88ecbe82606693a143 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
-          - { name: "part names 5 pictures of the chosen row", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "cp ../proof/pictures/zz-* ade/web/e2e/ && cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test zz-row" }
+          - { name: "part names 6, the new test, types, style", commit: 9623729cb9704b9c2d0510ee0f3dd8db3a2e9c2e, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 01e597bd8862ea4dc45f6f7a3cdba8e10a428225 && pnpm --dir ade/web exec vitest run src/lib/must-show.test.tsx src/lib/part-names-conformance.test.ts" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
