@@ -1,0 +1,42 @@
+name: "#3104 and #3584 with iii's newest main"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  worker:
+    name: "#3104: the whole ide suite, format, clippy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git 4c84c9f38a0b120f5f9180fdf1bbafbed721dd2b && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
+      - name: Format and clippy
+        working-directory: ide
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The whole suite
+        working-directory: ide
+        run: cargo test --locked --all-features --no-fail-fast
+  page:
+    name: "#3584: types, build, all tests of the page"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git e97552809312499a9336adef8356f15aee1305b3 && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: Types, build and all tests
+        working-directory: ide/ui
+        run: pnpm run build && pnpm exec vitest run
