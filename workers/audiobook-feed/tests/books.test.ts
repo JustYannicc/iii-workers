@@ -21,7 +21,6 @@ import {
   addBookLive,
   NEW_BOOKS_OBSERVER,
   importBookLive,
-  listBooksLive,
   onNewBookLive,
   removeBookLive,
 } from "../src/books.ts";
@@ -29,6 +28,7 @@ import {
   addBook,
   AlreadyInFeed,
   CopyFailed,
+  getBook,
   importBook,
   listBooks,
   mintToken,
@@ -41,6 +41,7 @@ import {
   sync,
   WrongFile,
 } from "../src/contracts.ts";
+import { getBookLive, listBooksLive } from "../src/listed.ts";
 import { settings } from "../src/settings.ts";
 import { change, SCOPE } from "../src/store.ts";
 import { syncLive } from "../src/sync.ts";
@@ -272,6 +273,7 @@ const worker = (
   );
   const functions = serve(
     listBooksLive,
+    getBookLive,
     addBookLive,
     removeBookLive,
     importBookLive,
@@ -669,8 +671,7 @@ for (const ends of ["fails", "is not done"] as const) {
             state.readyAfter = 9;
           }
           yield* call(addBook, { account: "home", asin }).pipe(Effect.result);
-          const { books } = yield* call(listBooks, {});
-          const tried = books.find((each) => each.asin === asin);
+          const tried = yield* call(getBook, { asin });
           // Taken out again while it is so, and wanted again.
           const removed = yield* call(removeBook, { asin });
           const back = yield* call(addBook, { asin });
@@ -681,7 +682,7 @@ for (const ends of ["fails", "is not done"] as const) {
     );
     assert.ok(result._tag === "Success", JSON.stringify(result));
     for (const { back, before, removed, tried } of result.success) {
-      assert.equal(tried?.status, ends === "fails" ? "failed" : "copying");
+      assert.equal(tried.status, ends === "fails" ? "failed" : "copying");
       assert.equal(tried.account, "home");
       assert.deepEqual(tried.kept?.book, before.book);
       assert.equal(tried.kept?.account_id, before.account_id);
@@ -953,15 +954,14 @@ for (const { run, waits, what } of ENDS) {
         yield* call(addBook, { account: HOME.account, asin });
         state.during = waits;
         yield* run(asin);
-        const { books } = yield* call(listBooks, {});
-        return { before, books };
+        return { after: yield* call(getBook, { asin }), before };
       })
     );
     assert.ok(result._tag === "Success", JSON.stringify(result));
-    const { before, books } = result.success;
-    assert.equal(books[0]?.status, "ready");
-    assert.equal(books[0].account_id, undefined);
-    assert.deepEqual(books[0].book, before.book);
+    const { after, before } = result.success;
+    assert.equal(after.status, "ready");
+    assert.equal(after.account_id, undefined);
+    assert.deepEqual(after.book, before.book);
   });
 }
 
@@ -994,14 +994,13 @@ test("a book imported right after a sync looked at its failed copy is not copied
       });
       state.during = "record";
       yield* call(sync, {});
-      return yield* call(listBooks, {});
+      return yield* call(getBook, { asin });
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(imported, ["ready"]);
-  const [book] = result.success.books;
-  assert.equal(book?.status, "ready");
-  assert.equal(book.book?.files[0]?.key, "a.mp3");
+  assert.equal(result.success.status, "ready");
+  assert.equal(result.success.book?.files[0]?.key, "a.mp3");
   assert.equal(state.downloads.size, 0, "nothing came from Audible");
 });
 
@@ -1024,12 +1023,12 @@ test("a book whose first copy failed, or whose files are gone, is asked for the 
       // The name is another account's since: no copy is made for that one, nor for the default.
       state.ids.set(HOME.account, "c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e0f");
       const refused = yield* Effect.flip(call(addBook, { asin: gone }));
-      const { books } = yield* call(listBooks, {});
-      return { again, books, copied, refused };
+      const left = yield* call(getBook, { asin: gone });
+      return { again, copied, left, refused };
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const { again, books, copied, refused } = result.success;
+  const { again, copied, left, refused } = result.success;
   for (const book of [again, copied]) {
     assert.equal(book.status, "ready");
     assert.equal(book.account_id, HOME.id);
@@ -1041,8 +1040,7 @@ test("a book whose first copy failed, or whose files are gone, is asked for the 
   }
   assert.ok(refused instanceof CopyFailed);
   assert.match(refused.reason, /name the account/u);
-  const left = books.find(({ asin }) => asin === gone);
-  assert.equal(left?.status, "skipped");
+  assert.equal(left.status, "skipped");
   assert.deepEqual(left.book, copied.book);
 });
 

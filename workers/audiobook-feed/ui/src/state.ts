@@ -126,6 +126,19 @@ const atItsPlace = (shown: Given, place: string | undefined): Given => {
     : { ...shown, address: `${place}${key}`, copy: "moved" };
 };
 
+/** Every book: the list answers some at a time, and the page searches and orders them all. */
+const readAll = Effect.gen(function* readingAll() {
+  const first = yield* call(listBooks, { limit: 100 });
+  const all = [...first.books];
+  let cursor = first.next_cursor;
+  while (cursor !== null) {
+    const next = yield* call(listBooks, { cursor, limit: 100 });
+    all.push(...next.books);
+    cursor = next.next_cursor;
+  }
+  return { ...first, books: all, next_cursor: null };
+});
+
 /**
  * Reads the books, and holds each address shown here to what they say: one its feed no longer has
  * goes, closed or replaced in another tab or a terminal, and one whose place changed is shown at the
@@ -134,7 +147,7 @@ const atItsPlace = (shown: Given, place: string | undefined): Given => {
 const readBooks = Effect.gen(function* readingBooks() {
   const registry = yield* AtomRegistry;
   const before = registry.get(given);
-  const library = yield* call(listBooks, {});
+  const library: Library = yield* readAll;
   const now = registry.get(given);
   const held = [...now].flatMap(([feed, shown]): [string, Given][] => {
     const listed = listedOf(library, feed);

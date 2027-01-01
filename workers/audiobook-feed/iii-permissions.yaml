@@ -1,6 +1,6 @@
 # Agent permissions for the audiobook-feed worker. First match wins.
 #
-# Listing the books changes nothing, so an agent may call it; its answer holds no token.
+# Listing the books and reading one change nothing, so an agent may call both; no token is in either.
 # audiobook-feed::feeds::mint returns a feed's token, and with `replace` ends the one before, for
 # every app that uses it: it is for the person, and denied to agents.
 # Revoking one closes the feed until the person mints another: theirs too, and denied to agents.
@@ -24,6 +24,7 @@ rules:
   - "!audiobook-feed::feeds::mint"
   - "!audiobook-feed::feeds::revoke"
   - audiobook-feed::books::list
+  - audiobook-feed::books::get
   - audiobook-feed::books::import
   - audiobook-feed::books::remove
   # audiobook-feed::books::add and audiobook-feed::sync are left out on purpose: an agent's copy

@@ -15,15 +15,32 @@ const Stored = Schema.fromJsonString(Entry);
 const decode = Schema.decodeUnknownSync(Stored);
 const encode = Schema.encodeSync(Stored);
 
-/** Every book the feeds know of, by ASIN. */
-export const entries = Effect.gen(function* readEntries() {
+/** The ASIN of every book the feeds know of, in order. None ever goes, so a place in it lasts. */
+export const asins = Effect.gen(function* readAsins() {
   const store = yield* KeyValueStore.KeyValueStore;
-  const keys = (yield* store.keys).filter((key) => key.startsWith(PREFIX));
-  const found = yield* Effect.forEach(keys, (key) => store.get(key), {
-    concurrency: 8,
-  });
-  return found.flatMap((value) => (value === undefined ? [] : [decode(value)]));
+  return (yield* store.keys)
+    .flatMap((key) =>
+      key.startsWith(PREFIX) ? [key.slice(PREFIX.length)] : []
+    )
+    .toSorted();
 }).pipe(Effect.orDie);
+
+/** These books' records, in the order asked. */
+export const entriesOf = (wanted: readonly string[]) =>
+  Effect.gen(function* readEntries() {
+    const store = yield* KeyValueStore.KeyValueStore;
+    const found = yield* Effect.forEach(
+      wanted,
+      (asin) => store.get(`${PREFIX}${asin}`),
+      { concurrency: 8 }
+    );
+    return found.flatMap((value) =>
+      value === undefined ? [] : [decode(value)]
+    );
+  }).pipe(Effect.orDie);
+
+/** Every book the feeds know of, by ASIN. */
+export const entries = asins.pipe(Effect.flatMap(entriesOf));
 
 export const entry = (asin: string) =>
   Effect.gen(function* readEntry() {

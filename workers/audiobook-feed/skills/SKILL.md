@@ -13,7 +13,7 @@ A book copied from Audible is one episode with its chapters inside; a book broug
 ## When to Use
 
 - A person wants a book in their podcast app: `audiobook-feed::books::add` with its ASIN and `marketplace` (both from `audible::library::list`), then give them the `feed` address once `status` is `ready`, and tell them to press **Copy address** on the book in the console's Audiobooks page (or `iii call audiobook-feed::feeds::mint asin=<asin>`), which makes its token: agents are denied minting, and a token is never asked for, repeated or guessed. An agent's call may wait for the person's yes, each call again too. A long book answers `copying` for minutes: call again with the same input, or let the scheduled sync finish it and read `audiobook-feed::books::list`. Don't repeat it for an imported book that is in the feeds: that copies it from Audible and replaces the import.
-- A person asks for their feeds or what is in them: `audiobook-feed::books::list`; `library_feed` has every ready book, `has_token` says whether a feed has an address already, and `reach` whether a podcast app can open it (`this_machine` or `nowhere`: the person sets `privateAddress`).
+- A person asks for their feeds or what is in them: `audiobook-feed::books::list`, 50 books at a time in the order of their ASINs: while `next_cursor` is not null, ask again with it as `cursor` before saying what is there or not (`total` counts all). `audiobook-feed::books::get` has one book's chapters, files, narrators and summary. `library_feed` has every ready book, `has_token` says whether a feed has an address already, and `reach` whether a podcast app can open it (`this_machine` or `nowhere`: the person sets `privateAddress`).
 - A person wants a book gone from the feeds: `audiobook-feed::books::remove`. Its files stay in storage, and `audiobook-feed::books::add` puts it in again as it was while they are there, until another copy or import replaces it. For an imported book leave `account` out.
 - Audio already in storage (brought over from another server): `audiobook-feed::books::import` with its files in order, and the date each book had there as `added_at`, or old books show up as new. `OtherBucket` means the files are in a bucket the person has not named for imports (setting `importBuckets`): tell them. `StorageSilent` means storage did not answer and nothing was changed.
 - A book shows `failed`: its `reason` says why; the next sync tries again within the hour.
@@ -27,7 +27,8 @@ A book copied from Audible is one episode with its chapters inside; a book broug
 
 ## Functions
 
-- `audiobook-feed::books::list` — the books in the feeds, their state and feed addresses
+- `audiobook-feed::books::list` — the books in the feeds, their state and feed addresses, some at a time
+- `audiobook-feed::books::get` — one book whole: its chapters, files, narrators and summary
 - `audiobook-feed::books::add` — copy one owned book into the feeds, or put one back that was taken out
 - `audiobook-feed::books::remove` — take a book out of the feeds; its files stay
 - `audiobook-feed::books::import` — put audio already in storage into the feeds, as a book that is not there yet

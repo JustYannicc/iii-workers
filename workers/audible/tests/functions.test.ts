@@ -404,6 +404,27 @@ test("a store remembered as reached that refuses its page is left out too; one a
   assert.equal(refusedWith(named.failure)?.status, 400);
 });
 
+test("a full page of any store says which page follows, so it never passes for the whole library", async () => {
+  const { run } = standIn(
+    libraries({
+      "api.audible.com": ["B000000003", "B000000001"],
+      "api.audible.de": ["B000000002"],
+    })
+  );
+  const result = await run(
+    Effect.all([
+      call(listLibrary, { limit: 2 }),
+      call(listLibrary, { limit: 2, page: 4 }),
+      call(listLibrary, { limit: 3 }),
+    ])
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(
+    result.success.map(({ next_page }) => next_page),
+    [2, 5, undefined]
+  );
+});
+
 test("a call that no store answers fails with what they answered", async () => {
   const { run } = standIn({ body: {}, status: 400 });
   const result = await run(call(listLibrary, {}));
