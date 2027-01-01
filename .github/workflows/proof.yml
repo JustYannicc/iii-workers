@@ -1,12 +1,12 @@
-name: "A draft keeps its files where they stand, with iii's main of 31 December"
+name: "A draft keeps its files where they stand, with iii's main of 1 January"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 67e910cdde79d8476abfc7ce767589be8cc31e17
-  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+  COMMIT: 919e28a3670fda0e02944155b1ea0a6bbd54b16b
+  BASE: 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -31,9 +31,9 @@ jobs:
               pnpm exec biome check --write $F > /dev/null; echo PATCH-BEGINS; git diff; echo PATCH-ENDS; exit 1
           - name: the new tests are red without the change
             run: |
-              T="src/lib/attachments/draft-attachments.test.ts src/hooks/use-conversations.draft-places.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/stop-queued.test.ts src/components/chat/Composer.hold-submit.test.tsx"
+              T="src/lib/attachments/draft-attachments.test.ts src/hooks/use-conversations.draft-places.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/stop-queued.test.ts src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/ChatView.draft-places.test.tsx"
               pnpm exec vitest run $T || exit 1
-              git checkout -q $BASE -- src/lib/attachments/draft-attachments.ts src/hooks/use-conversations.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx src/components/chat/stop-queued.ts
+              git checkout -q $BASE -- src/lib/attachments/draft-attachments.ts src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx src/components/chat/stop-queued.ts
               for t in $T; do if pnpm exec vitest run $t > /tmp/out; then echo "$t is green without the change"; exit 1; fi; grep -a "Tests " /tmp/out; done
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
