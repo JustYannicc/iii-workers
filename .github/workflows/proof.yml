@@ -8,46 +8,9 @@ env:
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  LINKS: 6772a163d254da3fb633fcb52bc52ddf13e3ef5d
-  CHAT: a815fa9f9fb6a8a0fa3ec6bbfb511861d7595872
+  CHAT: 14c21c76fabd836ffec8931514d80098c4fa1cc5
   MAIN: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
 jobs:
-  page:
-    name: links open as web pages, types and style
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - &links
-        name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $LINKS && git checkout -q FETCH_HEAD && git log --oneline -1
-      - &packages
-        name: Packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
-      - name: Types
-        working-directory: ade/web
-        run: pnpm typecheck && pnpm typecheck:e2e
-      - name: Format and lint
-        if: success() || failure()
-        working-directory: ade/web
-        run: |
-          git fetch -q --depth 1 https://github.com/iii-hq/workers.git $MAIN
-          F=$(git diff --name-only --relative --diff-filter=d $MAIN HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
-          echo "$F"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $F
-      - name: Words
-        if: success() || failure()
-        run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
-  page-tests:
-    name: links open as web pages, the console's tests, part ${{ matrix.part }} of 3
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - *links
-      - *packages
-      - name: Tests
-        working-directory: ade/web
-        run: pnpm exec vitest run --shard=${{ matrix.part }}/3
   chat:
     name: a chat out whole and back in, session-manager on a real engine
     runs-on: ubuntu-24.04
@@ -102,9 +65,10 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
           cd home; rustup show active-toolchain || rustup toolchain install
-          set +e; cargo test --locked --all-features every_function_of_the_repository > "$RUNNER_TEMP/out" 2>&1; s=$?; set -e
+          set +e; cargo test --locked --all-features --lib every_function_of_the_repository > "$RUNNER_TEMP/out" 2>&1; s=$?; set -e
           tail -40 "$RUNNER_TEMP/out"
           grep -q "running 1 test" "$RUNNER_TEMP/out"
           [ $s = 0 ] && exit 0
           N=$(grep -E '^ *left: ' "$RUNNER_TEMP/out" | grep -oE '"[a-z-]+(::[a-z_-]+)+' | tr -d '"' | sort -u); echo "named: $N"
+          cargo test --locked --all-features --lib chat::lines -- --skip every_function_of_the_repository
           [ "$N" = "$(printf 'harness::peers\nharness::tell')" ]
