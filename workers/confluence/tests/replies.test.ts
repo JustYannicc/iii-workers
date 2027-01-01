@@ -29,6 +29,14 @@ const reply = (
   id,
 });
 
+/** How many requests read comments: a call also asks which site the account has. */
+const reads = (
+  sent: readonly { readonly method: string; readonly path: string }[]
+) =>
+  sent.filter(
+    ({ method, path }) => method === "GET" && path.includes("-comments")
+  ).length;
+
 test("a footer comment comes with every reply in its thread, those to a reply too, oldest first", async () => {
   const { approved, confluence, run, sent } = worker();
   const first = ok(
@@ -40,7 +48,7 @@ test("a footer comment comes with every reply in its thread, those to a reply to
     reply("5002", 9, "Monday then"),
   ]);
   confluence.replies.set("5001", [reply("5003", 5, "Why not?")]);
-  const before = sent.length;
+  const before = reads(sent);
   const { comments, next_cursor } = ok(
     await run(call(listComments, { id: page.id }))
   );
@@ -65,7 +73,7 @@ test("a footer comment comes with every reply in its thread, those to a reply to
     ]
   );
   // One request for the page's comments, and one for each of the two comments and three replies.
-  assert.equal(sent.length - before, 6);
+  assert.equal(reads(sent) - before, 6);
 });
 
 test("an inline comment comes with its thread too", async () => {
@@ -122,9 +130,9 @@ test("one call looks for replies to no more comments than it says", async () => 
     confluence.replies.set(above, [reply(String(8000 + depth), depth % 60)]);
     above = String(8000 + depth);
   }
-  const before = sent.length;
+  const before = reads(sent);
   const { comments } = ok(await run(call(listComments, { id: page.id })));
   assert.equal(comments[0]?.replies.length, MOST_LOOKS);
   assert.equal(comments[0]?.replies_complete, false);
-  assert.equal(sent.length - before, 1 + MOST_LOOKS);
+  assert.equal(reads(sent) - before, 1 + MOST_LOOKS);
 });
