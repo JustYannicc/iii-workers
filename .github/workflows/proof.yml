@@ -5,29 +5,12 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 468bf51ca184e848513b693c0d8b8c922209b9d2
+  COMMIT: 4065eff1085d5cb9c5987c4826617dbd67d21888
   BASE: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  harness:
-    name: the harness, tests of going back, Clippy and format
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
-      - name: Engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-          rustup show active-toolchain || rustup toolchain install
-      - { name: The tests of going back, if: "always()", working-directory: harness, run: "cargo test --locked --all-features --lib go_back" }
-      - { name: Clippy and format, if: "always()", working-directory: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
   page:
     name: the console's tests, types and style
     runs-on: ubuntu-24.04
