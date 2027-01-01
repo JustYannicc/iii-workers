@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 42bc81b2bc75b8176260e94c64e7ca726d090302
+  COMMIT: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,16 +14,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: llm-router }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness-tui }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: llm-router }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-claude-code provider-command-code provider-kimi }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai-codex provider-gemini provider-zai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-opencode-go provider-openrouter provider-github-copilot }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-anthropic provider-xai }
+          - { commit: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc, workers: harness }
+          - { commit: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc, workers: llm-router }
+          - { commit: bc6cdc3cfb7f4e42b41f656d55918c1f120c1cfc, workers: harness-tui }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: llm-router }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-openai }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-claude-code provider-command-code provider-kimi }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-openai-codex provider-gemini provider-zai }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-opencode-go provider-openrouter provider-github-copilot }
+          - { commit: bcfb8ec98f32847af70d58cad7325e6509b2b3ed, workers: provider-anthropic provider-xai }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -91,18 +91,3 @@ jobs:
           .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack $(.github/scripts/harness_stack_bundle.sh list | grep -vx ade)
       - name: Every scenario on a real engine
         run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/stack" INTEGRATION_JOBS="$(nproc)"
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - *commit
-      - *node
-      - name: Types, design lint and tests of the app, style of the changed files
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          failed=""
-          for check in typecheck lint:design test; do
-            echo "::group::$check"; pnpm --dir ade/web run "$check" || { echo "::error::$check failed"; failed=1; }; echo "::endgroup::"
-          done
-          cd ade/web && pnpm exec biome check src/components/chat/AttachmentChip.tsx src/lib/attachments/audio.ts src/lib/attachments/audio.test.ts src/lib/attachments/index.ts src/lib/sessions/entry-mapper.ts src/types/chat.ts || { echo "::error::style failed"; failed=1; }
-          [ -z "$failed" ]
