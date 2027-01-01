@@ -29,7 +29,7 @@ import {
 } from "iii-effect-ui";
 import { call, reconnects } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
-import type { CallFailed } from "iii-effect/contract";
+import { CallFailed } from "iii-effect/contract";
 
 import {
   accountAttempt,
@@ -43,6 +43,7 @@ import {
   importAccount,
   labelAccount,
   leaveOutServices,
+  chooseAgentsWay,
   linkKey,
   linkNewKey,
   addClient,
@@ -93,6 +94,7 @@ import {
 } from "../../src/contracts.ts";
 import { serverName } from "../../src/mcp-names.ts";
 import { accountNames, accountsAtApp, appNamesOf } from "./account-name.ts";
+import { stillOut } from "./agents-way-words.ts";
 import { agentRevoked, ownKeyMade } from "./agents.ts";
 import { asShown } from "./as-shown.ts";
 import { askedKey, stillSo } from "./asked-again.ts";
@@ -137,6 +139,7 @@ import {
 } from "./keeper.ts";
 import { forNextVisit, isOld, keepingOnly } from "./last-visit.ts";
 import { calledIn, rowOf, whoAloud } from "./look.ts";
+import type { UsesChange } from "./manage.ts";
 import {
   connectedWords,
   endedWords,
@@ -242,6 +245,7 @@ export const CHANGES = [
   renameAccount,
   labelAccount,
   leaveOutServices,
+  chooseAgentsWay,
   removeAccount,
   importAccount,
   serviceRegistration,
@@ -3388,7 +3392,14 @@ const standing = (row: Account) => [
  * the person's accounts in its suite and the suites kept apart from it, which are on the same list.
  */
 const chosen = (
-  { identity, left_out, service }: Account,
+  {
+    account_id,
+    agents_tools,
+    agents_way,
+    identity,
+    left_out,
+    service,
+  }: Account,
   { accounts, services }: Snapshot
 ) => {
   const suites = new Set([
@@ -3398,6 +3409,9 @@ const chosen = (
     ),
   ]);
   return [
+    account_id,
+    agents_tools,
+    agents_way,
     left_out,
     accounts
       .filter(
@@ -3488,34 +3502,77 @@ export const unnameHere = consoleRuntime.fn<AccountAt>()(
   { concurrent: true }
 );
 
-/** Keeps which services an account leaves out (connect::accounts::leave-out). */
-export const leaveOutHere = consoleRuntime.fn<
-  AccountAt & { readonly leftOut: readonly string[] }
->()(
-  ({ account, leftOut, suite, who }) =>
-    forSuite(
-      suite,
-      // The whole list is sent, so one made from an old row would undo what another window chose.
-      asShown(
-        snapshot,
-        accountIn(suite, account, chosen),
-        "nothing was saved"
-      ).pipe(
-        Effect.andThen(
-          call(
+const choiceFailure = (failure: Failure, ready: boolean) =>
+  ready &&
+  failure instanceof CallFailed &&
+  failure.code === "function_not_found"
+    ? new SaidHere({
+        message:
+          "Connect needs to be restarted before you can change how agents use this account.",
+      })
+    : failure;
+
+/** Save the choice first: leaving out the tools deletes the sign-in needed to choose them. */
+export const saveUsesHere = consoleRuntime.fn<AccountAt & UsesChange>()(
+  ({ account, leftOut, suite, way, who }) =>
+    Effect.gen(function* savingUses() {
+      const at = { account, service: suite.id };
+      const options = { timeout: WRITE_TIMEOUT } as const;
+      let remaining: string | undefined;
+      const saved = yield* forSuite(
+        suite,
+        Effect.gen(function* save() {
+          yield* asShown(
+            snapshot,
+            accountIn(suite, account, chosen),
+            "nothing was saved"
+          );
+          if (way !== undefined) {
+            const answer = yield* call(
+              chooseAgentsWay,
+              { ...at, ...way },
+              options
+            ).pipe(
+              Effect.mapError((failure) =>
+                choiceFailure(
+                  failure,
+                  rowOf(suite, account)?.agentsWay?.ready === true
+                )
+              )
+            );
+            remaining = stillOut(answer.still_out);
+          }
+          if (leftOut === undefined) {
+            return;
+          }
+          const leave = call(
             leaveOutServices,
-            { account, left_out: [...leftOut], service: suite.id },
-            { timeout: WRITE_TIMEOUT }
-          )
-        ),
-        // What the account leaves out now counts, not the ticks of its sign-in that failed.
-        Effect.tap(() => forgetAsked(suite, account))
-      ),
-      saying(
-        who,
-        (called) => `The services of ${personOf(suite, called)} are saved.`
-      )
-    ),
+            { ...at, left_out: [...leftOut] },
+            options
+          );
+          yield* way === undefined
+            ? leave
+            : inWords(leave, suite.name).pipe(
+                Effect.mapError(
+                  ({ message }) =>
+                    new SaidHere({
+                      message: `The choice for agents was saved. Changing the services failed. ${message}`,
+                    })
+                )
+              );
+          yield* forgetAsked(suite, account);
+        }),
+        saying(
+          who,
+          (called) => `The choices for ${personOf(suite, called)} are saved.`
+        )
+      );
+      // Even a lost answer can mean the choice was kept. Show only what the list confirms.
+      if (way !== undefined) {
+        (yield* AtomRegistry).refresh(snapshot);
+      }
+      return { saved, remaining };
+    }),
   { concurrent: true }
 );
 

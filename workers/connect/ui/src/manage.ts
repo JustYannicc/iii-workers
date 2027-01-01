@@ -1,10 +1,18 @@
 // What the page does with an account besides signing it in: rename it, make it the default, choose
 // what it may do, check it, remove it. Each is a function only this page may call.
+import type { chooseAgentsWay } from "../../src/contracts.ts";
 import { isOwnLabel } from "../../src/own-label.ts";
 import { accountTitle, calledIn } from "./look.ts";
 import { isMadeFrom } from "./personal.ts";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
+
+export interface UsesChange {
+  readonly leftOut: readonly string[] | undefined;
+  readonly way:
+    | Omit<typeof chooseAgentsWay.input.Type, "account" | "service">
+    | undefined;
+}
 
 /** Each takes the account's row: connect's name for it is sent, its identity named. */
 export interface Manage {
@@ -12,11 +20,14 @@ export interface Manage {
   readonly rename: (suite: SuiteRow, row: AccountRow, to: string) => void;
   /** Takes the name the person gave it off: it goes by its email again, or whatever else it has. */
   readonly unname: (suite: SuiteRow, row: AccountRow) => void;
-  readonly leaveOut: (
+  readonly saveUses: (
     suite: SuiteRow,
     row: AccountRow,
-    services: readonly string[]
-  ) => void;
+    change: UsesChange
+  ) => Promise<{
+    readonly saved: boolean;
+    readonly remaining: string | undefined;
+  }>;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
   /** Ends an open website sign-in, and the account with it only where that sign-in made it. */
   readonly cancelSignIn: (

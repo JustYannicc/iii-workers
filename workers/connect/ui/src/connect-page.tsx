@@ -5,6 +5,7 @@ import type { ComponentType, ReactNode } from "react";
 
 import {
   accountChanged,
+  chooseAgentsWay,
   clientsChanged,
   inputChanged,
   keeperSettingsChanged,
@@ -47,6 +48,7 @@ export interface WhichPage {
  */
 const CHANGED_ELSEWHERE = [
   accountChanged,
+  chooseAgentsWay,
   clientsChanged,
   inputChanged,
   keeperSettingsChanged,
