@@ -24,5 +24,7 @@ export const service = defineService(
     // makes every account sign in again.
     // https://developers.google.com/workspace/sheets/api/scopes
     scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-  })
+  }),
+  // Google has a tool of its own for every one of its functions.
+  { withoutTool: [] }
 );

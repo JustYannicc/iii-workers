@@ -9,6 +9,7 @@
 // uploaded): https://developers.google.com/photos/library/reference/rest. Each service has its own
 // consent and scopes, including when fetching the bytes of an item.
 import { defineService, suites } from "connect/service";
+import { functionsOf } from "google-suite";
 
 export const MEDIA_ORIGIN = "https://lh3.googleusercontent.com";
 
@@ -19,6 +20,11 @@ const photosDescription = (input: Parameters<typeof suites.google>[0]) => {
     api: { ...description.api, media_origins: [MEDIA_ORIGIN] },
   };
 };
+
+const of = functionsOf(
+  "google-photos",
+  async () => await import("./contracts.ts")
+);
 
 export const service = defineService(
   photosDescription({
@@ -39,7 +45,8 @@ export const service = defineService(
     scopes: [
       "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
     ],
-  })
+  }),
+  { withoutTool: { allBut: [], of } }
 );
 
 const libraryDescription = photosDescription({
@@ -69,12 +76,15 @@ const libraryDescription = photosDescription({
   ],
 });
 
-export const library = defineService({
-  ...libraryDescription,
-  api: {
-    ...libraryDescription.api,
-    // Both replies contain the upload token. Keep them between Connect and this worker.
-    secret_answers: ["/v1/uploads", "/v1/mediaItems:batchCreate"],
-    send_headers: ["x-goog-upload-content-type", "x-goog-upload-protocol"],
+export const library = defineService(
+  {
+    ...libraryDescription,
+    api: {
+      ...libraryDescription.api,
+      // Both replies contain the upload token. Keep them between Connect and this worker.
+      secret_answers: ["/v1/uploads", "/v1/mediaItems:batchCreate"],
+      send_headers: ["x-goog-upload-content-type", "x-goog-upload-protocol"],
+    },
   },
-});
+  { withoutTool: { allBut: [], of } }
+);

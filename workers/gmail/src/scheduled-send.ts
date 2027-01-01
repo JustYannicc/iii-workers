@@ -5,7 +5,7 @@
 // while means that nobody can say, and the person is told so.
 import { wasNotAsked, wasNotSent } from "connect/service";
 import { RefusedBy } from "connect/tool-contract";
-import { asRun, Route } from "connect/tools";
+import { asRun, onItsWay, Route } from "connect/tools";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 import { asUnit } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
@@ -123,7 +123,7 @@ const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
         Effect.andThen(
           stillThere({ account: payload.account, id: payload.draft_id }, () =>
             draftNow(payload).pipe(Effect.mapError(gone(payload.draft_id)))
-          )
+          ).pipe(onItsWay(service, payload.account))
         ),
         onceKnown,
         asRun,
@@ -161,16 +161,27 @@ const isLeftAt = (failure: { readonly _tag: string }) =>
 export const mayBeOut = ({ may_have_gone_out, send_attempts = 0 }: Scheduled) =>
   may_have_gone_out ?? send_attempts > 0;
 
+/** The way a try went. */
+interface Went {
+  by: "api" | "tools";
+}
+
 /**
  * Sends the draft. Just before Gmail is asked, the row says that the mail may have gone out, and
  * after a plain refusal that it has not: so a run replayed after a crash knows.
  */
-const attempts = (
+export const sendNow = (
   payload: Payload
 ): Effect.Effect<Outcome, CallFailed, IIIWorker | ScheduleJournal> =>
   Effect.gen(function* send() {
     const { tries } = yield* Waits;
-    const route = yield* Route;
+    // The way of the last try: chosen anew for each, since the account's may have changed since.
+    const went: Went = { by: "api" };
+    /** Says which way it failed: what the person can do about it is not the same. */
+    const failed = (outcome: Outcome): Outcome =>
+      went.by === "tools" && outcome.status === "failed"
+        ? { ...outcome, by_tools: true }
+        : outcome;
     const isTheirs = stillOwned(
       yield* rows.ownerOf(payload.id),
       payload.account
@@ -182,7 +193,14 @@ const attempts = (
         return DISMISSED;
       }
       if (mayBeOut(row)) {
-        return yield* whatBecameOf(payload, { failure: "ServiceUnavailable" });
+        went.by = yield* Route.pipe(
+          onItsWay(service, payload.account),
+          // Swallowed on purpose: each look finds its own way, and this only words what is told.
+          Effect.orElseSucceed(() => "api" as const)
+        );
+        return failed(
+          yield* whatBecameOf(payload, { failure: "ServiceUnavailable" })
+        );
       }
       const justBefore = rows
         .move(payload.id, (each) =>
@@ -203,13 +221,16 @@ const attempts = (
         // Whose the name is, before its mailbox is looked at and once more right before the send.
         isTheirs.pipe(
           Effect.andThen(
-            sendApproved({
-              account: payload.account,
-              approved: { message_id: row.draft_message_id },
-              id: payload.draft_id,
-              justBefore: isTheirs.pipe(Effect.andThen(justBefore)),
-              ...(yield* onRoute),
-            })
+            Effect.gen(function* onOneWay() {
+              went.by = yield* Route;
+              return yield* sendApproved({
+                account: payload.account,
+                approved: { message_id: row.draft_message_id },
+                id: payload.draft_id,
+                justBefore: isTheirs.pipe(Effect.andThen(justBefore)),
+                ...(yield* onRoute),
+              });
+            }).pipe(onItsWay(service, payload.account))
           ),
           asRun,
           asUnit("gmail.scheduled.send", { scheduled_id: payload.id })
@@ -232,7 +253,7 @@ const attempts = (
           };
         }
         if (answer.result === "may_have_gone_out") {
-          return yield* whatBecameOf(payload, failedBy(answer.why));
+          return failed(yield* whatBecameOf(payload, failedBy(answer.why)));
         }
         failure =
           answer.result === "draft_gone"
@@ -264,12 +285,12 @@ const attempts = (
       }
       const wait = tries[attempt];
       if (isOver || !passing(failure) || wait === undefined) {
-        return {
+        return failed({
           ...failedBy(failure),
-          ...(isUnseen && route === "tools" && { draft_unseen: true }),
+          ...(isUnseen && went.by === "tools" && { draft_unseen: true }),
           may_have_gone_out: false,
           status: "failed",
-        };
+        });
       }
       yield* rows.move(payload.id, (each) =>
         each.status === "sending"
@@ -279,17 +300,3 @@ const attempts = (
       yield* Effect.sleep(wait);
     }
   });
-
-/** The same, saying which way it failed: what the person can do about it is not the same. */
-export const sendNow = (payload: Payload) =>
-  attempts(payload).pipe(
-    Effect.flatMap((outcome) =>
-      Route.pipe(
-        Effect.map((route): Outcome =>
-          route === "tools" && outcome.status === "failed"
-            ? { ...outcome, by_tools: true }
-            : outcome
-        )
-      )
-    )
-  );

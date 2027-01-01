@@ -8,6 +8,7 @@
 // failed on anything else, left listed, may_have_gone_out when nobody knows (scheduled-send.ts).
 // Of changed and failed the person is told, again and again until a notice is known to have
 // arrived. A name that is another Google account's by then sends nothing (whose.ts).
+import { onItsWay } from "connect/tools";
 import { Duration, Effect, Option, Schedule, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
 import {
@@ -214,7 +215,7 @@ export const createScheduledLive = implement(createScheduled, (input) =>
   Effect.gen(function* create() {
     yield* requirePersonApproval(createScheduled);
     yield* takesAll(createScheduled, input);
-    yield* comparable(input.id);
+    yield* comparable(input.id).pipe(onItsWay(service, input.account));
     const log = yield* EvlogLogger;
     const sendAt = yield* timeOf("send_at", input.send_at);
     const { account, id: draftId } = input;

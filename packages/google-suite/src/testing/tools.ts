@@ -6,6 +6,8 @@ import { toolReply } from "connect/testing";
 
 import gmail from "./gmail-tools.json" with { type: "json" };
 
+export { googleToolTable, unsortedFunctions } from "./tools-sorted.ts";
+
 export const gmailTools: PublishedTools = gmail;
 
 /** A failed call with Google's own error beside its sentence. */

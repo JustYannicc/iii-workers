@@ -20,6 +20,7 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { usesTools } from "./agents-way.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { defaultCopies, otherOwnCopies } from "./declared-active.ts";
@@ -192,16 +193,30 @@ const writeFresh = Effect.fn("connect.declared.writeFresh")(
       const result = yield* oneChange(
         Effect.gen(function* writeCurrent() {
           const current = yield* stillFor(service, handover, listed);
-          if (current === undefined || grantOf(current) !== grantOf(listed)) {
+          if (
+            current === undefined ||
+            grantOf(current) !== grantOf(listed) ||
+            (yield* usesTools(current))
+          ) {
             return "superseded" as const;
           }
-          return (yield* (yield* Credentials).holds(
-            atSite(service, current.site),
-            current,
-            token
-          ))
-            ? yield* write(current, token)
-            : ("renewed" as const);
+          if (
+            !(yield* (yield* Credentials).holds(
+              atSite(service, current.site),
+              current,
+              token
+            ))
+          ) {
+            return "renewed" as const;
+          }
+          const written = yield* write(current, token);
+          // Chosen while it was being written: whoever chose may have looked for copies before this
+          // one was there.
+          if (yield* usesTools(current)) {
+            yield* dropUnallowed(service, handover, current);
+            return "superseded" as const;
+          }
+          return written;
         })
       );
       if (result !== "renewed") {
@@ -555,6 +570,25 @@ const accountGone = Effect.fn("connect.declared.accountGone")(
   }
 );
 
+/**
+ * Whether the agents of the account a copy was written for use the service's own tools: whoever
+ * holds the copy would go past them, so it goes whatever the file says.
+ */
+const pastTheTools = Effect.fn("connect.declared.pastTheTools")(
+  function* pastTheTools(copy: Copy) {
+    const service = yield* services.get(copy.service);
+    if (Option.isNone(service)) {
+      return false;
+    }
+    for (const record of yield* accountsOf(suiteOf(service.value))) {
+      if (isFor(copy, record) && (yield* usesTools(record))) {
+        return true;
+      }
+    }
+    return false;
+  }
+);
+
 /** Whether an accepted entry still keeps a copy under this key, for an account there is now. */
 const stillWanted = Effect.fn("connect.declared.stillWanted")(
   function* stillWanted(copy: Copy) {
@@ -609,7 +643,7 @@ const reviseCopy = Effect.fn("connect.declared.reviseCopy")(
     if (copy === undefined) {
       return;
     }
-    if (yield* mayTakeBack(copy, readable)) {
+    if ((yield* pastTheTools(copy)) || (yield* mayTakeBack(copy, readable))) {
       yield* takeBack(copy);
       return;
     }

@@ -68,7 +68,7 @@ import {
   mcpAccountsSignOut,
   mcpClientsMakeOwn,
   mcpClientsRevoke,
-  registerService,
+  serviceRegistration,
   removeAccount,
   removeInput,
   removeService,
@@ -213,7 +213,7 @@ export const limitsSaid = Atom.make((get) => ({
 export const siteIcons = query(
   listSiteIcons,
   {},
-  [registerService, removeService, siteIconsChanged],
+  [serviceRegistration, removeService, siteIconsChanged],
   { remember: true }
 );
 
@@ -244,7 +244,7 @@ export const CHANGES = [
   leaveOutServices,
   removeAccount,
   importAccount,
-  registerService,
+  serviceRegistration,
   removeService,
   setClient,
   removeClient,

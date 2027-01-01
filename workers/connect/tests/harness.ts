@@ -104,6 +104,7 @@ export const SCOPES = [
   "connect.services",
   "connect.refused-registrations",
   "connect.accounts",
+  "connect.agents-way",
   "connect.defaults",
   "connect.names",
   "connect.declared-copies",

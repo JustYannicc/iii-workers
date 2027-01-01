@@ -10,16 +10,18 @@ import { constUndefined } from "effect/Function";
 import { call, CurrentInvocation, EvlogLogger } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
-import { callTool } from "./contracts.ts";
+import { callTool, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import {
   noClearAnswer,
+  notAsked,
   readFailed,
   unavailable,
   unexpectedAnswer,
 } from "./failures.ts";
 import { whyUntaken } from "./left-open.ts";
 import { say } from "./said.ts";
+import type { ServiceUnavailable } from "./service-contract.ts";
 
 /**
  * What doing a tool again means. `reads`: it changes nothing. `repeatable`: a second time changes
@@ -212,17 +214,61 @@ export interface Tools {
 }
 
 /**
- * Whether a function that has both ways goes through the service's tools or its API. Off everywhere:
- * nothing but a test sets it, and it is no setting.
- *
- * Whoever decides it per account: gmail's scheduled sends (its src/scheduled-send.ts) read it for
- * each try and each look, outside any call of an agent's, so it has to be decided for the account
- * there too, and for what their notices advise (its src/scheduled-tell.ts). No answer there may turn
- * a mail that may have gone out into a second send: that is held by the row alone, on both routes.
+ * Whether a function that has both ways goes through the service's tools or its API: the API, unless
+ * `onItsWay` found that the account's agents use the tools.
  */
 export const Route = Context.Reference<"api" | "tools">("connect/Route", {
   defaultValue: () => "api",
 });
+
+/**
+ * Runs `effect` on the way the agents of this account go, as connect says it now. Asked once around
+ * all that has to go one way: a look at a thing and its send, and what a person is told of it. While
+ * connect does not say, nothing is asked of the service and this fails as a request connect never took
+ * (`wasNotAsked`), so whoever tries again finds the way anew. Once the tools are chosen, what runs
+ * inside stays on them.
+ *
+ * Also for what a timer runs, outside any call of an agent's, such as a mail sent later: whoever
+ * planned it may have been one. No answer here may turn a mail that may have gone out into a second
+ * send: that is for the caller's own record to hold, on both ways.
+ */
+export const onItsWay =
+  <E extends { readonly _tag: string }, R>(
+    service: {
+      readonly find: (
+        account?: string
+      ) => Effect.Effect<
+        { readonly agents_use?: "tools" | "unknown" | undefined },
+        E,
+        R
+      >;
+      readonly id: string;
+    },
+    account: string | undefined
+  ) =>
+  <A, F, S>(
+    effect: Effect.Effect<A, F, S>
+  ): Effect.Effect<A, E | F | ServiceUnavailable, R | S> =>
+    Effect.gen(function* chooseWay() {
+      if ((yield* Route) === "tools") {
+        return yield* effect;
+      }
+      const { agents_use: use = "api" } = yield* service.find(account).pipe(
+        // Connect not knowing the service yet, as right after it restarted, is a defect of the kit's.
+        Effect.catchDefect((defect) =>
+          defect instanceof UnknownService
+            ? Effect.fail(notAsked(service.id))
+            : Effect.die(defect)
+        ),
+        // Whatever kept connect from answering, nothing was asked of the service.
+        Effect.mapError((failure) =>
+          failure._tag === "ServiceUnavailable" ? notAsked(service.id) : failure
+        )
+      );
+      return use === "unknown"
+        ? yield* notAsked(service.id)
+        : yield* Effect.provideService(effect, Route, use);
+    });
 
 /**
  * One of a function's two ways, chosen before anything is asked and never changed: a refusal of the

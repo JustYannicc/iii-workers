@@ -19,7 +19,8 @@ import {
   testLayer,
   waitFor,
 } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, ObserverFilter } from "iii-effect";
+import { notify } from "notify/contracts";
 import { test } from "vitest";
 
 import {
@@ -48,6 +49,8 @@ const mailbox = (
   options: {
     readonly accounts?: AccountWithId[];
     readonly eventAccounts?: readonly string[];
+    /** What the observers of either event filter on. */
+    readonly filters?: ObserverFilter;
     /** In place of the time every message arrived at. */
     readonly message?: (path: string) => Answer | undefined;
   } = {}
@@ -57,7 +60,14 @@ const mailbox = (
   const sent: Sent[] = [];
   const raised: { readonly event: string; readonly input: unknown }[] = [];
   const events: WideEvent[] = [];
+  const told: (typeof notify.input.Type)[] = [];
   const connect = serve(
+    implement(notify, (notice) =>
+      Effect.sync(() => {
+        told.push(notice);
+        return { chat: "own", message: "n1" };
+      })
+    ),
     implement(listAccounts, () => Effect.succeed({ accounts })),
     implement(getAccount, ({ account: name }) =>
       Effect.sync(() => {
@@ -105,6 +115,9 @@ const mailbox = (
               )
             : proceed,
         observed: () => true,
+        ...(options.filters !== undefined && {
+          observers: () => [options.filters ?? {}],
+        }),
         onEvent: (event) => {
           events.push(event);
         },
@@ -116,6 +129,7 @@ const mailbox = (
     accounts,
     events,
     raised,
+    told,
     run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(effect.pipe(Effect.provide(layer))),
     /** The same on a clock that moves only when the test moves it, the worker's pauses included. */
@@ -234,10 +248,13 @@ test("the first look starts from now, then each message that arrives is one even
   assert.deepEqual(
     sent.map(({ path, query }) => ({ path, query })),
     [
-      { path: `${ME}/profile`, query: undefined },
+      // Not whose mailbox it is, nor anything of a message but its ids and labels.
+      { path: `${ME}/profile`, query: { fields: "historyId" } },
       {
         path: `${ME}/history`,
         query: {
+          fields:
+            "historyId,nextPageToken,history(id,labelsAdded(labelIds,message(id,labelIds,threadId)),labelsRemoved(labelIds,message(id,labelIds,threadId)),messagesAdded(message(id,labelIds,threadId)),messagesDeleted(message(id,labelIds,threadId)))",
           historyTypes: "messageAdded",
           maxResults: "25",
           startHistoryId: "100",
@@ -250,6 +267,170 @@ test("the first look starts from now, then each message that arrives is one even
       })),
     ]
   );
+});
+
+test("where agents use Google's tools, what Google thinks of a mail stays out, and whoever waits for it is said", async () => {
+  const onTools = { ...account("work"), agents_use: "tools" as const };
+  const { raised, run, told } = mailbox(
+    ({ path }) =>
+      path === `${ME}/profile`
+        ? profile("100")
+        : ok({
+            history: [
+              {
+                id: "101",
+                messagesAdded: [
+                  {
+                    message: {
+                      id: "m1",
+                      labelIds: [
+                        "INBOX",
+                        "IMPORTANT",
+                        "CATEGORY_UPDATES",
+                        "L1",
+                      ],
+                      threadId: "t1",
+                    },
+                  },
+                ],
+              },
+              {
+                id: "102",
+                labelsAdded: [
+                  {
+                    labelIds: ["IMPORTANT"],
+                    message: { id: "m2", threadId: "t2" },
+                  },
+                  {
+                    labelIds: ["IMPORTANT", "L1"],
+                    message: { id: "m3", threadId: "t3" },
+                  },
+                ],
+              },
+            ],
+            historyId: "102",
+          }),
+    {
+      accounts: [onTools],
+      filters: { "input.label_ids": { $contains: "IMPORTANT" } },
+    }
+  );
+  await run(
+    Effect.all([
+      call(receivedEvents.spec, {}),
+      call(changedEvents.spec, {}),
+    ]).pipe(Effect.repeat({ times: 2 }))
+  );
+  const said = JSON.stringify(raised);
+  assert.ok(raised.length > 0);
+  assert.ok(!/IMPORTANT|CATEGORY_/u.test(said), said);
+  assert.ok(said.includes('"L1"') && said.includes('"m3"'));
+  // Relabelled by Google alone: nothing is left to say of it.
+  assert.ok(!said.includes('"m2"'));
+  // Once for each of the two events, however often it looks.
+  assert.equal(told.length, 2);
+  assert.match(told[0]?.details ?? "", /label of your own/u);
+});
+
+test("choosing tools during a look removes Gmail's importance and category labels from that look", async () => {
+  const accounts: AccountWithId[] = [account("work")];
+  const { raised, run } = mailbox(
+    ({ path }) => {
+      if (path === `${ME}/profile`) {
+        return profile("100");
+      }
+      accounts[0] = { ...account("work"), agents_use: "tools" };
+      return ok({
+        history: [
+          {
+            id: "101",
+            messagesAdded: [
+              {
+                message: ref("m1", [
+                  "INBOX",
+                  "IMPORTANT",
+                  "CATEGORY_SOCIAL",
+                  "L1",
+                ]),
+              },
+            ],
+          },
+        ],
+        historyId: "101",
+      });
+    },
+    { accounts }
+  );
+  await run(call(receivedEvents.spec, {}).pipe(Effect.repeat({ times: 1 })));
+  assert.equal(raised.length, 1);
+  assert.deepEqual(readReceived(raised[0]?.input).label_ids, ["INBOX", "L1"]);
+});
+
+test("an unreadable choice at the end of a look leaves its changes for the next look", async () => {
+  const accounts: AccountWithId[] = [account("work")];
+  const { raised, run } = mailbox(
+    ({ path }) => {
+      if (path === `${ME}/profile`) {
+        return profile("100");
+      }
+      if (accounts[0]?.agents_use === undefined) {
+        accounts[0] = { ...account("work"), agents_use: "unknown" };
+      }
+      return ok({
+        history: [
+          {
+            id: "101",
+            labelsAdded: [
+              { labelIds: ["IMPORTANT", "L1"], message: ref("m1", []) },
+            ],
+          },
+        ],
+        historyId: "101",
+      });
+    },
+    { accounts }
+  );
+  await run(
+    Effect.gen(function* looks() {
+      yield* call(changedEvents.spec, {});
+      yield* call(changedEvents.spec, {}).pipe(Effect.flip);
+      assert.deepEqual(raised, []);
+      accounts[0] = { ...account("work"), agents_use: "tools" };
+      yield* call(changedEvents.spec, {});
+    })
+  );
+  assert.equal(raised.length, 1);
+  assert.doesNotMatch(JSON.stringify(raised), /IMPORTANT/u);
+});
+
+test("while connect cannot say how agents reach the account, nothing is handed on and nothing is lost", async () => {
+  const accounts: AccountWithId[] = [
+    { ...account("work"), agents_use: "unknown" },
+  ];
+  const { raised, run } = mailbox(
+    ({ path }) =>
+      path === `${ME}/profile`
+        ? profile("100")
+        : ok({
+            history: [
+              { id: "101", messagesAdded: [{ message: ref("m1", ["INBOX"]) }] },
+            ],
+            historyId: "101",
+          }),
+    { accounts }
+  );
+  await run(
+    Effect.gen(function* looks() {
+      // The look fails, so that it is made again from where it was.
+      const failure = yield* call(receivedEvents.spec, {}).pipe(Effect.flip);
+      assert.match(JSON.stringify(failure), /try again/u);
+      assert.deepEqual(raised, []);
+      accounts.splice(0, 1, account("work"));
+      // The first look says where to start from; what came since is the second one's.
+      yield* call(receivedEvents.spec, {}).pipe(Effect.repeat({ times: 1 }));
+    })
+  );
+  assert.equal(raised.length, 1);
 });
 
 test("a message read, archived and deleted is an event each, a draft being written none", async () => {

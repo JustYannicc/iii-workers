@@ -8,7 +8,12 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
-import { differences, readList, snapshotOf } from "./tool-schemas-reduce.ts";
+import {
+  differenceReport,
+  differences,
+  readList,
+  snapshotOf,
+} from "./tool-schemas-reduce.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const PROTOCOL = "2026-07-28";
@@ -76,9 +81,70 @@ const refresh = async ({ file, url }: (typeof SERVERS)[number]) => {
       ];
 };
 
-const found = await Promise.all(SERVERS.map(refresh));
-const stale = found.flat();
-if (stale.length > 0) {
-  process.stderr.write(`${stale.join("\n")}\n`);
+/** Google's products whose tools no worker calls yet, by where they are: held by their names alone. */
+const NAMED = "packages/google-suite/src/testing/google-tools.json";
+const PRODUCTS = {
+  calendar: "https://calendarmcp.googleapis.com/mcp/v1",
+  docs: "https://docsmcp.googleapis.com/mcp/v1",
+  drive: "https://drivemcp.googleapis.com/mcp/v1",
+  gmail: "https://gmailmcp.googleapis.com/mcp/v1",
+  people: "https://people.googleapis.com/mcp/v1",
+  sheets: "https://sheetsmcp.googleapis.com/mcp/v1",
+  slides: "https://slidesmcp.googleapis.com/mcp/v1",
+};
+
+const readTable = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      read_on: Schema.String,
+      tools: Schema.Record(
+        Schema.String,
+        Schema.Record(Schema.String, Schema.Array(Schema.String))
+      ),
+    })
+  )
+);
+
+/**
+ * Where the table of what each tool does for us is behind the live lists. Never written here: which
+ * of our functions a new tool does is for a person to say.
+ */
+const behind = async ({ tools }: ReturnType<typeof readTable>) => {
+  const each = await Promise.all(
+    Object.entries(PRODUCTS).map(async ([product, url]) => {
+      const { result } = await listOf(url);
+      const live = result.tools.map(({ name }) => name);
+      const known = Object.keys(tools[product] ?? {});
+      return [
+        ...live.flatMap((name) =>
+          known.includes(name) ? [] : [`  ${product} has a new tool, ${name}`]
+        ),
+        ...known.flatMap((name) =>
+          live.includes(name) ? [] : [`  ${product} no longer lists ${name}`]
+        ),
+      ];
+    })
+  );
+  const found = each.flat();
+  return found.length === 0
+    ? []
+    : [
+        `${NAMED} is not what Google lists now:`,
+        ...found,
+        "Fix: name beside each tool the functions that do what it does, and take those off their worker's list of functions without a tool",
+      ];
+};
+
+const table = check
+  ? readTable(readFileSync(path.join(root, NAMED), "utf-8"))
+  : undefined;
+const found = await Promise.all([
+  ...SERVERS.map(refresh),
+  ...(table === undefined ? [] : [behind(table)]),
+]);
+const report =
+  table === undefined ? "" : differenceReport(table.read_on, found.flat());
+if (report !== "") {
+  process.stderr.write(report);
   process.exitCode = 1;
 }

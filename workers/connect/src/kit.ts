@@ -10,7 +10,12 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
 import { EvlogLogger } from "evlog/effect";
-import { call, sayingChanges, sayOnChange } from "iii-effect/client";
+import {
+  call,
+  CurrentInvocation,
+  sayingChanges,
+  sayOnChange,
+} from "iii-effect/client";
 import type { AnySpec, CallFailed } from "iii-effect/contract";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
@@ -26,11 +31,17 @@ import {
   requestExact,
   requestSecret,
 } from "./contracts.ts";
-import type { ExactAccount, Service, Withheld } from "./contracts.ts";
+import type {
+  ExactAccount,
+  InsteadOfTools,
+  Service,
+  Withheld,
+} from "./contracts.ts";
 import { codeIn, fieldsIn, refusalBody } from "./error-code.ts";
 import type { Refusal } from "./error-code.ts";
 import {
   inputNotGiven,
+  notSent,
   serviceRefused,
   unavailable,
   unexpectedAnswer,
@@ -241,6 +252,12 @@ export interface ServiceCall {
    * tell whether the change was made.
    */
   readonly redirects?: "none" | undefined;
+  /**
+   * Why this goes to the API on an account whose agents use the service's own tools; connect judges
+   * it. `watch` is for a look the worker takes by itself, for nobody who called: only the exact
+   * requests connect lists for the service's watches (its src/watch-requests.ts).
+   */
+  readonly insteadOfTools?: InsteadOfTools | undefined;
   /** Only on a POST that reads: see ReadingPost. */
   readonly reads?: undefined;
 }
@@ -342,8 +359,69 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const PLAIN_GET_ONLY =
   "an exact account is for a plain GET: no other method, body, target, site or media";
 
-/** Everything a service worker shares across its functions, made from its description. */
-export const defineService = (service: Service) => {
+/** What a worker says of its functions beside the service's description. */
+export interface ServiceFunctions {
+  /**
+   * The functions the service has no tool of its own for: their ids, or all but the ones named. On an
+   * account whose agents use the service's tools, a request made in one of these says so to connect,
+   * which sends it to the API where the account allows that. A request of any other function is
+   * refused there until the function goes through the tools, unless somebody turned those off for the
+   * account and lets agents go on without.
+   */
+  readonly withoutTool?:
+    | readonly string[]
+    | {
+        readonly allBut: readonly string[];
+        /** The worker's complete list, read at startup when its contracts are ready. */
+        readonly of: Effect.Effect<readonly string[]>;
+      }
+    | undefined;
+}
+
+const isWithoutTool = (
+  id: string,
+  listed: NonNullable<ServiceFunctions["withoutTool"]>
+): boolean =>
+  "allBut" in listed ? !listed.allBut.includes(id) : listed.includes(id);
+
+const registration = (
+  service: Service,
+  listed: ServiceFunctions["withoutTool"]
+) => {
+  if (listed === undefined) {
+    return Effect.succeed(service);
+  }
+  const ids =
+    "allBut" in listed
+      ? listed.of.pipe(
+          Effect.map((all) => all.filter((id) => isWithoutTool(id, listed)))
+        )
+      : Effect.succeed(listed);
+  return ids.pipe(Effect.map((without_tool) => ({ ...service, without_tool })));
+};
+
+/**
+ * Everything a service worker shares across its functions, made from its description. `functions` says
+ * what connect is told of them with their requests.
+ */
+export const defineService = (
+  service: Service,
+  { withoutTool }: ServiceFunctions = {}
+) => {
+  // What approval-gate shows of a call before it goes out is that call's: it has a tool or has none
+  // as the function does. One with a tool goes to the API only once somebody turned the tools off for
+  // the account: connect looks whether that is so.
+  const whyApi = CurrentInvocation.pipe(
+    Effect.map((invocation): InsteadOfTools | undefined => {
+      const id = invocation?.functionId.replace(/::describe$/u, "");
+      if (id === undefined || withoutTool === undefined) {
+        return undefined;
+      }
+      return isWithoutTool(id, withoutTool)
+        ? { function: id, reason: "no_tool" }
+        : { reason: "tools_off" };
+    })
+  );
   // The account field and the failures, as a contracts file gets them without the kit.
   const shared = serviceContract(service);
 
@@ -393,7 +471,10 @@ export const defineService = (service: Service) => {
         ExactAccountRefused: () =>
           Effect.fail(unavailable(service.id, say("kit.exact-refused"))),
         NotOwner: Effect.die,
-        RequestRefused: Effect.die,
+        RequestRefused: (refused) =>
+          refused.said?.id === "tools.only-tools"
+            ? Effect.fail(notSent(service.id, fromSaying(refused.said)))
+            : Effect.die(refused),
         UnknownService: Effect.die,
       })
     );
@@ -412,7 +493,11 @@ export const defineService = (service: Service) => {
     const log = yield* EvlogLogger;
     const sent = {
       // Connect says for a change what a missing answer leaves open, and cannot see that a POST reads.
-      ...given({ reads: input.reads, redirects }),
+      ...given({
+        instead_of_tools: input.insteadOfTools ?? (yield* whyApi),
+        reads: input.reads,
+        redirects,
+      }),
       ...(account === undefined ? {} : { account }),
       ...(answer === "json" ? {} : { answer }),
       ...(input.accept === undefined ? {} : { accept: input.accept }),
@@ -472,11 +557,17 @@ export const defineService = (service: Service) => {
         NotOwner: Effect.die,
         // An input for one person whose hour is over, that another request took, or that waits for another
         // one, is no fault: whoever calls asks for it, now or once that one is through.
+        // Nor is a function that does not go through the service's own tools, on an account whose agents
+        // use those: whoever calls is told so.
         // Any other request connect refuses, or the service not being registered, is one in the worker.
-        RequestRefused: (refused) =>
-          isNotGivenFor(refused.said)
-            ? Effect.fail(inputNotGiven(fromSaying(refused.said)))
-            : Effect.die(refused),
+        RequestRefused: (refused) => {
+          if (isNotGivenFor(refused.said)) {
+            return Effect.fail(inputNotGiven(fromSaying(refused.said)));
+          }
+          return refused.said?.id === "tools.only-tools"
+            ? Effect.fail(notSent(service.id, fromSaying(refused.said)))
+            : Effect.die(refused);
+        },
         UnknownService: Effect.die,
       })
     );
@@ -705,7 +796,8 @@ export const defineService = (service: Service) => {
      * enough; it is repeated until connect answers because either worker may start first.
      */
     registered: Layer.effectDiscard(
-      call(registerService, service).pipe(
+      registration(service, withoutTool).pipe(
+        Effect.flatMap((description) => call(registerService, description)),
         // Said once per change, not on every try: a connect that cannot answer for long would
         // otherwise be one line every five seconds. A failure's message may carry the engine's or
         // connect's text: only its tag and code.

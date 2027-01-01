@@ -5,7 +5,7 @@ import { EvlogLogger } from "iii-effect";
 
 import { findService, services } from "./accounts.ts";
 import { isAmazon } from "./contracts.ts";
-import type { request, Service } from "./contracts.ts";
+import type { InsteadOfTools, request, Service } from "./contracts.ts";
 import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { callerKnown, ownerOnly, senderOnly } from "./owner-only.ts";
 import { nameOf, say } from "./said.ts";
@@ -14,7 +14,8 @@ import type { Said } from "./said.ts";
 /** Decide who can make the request before looking up an account. */
 export const serviceForRequest = Effect.fnUntraced(function* serviceForRequest(
   id: string,
-  secret: boolean
+  secret: boolean,
+  why?: InsteadOfTools
 ) {
   const known = yield* services.get(id);
   // A service declared to be used only through the copy the person allows is sent for by no
@@ -25,11 +26,13 @@ export const serviceForRequest = Effect.fnUntraced(function* serviceForRequest(
     return yield* copyOnlyRefusal(known.value);
   }
   yield* callerKnown(id);
-  if (secret) {
+  const requiresOwner =
+    secret || why?.reason === "watch" || why?.reason === "no_tool";
+  if (requiresOwner) {
     yield* ownerOnly(id);
   }
   const carried = Option.isSome(known) ? known.value : yield* findService(id);
-  if (!secret) {
+  if (!requiresOwner) {
     yield* senderOnly(carried);
   }
   return carried;

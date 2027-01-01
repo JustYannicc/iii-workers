@@ -11,6 +11,7 @@
 // archived at once.
 import { createHash } from "node:crypto";
 
+import { notAsked } from "connect/service";
 import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
@@ -27,7 +28,12 @@ import type { Owner } from "removed-accounts";
 import { messageChanged, messageReceived } from "./event-contracts.ts";
 import type { MessageChanged, MessageReceived } from "./event-contracts.ts";
 import { ME } from "./google.ts";
-import { History, Profile } from "./mailbox-contracts.ts";
+import {
+  arrivalWithout,
+  changeWithout,
+  tellOfLostLabels,
+} from "./googles-word.ts";
+import { History } from "./mailbox-contracts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -44,6 +50,13 @@ const HistoryPage = Schema.Struct({
   historyId: Schema.String,
   nextPageToken: Schema.optionalKey(Schema.String),
 });
+
+// Only what is read of a page: whatever Gmail adds to a message there one day is not asked for.
+const MESSAGE = "message(id,labelIds,threadId)";
+const HISTORY_FIELDS = `historyId,nextPageToken,history(id,labelsAdded(labelIds,${MESSAGE}),labelsRemoved(labelIds,${MESSAGE}),messagesAdded(${MESSAGE}),messagesDeleted(${MESSAGE}))`;
+
+/** Where a mailbox is now, without whose it is. */
+const Now = Schema.Struct({ historyId: Schema.String });
 
 // Where the watch of one mailbox stands: whose it is (a hash of Google's id of the person, so an
 // account name given to another mailbox starts afresh), the last history id read, and the next page when a
@@ -145,6 +158,7 @@ const readArrival = (id: string, account: string) =>
   readOrGone(
     {
       account,
+      insteadOfTools: { reason: "watch" },
       method: "GET",
       params: { id },
       path: `${ME}/messages/{id}`,
@@ -276,8 +290,14 @@ const startAt = (
 ) =>
   Effect.gen(function* readWhereNowIs() {
     const { historyId } = yield* service
-      .send({ account, method: "GET", path: `${ME}/profile` })
-      .pipe(service.as(Profile), Effect.mapError(refusedPoll));
+      .send({
+        account,
+        insteadOfTools: { reason: "watch" },
+        method: "GET",
+        path: `${ME}/profile`,
+        query: { fields: "historyId" },
+      })
+      .pipe(service.as(Now), Effect.mapError(refusedPoll));
     return {
       changes: [],
       cursor: yield* encode({ history: historyId, mailbox }),
@@ -286,7 +306,20 @@ const startAt = (
     };
   });
 
-/** One poll of one account's mailbox: `find` reads the event's changes out of a page's records. */
+const watchAccount = (account: string) =>
+  service.find(account).pipe(
+    // Nothing is handed on until it is known what may be: the next look starts where this one did.
+    Effect.filterOrFail(
+      (found) => found.agents_use !== "unknown",
+      () => notAsked(service.id)
+    ),
+    Effect.mapError(refusedPoll)
+  );
+
+/**
+ * One poll of one account's mailbox: `find` reads the event's changes out of a page's records, and
+ * `without` leaves out of each what an account whose agents use Google's tools does not hand on.
+ */
 const pollHistory =
   <C extends Change, R>(
     find: (
@@ -297,14 +330,14 @@ const pollHistory =
     asked: {
       readonly historyTypes?: "messageAdded";
       readonly maxResults: number;
-    }
+    },
+    event: string,
+    without: (change: C) => readonly C[]
   ) =>
   (stored: string | undefined, account: string) =>
     Effect.gen(function* readHistory() {
       const log = yield* EvlogLogger;
-      const connected = yield* service
-        .find(account)
-        .pipe(Effect.mapError(refusedPoll));
+      const connected = yield* watchAccount(account);
       const mailbox = mailboxOf(connected.identity.id);
       // Whose the cursor is in connect, so it goes with the account; `mailbox` is whose it is at
       // Google, which a new sign-in of the same account could change.
@@ -326,10 +359,12 @@ const pollHistory =
       const page = yield* readOrGone(
         {
           account,
+          insteadOfTools: { reason: "watch" },
           method: "GET",
           path: `${ME}/history`,
           query: {
             ...asked,
+            fields: HISTORY_FIELDS,
             pageToken: at.page,
             startHistoryId: at.history,
           },
@@ -344,27 +379,47 @@ const pollHistory =
         account,
         at.begun
       );
-      log.set({ mailbox: { account, changed: found.length } });
+      const cursor = yield* encode(
+        stopped === undefined ? after(at, page) : goOnFrom(at, stopped)
+      );
+      // A look can span many requests. Keep Google's labels out if tools were chosen at either end.
+      const latest =
+        found.length === 0 ? connected : yield* watchAccount(account);
+      if (
+        latest.account_id !== connected.account_id ||
+        latest.identity.id !== connected.identity.id
+      ) {
+        return yield* refusedPoll(notAsked(service.id));
+      }
+      const onTools =
+        connected.agents_use === "tools" || latest.agents_use === "tools";
+      if (latest.agents_use === "tools") {
+        yield* tellOfLostLabels(event, latest);
+      }
+      const reported = onTools ? found.flatMap(without) : found;
+      log.set({ mailbox: { account, changed: reported.length } });
       return {
-        changes: found,
-        cursor: yield* encode(
-          stopped === undefined ? after(at, page) : goOnFrom(at, stopped)
-        ),
+        changes: reported,
+        cursor,
         more: stopped !== undefined || page.nextPageToken !== undefined,
         owner: whose.owner,
       } satisfies Poll<C>;
     });
 
-const pollReceived = pollHistory(receivedIn, {
-  historyTypes: "messageAdded",
-  maxResults: MOST_ARRIVALS,
-});
+const pollReceived = pollHistory(
+  receivedIn,
+  { historyTypes: "messageAdded", maxResults: MOST_ARRIVALS },
+  messageReceived.id,
+  arrivalWithout
+);
 const pollChanged = pollHistory(
   (records, account) =>
     Effect.succeed({
       found: records.flatMap((record) => changedIn(record, account)),
     }),
-  { maxResults: MOST_CHANGES }
+  { maxResults: MOST_CHANGES },
+  messageChanged.id,
+  changeWithout
 );
 
 // Every connected account with Gmail on, unless the person named some.

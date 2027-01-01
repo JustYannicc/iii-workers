@@ -1,7 +1,7 @@
 // Telling the person that a mail they scheduled did not go out, through notify::send, and whoever
 // observes the event. Neither says a subject, a text or an address.
 import type { RefusedBy } from "connect/tool-contract";
-import { Route } from "connect/tools";
+import { onItsWay, Route } from "connect/tools";
 import { Duration, Effect } from "effect";
 import { call, implement, neverLanded, raise, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -41,15 +41,15 @@ const UNSEEN =
   "iii could not see whether the draft is still in Gmail: look there, and under Sent, before you send it.";
 
 /** What the person can do now: on the tools' way no mail can be scheduled (send-by-tools.ts). */
-const whatNow = ({ draft_unseen }: Scheduled) =>
-  Route.pipe(
-    Effect.map((route) => {
-      if (draft_unseen === true) {
-        return UNSEEN;
-      }
-      return route === "tools" ? THERE : AGAIN;
-    })
-  );
+const whatNow = ({ account, draft_unseen }: Scheduled) =>
+  draft_unseen === true
+    ? Effect.succeed(UNSEEN)
+    : Route.pipe(
+        Effect.map((route) => (route === "tools" ? THERE : AGAIN)),
+        onItsWay(service, account),
+        // Swallowed on purpose: a notice goes out whatever connect says.
+        Effect.orElseSucceed(() => AGAIN)
+      );
 
 /** What keeps an account from being used, where a person sees it: connect refuses both the same. */
 type Kept = "off" | "signed_out" | "unknown";

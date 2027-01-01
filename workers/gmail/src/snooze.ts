@@ -1,4 +1,5 @@
 import { ServiceUnavailable } from "connect/contracts";
+import { wasNotSent } from "connect/service";
 // Snoozes: archive now, a durable workflow that sleeps until the time, then the conversation back
 // in the inbox, unread. Rows in the state scope `gmail.snoozed` are what gmail::snoozed::list reads.
 import { Duration, Effect, Schema } from "effect";
@@ -200,10 +201,11 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
     yield* rows.put(row, owner).pipe(Effect.mapError(unavailable));
     // No snooze without the conversation archived: a refused archive takes its row back out.
     yield* put(input.account, input.thread_id, { archive: true }).pipe(
-      // Refused by Gmail (a 4xx other than 429): nothing was archived, so there is no snooze.
+      // Not sent, or refused by Gmail (a 4xx other than 429): nothing was archived, so there is no snooze.
       // Anything else may have archived it: the row stays, failed, and a cancel puts it back.
       Effect.tapError((failure) =>
         (failure._tag === "OnlyDrafts" ||
+        wasNotSent(failure) ||
         (failure._tag === "ServiceRefused" &&
           failure.status >= 400 &&
           failure.status < 500 &&

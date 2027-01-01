@@ -37,22 +37,32 @@ const SyncPage = Schema.Struct({
   nextSyncToken: Schema.optionalKey(Schema.String),
 });
 
+// The same for every page of a sync, since Google wants each asked for alike: a token made with one
+// set of parameters is not followed with another. What an answer brings is what the schemas above
+// read, and no more.
+const ASKED = {
+  fields:
+    "updated,nextPageToken,nextSyncToken,items(id,status,created,updated,recurringEventId)",
+  maxResults: 2500,
+};
+
 // Where the watch stands, for one account and calendar: still reading every event to get a sync
-// token (`full`), or following changes from a token (`sync`); a page token mid-way through either;
+// token (`reading`), or following changes from a token (`following`). Before the watch asked for
+// fields these were `full` and `sync`: a token from then does not read here, nor one of now there,
+// so either way the watch starts again from now. Beside that: a page token mid-way through either;
 // and the newest time Google recorded, to tell an event created since from one that changed.
 const Cursor = Schema.fromJsonString(
   Schema.Struct({
     account: Schema.String,
     calendar: Schema.String,
     page: Schema.optionalKey(Schema.String),
-    phase: Schema.Literals(["full", "sync"]),
+    phase: Schema.Literals(["reading", "following"]),
     since: Schema.String,
     token: Schema.optionalKey(Schema.String),
   })
 );
 type Cursor = typeof Cursor.Type;
 
-const MOST_PER_PAGE = 2500;
 const GONE = 410;
 
 const newest = (
@@ -185,7 +195,7 @@ export const pollEvents = (stored: string | undefined, label: string) =>
       : {
           account,
           calendar: watchCalendar,
-          phase: "full",
+          phase: "reading",
           // Google's time, from the first page's answer: never this worker's clock.
           since: "",
         };
@@ -196,12 +206,13 @@ export const pollEvents = (stored: string | undefined, label: string) =>
     const asked = yield* service
       .send({
         account,
+        insteadOfTools: { reason: "watch" },
         method: "GET",
         ...eventsAt(watchCalendar),
         query:
-          at.phase === "sync"
-            ? { pageToken: at.page, syncToken: at.token }
-            : { maxResults: MOST_PER_PAGE, pageToken: at.page },
+          at.phase === "following"
+            ? { ...ASKED, pageToken: at.page, syncToken: at.token }
+            : { ...ASKED, pageToken: at.page },
       })
       .pipe(
         service.as(SyncPage),
@@ -219,7 +230,7 @@ export const pollEvents = (stored: string | undefined, label: string) =>
       const restart: Cursor = {
         account,
         calendar: watchCalendar,
-        phase: "full",
+        phase: "reading",
         since: at.since,
       };
       return {
@@ -234,7 +245,7 @@ export const pollEvents = (stored: string | undefined, label: string) =>
     const items = page.items ?? [];
     // Reading every event only finds the token; following one reports what changed.
     const { found: changed, unreadable } =
-      at.phase === "sync"
+      at.phase === "following"
         ? changesIn(items, { account, label, since: at.since })
         : { found: [], unreadable: [] };
     // Oldest first by Google's `updated`, as changes() hands them on.
@@ -242,7 +253,7 @@ export const pollEvents = (stored: string | undefined, label: string) =>
     const base = {
       account,
       calendar: watchCalendar,
-      phase: page.nextSyncToken === undefined ? at.phase : "sync",
+      phase: page.nextSyncToken === undefined ? at.phase : "following",
       since: newest(items, at.since === "" ? (page.updated ?? "") : at.since),
     } satisfies Cursor;
     // A new token once the last page is read; the one being followed until then.

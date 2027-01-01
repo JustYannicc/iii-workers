@@ -234,6 +234,18 @@ const PLAIN = new Map<string, string>([
     "Agents use an account through this client, so it can't be removed. First turn off {{suite}}'s tools for agents under What it may do, for every account that has them.",
   ],
   [
+    "accounts.agents-changed",
+    "That name now belongs to a different account. Nothing was changed. Check the account and try again.",
+  ],
+  [
+    "accounts.no-agents-tools",
+    "{{suite}} has no tools of its own for agents here, so nothing was changed.",
+  ],
+  [
+    "accounts.agents-sign-in-first",
+    "Agents have no working sign-in for this {{suite}} account yet. Turn on {{suite}}'s tools for agents under What it may do first.",
+  ],
+  [
     "oauth-clients.no-agents",
     "A client for agents can't be used here, so nothing was changed.",
   ],

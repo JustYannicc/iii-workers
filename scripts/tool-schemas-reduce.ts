@@ -120,3 +120,9 @@ export const differences = (
       return old === undefined ? [`${at}: new`] : differences(old, now, at);
     });
 };
+
+/** Date the comparison by the published lists used for the worker table. */
+export const differenceReport = (readOn: string, stale: readonly string[]) =>
+  stale.length === 0
+    ? ""
+    : `Google tool table based on lists read on ${readOn}.\n${stale.join("\n")}\n`;

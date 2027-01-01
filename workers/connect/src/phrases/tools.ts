@@ -17,6 +17,10 @@ export const toolsPhrases = {
     "{{service}} refused a sign-in for agents that had just been renewed, so nothing was done.",
   "tools.sign-in-replaced":
     "another sign-in took the place of the one the call started with, so it was not sent again and nothing was done",
+  "tools.only-tools":
+    "agents use {{service}}'s own tools on this account, and this does not go through them, so nothing was sent. Trying again does not help.",
+  "tools.way-unread":
+    "what was chosen for agents on this {{service}} account could not be read just now, so nothing was sent. Try again in a moment.",
   "tools.redirected": "sent connect somewhere else, which it does not follow",
   "tools.nowhere": "its address for tools does not know the call",
   "tools.cut": "{{service}} got the call, and no whole answer came back",

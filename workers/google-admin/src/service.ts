@@ -4,6 +4,9 @@
 // (`limited_to`). The Directory, Reports and Data Transfer
 // APIs all live under admin.googleapis.com.
 import { defineService, suites } from "connect/service";
+import { functionsOf } from "google-suite";
+
+import { WITH_TOOL } from "./with-tool.ts";
 
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 
@@ -58,32 +61,43 @@ const google = suites.google({
   ],
 });
 
-export const service = defineService({
-  ...google,
-  api: {
-    ...google.api,
-    // A user's password: the person gives it on the Connections page under the account, and
-    // connect puts it in the one request that creates the user, then forgets it. No
-    // caller, and no function input, sees it.
-    inputs: [
-      {
-        kind: "text",
-        label: "A first password for the user you create next",
-        name: "user-password",
-        needed: "on_demand",
-        once: true,
-        purpose:
-          "Only for Workspace administrators, when iii creates a user. 8 to 100 characters.",
-        // Only the body's top-level password: a marker in a caller's customSchemas or any other
-        // field is refused unsent by connect.
-        fills: [
-          {
-            doing: "create a user in Google Admin",
-            path: "/admin/directory/v1/users",
-            pointers: ["/password"],
-          },
-        ],
-      },
-    ],
+export const service = defineService(
+  {
+    ...google,
+    api: {
+      ...google.api,
+      // A user's password: the person gives it on the Connections page under the account, and
+      // connect puts it in the one request that creates the user, then forgets it. No
+      // caller, and no function input, sees it.
+      inputs: [
+        {
+          kind: "text",
+          label: "A first password for the user you create next",
+          name: "user-password",
+          needed: "on_demand",
+          once: true,
+          purpose:
+            "Only for Workspace administrators, when iii creates a user. 8 to 100 characters.",
+          // Only the body's top-level password: a marker in a caller's customSchemas or any other
+          // field is refused unsent by connect.
+          fills: [
+            {
+              doing: "create a user in Google Admin",
+              path: "/admin/directory/v1/users",
+              pointers: ["/password"],
+            },
+          ],
+        },
+      ],
+    },
   },
-});
+  {
+    withoutTool: {
+      allBut: WITH_TOOL,
+      of: functionsOf(
+        "google-admin",
+        async () => await import("./contracts.ts")
+      ),
+    },
+  }
+);

@@ -56,15 +56,22 @@ export class ToolRefused extends Schema.TaggedError<ToolRefused>()(
 }
 
 /**
- * The service asked the person a question before it does anything, and it waits under this number:
- * nothing was done yet. The same call, made again once they answered, goes on.
+ * What a waiting question is called: 128 random bits, which say nothing of the question.
+ */
+export const QuestionNumber = Schema.String.check(
+  Schema.isPattern(/^q_[\da-f]{32}$/u)
+);
+
+/**
+ * The service asked the person a question before it does what this call asks for, and it waits under
+ * this number: that is not done yet. The same call, made again once they answered, goes on.
  */
 export class QuestionOpen extends Schema.TaggedError<QuestionOpen>()(
   "QuestionOpen",
-  { number: Schema.Int, service: Schema.String }
+  { number: QuestionNumber, service: Schema.String }
 ) {
   override get message() {
-    return `${this.service} asks the person a question first (number ${this.number}). Nothing was done yet.`;
+    return `${this.service} asks the person a question first (number ${this.number}). This isn't done yet.`;
   }
 }
 
