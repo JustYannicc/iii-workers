@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 329aab56051da5de9e759e5bb453c1f48e902aad
+  COMMIT: 066b94c9e1c88ac15a40bdd61f30c895faaf85bb
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -66,3 +66,6 @@ jobs:
           pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && pnpm typecheck:e2e
           b="$GITHUB_WORKSPACE/target/harness-stack-bin"; export III_BIN="$(command -v iii)" HARNESS_INTEGRATION_BIN=$b/harness-integration HARNESS_BIN=$b/harness CONSOLE_BIN=$b/ade QUEUE_BIN=$b/queue III_DIRECTORY_BIN=$b/iii-directory SESSION_MANAGER_BIN=$b/session-manager CONTEXT_MANAGER_BIN=$b/context-manager CRON_BIN=$b/cron STATE_BIN=$b/state DATABASE_BIN=$b/database CONSOLE_E2E_ARTIFACTS_DIR="$GITHUB_WORKSPACE/target/console-e2e"
           pnpm exec playwright test e2e/fork.spec.ts
+      - name: What the run's own check says
+        if: failure()
+        run: find target/console-e2e -name '*.json' -size -200k -not -path '*/playwright-output/*' | while read -r f; do echo "== $f"; jq -r '.. | objects | (.error?, .violations?, .classification?, .detail?) | select(. != null)' "$f" 2>/dev/null | head -c 6000; done
