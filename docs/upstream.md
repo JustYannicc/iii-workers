@@ -1213,13 +1213,13 @@ Status: **filed** [iii-hq/workers#2413](https://github.com/iii-hq/workers/pull/2
 
 ### Choose a speech preset for each language
 
-Status: **filed** [iii-hq/workers#2414](https://github.com/iii-hq/workers/pull/2414), open. Builds on the merged #2413.
+Status: **filed** [iii-hq/workers#2414](https://github.com/iii-hq/workers/pull/2414), closed: it is part of [iii-hq/workers#2415](https://github.com/iii-hq/workers/pull/2415), open.
 
 Named speech presets and the choice of preset for each language live in one `voice` configuration entry, so callers can share the same settings.
 
 ### Manage speech presets on the voice page
 
-Status: **filed** [iii-hq/workers#2415](https://github.com/iii-hq/workers/pull/2415), open. Depends on #2414.
+Status: **filed** [iii-hq/workers#2415](https://github.com/iii-hq/workers/pull/2415), open. Includes #2414.
 
 The proposed Voices section lets a person choose presets, voices by language and playback speed on the worker's console page.
 
