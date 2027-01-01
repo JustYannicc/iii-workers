@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 93281b60a5f09a90975585631c9d3fd6a83beecc
-  BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+  COMMIT: 5da38157ccb27ce639b1c6c599e98fa1b4b63e99
+  BASE: 8ae6bc5558e22f8e3cf6c4b29b4139827973ee4d
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -25,7 +25,7 @@ jobs:
           - { name: page tests 4, run: "pnpm exec vitest run --shard=4/5" }
           - { name: page tests 5, run: "pnpm exec vitest run --shard=5/5" }
           - { name: types and the page itself, run: "pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && node --run build" }
-          - { name: style and words, run: "a=0; pnpm exec biome check $(git diff --name-only --relative --diff-filter=d $BASE $COMMIT -- . | grep -E '\\.(tsx?|css)$') || a=1; node --run lint:design || a=1; sudo apt-get install -y ripgrep; cd ../..; scripts/check-terminology.sh || a=1; exit $a" }
+          - { name: style and words, run: "a=0; pnpm exec biome check $(git diff --name-only --relative --diff-filter=d $BASE $COMMIT -- . | grep -E '\\.(tsx?|css)$') || a=1; node --run lint:design || a=1; sudo apt-get install -y ripgrep; cd ../..; git diff --name-only --diff-filter=d $BASE $COMMIT | xargs scripts/check-terminology.sh || a=1; exit $a" }
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 20 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git cat-file -e $BASE && git log --oneline -1
