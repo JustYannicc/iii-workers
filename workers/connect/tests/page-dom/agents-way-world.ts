@@ -6,6 +6,7 @@ import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 
 import {
+  agentsWaySeen,
   chooseAgentsWay,
   leaveOutServices,
   listAccounts,
@@ -55,8 +56,10 @@ export const open = async (
     unticked = false,
     keep = true,
     offered = true,
+    afterSeen,
     counts = { copies: 0, deliveries: 0 },
   }: {
+    readonly afterSeen?: Way;
     readonly counts?: (typeof chooseAgentsWay.output.Type)["still_out"];
     readonly offered?: boolean;
     readonly fail?: string;
@@ -83,6 +86,7 @@ export const open = async (
               ...initial,
               account_id,
               agents_way: {
+                ...(initial?.agents_way !== "unknown" && initial?.agents_way),
                 ...fields,
                 account_id,
                 suite: service,
@@ -91,6 +95,20 @@ export const open = async (
             };
     }
     return { ...fields, still_out: counts };
+  };
+  const seen = (payload: typeof agentsWaySeen.input.Type) => {
+    writes.push(payload);
+    if (fail === agentsWaySeen.id) {
+      throw new Error("Not saved");
+    }
+    way = afterSeen;
+    if (fail === "changed") {
+      throw changed(agentsWaySeen.id);
+    }
+    if (fail === "gone") {
+      throw typedFailure(agentsWaySeen.id, { _tag: "NotInList" });
+    }
+    return {};
   };
   const client = fakeConsole((id, payload) => {
     if (id === listAccounts.id) {
@@ -120,6 +138,9 @@ export const open = async (
         })),
       };
     }
+    if (id === agentsWaySeen.id) {
+      return seen(Schema.decodeUnknownSync(agentsWaySeen.input)(payload));
+    }
     if (id === chooseAgentsWay.id || id === leaveOutServices.id) {
       writes.push(payload);
       if (fail === "missing") {
@@ -143,6 +164,7 @@ export const open = async (
   };
   await show();
   return {
+    ...page,
     show,
     writes,
     row: () => page.container.textContent,

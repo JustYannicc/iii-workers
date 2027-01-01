@@ -170,18 +170,26 @@ type ListedWay = NonNullable<Account["agents_tools"]> &
     readonly agents_use: KeptAgentsWay["agents_use"] | "unknown";
   };
 
-const agentsChoice = ({
-  account_id,
-  agents_tools,
-  agents_way,
-}: Account): Pick<AccountRow, "agentsWay"> => {
+const agentsChoice = (
+  { account_id, agents_tools, agents_way, service }: Account,
+  services: readonly ServiceEntry[]
+): Pick<AccountRow, "agentsWay"> => {
   if (account_id === undefined || agents_tools === undefined) {
     return {};
   }
   const saved = agents_way === "unknown" ? undefined : agents_way;
+  // Only an account still on tools has a switched_off flag. For a return to the
+  // ordinary sign-in the service list says whether signing in again is offered.
+  const off =
+    saved?.agents_use === "api" &&
+    !agents_tools.ready &&
+    !services.some(
+      ({ apart }) => apart?.with === service && apart.ended !== undefined
+    );
   return {
     agentsWay: {
       ...agents_tools,
+      ...(off && { switched_off: true as const }),
       account_id,
       agents_use:
         agents_way === "unknown" ? "unknown" : (saved?.agents_use ?? "api"),
@@ -1751,7 +1759,7 @@ export const signInsOf = (
             withOpenSignIn(
               {
                 ...accountRow(account, sorted, peers, atApp),
-                ...agentsChoice(account),
+                ...agentsChoice(account, services),
                 ...appNamesOf(atApp),
               },
               account

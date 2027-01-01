@@ -44,6 +44,7 @@ import {
   labelAccount,
   leaveOutServices,
   chooseAgentsWay,
+  agentsWaySeen,
   linkKey,
   linkNewKey,
   addClient,
@@ -246,6 +247,7 @@ export const CHANGES = [
   labelAccount,
   leaveOutServices,
   chooseAgentsWay,
+  agentsWaySeen,
   removeAccount,
   importAccount,
   serviceRegistration,
@@ -3511,6 +3513,72 @@ const choiceFailure = (failure: Failure, ready: boolean) =>
           "Connect needs to be restarted before you can change how agents use this account.",
       })
     : failure;
+
+/** Acknowledge only through the change shown when the person pressed the button. */
+export const seeAgentsWayHere = consoleRuntime.fn<{
+  readonly suite: SuiteRow;
+  readonly account: string;
+  readonly way: NonNullable<AccountRow["agentsWay"]>;
+  readonly again: boolean;
+}>()(
+  ({ account, again, suite, way }) =>
+    Effect.gen(function* acknowledge() {
+      const { account_id, agents_after_untick, went_back } = way;
+      const newest = went_back?.at(-1);
+      if (went_back === undefined || newest === undefined) {
+        return;
+      }
+      const target = { account, account_id, service: suite.id };
+      const options = { timeout: WRITE_TIMEOUT } as const;
+      const registry = yield* AtomRegistry;
+      let remaining: string | undefined;
+      yield* forSuiteSaying(
+        suite,
+        Effect.gen(function* saveAndMark() {
+          if (again) {
+            const refuse = went_back.some(
+              ({ without_tool }) => without_tool === "refuse"
+            );
+            const answer = yield* call(
+              chooseAgentsWay,
+              {
+                ...target,
+                agents_use: "tools",
+                agents_after_untick,
+                without_tool: refuse ? "refuse" : "api",
+              },
+              options
+            );
+            remaining = stillOut(answer.still_out);
+          }
+          return yield* call(
+            agentsWaySeen,
+            { ...target, at: newest.at },
+            options
+          ).pipe(Effect.catchTag("NotInList", () => Effect.void));
+        }).pipe(
+          Effect.mapError((failure) => choiceFailure(failure, way.ready))
+        ),
+        (answer) => (answer === undefined ? undefined : "Marked as seen.")
+      );
+      if (remaining !== undefined) {
+        const current = registry.get(problems);
+        const previous = current[suite.id];
+        const counts = remaining;
+        registry.set(problems, {
+          ...current,
+          [suite.id]:
+            previous === undefined
+              ? counts
+              : bothWays(
+                  (onStream) => `${readAs(previous, onStream)} ${counts}`
+                ),
+        });
+      }
+      registry.refresh(snapshot);
+    }),
+  { concurrent: true }
+);
 
 /** Save the choice first: leaving out the tools deletes the sign-in needed to choose them. */
 export const saveUsesHere = consoleRuntime.fn<AccountAt & UsesChange>()(
