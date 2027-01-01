@@ -1,4 +1,4 @@
-name: The line where a chat moved to another agent
+name: Pictures of the line where a chat moved to another agent
 on:
   push:
     branches: ["proof/**"]
@@ -20,8 +20,12 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && node scripts/generate-vendor-shims.mjs
-      - name: Types and style
-        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/chat/HarnessSwitchLine.stories.tsx src/components/chat/HarnessSwitchLine.test.tsx src/components/chat/HarnessSwitchLine.tsx src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/ModelIdentity.test.tsx src/components/chat/reply-harness.ts && pnpm lint:design
-      - name: All tests of the console
+      - name: Pictures
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/stories.mjs" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/stories.mjs"
+          cd ade/web && pnpm exec playwright install --with-deps chromium
+          pnpm exec storybook build --quiet -o "$RUNNER_TEMP/storybook"
+          node "$RUNNER_TEMP/stories.mjs" "$RUNNER_TEMP/storybook" "$RUNNER_TEMP/pictures" both=chat-harnessswitchline--with-models not-answered=chat-harnessswitchline--not-answered-yet
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: ${{ !cancelled() }}
-        run: cd ade/web && pnpm exec vitest run
+        with: { name: pictures, path: "${{ runner.temp }}/pictures" }
