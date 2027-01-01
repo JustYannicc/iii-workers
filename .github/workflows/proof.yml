@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4da7e9066d76b79d1e761ded9dbb7d69403796be && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 28371777f7c0943f991eb56b80aa4a04afb27405 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -48,13 +48,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "pull requests" }
-          - { kind: new, on: "help", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "suggestion" }
-          - { kind: new, on: "the link shows its key|no project yet", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "looks" }
-          - { kind: new, on: "first message", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: 4da7e9066d76b79d1e761ded9dbb7d69403796be, name: "first look" }
+          - { kind: new, on: "rows", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "chats and what was left off" }
+          - { kind: new, on: "pulls", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "pull requests" }
+          - { kind: new, on: "help", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "suggestion" }
+          - { kind: new, on: "the link shows its key|no project yet", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "the key and no project" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "looks" }
+          - { kind: new, on: "first message", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "first message" }
+          - { kind: new, on: "an empty chat", commit: 28371777f7c0943f991eb56b80aa4a04afb27405, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
