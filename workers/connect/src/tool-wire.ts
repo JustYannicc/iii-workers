@@ -23,6 +23,7 @@ import type { ServiceTools } from "./service-tools.ts";
 import { settings } from "./settings.ts";
 import { CALL_ID, streamReader } from "./tool-answer.ts";
 import type { Arrived } from "./tool-answer.ts";
+import type { ToolAnswered } from "./tool-question.ts";
 import type { ToolSignIn } from "./tool-sign-in.ts";
 import { traceWithoutUrl } from "./traced.ts";
 
@@ -31,21 +32,32 @@ export const PROTOCOL = "2026-07-28";
 /** What is asked of the server. */
 export type Ask =
   | (Pick<typeof callTool.input.Type, "arguments" | "tool"> & {
+      /** The person's answer to the question this very call was asked. */
+      readonly answered?: ToolAnswered | undefined;
+      /** Whether the server may ask the person with a form. */
+      readonly forms: boolean;
       readonly method: "tools/call";
     })
   | { readonly method: "tools/list" };
 
-/** Sent with every request, since the server remembers none: connect can show no form. */
-const META = {
-  "io.modelcontextprotocol/clientCapabilities": {},
+/** Sent with every request, since the server remembers none: whether connect can show a form. */
+const metaOf = (forms: boolean) => ({
+  "io.modelcontextprotocol/clientCapabilities": forms
+    ? { elicitation: { form: {} } }
+    : {},
   "io.modelcontextprotocol/clientInfo": { name: "iii", version: "1.0.0" },
   "io.modelcontextprotocol/protocolVersion": PROTOCOL,
-};
+});
 
 const paramsOf = (ask: Ask) =>
   ask.method === "tools/call"
-    ? { _meta: META, arguments: ask.arguments, name: ask.tool }
-    : { _meta: META };
+    ? {
+        _meta: metaOf(ask.forms),
+        arguments: ask.arguments,
+        name: ask.tool,
+        ...ask.answered,
+      }
+    : { _meta: metaOf(false) };
 
 const HEADERS = {
   accept: "application/json, text/event-stream",

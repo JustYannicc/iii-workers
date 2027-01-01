@@ -279,6 +279,22 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
 
+  packages/approval-receipt:
+    dependencies:
+      effect:
+        specifier: 4.2.1
+        version: 4.2.1
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+
   packages/atlassian:
     dependencies:
       connect:
@@ -694,6 +710,9 @@ importers:
 
   packages/person-approval:
     dependencies:
+      approval-receipt:
+        specifier: workspace:*
+        version: link:../approval-receipt
       connect:
         specifier: workspace:*
         version: link:../../workers/connect
@@ -1492,6 +1511,9 @@ importers:
       agent-guard:
         specifier: workspace:*
         version: link:../agent-guard
+      approval-receipt:
+        specifier: workspace:*
+        version: link:../../packages/approval-receipt
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20

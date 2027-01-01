@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import type { Layer } from "effect";
-import { Effect, Exit, Redacted } from "effect";
+import { Clock, Effect, Exit, Redacted } from "effect";
 import { afterEach, onTestFinished, test } from "vitest";
 
 import { findAccount, onOf, services, updateAccount } from "../src/accounts.ts";
@@ -12,12 +12,14 @@ import { agentToolSignIns } from "../src/agent-tool-sign-ins.ts";
 import { agentsSignInOf } from "../src/agents-account.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
+import { removeAccountLive } from "../src/functions.ts";
 import {
   addClientLive,
   updateClientLive,
 } from "../src/oauth-client-functions.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { ToolSignIns } from "../src/tool-sign-in.ts";
+import { makeWaiting, ToolWaiting } from "../src/tool-waiting.ts";
 import { standingForGoogle } from "./google-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { World } from "./harness.ts";
@@ -244,6 +246,69 @@ test("switched off, no account has one", async () => {
       // As before there was one: the link is the account's own, since no other leads anywhere.
       assert.match(yield* refusal(mail, "mail"), /cannot make one yet/u);
     }),
+    false
+  );
+});
+
+/** A question that waits for the account, and whether it still does after `what`. */
+const stillWaits = <E, R>(what: Effect.Effect<unknown, E, R>) =>
+  Effect.gen(function* waitsAfter() {
+    const waiting = yield* ToolWaiting;
+    const { account_id: accountId = "" } = yield* account;
+    const asking = {
+      accountId,
+      digest: "a call",
+      fresh: false,
+      function: "mail::messages::send",
+      invocation: "before",
+      reads: false,
+      service: "mail",
+      signIn: "one",
+    };
+    const now = yield* Clock.currentTimeMillis;
+    yield* waiting.asked(
+      asking,
+      {
+        choices: [{ allows: true, label: "Allow", value: "yes" }],
+        field: "choice",
+        key: "choice",
+        preview: "",
+        state: "opaque",
+        title: "Allow this?",
+      },
+      { askedAt: now, number: "q_1", askedDigest: "form", until: now + 60_000 },
+      waiting.snapshot(asking),
+      now
+    );
+    yield* what;
+    const { _tag } = yield* waiting.next(
+      { ...asking, invocation: "after" },
+      () => Effect.succeed({ _tag: "chose", value: "yes", until: now + 60_000 })
+    );
+    return _tag === "answer";
+  }).pipe(Effect.provideService(ToolWaiting, makeWaiting()));
+
+test("a question that waits goes with the account, with its sign-in for agents and with a new one", async () => {
+  const signsInAgain = Effect.gen(function* signsInAgain() {
+    const signIns = yield* SignIns;
+    const url = yield* signIns.begin(mail, "main", ["mail", OWN]);
+    const { next } = yield* signIns.finish(provider.consent(url));
+    assert.ok(next !== undefined);
+    yield* signIns.finish(provider.consent(next.url));
+  });
+  const refused = Effect.gen(function* refused() {
+    const signIn = yield* current();
+    yield* (yield* ToolSignIns).ended(mail, yield* account, signIn);
+  });
+  assert.equal(await signedIn(stillWaits(Effect.void)), true);
+  assert.equal(await signedIn(stillWaits(signsInAgain)), false);
+  assert.equal(await signedIn(stillWaits(refused)), false);
+  assert.equal(
+    await signedIn(
+      stillWaits(
+        removeAccountLive.handler({ account: "main", service: "google" })
+      )
+    ),
     false
   );
 });

@@ -12,17 +12,17 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  RECEIPT_KEY_ENV,
+  RECEIPT_KEY_FILE,
+  signedText,
+} from "approval-receipt";
+import type { Signed } from "approval-receipt";
 import { Effect, Schema } from "effect";
 import { call, defineFunction, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { argumentsDigest, withoutEnginesOwn } from "./canonical.ts";
-import {
-  RECEIPT_KEY_ENV,
-  RECEIPT_KEY_FILE,
-  signedText,
-} from "./receipt-key.ts";
-import type { Signed } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 import { GATE_WAY } from "./ways.ts";
 

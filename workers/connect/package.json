@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "agent-guard": "workspace:*",
+    "approval-receipt": "workspace:*",
     "aws4fetch": "1.0.20",
     "effect": "4.2.1",
     "evlog": "2.39.0",

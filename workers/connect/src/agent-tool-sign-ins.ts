@@ -20,6 +20,7 @@ import type { settings } from "./settings.ts";
 import type { TokenStore } from "./token-store.ts";
 import { toolSignInRequired, ToolSignIns } from "./tool-sign-in.ts";
 import type { ToolSignIn } from "./tool-sign-in.ts";
+import { ToolWaiting } from "./tool-waiting.ts";
 
 /** Which sign-in a record holds: another one of the same account began at another moment. */
 const idOf = (agents: AccountRecord) =>
@@ -114,6 +115,7 @@ const over = Effect.fnUntraced(function* over(
   record: AccountRecord,
   refused: ToolSignIn
 ) {
+  yield* (yield* ToolWaiting).forget(record.account_id);
   const agents = yield* agentsSignInOf(record);
   const [own] = agents === undefined ? [] : yield* membersOf(agents.service);
   if (

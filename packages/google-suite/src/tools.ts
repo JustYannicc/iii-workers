@@ -62,6 +62,9 @@ const errors: NonNullable<Tools["errors"]> = {
   status_at: `${ERROR}/code`,
 };
 
+/** The same page, "Approval choices reference". Both choices apply to this call alone. */
+const QUESTIONS = { allows: ["ALLOW_ONCE"], refuses: ["DENY_ONCE"] };
+
 /** Calls a day for each product, from every account and failed ones included, on the tier without billing. */
 const MOST_A_DAY = 5000;
 
@@ -85,6 +88,7 @@ export const googleTools = ({
   day: { counts, most: MOST_A_DAY, time_zone: "America/Los_Angeles" },
   errors,
   names,
+  questions: QUESTIONS,
   scopes,
   url,
 });

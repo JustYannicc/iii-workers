@@ -50,6 +50,8 @@ export type ToolOutcome =
       readonly status: number;
     }
   | { readonly _tag: "redirected"; readonly status: number }
+  /** The service asks the person first, and has done nothing. */
+  | { readonly _tag: "asks"; readonly result: Json }
   /** No clear answer: it may have been done. */
   | { readonly _tag: "unclear" };
 
@@ -256,9 +258,8 @@ const judgeResult = (tools: ServiceTools, result: Json): ToolOutcome => {
     return UNCLEAR;
   }
   const { content, isError, resultType, structuredContent } = result;
-  // Asked although connect said it can show no form: the server waits, and has done nothing.
   if (resultType === "input_required") {
-    return QUESTION;
+    return { _tag: "asks", result };
   }
   // A kind of result this protocol does not have must not be read as one it has.
   if (resultType !== undefined && resultType !== "complete") {
@@ -338,7 +339,7 @@ export const nothingDone = (outcome: ToolOutcome): boolean => {
   if (outcome._tag === "refused" || outcome._tag === "failed") {
     return !outcome.mayHaveRun;
   }
-  return outcome._tag === "unauthorized";
+  return outcome._tag === "unauthorized" || outcome._tag === "asks";
 };
 
 /** Whether the server's own list, read whole, no longer names the tool. */

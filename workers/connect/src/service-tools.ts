@@ -58,19 +58,16 @@ export const ToolDay = Schema.Struct({
       Schema.String,
       Schema.Int.check(Schema.isGreaterThan(0))
     ).annotate({
-      description:
-        "Tools whose one call the service counts as several, with how many. Any other counts as one.",
+      description: "Cost per tool call. Defaults to one.",
     })
   ),
   most: Schema.optionalKey(
     Schema.Int.check(Schema.isGreaterThan(0)).annotate({
-      description:
-        "How many calls the service takes a day, from all accounts together. Connect sends none past it.",
+      description: "Daily call limit across all accounts.",
     })
   ),
   time_zone: Schema.NonEmptyString.annotate({
-    description:
-      "The time zone the service's day starts in, such as America/Los_Angeles.",
+    description: "Time zone for the daily limit, such as America/Los_Angeles.",
   }),
 });
 export type ToolDay = typeof ToolDay.Type;
@@ -83,23 +80,35 @@ export const ServiceTools = Schema.Struct({
   )
     .check(Schema.isMinLength(1), Schema.isMaxLength(MOST_NAMED))
     .annotate({
-      description:
-        "The tools the service's worker calls. Connect refuses any other before anything is sent.",
+      description: "Names of the tools this worker uses.",
     }),
+  questions: Schema.optionalKey(
+    Schema.Struct({
+      allows: Schema.optionalKey(
+        Codes.annotate({
+          description: "Choices that allow this call once.",
+        })
+      ),
+      refuses: Codes.annotate({
+        description: "Choices that stop this call.",
+      }),
+    }).annotate({
+      description: "A question with one choice before the tool runs.",
+    })
+  ),
   scopes: Schema.optionalKey(
     Schema.Array(Schema.NonEmptyString)
       .check(Schema.isMinLength(1), Schema.isMaxLength(MOST_SCOPES))
       .annotate({
         description:
-          "What a sign-in for agents asks for to call these tools, as the service lists it for its MCP server. Which tools such a sign-in covers, with which of these, is written in connect (apart.ts); a description that says scopes for one of them is taken from that product's own worker alone.",
+          "Permissions the service lists for an agent sign-in to its MCP tools.",
       })
   ),
   url: Schema.String.annotate({
     description:
-      "The service's MCP server (stateless, protocol 2026-07-28): one HTTPS address, or plain HTTP on this machine, as base_url may be. The sign-in for tools is sent to no other. No redirect from it is followed.",
+      "Stateless MCP 2026-07-28 endpoint. HTTPS or local HTTP only. Connect sends the sign-in here and follows no redirects.",
   }),
 }).annotate({
-  description:
-    "For a service whose worker calls the tools of the service's own MCP server through connect::call-tool.",
+  description: "The service's own MCP tools for connect::call-tool.",
 });
 export type ServiceTools = typeof ServiceTools.Type;

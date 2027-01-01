@@ -23,7 +23,25 @@ const WHY: Readonly<Record<RefusedBy, (service: string) => string>> = {
   limit: (service) => `${service} takes no more calls for now.`,
   person: (service) => `The person said no to this in ${service}.`,
   question: (service) =>
-    `${service} wants to ask the person first, and iii cannot show its question yet. The person can do it in ${service} itself.`,
+    `${service} wants to ask the person first, and its question cannot be shown to them here. The person can do it in ${service} itself.`,
+};
+
+/** What a refusal says of what was done: of this tool's call, and of what came before it. */
+const happenedSaid = ({
+  may_have_run: mayHaveRun,
+  part_done: partDone,
+}: {
+  readonly may_have_run?: true;
+  readonly part_done?: true;
+}): string => {
+  if (mayHaveRun === true) {
+    return "It may have been done all the same: look before trying again.";
+  }
+  if (partDone === true) {
+    return "This was not done, and a step before it was: look before trying again.";
+  }
+  // Of this tool alone: a function may have called others before it.
+  return "This was not done.";
 };
 
 /** A tool call the service or its limit refused, for a reason that asking again does not change. */
@@ -32,9 +50,15 @@ export class ToolRefused extends Schema.TaggedError<ToolRefused>()(
   {
     by: RefusedBy.annotate({
       description:
-        "person: they said no to the service's own question. administrator: whoever manages the account blocks it. gone: the service no longer lists the tool. limit: no more calls for now. question: the service wants to ask the person, which cannot be shown yet.",
+        "person: they said no to the service's own question. administrator: whoever manages the account blocks it. gone: the service no longer lists the tool. limit: no more calls for now. question: the service wants to ask the person, and its question cannot be shown to them here.",
     }),
     may_have_run: MayHaveRun,
+    part_done: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "This tool did not run, and an earlier one of the same function did and changed something: look before trying again.",
+      })
+    ),
     renews_at: Schema.optionalKey(
       Schema.String.annotate({
         description:
@@ -45,10 +69,7 @@ export class ToolRefused extends Schema.TaggedError<ToolRefused>()(
   }
 ) {
   override get message() {
-    const happened =
-      this.may_have_run === true
-        ? "It may have been done all the same: look before trying again."
-        : "Nothing was done.";
+    const happened = happenedSaid(this);
     const renews =
       this.renews_at === undefined ? "" : ` It renews at ${this.renews_at}.`;
     return `${WHY[this.by](this.service)} ${happened}${renews}`;

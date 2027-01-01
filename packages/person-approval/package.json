@@ -23,6 +23,7 @@
     "test": "vitest run --config ../../vitest.config.ts"
   },
   "dependencies": {
+    "approval-receipt": "workspace:*",
     "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",

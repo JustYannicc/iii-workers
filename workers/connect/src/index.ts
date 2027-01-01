@@ -212,6 +212,7 @@ import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { callToolLive } from "./tool-call.ts";
 import { toolCountsLive } from "./tool-counts.ts";
+import { questionsLive, waitingSwept } from "./tool-questions.ts";
 import { VAULT_APP } from "./vault-app.ts";
 import {
   copyVaultKeyForLive,
@@ -613,6 +614,8 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
   Layer.provideMerge(amazonLayer(amazonApiOf)),
   Layer.provideMerge(oauthLive),
   Layer.provideMerge(gitHubCliLayer(process.env.CONNECT_GITHUB_CLI)),
+  // Without CONNECT_TOOL_QUESTIONS no service is told that it can ask a person.
+  Layer.provideMerge(questionsLive),
   Layer.provideMerge(
     Layer.mergeAll(
       engineTokenStore,
@@ -660,6 +663,7 @@ runMain(
       ).pipe(Effect.forkScoped)
     ),
     consolesChecked,
+    waitingSwept,
     iconSchedule.layer
   ).pipe(
     Layer.provide(Layer.merge(functions, agentsWayLayer)),

@@ -29,7 +29,12 @@ const shownByTools = ({ account, id }: DraftOf) =>
     .callTool(
       "get_draft",
       // The least there is to ask for: no subject and no text.
-      { account, arguments: { draftId: id, messageFormat: "METADATA_ONLY" } },
+      {
+        account,
+        arguments: { draftId: id, messageFormat: "METADATA_ONLY" },
+        // It is held against what a person approved right before the send.
+        fresh: true,
+      },
       Shown
     )
     .pipe(

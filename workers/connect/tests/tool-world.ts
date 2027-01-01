@@ -5,7 +5,7 @@ import type { Tracer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { WideEvent } from "evlog";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
-import type { MemoryState } from "iii-effect";
+import type { IIIWorker, MemoryState } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 
 import type { AccountRecord } from "../src/accounts.ts";
@@ -24,12 +24,14 @@ import { toolServer } from "../src/testing/tool-server.ts";
 import type { ToolServerOptions } from "../src/testing/tool-server.ts";
 import { callToolLive } from "../src/tool-call.ts";
 import { toolCountsLive } from "../src/tool-counts.ts";
+import { questionsLive } from "../src/tool-questions.ts";
 import {
   noToolSignIns,
   ToolSignIns,
   toolSignInRequired,
 } from "../src/tool-sign-in.ts";
 import type { ToolSignIn } from "../src/tool-sign-in.ts";
+import { makeWaiting, ToolWaiting } from "../src/tool-waiting.ts";
 
 export const TOOLS_URL = "https://tools.example.com/mcp/v1";
 export const DECLINED = "Canceled. The person said no.";
@@ -54,6 +56,7 @@ export const notes: Service = {
         status_at: "/_meta/example.com~1error/code",
       },
       names: ["search", "send"],
+      questions: { allows: ["yes"], refuses: ["no"] },
       url: TOOLS_URL,
     },
   },
@@ -136,6 +139,8 @@ export interface WorldOptions extends Partial<ToolServerOptions> {
   /** What the look for who calls waits for first, the first thing a call asks; nothing unless given. */
   readonly lookingUp?: Effect.Effect<void>;
   readonly fetch?: typeof globalThis.fetch;
+  /** Functions served beside connect::call-tool, such as one that calls it or stands for a gate. */
+  readonly functions?: Layer.Layer<never, never, IIIWorker>;
   readonly megabytes?: number;
   /** What a renewal answers, in place of the same sign-in with a new token. */
   readonly renewed?: ToolSignIn;
@@ -145,9 +150,14 @@ export interface WorldOptions extends Partial<ToolServerOptions> {
   readonly service?: Service;
   /** The account's sign-in for tools: one made for notes at its address unless given. */
   readonly signIn?: ToolSignIn;
+  readonly signInNow?: () => ToolSignIn;
   readonly signIns?: "none";
   readonly state?: MemoryState;
+  /** Whether whoever runs the engine said that a gate here can ask a service's question. */
+  readonly questions?: boolean;
   readonly tracer?: Tracer.Tracer;
+  /** What connect remembers of open questions: a memory of this world's own unless given. */
+  readonly waiting?: ReturnType<typeof makeWaiting>;
 }
 
 /** A sign-in for the tools of notes at their address, whatever the description says since. */
@@ -162,12 +172,12 @@ export const signInOf = (
 });
 
 const signedIn = (
-  current: ToolSignIn,
+  current: () => ToolSignIn,
   renewed: Effect.Effect<ToolSignIn>,
   ended: string[]
 ) =>
   Layer.succeed(ToolSignIns, {
-    current: () => Effect.succeed(current),
+    current: () => Effect.sync(current),
     ended: (service, account, { token }) => {
       ended.push(Redacted.value(token));
       return toolSignInRequired(
@@ -211,7 +221,11 @@ export const world = (options: WorldOptions = {}) => {
   const seams = Layer.mergeAll(
     options.signIns === "none"
       ? noToolSignIns
-      : signedIn(options.signIn ?? signInOf(FIRST), renewed, ended),
+      : signedIn(
+          options.signInNow ?? (() => options.signIn ?? signInOf(FIRST)),
+          renewed,
+          ended
+        ),
     Layer.succeed(CallingWorker, {
       now: (options.lookingUp ?? Effect.void).pipe(
         Effect.as(
@@ -224,7 +238,9 @@ export const world = (options: WorldOptions = {}) => {
       tailnet: Effect.succeed("https://iii.example.com"),
     }),
     Layer.succeed(Operator, {
-      ...operatorFromEnv({}),
+      ...operatorFromEnv(
+        options.questions === true ? { CONNECT_TOOL_QUESTIONS: "1" } : {}
+      ),
       senders: options.senders ?? {},
     }),
     Layer.succeed(DeviceGrants, {
@@ -244,8 +260,11 @@ export const world = (options: WorldOptions = {}) => {
     callToolLive,
     implement(workersList, () => Effect.succeed({ workers: [] }))
   ).pipe(
+    Layer.merge(options.functions ?? Layer.empty),
     Layer.provide(toolCountsLive),
+    Layer.provide(questionsLive),
     Layer.provide(seams),
+    Layer.provide(Layer.succeed(ToolWaiting, options.waiting ?? makeWaiting())),
     Layer.provideMerge(
       testLayer({
         onEvent: (event) => {
@@ -270,5 +289,5 @@ export const world = (options: WorldOptions = {}) => {
       ? run
       : run.pipe(Effect.withTracer(options.tracer));
   };
-  return { ask, ended, events, provided, renewals, server, state };
+  return { ask, ended, events, layer, provided, renewals, server, state };
 };

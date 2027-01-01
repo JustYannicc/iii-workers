@@ -1,7 +1,8 @@
 // A stand-in for a service's own MCP server: stateless MCP 2026-07-28 over HTTP, held to the
 // service's published schemas. It checks what connect sends (address, headers, `_meta`, the tool and
 // its arguments) and answers each call as the test says. It can ask a question, as the real one
-// does, and holds nothing that could answer it. `fetch` is what connect's HTTP client is given;
+// does, to a client that said it can show a form, and takes an answer only with the state it gave
+// for the very same call. `fetch` is what connect's HTTP client is given;
 // a proof serves it on a port.
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -39,6 +40,40 @@ export type ToolReply =
   | { readonly _tag: "unreachable" }
   /** Nothing ever comes back. */
   | { readonly _tag: "silent" };
+
+/** A question as such a server writes it: one form with one choice. */
+export interface AskedForm {
+  readonly choices: Readonly<Record<string, string>>;
+  readonly message: string;
+  readonly state: string;
+  readonly title: string;
+}
+
+const formResult = ({ choices, message, state, title }: AskedForm) => ({
+  inputRequests: {
+    choice: {
+      method: "elicitation/create",
+      params: {
+        message,
+        mode: "form",
+        requestedSchema: {
+          properties: {
+            choice: {
+              enum: Object.keys(choices),
+              enumNames: Object.values(choices),
+              title,
+              type: "string",
+            },
+          },
+          required: ["choice"],
+          type: "object",
+        },
+      },
+    },
+  },
+  requestState: state,
+  resultType: "input_required",
+});
 
 const NEEDS_FORM = -32_021;
 const HEADER_MISMATCH = -32_020;
@@ -87,6 +122,9 @@ export const toolReply = {
     headers: { "content-type": "application/json", ...headers },
     status,
   }),
+  /** It asks the person, with a form. */
+  question: (form: AskedForm): ToolReply =>
+    resultReply(formResult(form), undefined),
   /** A result as given, for an answer that keeps to no shape. */
   result: (result: Fields, stream?: "closed" | "open"): ToolReply =>
     resultReply(result, stream),
@@ -101,8 +139,14 @@ export const toolReply = {
 
 /** One tool call as the server got it. */
 export interface ToolSeen {
+  /** The answer that came with it, by the state it was given for. */
+  readonly answered?:
+    | { readonly state: string; readonly value: Json }
+    | undefined;
   readonly arguments: Fields;
   readonly authorization: string | null;
+  /** Whether the client said that it can show a form. */
+  readonly forms: boolean;
   /** The body as it was sent, to compare a repeat byte for byte. */
   readonly raw: string;
   readonly tool: string;
@@ -123,7 +167,11 @@ const Message = Schema.Struct({
   method: Schema.Literals(["tools/call", "tools/list"]),
   params: Schema.Struct({
     _meta: Schema.Struct({
-      "io.modelcontextprotocol/clientCapabilities": Schema.Struct({}),
+      "io.modelcontextprotocol/clientCapabilities": Schema.Struct({
+        elicitation: Schema.optionalKey(
+          Schema.Struct({ form: Schema.Struct({}) })
+        ),
+      }),
       "io.modelcontextprotocol/clientInfo": Schema.Struct({
         name: Schema.String,
         version: Schema.String,
@@ -131,12 +179,21 @@ const Message = Schema.Struct({
       "io.modelcontextprotocol/protocolVersion": Schema.Literal(PROTOCOL),
     }),
     arguments: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    inputResponses: Schema.optionalKey(
+      Schema.Struct({
+        choice: Schema.Struct({
+          action: Schema.Literal("accept"),
+          content: Schema.Struct({ choice: Schema.String }),
+        }),
+      })
+    ),
     name: Schema.optionalKey(Schema.String),
+    requestState: Schema.optionalKey(Schema.String),
   }),
 });
 const readMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(Message),
-  // A field this protocol does not have, a form's among the capabilities, is a fault.
+  // A field this protocol does not have is a fault.
   { onExcessProperty: "error" }
 );
 
@@ -229,6 +286,44 @@ const reply = async (
     : streamed(message, stream === "open");
 };
 
+/** The answer in a call's params; one without its state, or a state alone, is not one. */
+const answeredIn = ({
+  inputResponses,
+  requestState,
+}: (typeof Message.Type)["params"]): ToolSeen["answered"] =>
+  inputResponses === undefined && requestState === undefined
+    ? undefined
+    : {
+        state: requestState ?? "",
+        value: inputResponses?.choice.content.choice ?? null,
+      };
+
+const isState = Schema.is(Schema.NonEmptyString);
+
+const callOf = ({ arguments: args, tool }: ToolSeen) =>
+  JSON.stringify([tool, args]);
+
+/** The call each state was given for: it answers nothing else, and nothing twice. */
+const stateBook = () => {
+  const given = new Map<string, string>();
+  return {
+    note: (call: ToolSeen, replied: ToolReply) => {
+      // A refused sign-in came before anything was read, so its state is still good.
+      if (replied._tag !== "http" && call.answered !== undefined) {
+        given.delete(call.answered.state);
+      }
+      const state =
+        replied._tag === "result" ? replied.result.requestState : undefined;
+      if (isState(state)) {
+        given.set(state, callOf(call));
+      }
+    },
+    takes: (call: ToolSeen) =>
+      call.answered === undefined ||
+      given.get(call.answered.state) === callOf(call),
+  };
+};
+
 export const toolServer = ({
   answer,
   published,
@@ -237,6 +332,7 @@ export const toolServer = ({
 }: ToolServerOptions) => {
   const seen: ToolSeen[] = [];
   const faults: string[] = [];
+  const states = stateBook();
 
   const fetch = async (
     input: string | URL | Request,
@@ -273,8 +369,12 @@ export const toolServer = ({
       ? published.tools[name]
       : undefined;
     const call: ToolSeen = {
+      answered: answeredIn(params),
       arguments: args,
       authorization: request.headers.get("authorization"),
+      forms:
+        params._meta["io.modelcontextprotocol/clientCapabilities"]
+          .elicitation !== undefined,
       raw,
       tool: name,
     };
@@ -290,7 +390,12 @@ export const toolServer = ({
       faults.push(...problems.map((each) => `${name}: arguments ${each}`));
       return rpcError(400, INVALID);
     }
+    if (!states.takes(call)) {
+      faults.push(`${name}: a state came with another call, or a second time`);
+      return rpcError(400, INVALID);
+    }
     const given = answer(call, seen.length);
+    states.note(call, given);
     // What a test lets the server answer is held to the published shape too.
     if (
       given._tag === "result" &&

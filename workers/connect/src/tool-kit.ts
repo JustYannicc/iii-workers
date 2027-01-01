@@ -48,8 +48,14 @@ const atFault = (why: string) =>
 
 /** What one run, an invocation as a rule, has under way and behind it. */
 interface Running {
+  /** A call that changes something went out. */
+  changed: boolean;
+  /** Each run may ask for one fresh read before making changes. */
+  fresh: "none" | "reading" | "done";
   /** Calls whose answer is not in. */
   going: number;
+  /** What a timer or an event runs: no call of a person's or an agent's waits for it. */
+  readonly unattended: boolean;
   /** A `once` tool went out, and nothing says that it was not done. */
   spent: boolean;
 }
@@ -74,21 +80,43 @@ export const asRun = <A, E, R>(
 const runs = new WeakMap<object, Running>();
 
 const running = Effect.gen(function* running() {
-  const run = (yield* OwnRun) ?? (yield* CurrentInvocation);
+  const own = yield* OwnRun;
+  const invocation = yield* CurrentInvocation;
+  const run = own ?? invocation;
   if (run === undefined) {
     return yield* atFault(
       "a tool is called only inside a function's invocation, or a workflow's step made a run of its own (asRun), which holds it to once"
     );
   }
-  const found = runs.get(run) ?? { going: 0, spent: false };
+  const found: Running = runs.get(run) ?? {
+    changed: false,
+    fresh: "none",
+    going: 0,
+    spent: false,
+    unattended: own !== undefined || invocation?.observer !== undefined,
+  };
   runs.set(run, found);
   return found;
 });
 
 /** Why a call may not start now, if it may not. */
-const whyNotNow = (mark: Mark, { going, spent }: Running) => {
+const whyNotNow = (
+  mark: Mark,
+  fresh: boolean,
+  { changed, fresh: look, going, spent }: Running
+) => {
   if (spent) {
     return "a once tool went out before it in this invocation: that call comes last";
+  }
+  if (fresh && (look !== "none" || mark !== "reads")) {
+    return "only one read in this invocation can be fresh";
+  }
+  if (mark !== "reads" && look === "reading") {
+    return "the fresh read must finish before a change";
+  }
+  if (fresh && changed) {
+    // Asked about after a change, it would be asked about again before every later step.
+    return "it has to be fresh, and something was changed before it in this invocation: such a look comes first";
   }
   return mark === "once" && going > 0
     ? "it is a once tool, and another call is still under way in this invocation"
@@ -104,12 +132,26 @@ const leftNothing = (
     onSome: ({ may_have_run }) => may_have_run !== true,
   });
 
+/** What is asked of connect::call-tool, put together field by field. */
+type AskedOf = {
+  -readonly [
+    K in keyof typeof callTool.input.Type
+  ]: (typeof callTool.input.Type)[K];
+};
+
 /** One call of a tool. */
 export interface ToolInput extends Pick<
   typeof callTool.input.Type,
   "arguments"
 > {
   readonly account?: string | undefined;
+  /**
+   * What it says has to be so now: a look the function acts on, such as whether a draft is still the
+   * one a person approved. Where the service asks the person in the middle of a function, a read's
+   * answer is otherwise kept for the run that goes on after that. It comes before anything the function
+   * changes, and one of them is enough: each doubles how often the person may be asked.
+   */
+  readonly fresh?: true | undefined;
 }
 
 const listed = (names: readonly string[]) => names.toSorted().join(", ");
@@ -140,13 +182,21 @@ export const defineTools = <const Name extends string>(
       log.set({ [service.id]: { tool } });
       const mark = marks[tool];
       const state = yield* running;
-      const { account, arguments: given } = input;
-      const asked = { arguments: given, service: service.id, tool };
-      const sent = call(
-        callTool,
-        account === undefined ? asked : { ...asked, account },
-        { timeout: KIT_WAITS }
-      ).pipe(
+      const { account, arguments: given, fresh } = input;
+      const asked: AskedOf = { arguments: given, service: service.id, tool };
+      if (mark === "reads") {
+        asked.reads = true;
+      }
+      if (fresh === true) {
+        asked.fresh = true;
+      }
+      if (state.unattended) {
+        asked.unattended = true;
+      }
+      if (account !== undefined) {
+        asked.account = account;
+      }
+      const sent = call(callTool, asked, { timeout: KIT_WAITS }).pipe(
         Effect.catchTags({
           CallFailed: (failure) => {
             const untaken = whyUntaken(failure, callTool);
@@ -180,11 +230,15 @@ export const defineTools = <const Name extends string>(
       );
       return yield* Effect.acquireUseRelease(
         Effect.suspend(() => {
-          const why = whyNotNow(mark, state);
+          const why = whyNotNow(mark, fresh === true, state);
           if (why !== undefined) {
             return atFault(`${service.id}: ${tool} was not sent: ${why}`);
           }
           state.going += 1;
+          if (fresh === true) {
+            state.fresh = "reading";
+          }
+          state.changed ||= mark !== "reads";
           state.spent ||= mark === "once";
           return Effect.void;
         }),
@@ -192,6 +246,9 @@ export const defineTools = <const Name extends string>(
         (_, exit) =>
           Effect.sync(() => {
             state.going -= 1;
+            if (fresh === true) {
+              state.fresh = "done";
+            }
             if (
               mark === "once" &&
               Exit.isFailure(exit) &&

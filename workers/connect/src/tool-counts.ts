@@ -99,12 +99,12 @@ export interface Counted {
 export class ToolCounts extends Context.Service<
   ToolCounts,
   {
-    /** One call that went out, counted as the service counts the tool. */
+    /** Reserve one call, or return when the service has room again. */
     readonly add: (
       service: Service,
       record: Pick<AccountRecord, "account_id">,
       tool: string
-    ) => Effect.Effect<void>;
+    ) => Effect.Effect<string | undefined>;
     readonly today: (service: Service) => Effect.Effect<Counted>;
   }
 >()("connect/ToolCounts") {}
@@ -205,20 +205,19 @@ export const toolCountsLive = Layer.effect(
     return ToolCounts.of({
       add: (service, { account_id: account = NO_ID }, tool) =>
         Effect.gen(function* add() {
-          const { date } = dayAt(
-            yield* Clock.currentTimeMillis,
-            service.api.tools?.day
+          const day = service.api.tools?.day;
+          const { date, renewsAt } = dayAt(yield* Clock.currentTimeMillis, day);
+          // Another call can spend the last place while this one waits for an answer.
+          // Check and add together, including on a second attempt after renewal.
+          const record = current(service.id, date);
+          const cost = costOf(service, tool);
+          if (day?.most !== undefined && totalOf(record) + cost > day.most) {
+            return renewsAt;
+          }
+          counted.set(service.id, plus(record, account, tool, cost));
+          return yield* Queue.offer(changed, service.id).pipe(
+            Effect.as(undefined)
           );
-          counted.set(
-            service.id,
-            plus(
-              current(service.id, date),
-              account,
-              tool,
-              costOf(service, tool)
-            )
-          );
-          yield* Queue.offer(changed, service.id);
         }),
       today: (service) =>
         Effect.gen(function* today() {
