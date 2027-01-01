@@ -25,9 +25,11 @@ const TicketRead = Schema.Struct({
   standing: Schema.optionalKey(Schema.Struct({ text: Said })),
 });
 const InvitationsRead = Schema.Struct({
-  invitations: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ name: Said, url: Said }))
-  ),
+  invitationList: Schema.Struct({
+    container: Schema.NonEmptyString,
+    text: Said,
+  }),
+  invitations: Schema.Array(Schema.Struct({ name: Said, url: Said })),
 });
 
 /** What an event's page offers before registering: its name, its button, its ticket types. */
@@ -100,20 +102,32 @@ export const invitationsLive = implement(invitations, ({ account }) =>
       ...who(account),
       intent: "read",
       steps: invitationSteps,
-    });
+    }).pipe(
+      // The list is the first thing read: a page without it says nothing of invitations.
+      Effect.catchTag("PageChanged", () =>
+        Effect.fail(new UnexpectedPage({ what: "the invitation list" }))
+      )
+    );
     const read = yield* parse(InvitationsRead, "the invitations")(results);
-    const found = (read.invitations ?? []).flatMap((item) => {
+    if (
+      read.invitations.length === 0 &&
+      said(read.invitationList.text) !== null
+    ) {
+      return yield* new UnexpectedPage({
+        what: "the invitation list contents",
+      });
+    }
+    const found = [];
+    for (const item of read.invitations) {
       const name = said(item.name);
       const url = said(item.url);
-      return name === null
-        ? []
-        : [
-            {
-              name,
-              url: url === null ? null : new URL(url, "https://luma.com").href,
-            },
-          ];
-    });
+      if (name === null || url === null) {
+        return yield* new UnexpectedPage({
+          what: "an invitation's name or link",
+        });
+      }
+      found.push({ name, url: new URL(url, "https://luma.com").href });
+    }
     (yield* EvlogLogger).set({ luma: { invitations: found.length } });
     return { invitations: found };
   })

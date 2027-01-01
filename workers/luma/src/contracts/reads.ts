@@ -50,7 +50,7 @@ export const myTicket = defineFunction({
 
 export const invitations = defineFunction({
   description:
-    "Events the person is invited to, as their Luma home page lists them, with a link to each.",
+    "Events the person is invited to, as their Luma home page lists them, with a link to each. An empty list means the invitation section was present and empty. UnexpectedPage means the list could not be identified or read.",
   error: PageFailure,
   id: "luma::invitations::list",
   input: Schema.Struct({ account: web }),

@@ -18,7 +18,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - A host cancels an event for good: `luma::events::cancel::preview`, then `luma::events::cancel` with what it answered, and `refund` when guests paid.
 - A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`. The person approving is shown the whole call, every address in it. To invite them instead, use Luma's MCP server.
 - A person wants to register, buy a ticket, cancel, follow or unfollow a calendar, or check a guest in: call `luma::prepare` with the `action`, then the action's own function with the `quote`, `shows`, `asked` and `total` it returned, unchanged. The person approves exactly those words, and the page must show exactly `shows` again right before acting; tell them what `shows` and `asked` say before calling.
-- What an event offers before registering (ticket types, prices, whether it is a waitlist): `luma::registration::form`, no sign-in needed. Their own registration: `luma::tickets::mine`; invitations: `luma::invitations::list`.
+- What an event offers before registering (ticket types, prices, whether it is a waitlist): `luma::registration::form`, no sign-in needed. Their own registration: `luma::tickets::mine`; invitations: `luma::invitations::list`. Its page layout is inferred. On `UnexpectedPage`, say the invitations could not be read and leave the count unknown.
 - `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they connect a key.
 
 ## Boundaries

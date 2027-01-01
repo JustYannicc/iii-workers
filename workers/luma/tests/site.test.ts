@@ -7,9 +7,10 @@ import { test } from "vitest";
 import { check } from "web-sessions/contracts";
 import { withWebSessions } from "web-sessions/testing";
 
+import { invitations, UnexpectedPage } from "../src/contracts.ts";
 import { feed, service, web } from "../src/service.ts";
 import { luma, originFrom } from "../src/site.ts";
-import { MEMBER } from "./luma-site.ts";
+import { MEMBER, onLuma } from "./luma-site.ts";
 
 test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
   assert.deepEqual(originFrom(undefined), {
@@ -88,4 +89,34 @@ test.each([
   } finally {
     await h.close();
   }
+});
+
+test("only a recognized empty invitation list means no invitations", async ({
+  onTestFinished,
+}) => {
+  let list = "";
+  const h = await onLuma({ "/home": () => MEMBER + list });
+  onTestFinished(h.close);
+  const read = call(invitations, {});
+  const unread = async (section: string) => {
+    list = section;
+    const result = await h.run(read);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof UnexpectedPage
+    );
+  };
+  await unread("");
+  await unread('<div class="invites"><div>Something new</div></div>');
+  list =
+    '<section class="Invites-box"><div class="invites_a1b2"></div></section>';
+  const empty = await h.run(read);
+  assert.ok(empty._tag === "Success");
+  assert.deepEqual(empty.success.invitations, []);
+  list =
+    '<section class="Invites-box"><div class="invites_a1b2"><div class="invite"><a href="/talk">Talk</a></div></div></section>';
+  const one = await h.run(read);
+  assert.ok(one._tag === "Success");
+  assert.deepEqual(one.success.invitations, [
+    { name: "Talk", url: "https://luma.com/talk" },
+  ]);
 });

@@ -43,19 +43,27 @@ import { slotsAt } from "./slots.ts";
 
 const note = noteOn("order");
 
+/** Every page takes its turn at the shop, so a search for open orders ends after these. */
+const MOST_PAGES_FOR_OPEN = 3;
+
 /**
- * The account's first `limit` orders, page by page as the shop's own page asks for them. A page that
- * brings no order not read yet ends it, however many the shop says there are.
+ * The account's first `limit` orders, or the first `limit` open ones, page by page as the shop's own
+ * page asks for them. A page that brings no order not read yet ends it, however many the shop says
+ * there are. Says how many orders were looked at, and whether the shop has any not told here.
  */
-export const ordersOf = (
+const readOrders = (
   account: string | undefined,
-  limit = 10,
-  open = false
+  { limit, open }: { readonly limit: number; readonly open: boolean }
 ) =>
-  Effect.gen(function* readOrders() {
+  Effect.gen(function* readingOrders() {
     const found = new Map<string, Order>();
-    let more = true;
-    for (let page = 0; more && found.size < limit; page += 1) {
+    const wanted = () =>
+      [...found.values()].filter(
+        ({ state }) => !open || OPEN_STATES.has(state)
+      );
+    let unread = true;
+    let goesOn = true;
+    for (let page = 0; goesOn && wanted().length < limit; page += 1) {
       const { orders, size } = yield* ask(
         routes.orders(account, page),
         WireOrders
@@ -64,19 +72,33 @@ export const ordersOf = (
       for (const order of orders.map(toOrder)) {
         found.set(order.id, order);
       }
-      more = found.size > before && found.size < size;
+      unread = found.size < size;
+      goesOn =
+        unread &&
+        found.size > before &&
+        (!open || page + 1 < MOST_PAGES_FOR_OPEN);
     }
-    return [...found.values()]
-      .slice(0, limit)
-      .filter((order) => !open || OPEN_STATES.has(order.state));
+    const orders = wanted();
+    return {
+      looked: found.size,
+      mayHaveMore: unread || orders.length > limit,
+      orders: orders.slice(0, limit),
+    };
   });
+
+/** The account's first `limit` orders, for the watch. */
+export const ordersOf = (account: string | undefined, limit: number) =>
+  readOrders(account, { limit, open: false }).pipe(
+    Effect.map(({ orders }) => orders)
+  );
 
 export const listOrdersLive = implement(
   listOrders,
-  ({ account, limit, open }) =>
-    ordersOf(account, limit, open).pipe(
-      Effect.tap((orders) => note({ listed: orders.length })),
-      Effect.map((orders) => ({ orders }))
+  ({ account, limit = 10, open = false }) =>
+    readOrders(account, { limit, open }).pipe(
+      Effect.tap(({ looked, orders }) =>
+        note({ listed: orders.length, looked })
+      )
     )
 );
 
