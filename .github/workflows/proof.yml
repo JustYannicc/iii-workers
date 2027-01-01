@@ -16,20 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "2675: types and style", at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/cold-start-stack.ts e2e/stress/cold-start.spec.ts src/App.tsx src/Standalone.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/UsageFooter.test.tsx src/components/chat/decision/side-chat.ts src/components/chat/lexical/MentionsPlugin.tsx src/components/onboarding/OnboardingWizard.tsx src/components/shadcn/dialog.tsx src/components/workspace/MobileWorkspaceMenu.tsx src/components/workspace/PaneSplitMenu.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/late-screens.test.tsx src/components/workspace/late-screens.tsx src/hooks/use-functions-catalog.test.tsx src/hooks/use-functions-catalog.ts src/hooks/use-harness-status.test.ts src/hooks/use-harness-status.ts src/hooks/use-worker-presence.test.tsx src/hooks/use-worker-presence.ts src/lib/backend/provider-quota.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/engine-functions.readers.test.ts src/lib/engine-functions.test.ts src/lib/engine-functions.ts src/lib/function-presence.test.ts src/lib/function-presence.ts src/lib/functions-catalog.ts src/lib/iii-client.ts src/lib/late-code.ts src/lib/mentions/caches.test.ts src/lib/mentions/providers.ts src/lib/mentions/runtime.ts src/lib/mentions/views.ts src/lib/observe-events.test.ts src/lib/observe-events.ts src/lib/onboarding/api.test.ts src/lib/onboarding/api.ts src/lib/onboarding/event-wait.ts src/lib/onboarding/functions.ts src/lib/one-read.test.ts src/lib/one-read.ts src/lib/palette/sources.ts src/lib/reload-on-stale-chunk.test.ts src/lib/reload-on-stale-chunk.ts src/lib/screen-code.ts src/lib/secrets.store.test.ts src/lib/secrets.ts src/lib/telemetry.test.ts src/lib/telemetry.ts src/main.test.ts src/main.tsx src/pages/Configuration/Overlay.tsx src/pages/Configuration/index.tsx src/pages/Configuration/lib/reveal-general-row.test.ts src/pages/Configuration/lib/reveal-general-row.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/TracesV2/index.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/index.tsx src/pages/Workers/workers.css src/startup-code.test.ts src/types/injectable-ui.ts src/vite-env.d.ts vite.config.ts && pnpm lint:design) && bash ../scripts/check-terminology.sh" }
-          - { name: "2675: page tests 1", at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "2675: page tests 2", at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "2675: page tests 3", at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=3/3)" }
-          - { name: "3275: types and style", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/components/chat/context-items-rows.test.ts src/components/chat/context-items-rows.tsx src/lib/backend/context-items.hook.test.tsx src/lib/backend/context-items.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/host-clock.test.ts src/lib/host-clock.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/events.test.ts src/lib/sessions/events.ts src/lib/time-zone.test.ts src/lib/time-zone.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx && pnpm lint:design) && bash ../scripts/check-terminology.sh" }
-          - { name: "3275: page tests 1", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "3275: page tests 2", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "3275: page tests 3", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=3/3)" }
-          - { name: "2675: what opening costs, in a real browser", cold: true, at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: "ade", run: "(cd web && pnpm test:cold-start)" }
-          - { name: "2675: ade, Rust", at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: "ade", run: "export SKIP_WEB_BUILD=1; rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2675: the other pages", at: ce55c96d76e16dfce4c25d9f2e38d88b21233e7b, folder: ".", run: "code=0; for p in judge/ui mcp-client/ui database/ui sentinel/ui ade/ui packages/traces-ui; do echo \"== $p\"; pnpm --dir $p build && pnpm --dir $p test || { echo \"RED $p\"; code=1; }; done; exit $code" }
-          - { name: "3275: harness, all tests", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "3275: harness, style, and who builds on it", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && (cd .. && for w in eval approval-gate harness-tui; do for p in $w/ui $w/native-ui; do [ ! -d $p ] || pnpm --dir $p build || exit 1; done; cargo check --locked --tests --manifest-path $w/Cargo.toml || exit 1; done)" }
-          - { name: "3275: the scripted scenarios", at: 5d66e3745f3b382b76b6b4bab29443dc03bb8198, folder: ".", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && unset SKIP_UI_BUILD; cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration && make -C harness integration-validate && .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database harness harness-integration && make -C harness integration-run III_BIN=\"$III_ENGINE_BIN\" INTEGRATION_BIN_DIR=\"$PWD/target/stack\"" }
+          - { name: "2909: the pages of Cron and Agents & Skills", at: a6a750fa9e8ed406e631dac1f7c5a6ed6f3224fd, folder: ".", run: "code=0; for p in cron/ui iii-directory/ui; do pnpm --dir $p build && pnpm --dir $p test && for f in page.js page-body.js; do [ ! -e $p/dist/$f ] || echo \"SIZE $p $f $(gzip -c $p/dist/$f | wc -c)\"; done || code=1; done; bash scripts/check-terminology.sh || code=1; exit $code" }
+          - { name: "3009: session-manager, style and tests", at: c67d005ca0142cfe846f27b7d2c514b6bbb2fa39, folder: "session-manager", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3009: session-manager through a real engine", at: c67d005ca0142cfe846f27b7d2c514b6bbb2fa39, folder: "session-manager", run: "printf 'workers:\\n  - name: iii-worker-manager\\n    config:\\n      host: 127.0.0.1\\n      port: 32150\\n' > /tmp/engine.yaml; (cd /tmp && nohup \"$III_ENGINE_BIN\" --no-update-check --config /tmp/engine.yaml > /tmp/engine.log 2>&1 < /dev/null &) ; sleep 5; tail -5 /tmp/engine.log; export III_ENGINE_WS_URL=ws://127.0.0.1:32150; cargo test --locked --test bdd > /tmp/bdd.log 2>&1 && code=0 || code=$?; grep -aE '\\[skip\\]|scenarios|steps|refused over the bus' /tmp/bdd.log || true; grep -aq '\\[skip\\]' /tmp/bdd.log && code=1 || true; [ $code = 0 ] || tail -60 /tmp/bdd.log; exit $code" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -63,3 +52,34 @@ jobs:
         run: |
           [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  sdk:
+    name: "the browser SDK's tests, types and a real engine"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 2a999b92945088949471b1115d8db7be95fb7c28 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...'
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Types and unit tests
+        working-directory: sdk/packages/node/iii-browser
+        run: pnpm exec tsc --noEmit && npx --yes @biomejs/biome@2.3.10 check src/iii.ts src/connection-watch.ts tests/connection-watch.test.ts && pnpm exec vitest run
+      - name: On a real engine
+        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
+        run: |
+          cp "$III_BIN" ./iii && chmod +x ./iii
+          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199
+          cd sdk/packages/node/iii-browser && pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
