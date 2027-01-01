@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 7166de0c415acbd7458c41250a91dfa4fa1f3f66
+  COMMIT: 40fc154257a07b9a5b32486e5a18ea0b5364ed4d
   BASE: fb931819dc326953c7d49b62fd730d5d1566d763
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -31,9 +31,9 @@ jobs:
               pnpm exec biome check --write $F > /dev/null; echo PATCH-BEGINS; git diff; echo PATCH-ENDS; exit 1
           - name: the new tests are red without the change
             run: |
-              T="src/hooks/use-conversations.draft-places.test.tsx src/hooks/use-conversations.draft-elsewhere.test.tsx"
+              T="src/hooks/use-conversations.draft-places.test.tsx src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.save-draft.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/components/chat/ChatView.queue-read.test.tsx"
               pnpm exec vitest run $T || exit 1
-              git checkout -q $BASE -- src/lib/attachments/save-draft.ts src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts
+              git checkout -q $BASE -- src/lib/attachments/save-draft.ts src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/hooks/use-unsent-chats.ts src/components/chat/ChatView.tsx
               for t in $T; do if pnpm exec vitest run $t > /tmp/out; then echo "$t is green without the change"; exit 1; fi; grep -a "Tests " /tmp/out; done
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
