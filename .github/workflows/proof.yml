@@ -1,33 +1,35 @@
-name: An agent can ask to read the saved views
+name: What a pull request waits for, in the github worker
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-  actions: read
 jobs:
-  ade:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 63c40399663df7c0b9a4866300275bf5ea4fea9f && git checkout -q FETCH_HEAD
-      - run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          rustup show active-toolchain || rustup toolchain install
-          cd ade && cargo fmt -- --check && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
-  rights:
-    name: what reads iii-permissions.yaml
+  github:
+    name: github, all its tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 63c40399663df7c0b9a4866300275bf5ea4fea9f && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9c6dc8747b65b769876f6e4d3fde8db1f81c06c8 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
-      - env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" github
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
+      - name: an engine for its tests
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: cargo fmt --all -- --check
+        working-directory: github
       - if: ${{ !cancelled() }}
-        run: cargo fmt --all -- --check
-        working-directory: approval-gate
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: github
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast
+        working-directory: github
+      - name: what the schema files should say, where they differ
+        if: failure()
+        run: UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff -- tests/golden
+        working-directory: github
