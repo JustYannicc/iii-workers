@@ -1,4 +1,5 @@
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 // Sharing: permissions on a file or shared drive, and requests for access. Addresses go to
 // Google and back to the caller, never onto the wide event.
 import { Effect, Schema } from "effect";
@@ -18,6 +19,8 @@ import {
   updatePermission,
 } from "./contracts.ts";
 import { ask, at, below, note } from "./drive.ts";
+import { service } from "./service.ts";
+import { permissionsByTools, permissionByTools } from "./tool-lists.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions#Permission
 const FIELDS =
@@ -64,57 +67,65 @@ const Listed = Schema.Struct({
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/list
 export const listPermissionsLive = implement(listPermissions, (input) =>
-  ask(
-    Schema.Struct({
-      nextPageToken: Schema.optionalKey(Schema.String),
-      permissions: Schema.optionalKey(Schema.Array(Listed)),
-    }),
-    {
-      account: input.account,
-      method: "GET",
-      ...at("files/{file_id}/permissions", { file_id: input.file_id }),
-      query: {
-        fields: `nextPageToken,permissions(${FIELDS},view)`,
-        includePermissionsForView:
-          input.published_view === true ? "published" : undefined,
-        pageSize: input.limit,
-        pageToken: input.page_token,
-        supportsAllDrives: true,
-      },
-    }
-  ).pipe(
-    Effect.tap((page) =>
-      note({
-        permissions: {
-          count: page.permissions?.length ?? 0,
-          file_id: input.file_id,
-        },
-      })
-    ),
-    Effect.map((page) => ({
-      next_page_token: page.nextPageToken ?? null,
-      permissions: (page.permissions ?? []).map((each) => ({
-        ...permission(each),
-        view: each.view ?? null,
-      })),
-    }))
-  )
+  byRoute({
+    api: () =>
+      ask(
+        Schema.Struct({
+          nextPageToken: Schema.optionalKey(Schema.String),
+          permissions: Schema.optionalKey(Schema.Array(Listed)),
+        }),
+        {
+          account: input.account,
+          method: "GET",
+          ...at("files/{file_id}/permissions", { file_id: input.file_id }),
+          query: {
+            fields: `nextPageToken,permissions(${FIELDS},view)`,
+            includePermissionsForView:
+              input.published_view === true ? "published" : undefined,
+            pageSize: input.limit,
+            pageToken: input.page_token,
+            supportsAllDrives: true,
+          },
+        }
+      ).pipe(
+        Effect.tap((page) =>
+          note({
+            permissions: {
+              count: page.permissions?.length ?? 0,
+              file_id: input.file_id,
+            },
+          })
+        ),
+        Effect.map((page) => ({
+          next_page_token: page.nextPageToken ?? null,
+          permissions: (page.permissions ?? []).map((each) => ({
+            ...permission(each),
+            view: each.view ?? null,
+          })),
+        }))
+      ),
+    tools: () => permissionsByTools(input),
+  }).pipe(onItsWay(service, input.account))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/get
 export const getPermissionLive = implement(getPermission, (input) =>
-  ask(GooglePermission, {
-    account: input.account,
-    method: "GET",
-    ...at("files/{file_id}/permissions/{id}", {
-      file_id: input.file_id,
-      id: input.id,
-    }),
-    query: { fields: FIELDS, supportsAllDrives: true },
-  }).pipe(
-    Effect.tap((found) => noted(input.file_id, found)),
-    Effect.map(permission)
-  )
+  byRoute({
+    api: () =>
+      ask(GooglePermission, {
+        account: input.account,
+        method: "GET",
+        ...at("files/{file_id}/permissions/{id}", {
+          file_id: input.file_id,
+          id: input.id,
+        }),
+        query: { fields: FIELDS, supportsAllDrives: true },
+      }).pipe(
+        Effect.tap((found) => noted(input.file_id, found)),
+        Effect.map(permission)
+      ),
+    tools: () => permissionByTools(input),
+  }).pipe(onItsWay(service, input.account))
 );
 
 /** The file or shared drive a permission is on, once it is what the person read. */

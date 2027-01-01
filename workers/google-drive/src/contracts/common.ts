@@ -1,4 +1,5 @@
 // What every contract shares: the account field, the failures, ids, pages and people.
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 
 import { ID } from "../links.ts";
@@ -8,6 +9,13 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Drive function can fail with. The first two say what a person has to do. */
 export const { Failure, account } = service;
+/** Keep the distinction between "no" and a fact absent from a tool response. */
+export const whenKnown = <S extends Schema.Top>(schema: S, meaning: string) =>
+  Schema.NullOr(schema).annotate({
+    description: `${meaning} Null when Google's tools do not say.`,
+  });
+
+export const ReadFailure = Schema.Union([Failure, ...toolFailures]);
 
 /** An id that goes into a path: letters, digits, - and _ only. */
 export const Id = Schema.String.check(Schema.isPattern(ID));

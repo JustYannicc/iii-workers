@@ -22,6 +22,13 @@ import {
 } from "./contracts.ts";
 import { ask, at, note, person, User } from "./drive.ts";
 import type { At } from "./drive.ts";
+import {
+  listCommentsByTools,
+  getCommentByTools,
+  listRepliesByTools,
+  getReplyByTools,
+} from "./tool-comments.ts";
+import { onDrive } from "./tools.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/replies#Reply
 const REPLY_FIELDS =
@@ -135,17 +142,22 @@ export const listCommentsLive = implement(listComments, (input) =>
         startModifiedTime: input.since,
       },
     }
-  ).pipe(
-    Effect.tap((page) =>
-      note({
-        comments: { count: page.comments?.length ?? 0, file_id: input.file_id },
-      })
-    ),
-    Effect.map((page) => ({
-      comments: (page.comments ?? []).map(comment),
-      next_page_token: page.nextPageToken ?? null,
-    }))
   )
+    .pipe(
+      Effect.tap((page) =>
+        note({
+          comments: {
+            count: page.comments?.length ?? 0,
+            file_id: input.file_id,
+          },
+        })
+      ),
+      Effect.map((page) => ({
+        comments: (page.comments ?? []).map(comment),
+        next_page_token: page.nextPageToken ?? null,
+      }))
+    )
+    .pipe(onDrive(input.account, () => listCommentsByTools(input)))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/get
@@ -154,7 +166,7 @@ export const getCommentLive = implement(getComment, (input) =>
     method: "GET",
     ...comments(input.file_id, input.id),
     query: { includeDeleted: input.include_deleted },
-  })
+  }).pipe(onDrive(input.account, () => getCommentByTools(input)))
 );
 
 interface Named {
@@ -301,21 +313,23 @@ export const listRepliesLive = implement(listReplies, (input) =>
         pageToken: input.page_token,
       },
     }
-  ).pipe(
-    Effect.tap((page) =>
-      note({
-        replies: {
-          comment_id: input.comment_id,
-          count: page.replies?.length ?? 0,
-          file_id: input.file_id,
-        },
-      })
-    ),
-    Effect.map((page) => ({
-      next_page_token: page.nextPageToken ?? null,
-      replies: (page.replies ?? []).map(reply),
-    }))
   )
+    .pipe(
+      Effect.tap((page) =>
+        note({
+          replies: {
+            comment_id: input.comment_id,
+            count: page.replies?.length ?? 0,
+            file_id: input.file_id,
+          },
+        })
+      ),
+      Effect.map((page) => ({
+        next_page_token: page.nextPageToken ?? null,
+        replies: (page.replies ?? []).map(reply),
+      }))
+    )
+    .pipe(onDrive(input.account, () => listRepliesByTools(input)))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/get
@@ -324,7 +338,7 @@ export const getReplyLive = implement(getReply, (input) =>
     method: "GET",
     ...replies(input, input.id),
     query: { includeDeleted: input.include_deleted },
-  })
+  }).pipe(onDrive(input.account, () => getReplyByTools(input)))
 );
 
 /** The account's own reply a call names, once it says what the person read. */

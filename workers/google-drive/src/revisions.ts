@@ -1,4 +1,5 @@
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 // A file's versions: what is known about them, keeping and publishing them, deleting them.
 import { Effect, Schema } from "effect";
 import { heldTo } from "google-suite/asking";
@@ -14,6 +15,8 @@ import {
   updateRevision,
 } from "./contracts.ts";
 import { ask, at, note, person, User } from "./drive.ts";
+import { service } from "./service.ts";
+import { revisionsByTools, revisionByTools } from "./tool-lists.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions#Revision
 const FIELDS =
@@ -53,50 +56,58 @@ const revisions = (fileId: string, id?: string) =>
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/list
 export const listRevisionsLive = implement(listRevisions, (input) =>
-  ask(
-    Schema.Struct({
-      nextPageToken: Schema.optionalKey(Schema.String),
-      revisions: Schema.optionalKey(Schema.Array(GoogleRevision)),
-    }),
-    {
-      account: input.account,
-      method: "GET",
-      ...revisions(input.file_id),
-      query: {
-        fields: `nextPageToken,revisions(${FIELDS})`,
-        pageSize: input.limit,
-        pageToken: input.page_token,
-      },
-    }
-  ).pipe(
-    Effect.tap((page) =>
-      note({
-        revisions: {
-          count: page.revisions?.length ?? 0,
-          file_id: input.file_id,
-        },
-      })
-    ),
-    Effect.map((page) => ({
-      next_page_token: page.nextPageToken ?? null,
-      revisions: (page.revisions ?? []).map(revision),
-    }))
-  )
+  byRoute({
+    api: () =>
+      ask(
+        Schema.Struct({
+          nextPageToken: Schema.optionalKey(Schema.String),
+          revisions: Schema.optionalKey(Schema.Array(GoogleRevision)),
+        }),
+        {
+          account: input.account,
+          method: "GET",
+          ...revisions(input.file_id),
+          query: {
+            fields: `nextPageToken,revisions(${FIELDS})`,
+            pageSize: input.limit,
+            pageToken: input.page_token,
+          },
+        }
+      ).pipe(
+        Effect.tap((page) =>
+          note({
+            revisions: {
+              count: page.revisions?.length ?? 0,
+              file_id: input.file_id,
+            },
+          })
+        ),
+        Effect.map((page) => ({
+          next_page_token: page.nextPageToken ?? null,
+          revisions: (page.revisions ?? []).map(revision),
+        }))
+      ),
+    tools: () => revisionsByTools(input),
+  }).pipe(onItsWay(service, input.account))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/get
 export const getRevisionLive = implement(getRevision, (input) =>
-  ask(GoogleRevision, {
-    account: input.account,
-    method: "GET",
-    ...revisions(input.file_id, input.id),
-    query: { fields: FIELDS },
-  }).pipe(
-    Effect.tap(() =>
-      note({ revision: { file_id: input.file_id, id: input.id } })
-    ),
-    Effect.map(revision)
-  )
+  byRoute({
+    api: () =>
+      ask(GoogleRevision, {
+        account: input.account,
+        method: "GET",
+        ...revisions(input.file_id, input.id),
+        query: { fields: FIELDS },
+      }).pipe(
+        Effect.tap(() =>
+          note({ revision: { file_id: input.file_id, id: input.id } })
+        ),
+        Effect.map(revision)
+      ),
+    tools: () => revisionByTools(input),
+  }).pipe(onItsWay(service, input.account))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/update

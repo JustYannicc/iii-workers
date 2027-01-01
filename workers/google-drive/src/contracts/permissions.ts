@@ -31,6 +31,7 @@ import {
   Deleted,
   Email,
   Failure,
+  ReadFailure,
   FileId,
   Id,
   NextPage,
@@ -68,7 +69,7 @@ export const listPermissions = defineFunction({
   ...reads,
   description:
     "Lists who may see, comment on or change a file or shared drive of a Google Drive account, and how; with published_view also who may answer a Google Form once it is published.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::permissions::list",
   input: Schema.Struct({
     account,
@@ -77,7 +78,7 @@ export const listPermissions = defineFunction({
     published_view: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "true also lists the permissions of a published view, such as those who may answer a Google Form; each has view published.",
+          "true also lists permissions of a published view such as a form's responders. Google's tools cannot request this view.",
       })
     ),
   }),
@@ -98,7 +99,7 @@ export const listPermissions = defineFunction({
 export const getPermission = defineFunction({
   ...reads,
   description: "Reads one permission of a file or shared drive.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::permissions::get",
   input: Schema.Struct({ account, file_id: On, id: Id }),
   output: Permission,

@@ -2,13 +2,12 @@
 // connect to send, and what they make of Drive's answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
-import { request } from "connect/contracts";
 import { AnswerTooLarge } from "connect/service";
-import { asSent, withConnect } from "connect/testing";
+import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
-import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { call, serve, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -413,26 +412,18 @@ test("an id that could leave the files path, or a link elsewhere, reaches nothin
 
 test("the wide event says which file and how much, never its name or text", async () => {
   const events: WideEvent[] = [];
-  const connect = serve(
-    implement(request, (sent) =>
-      Effect.succeed({
-        account: "work",
-        ...drive({ [ID]: DOC }, { [ID]: "Rent 1200" })(asSent(sent)),
-      })
-    )
+  const { run } = withConnect(
+    functions(),
+    drive({ [ID]: DOC }, { [ID]: "Rent 1200" }),
+    {
+      service: service.service,
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }
   );
-  const layer = Layer.mergeAll(functions(), connect).pipe(
-    Layer.provideMerge(
-      testLayer({
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
-    )
-  );
-  await Effect.runPromise(
-    call(readFile, { id: ID }).pipe(Effect.provide(layer))
-  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.ok(result._tag === "Success");
   await Effect.runPromise(
     waitFor("the read's wide event", () =>
       events.some((each) => "file" in each)

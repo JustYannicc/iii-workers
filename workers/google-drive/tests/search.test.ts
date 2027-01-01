@@ -1,13 +1,13 @@
 // google-drive::files::search across accounts, with connect's request and its account list standing in.
 import assert from "node:assert/strict";
 
-import { listAccounts, request } from "connect/contracts";
+import { listAccounts } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import type { WideEvent } from "evlog";
-import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { call, implement, serve, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { list as listFiles } from "../live/fake-files.ts";
@@ -290,32 +290,23 @@ test("when every account fails, the caller gets the failure, not an empty answer
 
 test("the wide event says how the search was asked, never with what words", async () => {
   const events: WideEvent[] = [];
-  const connect = serve(
-    implement(request, (sent) =>
-      Effect.succeed({
-        account: sent.account ?? "personal",
-        body: { files: [file("p1", "2026-11-01T00:00:00.000Z")] },
-        status: 200,
-      })
-    )
-  );
-  const layer = Layer.mergeAll(
+  const { run } = withConnect(
     serve(searchFilesLive, accounts(BOTH)),
-    connect
-  ).pipe(
-    Layer.provideMerge(
-      testLayer({
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
-    )
+    {
+      body: { files: [file("p1", "2026-11-01T00:00:00.000Z")] },
+      status: 200,
+    },
+    {
+      service: service.service,
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }
   );
-  await Effect.runPromise(
-    call(searchFiles, { query: "starred = true", text: "secret plans" }).pipe(
-      Effect.provide(layer)
-    )
+  const result = await run(
+    call(searchFiles, { query: "starred = true", text: "secret plans" })
   );
+  assert.ok(result._tag === "Success");
   await Effect.runPromise(
     waitFor("the search's wide event", () =>
       events.some((each) => "search" in each)

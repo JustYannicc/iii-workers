@@ -6,7 +6,7 @@ import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
 import { ID, LINK } from "../links.ts";
-import { account, Failure, FileId, Fingerprint } from "./common.ts";
+import { account, FileId, Fingerprint, ReadFailure } from "./common.ts";
 
 /** A file that cannot be read as text, such as an image or a PDF. */
 export class NotText extends Schema.TaggedError<NotText>()("NotText", {
@@ -80,7 +80,7 @@ export const listFiles = defineFunction({
   ...reads,
   description:
     "Finds files in one Google Drive account, shared drives included, a page at a time: most recently changed first unless order says otherwise, or by relevance when query has a fullText term (Drive cannot sort those). Drive's own views are queries: shared with me is sharedWithMe, starred is starred = true, trash is trashed = true.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::files::list",
   input: Schema.Struct({
     account,
@@ -139,7 +139,7 @@ export const searchFiles = defineFunction({
   ...reads,
   description:
     "Searches Google Drive in every connected Google account at once, or in the one named, shared drives included, and answers the newest files first, each with the account it is in. Give plain words as text, Drive's search language as query, or both. Trashed files are left out. The limit applies to each account. Follow next_pages for the rest.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::files::search",
   input: Schema.Struct({
     account: Schema.optionalKey(
@@ -210,7 +210,7 @@ export const searchFiles = defineFunction({
     }),
     incomplete: Schema.Boolean.annotate({
       description:
-        "In some account, Drive could not search every shared drive, so files may be missing; a narrower query helps.",
+        "In some account, Drive could not search every shared drive, so files may be missing; a narrower query helps. Google's tools never say so.",
     }),
   }),
 });
@@ -219,7 +219,7 @@ export const getFile = defineFunction({
   ...reads,
   description:
     "Reads what is known about one file of a Google Drive account, not its content: name, type, folders, shared drive, star and trash.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::files::get",
   input: Schema.Struct({ account, id: FileId }),
   output: FileDetails,
@@ -229,7 +229,7 @@ export const fileReaders = defineFunction({
   ...reads,
   description:
     "Says who can read one file of a Google Drive account, as far as Google tells: whether anyone with the link can, whose it is, and whether this account edited it before. For deciding whether writing into it tells strangers something.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::files::readers",
   input: Schema.Struct({ account, id: FileId }),
   output: Schema.Struct({
@@ -262,8 +262,8 @@ export const FileOrLink = Schema.Union([
 export const readFile = defineFunction({
   ...reads,
   description:
-    "Reads a file of a Google Drive account as text: a Google Doc as Markdown, a Sheet as CSV of its first sheet, Slides as plain text, a text file as it is. A shortcut is followed to its file. Other files, such as PDFs and images, fail with NotText.",
-  error: Schema.Union([Failure, NotText]),
+    "Reads a file as text, following a shortcut. The API exports Docs as Markdown and a Sheet's first tab as CSV. Google's tools return text and may omit content. See left_out. PDFs and images fail with NotText.",
+  error: Schema.Union([ReadFailure, NotText]),
   id: "google-drive::files::read",
   input: Schema.Struct({
     account,
@@ -279,7 +279,7 @@ export const readFile = defineFunction({
         Schema.isBetween({ maximum: 2_000_000, minimum: 1 })
       ).annotate({
         description:
-          "Most characters to return, never more than the worker's setting (100,000 unless changed), which is also what it returns when left out.",
+          "Most characters to return, up to the worker's setting (100,000 unless changed). A part always fits below 80,000 bytes as JSON.",
       })
     ),
   }),
@@ -293,7 +293,7 @@ export const readFile = defineFunction({
     left_out: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "For a spreadsheet: that only its first tab was read, and what reads the others.",
+          "What Google may have left out of the text, including later tabs of a spreadsheet.",
       })
     ),
     mime_type: Schema.String,

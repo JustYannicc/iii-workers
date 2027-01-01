@@ -1,5 +1,6 @@
 // One account's files: a page of them, what is known about one, and one read as text.
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -19,17 +20,25 @@ import {
   DriveFileDetails,
   FILE_FIELDS,
   fileAt,
-  listPage,
   note,
   ORDERS,
   shaped,
   SHORTCUT,
+  SPREADSHEET,
 } from "./drive.ts";
 import { fileIdOf } from "./links.ts";
+import { partOf } from "./read-part.ts";
+import type { Whole } from "./read-part.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import {
+  readByTools,
+  detailsByTools,
+  readersByTools,
+  withIdentity,
+} from "./tool-files.ts";
+import { filesPage } from "./tool-search.ts";
 
-const SPREADSHEET = "application/vnd.google-apps.spreadsheet";
 const OTHER_SHEETS =
   "Only the first tab of the spreadsheet is in here. google-sheets::spreadsheets::get lists its tabs, and google-sheets::values::get reads any of them.";
 
@@ -61,20 +70,6 @@ const formatOf = (mime: string) => {
   return mime === "text/csv" ? "csv" : "text";
 };
 
-/** UTF-16 units the character at `at` takes: two beyond the first plane, such as an emoji. */
-const widthAt = (text: string, at: number) =>
-  (text.codePointAt(at) ?? 0) > 0xff_ff ? 2 : 1;
-
-/**
- * The first `most` characters, never half of one that takes two, and always at least one whole
- * character: a part that kept nothing would hand back the same next_char for ever.
- */
-const cut = (text: string, most: number) => {
-  // A character that takes two and starts at the last place kept goes to the next part.
-  const end = widthAt(text, most - 1) === 2 ? most - 1 : most;
-  return text.slice(0, Math.max(end, widthAt(text, 0)));
-};
-
 const isText = (mime: string) =>
   mime.startsWith("text/") ||
   ["application/json", "application/xml", "application/javascript"].includes(
@@ -83,7 +78,7 @@ const isText = (mime: string) =>
 
 export const listFilesLive = implement(listFiles, (input) =>
   Effect.gen(function* list() {
-    const page = yield* listPage(input.account, {
+    const page = yield* filesPage(input.account, {
       order: input.order === undefined ? undefined : ORDERS[input.order],
       q: input.query,
       size: input.limit ?? 20,
@@ -190,51 +185,59 @@ const either = (one: boolean | null, other: boolean | null) => {
 };
 
 export const fileReadersLive = implement(fileReaders, ({ account, id }) =>
-  Effect.all(
-    [
-      ask(Readable, {
-        account,
-        method: "GET",
-        ...fileAt(id),
-        query: {
-          fields:
-            "name,driveId,ownedByMe,modifiedByMe,permissionIds,permissions(type),capabilities(canReadDrive)",
-          supportsAllDrives: true,
-        },
-      }),
-      publishedToWeb(account, id),
-    ],
-    { concurrency: 2 }
-  ).pipe(
-    Effect.map(([file, published]) => ({
-      anyone: either(openToAnyone(file), published),
-      drive_member:
-        file.driveId !== undefined && file.capabilities?.canReadDrive === true,
-      edited_by_me: file.modifiedByMe === true,
-      name: file.name,
-      owned_by_me: file.ownedByMe === true,
-    })),
-    Effect.tap(({ name: _name, ...said }) =>
-      note({ file: { id, readers: said } })
-    )
+  withIdentity(
+    account,
+    (email) => readersByTools(account, id, email),
+    () =>
+      Effect.all(
+        [
+          ask(Readable, {
+            account,
+            method: "GET",
+            ...fileAt(id),
+            query: {
+              fields:
+                "name,driveId,ownedByMe,modifiedByMe,permissionIds,permissions(type),capabilities(canReadDrive)",
+              supportsAllDrives: true,
+            },
+          }),
+          publishedToWeb(account, id),
+        ],
+        { concurrency: 2 }
+      ).pipe(
+        Effect.map(([file, published]) => ({
+          anyone: either(openToAnyone(file), published),
+          drive_member:
+            file.driveId !== undefined &&
+            file.capabilities?.canReadDrive === true,
+          edited_by_me: file.modifiedByMe === true,
+          name: file.name,
+          owned_by_me: file.ownedByMe === true,
+        })),
+        Effect.tap(({ name: _name, ...said }) =>
+          note({ file: { id, readers: said } })
+        )
+      )
   )
 );
 
 export const getFileLive = implement(getFile, ({ account, id }) =>
-  ask(DriveFileDetails, {
+  withIdentity(
     account,
-    method: "GET",
-    ...fileAt(id),
-    query: { fields: DETAIL_FIELDS, supportsAllDrives: true },
-  }).pipe(Effect.map(detailed))
+    (email) => detailsByTools(account, id, email),
+    () =>
+      ask(DriveFileDetails, {
+        account,
+        method: "GET",
+        ...fileAt(id),
+        query: { fields: DETAIL_FIELDS, supportsAllDrives: true },
+      }).pipe(Effect.map(detailed))
+  )
 );
 
-export const readFileLive = implement(readFile, (input) =>
+const readByApi = (account: string | undefined, id: string, link: boolean) =>
   Effect.gen(function* read() {
     const log = yield* EvlogLogger;
-    const { account } = input;
-    // The contract only lets through an id or a link with one in it.
-    const id = fileIdOf(input.id) ?? input.id;
     const found = yield* metadata(account, id);
     const target = found.shortcutDetails?.targetId;
     const file =
@@ -244,7 +247,7 @@ export const readFileLive = implement(readFile, (input) =>
     log.set({
       file: {
         id: file.id,
-        link: id !== input.id,
+        link,
         mime_type: file.mimeType,
         shortcut: file !== found,
       },
@@ -275,23 +278,6 @@ export const readFileLive = implement(readFile, (input) =>
           }),
     });
     const text = Buffer.from(base64, "base64").toString("utf-8");
-    // An answer goes to whoever called, an agent's turn included: never more than the person's
-    // setting, whatever the caller asks for. The rest comes in further parts.
-    const { maxChars } = yield* settings.get;
-    const most = Math.min(input.max_chars ?? maxChars, maxChars);
-    const from = Math.min(input.from_char ?? 0, text.length);
-    const rest = text.slice(from);
-    const part = rest.length > most ? cut(rest, most) : rest;
-    const end = from + part.length;
-    const truncated = end < text.length;
-    log.set({
-      file: {
-        chars: text.length,
-        file_changed: blanked === true,
-        from,
-        truncated,
-      },
-    });
     return {
       ...given({ blanked }),
       format: exported?.format ?? formatOf(file.mimeType),
@@ -299,9 +285,23 @@ export const readFileLive = implement(readFile, (input) =>
       mime_type: file.mimeType,
       name: file.name,
       ...(file.mimeType === SPREADSHEET && { left_out: OTHER_SHEETS }),
-      next_char: truncated ? end : null,
-      text: part,
-      truncated,
-    };
-  })
+      text,
+    } satisfies Whole;
+  });
+
+export const readFileLive = implement(readFile, (input) =>
+  Effect.gen(function* read() {
+    const { account } = input;
+    const id = fileIdOf(input.id) ?? input.id;
+    const whole = yield* byRoute({
+      api: () => readByApi(account, id, id !== input.id),
+      tools: () => readByTools(account, id),
+    });
+    const { maxChars } = yield* settings.get;
+    return yield* partOf(
+      whole,
+      input.from_char ?? 0,
+      Math.min(input.max_chars ?? maxChars, maxChars)
+    );
+  }).pipe(onItsWay(service, input.account))
 );
