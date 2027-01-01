@@ -38,6 +38,14 @@ Before writing Effect code, read Effect 4 guidance: the `effect-v4` skill where 
 
 **An Effect module that stores, schedules, waits or leaves the process has an answer in [docs/effect-on-iii.md](effect-on-iii.md).** Read its row before using one: a key-value store, a rate limit, a lock, a cron job, a queue, a stream, metrics, SQL, `Config`, AI tools and HTTP have adapters in `packages/iii-effect-adapters`, durable workflows run on `packages/iii-effect-workflow`, and automations (things moving through stages, with a person, a retry or a hold in the middle) are flows on `packages/iii-effect-flow`. Each adapter's README section says what it guarantees and what it does not. Say "recorded once, run at least once", never "exactly once".
 
+## What an answer leaves out
+
+**An answer that leaves something out says so in a field.** A list takes `limit` and `cursor` and returns `next_cursor` (pass it back as `cursor`, `null` means that was all). If an account or service did not answer, or an item could not be read, say which and why. A description or a log line alone leaves the caller guessing.
+
+Keep an answer under about 100 KB of JSON: a larger one may never reach the agent that asked. iii's [harness](https://github.com/iii-hq/workers/blob/main/harness/src/call.rs) counts an ordinary JSON answer twice, as text and as data, and above [`max_result_bytes`](https://github.com/iii-hq/workers/tree/main/harness) (256 KiB by default) a notice takes its place.
+
+When a call is accepted but cannot take effect yet, say why in the answer, for instance that a watch's look is switched off or an account needs to sign in again.
+
 ## The skill
 
 **A worker's skill is how an agent picks its functions.** `skills/SKILL.md` follows iii's [skill-doc rules](https://github.com/iii-hq/workers/blob/main/DOCUMENTATION_GUIDELINES.md): front matter `name` (the worker's name) and a `description` saying what it solves and when to reach for it, which agents see on every turn; then `# <name>`, prose, `## When to Use`, `## Boundaries`, `## Functions` with every function one line each, and `## Observing events` when it hosts an event, with an example that runs on the pinned SDK. Name the arguments and failures that change what an agent does next; schemas stay in the contracts. Under 120 lines.
