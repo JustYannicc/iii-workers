@@ -16,7 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "2909: the pages of Cron and Agents & Skills", at: 12253b785bcb15b252a4afb8410471a7f506705e, folder: ".", run: "code=0; for p in cron/ui iii-directory/ui; do pnpm --dir $p build && pnpm --dir $p test && for f in page.js page-body.js; do [ ! -e $p/dist/$f ] || echo \"SIZE $p $f $(gzip -c $p/dist/$f | wc -c)\"; done || code=1; done; bash scripts/check-terminology.sh || code=1; exit $code" }
+          - { name: "3275: harness, all tests", at: 6da09ccd8f53d20483917360547b6b902ef08838, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3275: which chat is calling, in full", at: 6da09ccd8f53d20483917360547b6b902ef08838, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo test --locked --all-features --test calling_chat_engine -- --nocapture --test-threads=1" }
+          - { name: "main: which chat is calling, in full", at: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo test --locked --all-features --test calling_chat_engine -- --nocapture --test-threads=1" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -26,7 +28,6 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
@@ -58,7 +59,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 33c3fa635a3395820e98c591fbd3046749d051b7 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git e1bce51108b73c8ca4eb44ec29d353589873b03c && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
@@ -74,7 +75,7 @@ jobs:
           echo "III_BIN=$bin" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Types and unit tests
         working-directory: sdk/packages/node/iii-browser
-        run: pnpm exec tsc --noEmit && npx --yes @biomejs/biome@2.3.10 check src/iii.ts src/connection-watch.ts tests/connection-watch.test.ts && pnpm exec vitest run
+        run: pnpm exec tsc --noEmit && pnpm exec vitest run
       - name: On a real engine
         env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
         run: |
