@@ -224,11 +224,12 @@ export const listComments = defineFunction({
 
 export const listTransitions = defineFunction({
   description:
-    "Lists the transitions a customer may take on a request now, such as resolving it: the first 50, more than any request has.",
+    "Lists the transitions a customer may take on a request now, such as resolving it.",
   error: Failure,
   id: "jira-service-management::transitions::list",
-  input: Schema.Struct({ account, key: RequestKey, site }),
+  input: Schema.Struct({ account, key: RequestKey, limit, site, start }),
   output: Schema.Struct({
+    next_start: NextStart,
     transitions: Schema.Array(
       Schema.Struct({ id: Schema.String, name: Schema.String })
     ),
@@ -238,10 +239,13 @@ export const listTransitions = defineFunction({
 
 export const listApprovals = defineFunction({
   description:
-    "Lists the approvals of a customer request, with whether the account may answer each: the first 50, more than any request has.",
+    "Lists the approvals of a customer request, with whether the account may answer each.",
   error: Failure,
   id: "jira-service-management::approvals::list",
-  input: Schema.Struct({ account, key: RequestKey, site }),
-  output: Schema.Struct({ approvals: Schema.Array(Approval) }),
+  input: Schema.Struct({ account, key: RequestKey, limit, site, start }),
+  output: Schema.Struct({
+    approvals: Schema.Array(Approval),
+    next_start: NextStart,
+  }),
   readOnly: true,
 });

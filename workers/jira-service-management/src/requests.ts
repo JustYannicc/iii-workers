@@ -145,13 +145,17 @@ export const listTransitionsLive = implement(listTransitions, (input) =>
   Effect.gen(function* listTransitionsHandler() {
     const at = yield* siteOf(input, { request: input.key });
     const page = yield* at
-      .send({ method: "GET", ...below(at.request(input.key), "/transition") })
+      .send({
+        method: "GET",
+        ...below(at.request(input.key), "/transition"),
+        query: { limit: yield* pageOf(input.limit), start: input.start },
+      })
       .pipe(
         service.as(
           pageOfItems(Schema.Struct({ id: Schema.String, name: Schema.String }))
         )
       );
-    return { transitions: page.values };
+    return { next_start: nextOf(page), transitions: page.values };
   })
 );
 

@@ -6,8 +6,8 @@ import { requirePersonApproval } from "person-approval";
 import { answerApproval, answerApprovalAsked } from "./contracts/asked.ts";
 import { listApprovals } from "./contracts/requests.ts";
 import { service } from "./service.ts";
-import { pageOfItems } from "./shapes.ts";
-import { below, siteOf } from "./site.ts";
+import { nextOf, pageOfItems } from "./shapes.ts";
+import { below, pageOf, siteOf } from "./site.ts";
 
 const RawApproval = Schema.Struct({
   canAnswerApproval: Schema.optionalKey(Schema.Boolean),
@@ -26,9 +26,16 @@ export const listApprovalsLive = implement(listApprovals, (input) =>
   Effect.gen(function* listApprovalsHandler() {
     const at = yield* siteOf(input, { request: input.key });
     const page = yield* at
-      .send({ method: "GET", ...below(at.request(input.key), "/approval") })
+      .send({
+        method: "GET",
+        ...below(at.request(input.key), "/approval"),
+        query: { limit: yield* pageOf(input.limit), start: input.start },
+      })
       .pipe(service.as(pageOfItems(RawApproval)));
-    return { approvals: page.values.map(approvalOf) };
+    return {
+      approvals: page.values.map(approvalOf),
+      next_start: nextOf(page),
+    };
   })
 );
 
