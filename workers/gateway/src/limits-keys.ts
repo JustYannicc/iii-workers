@@ -9,6 +9,7 @@ import { request as httpsRequest } from "node:https";
 
 import { Effect, Option, Schema } from "effect";
 
+import { dial, doorHeaders } from "./dial.ts";
 import { header } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 
@@ -140,7 +141,13 @@ export const checkKey = (
 ) =>
   Effect.callback<KeyCheck>((resume) => {
     const send = target.url.protocol === "https:" ? httpsRequest : httpRequest;
-    const headers = ["Host", target.url.host, "Accept", "application/json"];
+    const headers = [
+      "Host",
+      target.url.host,
+      "Accept",
+      "application/json",
+      ...doorHeaders(target),
+    ];
     headers.push(
       key.header === "authorization" ? "Authorization" : "x-api-key",
       key.sent
@@ -151,10 +158,9 @@ export const checkKey = (
     const upstream = send({
       agent: false,
       headers,
-      hostname: target.url.hostname,
+      ...dial(target),
       method: "GET",
       path: "/v1/models",
-      port: target.url.port === "" ? undefined : Number(target.url.port),
       timeout: target.connectMs,
     });
     let settled = false;

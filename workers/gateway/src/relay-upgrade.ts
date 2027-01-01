@@ -1,9 +1,11 @@
 import type { IncomingMessage } from "node:http";
+import { connect as connectTo } from "node:net";
 import type { Duplex } from "node:stream";
 
 import { WebSocket, WebSocketServer } from "ws";
 import type { RawData } from "ws";
 
+import { doorHeaders } from "./dial.ts";
 import { NOT_A_WEBSOCKET, refuseSocket } from "./model-routes.ts";
 import { wasInterrupted } from "./personal-drain.ts";
 import { relayRawUpgrade, relayRefusal } from "./raw-upgrade.ts";
@@ -39,9 +41,15 @@ export const isWebSocketHandshake = (req: IncomingMessage): boolean =>
 // Let ws build the protocol headers. Only the model headers pass between handshakes.
 const connect = (req: IncomingMessage, target: Target) =>
   new WebSocket(new URL(req.url ?? "/", target.url.origin), {
+    ...(target.door && {
+      createConnection: () => connectTo(target.door?.path ?? ""),
+    }),
     perMessageDeflate: false,
     finishRequest: (outgoing) => {
-      const headers = upstreamHeaders(req.rawHeaders, target.url.host);
+      const headers = [
+        ...upstreamHeaders(req.rawHeaders, target.url.host),
+        ...doorHeaders(target),
+      ];
       // ws already supplied the proxy's Host.
       for (let i = 2; i + 1 < headers.length; i += 2) {
         outgoing.appendHeader(headers[i] ?? "", headers[i + 1] ?? "");

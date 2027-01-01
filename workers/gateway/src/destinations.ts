@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { DestinationNotAllowed } from "./destination-error.ts";
@@ -5,20 +7,45 @@ import { HistoryIdSecretName } from "./environment.ts";
 import type { Instance } from "./settings.ts";
 import { HttpOrigin } from "./usage/history-settings.ts";
 
+const SecretName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u)
+);
+/** An absolute path without `..`, no longer than a Unix socket's address holds. */
+const SocketPath = Schema.String.check(
+  Schema.isPattern(/^(?!.*\/\.{0,2}(?:\/|$))\/[\w./@+-]{1,106}$/u)
+);
 const KeyDestination = Schema.Struct({
   origin: HttpOrigin,
-  secrets: Schema.Array(
-    Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u))
-  ),
+  secrets: Schema.Array(SecretName),
 });
 const InstanceDestinations = Schema.fromJsonString(
   Schema.Record(
     Schema.String,
     Schema.Struct({
-      management: Schema.optionalKey(KeyDestination),
+      management: Schema.optionalKey(
+        Schema.Struct({
+          ...KeyDestination.fields,
+          socket: Schema.optionalKey(SocketPath),
+          socketSecret: Schema.optionalKey(SecretName),
+        })
+      ),
       history: Schema.optionalKey(KeyDestination),
       trafficOrigin: Schema.optionalKey(HttpOrigin),
-    })
+      trafficSocket: Schema.optionalKey(SocketPath),
+      trafficSecret: Schema.optionalKey(SecretName),
+      socketsOffFile: Schema.optionalKey(SocketPath),
+    }).check(
+      // A socket carries plain HTTP, and the door's key goes nowhere but into the door's socket.
+      Schema.makeFilter(
+        ({ management, trafficOrigin, trafficSecret, trafficSocket }) =>
+          (management?.socket === undefined
+            ? management?.socketSecret === undefined
+            : management.origin.startsWith("http:")) &&
+          (trafficSocket === undefined ||
+            trafficOrigin?.startsWith("http:") === true) &&
+          (trafficSecret === undefined || trafficSocket !== undefined)
+      )
+    )
   )
 );
 
@@ -67,6 +94,18 @@ export type Destinations = ReadonlyMap<
   string,
   (typeof InstanceDestinations.Type)[string]
 >;
+
+/**
+ * The Unix sockets an instance is reached by now. While its `socketsOffFile` exists there are none and
+ * the origins count again: a way back that needs no restart. Looked at for every request.
+ */
+export const socketsOf = (allowed: Destinations, instance: string) => {
+  const entry = allowed.get(instance);
+  return entry === undefined ||
+    (entry.socketsOffFile !== undefined && existsSync(entry.socketsOffFile))
+    ? {}
+    : { management: entry.management, traffic: entry.trafficSocket };
+};
 
 export const AllowedDestinations = Context.Reference<Destinations>(
   "gateway/AllowedDestinations",

@@ -11,6 +11,7 @@ import { request as httpsRequest } from "node:https";
 
 import { Option, Schema } from "effect";
 
+import { dial, DOOR_HEADER } from "./dial.ts";
 import type { ClientKey } from "./limits-keys.ts";
 import type { Target } from "./relay.ts";
 
@@ -78,11 +79,13 @@ const read = async (target: Target, key: ClientKey, readMs: number) => {
       "accept-encoding": "identity",
       [key.header]: key.sent,
       "user-agent": USER_AGENT,
+      ...(target.door?.key !== undefined && {
+        [DOOR_HEADER]: target.door.key,
+      }),
     },
-    hostname: target.url.hostname,
+    ...dial(target),
     method: "GET",
     path: "/v1/models",
-    port: target.url.port === "" ? undefined : Number(target.url.port),
   });
   upstream.on("error", nothing);
   upstream.on("upgrade", (_answer, socket) => {

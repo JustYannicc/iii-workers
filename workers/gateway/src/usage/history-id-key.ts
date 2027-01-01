@@ -26,12 +26,15 @@ const decodeHistoryKey = (value: string, source: string) => {
   return Effect.succeed(Redacted.make(Buffer.from(value, "hex")));
 };
 
-/** Whether any destination may be sent this secret: management or history, on any instance. */
+/** Whether any destination may be sent this secret: management, history or traffic, on any instance. */
 const sendable = (destinations: Destinations, name: string) =>
-  [...destinations.values()].some((allowed) =>
-    [allowed.management, allowed.history].some(
-      (route) => route?.secrets.includes(name) === true
-    )
+  [...destinations.values()].some(
+    (allowed) =>
+      allowed.trafficSecret === name ||
+      allowed.management?.socketSecret === name ||
+      [allowed.management, allowed.history].some(
+        (route) => route?.secrets.includes(name) === true
+      )
   );
 
 /**
