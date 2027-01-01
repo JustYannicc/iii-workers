@@ -67,9 +67,13 @@ async function round(colorScheme) {
   is(`${colorScheme}: the key goes to iii's own`, (await token(page, '--spacing-row-lg')) === '2.25rem')
   await page.keyboard.press('Alt+Shift+S'); await page.waitForTimeout(300)
   is(`${colorScheme}: and back`, (await token(page, '--spacing-row-lg')) === '2rem')
+  const line = () => page.locator('li[data-layout] + li[data-layout]').first().evaluate((row) => getComputedStyle(row).borderTopColor)
+  const clear = (color) => /transparent|, 0\)|\/ 0\)/.test(color)
+  is(`${colorScheme}: Calm has no lines between settings`, clear(await line()), await line())
   is(`${colorScheme}: Calm has no frames`, /transparent|rgba\(0, 0, 0, 0\)/.test(await token(page, '--color-card-edge')), await token(page, '--color-card-edge'))
   await page.emulateMedia({ contrast: 'more', colorScheme }); await page.waitForTimeout(400)
   is(`${colorScheme}: with more contrast they are back`, !/transparent$/.test(await token(page, '--color-card-edge')), await token(page, '--color-card-edge'))
+  is(`${colorScheme}: with more contrast the lines are back, too`, !clear(await line()), await line())
   await page.screenshot({ path: `${OUT}/${colorScheme}-settings-calm-more-contrast.png` })
   await context.close()
   // The phone follows: the choice is on the engine, not in this browser.

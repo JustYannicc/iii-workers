@@ -6,8 +6,8 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 326dea727b0a634d96cec3b3d8e62370d8d9977e
-  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+  COMMIT: 8ffa907547aee25b3a23e5084ff0f567e3f23cac
+  BASE: 13082aae3ff5d5a6d49b526edb1d199632ea1070
 jobs:
   console:
     name: the console's checks
