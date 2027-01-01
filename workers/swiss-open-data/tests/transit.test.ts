@@ -4,7 +4,13 @@ import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { departures, disruptions, fare, journeys } from "../src/contracts.ts";
+import {
+  departures,
+  disruptions,
+  fare,
+  findStations,
+  journeys,
+} from "../src/contracts.ts";
 import { swissTime } from "../src/disruptions.ts";
 import { failure, run, success } from "./stand-in.ts";
 import type { Sent } from "./stand-in.ts";
@@ -363,4 +369,128 @@ test("a fare's departure must carry its offset, so it means one minute in Switze
   );
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
+});
+
+/** A board that goes on for ever: a train at each of these minutes, or every minute after them. */
+const boardOf = (minutesPast: readonly number[]) => (request: Sent) => {
+  const at = request.url.searchParams.get("datetime") ?? "2026-12-11 08:00";
+  const rides = minutesPast.flatMap((past) => {
+    const each = `2026-12-11T08:${String(past).padStart(2, "0")}`;
+    return each < at.replace(" ", "T")
+      ? []
+      : [
+          {
+            cancelled: false,
+            category: "S",
+            number: "1",
+            stop: point(BERN, { departure: `${each}:00+0100` }),
+            to: "Thun",
+          },
+        ];
+  });
+  return {
+    json: {
+      station: BERN,
+      stationboard: rides.slice(
+        0,
+        Number(request.url.searchParams.get("limit"))
+      ),
+    },
+  };
+};
+
+test("a board that goes on says from when, and nothing is missed by asking again from there", async () => {
+  const board = boardOf([0, 1, 2, 2, 5]);
+  const first = await run(
+    call(departures, { at: "2026-12-11T08:00", limit: 3, station: "Bern" }),
+    board
+  );
+  const page = success(first.result);
+  assert.equal(page.departures.length, 3);
+  assert.equal(page.more, true);
+  assert.equal(page.next_at, "2026-12-11T08:02");
+
+  const rest = await run(
+    call(departures, {
+      at: page.next_at ?? "",
+      limit: 3,
+      station: "Bern",
+    }),
+    board
+  );
+  const last = success(rest.result);
+  assert.deepEqual(
+    last.departures.map(({ at }) => at.departure?.slice(11, 16)),
+    ["08:02", "08:02", "08:05"]
+  );
+  assert.equal(last.more, false);
+  assert.equal(last.next_at, null);
+});
+
+test("a minute with more trains than asked for sends nobody in circles", async () => {
+  const { result } = await run(
+    call(departures, { at: "2026-12-11T08:00", limit: 2, station: "Bern" }),
+    boardOf([0, 0, 0])
+  );
+  assert.equal(success(result).more, true);
+  assert.equal(success(result).next_at, null);
+});
+
+const some = () => ({
+  json: { connections: [connection], from: BASEL, to: BERN },
+});
+
+test("journeys name the pages before and after them, as far as the planner has any", async () => {
+  const asked = { from: "Basel SBB", to: "Bern" };
+  const [now, last, none] = await Promise.all([
+    run(call(journeys, asked), some),
+    run(call(journeys, { ...asked, page: 10 }), some),
+    run(call(journeys, asked), () => ({
+      json: { connections: [], from: BASEL, to: BERN },
+    })),
+  ]);
+  const pages = [now, last, none].map(({ result }) => {
+    const answer = success(result);
+    return [answer.previous_page, answer.next_page];
+  });
+  assert.deepEqual(pages, [
+    [-1, 1],
+    [9, null],
+    [null, null],
+  ]);
+});
+
+const stops = (count: number) => () => ({
+  json: {
+    stations: Array.from({ length: count }, (_, index) =>
+      station(String(8_500_000 + index), `Bahnhof ${index}`, 47, 8)
+    ),
+  },
+});
+
+test("stops say that there can be more, also when the service itself ends its list", async () => {
+  const [few, cut, full] = await Promise.all([
+    run(call(findStations, { query: "Bahnhof" }), stops(4)),
+    run(call(findStations, { limit: 3, query: "Bahnhof" }), stops(4)),
+    run(call(findStations, { limit: 20, query: "Bahnhof" }), stops(10)),
+  ]);
+  assert.deepEqual(
+    [few, cut, full].map(({ result }) => success(result).more),
+    [false, true, true]
+  );
+});
+
+test("disruptions say how many there are, and can be read on", async () => {
+  const { result, sent } = await run(
+    call(disruptions, { limit: 1, offset: 1 }),
+    () => ({
+      json: {
+        results: [{ published: new Date().toISOString(), title: "Second" }],
+        total_count: 12,
+      },
+    })
+  );
+  assert.equal(success(result).total, 12);
+  assert.equal(success(result).disruptions?.length, 1);
+  assert.equal(sent[0]?.url.searchParams.get("offset"), "1");
 });

@@ -8,9 +8,11 @@ import {
   holidays,
   identify,
   searchAddresses,
+  searchLayers,
   wasteCollections,
 } from "../src/contracts.ts";
 import { failure, run, success } from "./stand-in.ts";
+import type { Sent } from "./stand-in.ts";
 
 const ADDRESS = {
   results: [
@@ -272,4 +274,90 @@ test("bin days that fit say that nothing is missing", async () => {
   );
   assert.equal(success(result).next_from, null);
   assert.equal(success(result).collections.length, 6);
+});
+
+/** The geoportal's search with this many matches, as many of them as asked for and it ever gives. */
+const matches =
+  (
+    count: number,
+    most: number,
+    attrs: Readonly<Record<string, string | number>>
+  ) =>
+  (sent: Sent) => ({
+    json: {
+      results: Array.from(
+        {
+          length: Math.min(
+            count,
+            most,
+            Number(sent.url.searchParams.get("limit"))
+          ),
+        },
+        () => ({ attrs })
+      ),
+    },
+  });
+
+test("addresses and layers say when others fit too", async () => {
+  const [address] = ADDRESS.results;
+  const attrs = address?.attrs ?? {};
+  const layer = { label: "<b>Water</b>", layer: "ch.bafu.water" };
+  const found = await Promise.all([
+    run(call(searchAddresses, { query: "x" }), matches(5, 50, attrs)),
+    run(call(searchAddresses, { query: "x" }), matches(6, 50, attrs)),
+  ]);
+  assert.deepEqual(
+    found.map(({ result }) => {
+      const answer = success(result);
+      return [answer.addresses.length, answer.more];
+    }),
+    [
+      [5, false],
+      [5, true],
+    ]
+  );
+  const layers = await Promise.all([
+    run(call(searchLayers, { query: "x" }), matches(10, 30, layer)),
+    run(call(searchLayers, { query: "x" }), matches(11, 30, layer)),
+    run(call(searchLayers, { limit: 30, query: "x" }), matches(40, 30, layer)),
+  ]);
+  assert.deepEqual(
+    layers.map(({ result }) => {
+      const answer = success(result);
+      return [answer.layers.length, answer.more];
+    }),
+    [
+      [10, false],
+      [10, true],
+      [30, true],
+    ]
+  );
+});
+
+const features = (count: number, text: string) => () => ({
+  json: {
+    results: Array.from({ length: count }, (_, index) => ({
+      attributes: { text },
+      featureId: index,
+      layerBodId: "ch.x",
+    })),
+  },
+});
+
+test("identify says when more lies there than one answer holds", async () => {
+  const ask = call(identify, {
+    at: { latitude: 47, longitude: 8 },
+    layers: ["ch.x"],
+  });
+  const [few, full, long] = await Promise.all([
+    run(ask, features(3, "")),
+    run(ask, features(200, "")),
+    run(ask, features(100, "x".repeat(1000))),
+  ]);
+  assert.equal(few.sent[0]?.url.searchParams.get("limit"), "200");
+  assert.deepEqual(
+    [few, full, long].map(({ result }) => success(result).more),
+    [false, true, true]
+  );
+  assert.ok(JSON.stringify(success(long.result)).length < 70_000);
 });

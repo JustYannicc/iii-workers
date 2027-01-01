@@ -47,7 +47,13 @@ export const searchAddresses = defineFunction({
     }),
     limit: limit(20, 5, "addresses"),
   }),
-  output: Schema.Struct({ addresses: Schema.Array(Address) }),
+  output: Schema.Struct({
+    more: Schema.Boolean.annotate({
+      description:
+        "Whether more addresses fit: write a fuller one, with the town, or ask for a larger limit.",
+    }),
+    addresses: Schema.Array(Address),
+  }),
   readOnly: true,
 });
 
@@ -64,6 +70,10 @@ export const searchLayers = defineFunction({
     limit: limit(30, 10, "layers"),
   }),
   output: Schema.Struct({
+    more: Schema.Boolean.annotate({
+      description:
+        "Whether there can be more layers than these: ask for a larger limit, or with another word.",
+    }),
     layers: Schema.Array(
       Schema.Struct({
         id: Schema.String.annotate({
@@ -98,6 +108,10 @@ export const identify = defineFunction({
     language,
   }),
   output: Schema.Struct({
+    more: Schema.Boolean.annotate({
+      description:
+        "Whether more lies there than one answer holds: ask with a smaller tolerance_meters or fewer layers.",
+    }),
     features: Schema.Array(
       Schema.Struct({
         layer: Schema.String,

@@ -126,6 +126,26 @@ test("a filter on a column the file doesn't have is NotFound, not zero rows", as
   );
 });
 
+test("a column that only a late row has is named, and can be filtered by", async () => {
+  const rows = Array.from({ length: 150 }, (_, index) =>
+    index === 149 ? { late: "yes", name: "last" } : { name: String(index) }
+  );
+  const answer = answers(
+    "https://data.bs.ch/a.json",
+    JSON.stringify(rows),
+    "JSON"
+  );
+  const [all, one] = await Promise.all([
+    run(call(fetchDataset, { dataset: "hundebestand" }), answer),
+    run(
+      call(fetchDataset, { dataset: "hundebestand", where: { late: "yes" } }),
+      answer
+    ),
+  ]);
+  assert.deepEqual(success(all.result).columns, ["name", "late"]);
+  assert.equal(success(one.result).total, 1);
+});
+
 test("fetch reads GeoJSON features as rows with their geometry", async () => {
   const geojson = JSON.stringify({
     features: [

@@ -32,6 +32,10 @@ import {
 // The timetable changes twice a week and real time every 30 seconds.
 const LIVE = "30 seconds";
 const STOPS = "1 day";
+/** However many are asked for, the service never names more stops than this. */
+const MOST_STOPS = 10;
+/** As far as the planner's pages go, in either direction. */
+const LAST_PAGE = 10;
 
 export const findStationsLive = implement(findStations, (input) =>
   Effect.gen(function* findStationsHandler() {
@@ -60,9 +64,11 @@ export const findStationsLive = implement(findStations, (input) =>
       },
       Schema.Struct({ stations: Schema.Array(Location) })
     );
-    const stations = answer.stations
-      .filter((station) => (station.name ?? "") !== "")
-      .slice(0, input.limit ?? 10)
+    const named = answer.stations.filter(
+      (station) => (station.name ?? "") !== ""
+    );
+    const stations = named
+      .slice(0, input.limit ?? MOST_STOPS)
       .map((station) => ({
         ...stopOf(station),
         distance_meters:
@@ -70,10 +76,16 @@ export const findStationsLive = implement(findStations, (input) =>
             ? Math.round(station.distance)
             : null,
       }));
-    log.set({ transit: { found: stations.length } });
-    return { stations };
+    const more =
+      named.length > stations.length || answer.stations.length >= MOST_STOPS;
+    log.set({ transit: { found: stations.length, more } });
+    return { more, stations };
   })
 );
+
+/** The Swiss minute a ride is planned for on a board, such as 2026-12-11T08:34. */
+const minuteOf = (ride: typeof Ride.Type | undefined, arrivals: boolean) =>
+  (arrivals ? ride?.stop?.arrival : ride?.stop?.departure)?.slice(0, 16);
 
 export const departuresLive = implement(departures, (input) =>
   Effect.gen(function* departuresHandler() {
@@ -83,17 +95,20 @@ export const departuresLive = implement(departures, (input) =>
     });
     const sources = yield* Sources;
     const byId = /^\d{7}$/u.test(input.station);
+    const arrivals = input.arrivals === true;
+    const wanted = input.limit ?? 15;
     const answer = yield* sources.json(
       {
         fresh: LIVE,
         query: {
           datetime: input.at?.replace("T", " "),
           id: byId ? input.station : undefined,
-          limit: input.limit ?? 15,
+          // One more than is answered: it says whether the board goes on, and from when.
+          limit: wanted + 1,
           showCancelled: 1,
           station: byId ? undefined : input.station,
           "transportations[]": input.modes,
-          type: input.arrivals === true ? "arrival" : "departure",
+          type: arrivals ? "arrival" : "departure",
         },
         source: TRANSPORT,
         url: `${TRANSPORT_API}/stationboard`,
@@ -106,15 +121,25 @@ export const departuresLive = implement(departures, (input) =>
     if (answer.station === null || answer.station === undefined) {
       return yield* new NotFound({ given: input.station, what: "station" });
     }
-    const board = (answer.stationboard ?? []).map((ride) => ({
+    const rides = answer.stationboard ?? [];
+    const board = rides.slice(0, wanted).map((ride) => ({
       at: callOf(ride.stop ?? {}, ride.cancelled),
       line: lineOf(ride),
       occupancy_first: occupancyOf(ride.capacity1st),
       occupancy_second: occupancyOf(ride.capacity2nd),
       trip: ride.trip ?? null,
     }));
-    log.set({ transit: { departures: board.length } });
-    return { departures: board, station: stopOf(answer.station) };
+    const from = input.at ?? minuteOf(rides[0], arrivals) ?? "";
+    const next = minuteOf(rides[wanted], arrivals);
+    const more = rides.length > wanted;
+    log.set({ transit: { departures: board.length, more } });
+    return {
+      departures: board,
+      more,
+      // Asking again from the minute this began with would give the same board.
+      next_at: next !== undefined && next > from ? next : null,
+      station: stopOf(answer.station),
+    };
   })
 );
 
@@ -189,7 +214,13 @@ export const journeysLive = implement(journeys, (input) =>
     log.set({ transit: { from: input.from, to: input.to, at: input.at } });
     const found = yield* connectionsOf(input);
     log.set({ transit: { journeys: found.length } });
-    return { journeys: found.map(({ decoded }) => journeyOf(decoded)) };
+    const page = input.page ?? 0;
+    const none = found.length === 0;
+    return {
+      journeys: found.map(({ decoded }) => journeyOf(decoded)),
+      next_page: none || page >= LAST_PAGE ? null : page + 1,
+      previous_page: none || page <= -LAST_PAGE ? null : page - 1,
+    };
   })
 );
 
