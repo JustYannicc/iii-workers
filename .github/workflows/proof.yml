@@ -1,0 +1,35 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    name: "When they're done (#3588): the Workers page, ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 735ee9e138d3defb1da8f0e474accad1ad82e88d && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests, types, format of the changed files
+        if: matrix.part == '1/3'
+        working-directory: ade/web
+        run: |
+          pnpm exec vitest run src/pages/Workers src/components/ui src/lib/icon-size-conformance.test.ts
+          pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
+          pnpm exec biome check src/components/ui/ConfirmDialog.tsx src/pages/Workers/WhenDoneLine.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/container.tsx src/pages/Workers/index.tsx src/pages/Workers/interruptions.test.ts src/pages/Workers/interruptions.ts src/pages/Workers/project.tsx src/pages/Workers/source.tsx src/pages/Workers/when-done.test.ts src/pages/Workers/when-done.ts e2e/workers-when-done.spec.ts e2e/workers-settings.spec.ts e2e/workers-harness/mock-iii.js e2e/workers-harness/playwright.config.ts
+          pnpm exec eslint src/components/ui/ConfirmDialog.tsx src/pages/Workers/WhenDoneLine.tsx src/pages/Workers/components/kit.tsx src/pages/Workers/container.tsx src/pages/Workers/index.tsx src/pages/Workers/interruptions.test.ts src/pages/Workers/interruptions.ts src/pages/Workers/project.tsx src/pages/Workers/source.tsx src/pages/Workers/when-done.test.ts src/pages/Workers/when-done.ts
+      - name: The page in a browser, whole suite in three parts
+        working-directory: ade/web
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts --shard ${{ matrix.part }}
