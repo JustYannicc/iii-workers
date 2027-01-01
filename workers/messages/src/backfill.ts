@@ -141,7 +141,7 @@ const fillGap = (gap: Gap, budget: number, oldest: number) =>
 
 /**
  * How a run of the backfill goes at its gaps: how many may fail before it leaves the rest, half its
- * pages, and which comes first, further on at each run so that every one is tried in time. A run of
+ * pages rounded up, and which comes first, further on at each run so that every one is tried in time. A run of
  * one page cannot be halved: every second one leaves the gaps alone.
  */
 export const gapTurn = (pages: number, waiting: number, now: number) => {
