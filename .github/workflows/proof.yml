@@ -12,7 +12,7 @@ jobs:
         include:
           - { folder: voice, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: voice, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { folder: llm-router, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: llm-router, run: "cargo test --locked --all-features --no-fail-fast -- --test-threads=1" }
           - { folder: llm-router, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { folder: home, run: "cargo test --locked --lib --test permissions && cargo clippy --locked --lib --tests -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -62,6 +62,13 @@ jobs:
       - name: Get the tests that read the permissions
         if: matrix.folder == '.'
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+      - name: Build the state worker, without it the router's real-engine tests skip
+        if: matrix.folder == 'llm-router' && startsWith(matrix.run, 'cargo test')
+        run: |
+          bash "$RUNNER_TEMP/pages.sh" state
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          test -x state/target/debug/state
+          echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
       - name: Test the Voice page
         if: matrix.folder == 'voice' && startsWith(matrix.run, 'cargo test')
         run: pnpm --dir voice/ui test
