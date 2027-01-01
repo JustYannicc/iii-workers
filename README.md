@@ -38,7 +38,7 @@ Layers and tools beside iii's own workers.
 | Worker | What it does |
 | --- | --- |
 | [access](workers/access) | Verify private client keys and count team enrollment. |
-| [agent-activity](workers/agent-activity) | List agent outcomes and outstanding waits in a bounded time window. |
+| [agent-activity](workers/agent-activity) | What the agents' chats did in a stretch of time, and what waits on the person. |
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
 | [apple-health](workers/apple-health) | Imports an Apple Health export into the health worker and reads what it has no kind for from the export. |
