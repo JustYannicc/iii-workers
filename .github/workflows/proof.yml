@@ -7,8 +7,8 @@ permissions:
 # iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
-  L0: 917b1145c21dfe740ee927ead9560b1cd3853e0b
-  L16: c15dd87a31d465132d01608833ba39daf95f02c6
+  L0: 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92
+  L16: 282bbfb45b9744fbc396c10f5ba21dd16a693a56
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -29,7 +29,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: dead-connections, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: provider-claude-code, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: checks, layers: "16", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
