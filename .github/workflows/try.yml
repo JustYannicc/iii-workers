@@ -1,25 +1,45 @@
-name: A finger marks and copies in the terminal
+name: Delete held on a real Android keyboard, in the terminal
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  browser:
-    name: a phone's Chromium
+  android:
+    name: Gboard and Chrome in an Android emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
+    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
       - uses: actions/checkout@v4
         with: { path: try }
-      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ae75ff5209018a0e00e62f592da77e2bd2e9a254 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && cd w && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: w/ade/web
+      - name: The page, before and after
         run: |
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
-          mkdir -p $RUNNER_TEMP/pics && TRY_PICS=$RUNNER_TEMP/pics CONSOLE_E2E_ARTIFACTS_DIR=$RUNNER_TEMP/out pnpm exec playwright test e2e/touch-try.spec.ts e2e/keys-try.spec.ts --workers=1 --reporter=line
+          npm install -g pnpm@11.13.1
+          mkdir w && cd w && git init -q .
+          for v in "before 144017bc415f7a3feaebc0b6a676d404e71cf5a2" "after NEWHASH"; do set -- $v
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $2 && git checkout -qf FETCH_HEAD
+            cp ../try/hold-build.spec.ts ../try/keys-try-fixture-page.ts ../try/keys-try.fixture.tsx ade/web/e2e/
+            pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+            (cd ade/web && TRY_OUT=$RUNNER_TEMP/site/$1 pnpm exec playwright test e2e/hold-build.spec.ts --workers=1 --reporter=line)
+            ls $RUNNER_TEMP/site/$1
+          done
+      - name: Hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { TRY_PICS: "${{ runner.temp }}/pics", TRY_REQUIRE: "${{ github.workspace }}/w/ade/web/package.json" }
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          script: cd $RUNNER_TEMP/site && (python3 -m http.server 8099 --bind 127.0.0.1 > /dev/null 2>&1 &) && sleep 2 && curl -fs -o /dev/null http://127.0.0.1:8099/after/ && timeout 900 node $GITHUB_WORKSPACE/try/hold-delete.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pics, path: "${{ runner.temp }}/pics", if-no-files-found: ignore }
