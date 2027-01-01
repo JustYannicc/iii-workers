@@ -99,7 +99,20 @@ export const takes = (input: FetchRequest): boolean =>
 export const waitSecondsFor = (timeoutMs: number): number =>
   Math.max(0.5, (timeoutMs - Math.min(MARGIN_MS, timeoutMs / 2)) / 1000);
 
-/** The lines above the text: what the link was, and what limits trust in it. */
+/**
+ * When the text was read, since it may be a kept copy, and how to have the link read again; a
+ * transcript does not change, so for one the time alone. Always the time of the read itself, never
+ * that it was kept or how long ago: `offset` counts the heading's bytes, so the heading has to be
+ * the same in every window.
+ */
+const readLine = (done: Done): string => {
+  const at = `Read ${done.read_at.slice(0, 16).replace("T", " ")} UTC`;
+  return done.kind === "video" || done.kind === "audio"
+    ? `${at}.`
+    : `${at}. For the link as it is now, call web::fetch with fresh: true and offset 0.`;
+};
+
+/** The lines above the text: what the link was, when it was read, and what limits trust in it. */
 const heading = (done: Done): string => {
   const lines: string[] = [];
   if (done.title !== null && !done.text.trimStart().startsWith("# ")) {
@@ -116,7 +129,7 @@ const heading = (done: Done): string => {
     done.published,
     duration,
   ].filter((part): part is string => part !== null && part !== "");
-  lines.push(`${about.join(" · ")} — ${done.url}`);
+  lines.push(`${about.join(" · ")} — ${done.url}`, readLine(done));
   if (done.paywalled) {
     lines.push("> Paywalled: this is only the part shown before the paywall.");
   }
