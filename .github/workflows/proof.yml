@@ -1,0 +1,34 @@
+name: ElevenLabs word times by address (#3363, #3169)
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  provider:
+    name: "${{ matrix.for.pr }}: ${{ matrix.do.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        for:
+          - { pr: "3363", commit: 65d19b4fb1c621c8bfdbff8928e29e922a9185d2 }
+          - { pr: "3169", commit: a35913a908e2d5d1da529d7b7694e23b57901796 }
+        do:
+          - { what: lint, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cd ../voice && cargo fmt -- --check" }
+          - { what: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        env:
+          COMMIT: ${{ matrix.for.commit }}
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+      - name: ${{ matrix.do.what }}
+        working-directory: provider-elevenlabs
+        run: ${{ matrix.do.run }}
