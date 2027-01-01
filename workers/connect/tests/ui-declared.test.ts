@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { SignInFailed } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
@@ -179,6 +179,11 @@ test("a copy nothing in iii reads counts as done, and needs sign-in when its che
 });
 
 test("a key given once says to whom and on which day it was given, and waits for no account", () => {
+  // The day stands without its year only when read in that same year.
+  vi.useFakeTimers({ now: new Date(GIVEN_AT), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const given = {
     ...row({ ...KEY, givenAt: GIVEN_AT, kind: "one_time" }),
     name: "Network join",
