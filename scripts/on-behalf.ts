@@ -23,6 +23,8 @@ export interface ActsFor {
   readonly refuses: string | undefined;
   /** It changes nothing (`readOnly: true`), so it needs no mark. */
   readonly readOnly: boolean;
+  /** A read that says `byNameOnly`: it changes nothing, and no mark opens it to agents. */
+  readonly byNameOnly?: boolean;
   /**
    * An event (`private`): only its own worker may call it. The one exemption from saying whom a
    * write acts for; `internal` and `visibility` hide a function from listings, they control no
@@ -293,7 +295,12 @@ export const onBehalfProblems = (
 export const unmarkedWrites = (functions: readonly ActsFor[]): string[] =>
   functions
     .flatMap((fn) =>
-      fn.onBehalf === undefined && !fn.readOnly && !fn.event ? [fn.id] : []
+      fn.onBehalf === undefined &&
+      !fn.readOnly &&
+      fn.byNameOnly !== true &&
+      !fn.event
+        ? [fn.id]
+        : []
     )
     .toSorted();
 

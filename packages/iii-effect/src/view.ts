@@ -73,6 +73,28 @@ const titleOf = ({
 };
 
 /**
+ * The mark a policy goes by: read-only, or in whose name it acts. A `byNameOnly` read says why it has
+ * neither, so a listing tells it from a write somebody forgot to mark. `defineFunction` refuses both
+ * together; a contract put together past it still opens nothing.
+ */
+const opensTo = ({
+  byNameOnly,
+  onBehalf,
+  readOnly,
+}: Pick<
+  FunctionSpec<unknown, unknown, unknown>,
+  "byNameOnly" | "onBehalf" | "readOnly"
+>) => {
+  if (byNameOnly !== undefined) {
+    return { by_name_only: byNameOnly };
+  }
+  return {
+    ...(readOnly === true ? { read_only: true } : {}),
+    ...(onBehalf === undefined ? {} : { on_behalf: onBehalf }),
+  };
+};
+
+/**
  * The metadata a contract's title, view, visibility and marks become on the engine, for the
  * worker `worker`; `undefined` for a contract with none of them.
  */
@@ -93,11 +115,10 @@ export const viewMetadata = (
   const metadata = {
     ...(ui === undefined ? {} : { ui }),
     ...(spec.view === undefined ? {} : { ui_read: viewReaderId(worker) }),
-    ...(spec.readOnly === true ? { read_only: true } : {}),
+    ...opensTo(spec),
     ...(spec.approvalDescribe === undefined
       ? {}
       : { approval_describe: spec.approvalDescribe }),
-    ...(spec.onBehalf === undefined ? {} : { on_behalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
   // A door reads it: `mcp-apps` never offers a `callers: "app"` function.
