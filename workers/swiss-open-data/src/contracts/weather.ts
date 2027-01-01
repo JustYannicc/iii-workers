@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { NotFound, SourceFailure } from "./errors.ts";
-import { Day, language, optional, Point, Postcode } from "./shared.ts";
+import { Day, language, limit, optional, Point, Postcode } from "./shared.ts";
 
 const where = {
   postcode: optional(Postcode),
@@ -102,7 +102,7 @@ export type Warning = typeof Warning.Type;
 
 export const warnings = defineFunction({
   description:
-    "MeteoSwiss's official weather warnings in force or announced (see onset), for a postcode, a point or all of Switzerland: storms, thunderstorms, heavy rain and snow, heat, frost, black ice, forest fire.",
+    "MeteoSwiss's official weather warnings in force or announced (see onset), for a postcode, a point or all of Switzerland, the highest level first: storms, thunderstorms, heavy rain and snow, heat, frost, black ice, forest fire.",
   error: Schema.Union([SourceFailure, NotFound]),
   id: "swiss-open-data::weather::warnings",
   input: Schema.Struct({
@@ -113,7 +113,39 @@ export const warnings = defineFunction({
         description: "Leave out warnings below this level. Default 2.",
       })
     ),
+    texts: optional(
+      Schema.Boolean.annotate({
+        description:
+          "With each warning's full description and instruction. Default true for a place, false for all of Switzerland.",
+      })
+    ),
+    limit: limit(500, 50, "warnings at most"),
   }),
-  output: Schema.Struct({ warnings: Schema.Array(Warning) }),
+  output: Schema.Struct({
+    total: Schema.Int.annotate({
+      description: "How many there are, one per warning region.",
+    }),
+    left_out: Schema.Array(
+      Schema.Struct({
+        event: Schema.String,
+        level: Schema.Int,
+        regions: Schema.Int,
+      })
+    ).annotate({
+      description:
+        "What is in force or announced but not in warnings, by kind and level; empty when nothing is missing. Ask for a place, a higher minimum_level or a larger limit to see it.",
+    }),
+    warnings: Schema.Array(
+      Schema.Struct({
+        ...Warning.fields,
+        description: Schema.NullOr(Schema.String).annotate({
+          description: "Null when texts is false.",
+        }),
+        instruction: Schema.NullOr(Schema.String).annotate({
+          description: "What to do; null when there is none or texts is false.",
+        }),
+      })
+    ),
+  }),
   readOnly: true,
 });
