@@ -12,14 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the new module and the schemas", run: "cargo test --locked --all-features --lib -- needs_you ask_store inflight && cargo test --locked --all-features --test schemas" }
+          - { name: "the new module and the schemas", run: "cargo test --locked --all-features --lib -- needs_you ask_store inflight private_form && cargo test --locked --all-features --test schemas" }
           - { name: "format and clippy", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: "all tests of the harness", engine: true, run: "unset III_ENGINE_WS_URL III_URL; cargo test --locked --all-features --no-fail-fast" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f227d89750c997510c6425c099e8e0ee6f204678 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 576a0fd60c5189fdffe57490b6453923020ac1c7 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
