@@ -208,15 +208,18 @@ export type Api = typeof Api.Type;
  * the description instead of running on the wrong origin. 4 adds cookie_path and signed_out. 5 adds
  * `code_from` and `only` on a token: one that ignored them would send the wrong token, or none. 6
  * adds `in_body` and `signed_out_status` on a token: one that ignored them would send no token, or
- * never ask the person to sign in.
+ * never ask the person to sign in. 7 adds declared fragments and the step that opens one.
  */
-export const CONTRACT = 6;
+export const CONTRACT = 7;
 
 /** Older descriptions are accepted without the fields added after their version. */
-export const CONTRACTS: readonly number[] = [1, 2, 3, 4, 5, CONTRACT];
+export const CONTRACTS: readonly number[] = [1, 2, 3, 4, 5, 6, CONTRACT];
 
 /** The oldest worker that understands every field the site relies on. */
 export const leastContract = (site: Site) => {
+  if (site.fragments !== undefined) {
+    return 7;
+  }
   const tokens = (site.apis ?? [])
     .flatMap((api) => api.auth ?? [])
     .filter((auth) => "token" in auth);
@@ -292,6 +295,12 @@ export const Site = Schema.Struct({
   pages: Schema.Array(Glob).annotate({
     description: "The paths a run may go to",
   }),
+  fragments: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The views a fragment step may open on a declared page, without #. As for pages, * matches one segment and a final ** anything below. None unless listed",
+    })
+  ),
   sign_in_at: Schema.optionalKey(
     // Any text here, so that registering refuses one that is no origin by its name: a record that
     // takes only origins would leave the others out.

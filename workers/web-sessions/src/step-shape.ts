@@ -99,6 +99,15 @@ export const Step = Schema.Union([
     do: Schema.Literal("go"),
     path: Path,
   }),
+  Schema.Struct({
+    commits: Schema.optionalKey(Schema.Never),
+    do: Schema.Literal("fragment"),
+    fragment: Schema.String.annotate({
+      description:
+        "A declared fragment without #, such as home/dashboard. Opens the current address by GET with only its fragment changed",
+    }),
+    prepares: Schema.optionalKey(Schema.Never),
+  }),
   Schema.Struct({ ...Commits, do: Schema.Literal("click"), target: Target }),
   Schema.Struct({
     ...Commits,
@@ -208,7 +217,7 @@ export const Step = Schema.Union([
   }),
 ]).annotate({
   description:
-    "go to a path, click, fill, choose, press, wait for something, read fields off the page, or call one of the site's own JSON endpoints from the page",
+    "go to a path, open a fragment, click, fill, choose, press, wait for something, read fields off the page, or call one of the site's own JSON endpoints from the page",
 });
 export type Step = typeof Step.Type;
 

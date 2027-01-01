@@ -1,4 +1,4 @@
-// The Browser service on iii's stock browser worker: every tab operation is one `browser::*` call.
+// The Browser service on iii's stock browser worker, through its `browser::*` calls.
 import { Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -17,7 +17,7 @@ import {
   start,
   stop,
 } from "./browser-contracts.ts";
-import { Browser, BrowserFailed, TRADE_ENDS } from "./browser.ts";
+import { Browser, BrowserFailed, STEP_MS, TRADE_ENDS } from "./browser.ts";
 import type { Answer, Requested, Tab } from "./browser.ts";
 import * as script from "./page-scripts.ts";
 
@@ -31,7 +31,12 @@ const stringRecord = (v: unknown): Record<string, string> =>
       )
     : {};
 
-const STEP_MS = 20_000;
+const View = Schema.Struct({
+  address: Schema.String,
+  started: Schema.Finite,
+  complete: Schema.Boolean,
+  matched: Schema.Array(Schema.String),
+});
 /** How the browser refuses a tab while Chromium shuts down, as it does with its last tab. */
 const CLOSING = "receiver is gone";
 const isCheckDigest = Schema.is(
@@ -179,6 +184,17 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             ),
             provide
           ),
+        view: (checks) =>
+          exec(session_id, script.probe(checks, "view")).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(View)),
+            Effect.mapError(
+              () =>
+                new BrowserFailed({
+                  reason: "could not read the current document",
+                })
+            )
+          ),
+        leave: exec(session_id, script.leave).pipe(Effect.asVoid),
         handoff: (instructions, timeoutMs, label) => {
           const asks = { instructions, session_id, timeout_ms: timeoutMs };
           return call(

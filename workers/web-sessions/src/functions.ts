@@ -27,11 +27,20 @@ import {
   register,
   RequestHeader,
   run,
+  SiteUnavailable,
 } from "./contracts.ts";
 import { atOrigin, firstOrigin, namedOrigin, signedInThere } from "./origin.ts";
 import { registerAs } from "./owners.ts";
 import { withRenewal } from "./renewal.ts";
-import { hostsKey, hostsOf, pathMatches, PLAIN, plainPath } from "./rules.ts";
+import {
+  hostsKey,
+  hostsOf,
+  pathMatches,
+  PLAIN,
+  plainPath,
+  checkFragmentPatterns,
+  checkFragments,
+} from "./rules.ts";
 import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -71,6 +80,7 @@ export const runLive = implement(run, (input) =>
     const registered = yield* siteFor(input.site, "site");
     // The site as this run sees it: the origin it names first, so its pages go there.
     const site = yield* atOrigin(registered, input.origin);
+    yield* checkFragments(site, input.steps);
     yield* checkApproval(site.id, input.intent, input.steps, input.account);
     const rec = yield* callerOf(site, input.account, input.guest);
     log.set({ web: { account: rec.account } });
@@ -194,7 +204,16 @@ export const runLive = implement(run, (input) =>
     );
   }).pipe(
     Effect.catchTags({
-      BrowserFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
+      // A browser error can quote the address the site's own redirect chose.
+      BrowserFailed: (e) =>
+        Effect.fail(
+          input.steps.some((step) => step.do === "fragment")
+            ? new SiteUnavailable({
+                site: input.site,
+                reason: "the browser could not finish the run with a fragment",
+              })
+            : asUnavailable(input.site)(e)
+        ),
       StoreFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
     })
   )
@@ -347,6 +366,7 @@ export const registerLive = implement(register, (site) =>
     yield* checkCookiePaths(site);
     yield* checkCodes(site);
     yield* checkTokens(site);
+    yield* checkFragmentPatterns(site);
     // Every path the description names, its own sign-in and probe pages included, is a plain
     // path on the site: nothing it names may resolve to another host.
     const named = [

@@ -102,6 +102,15 @@ export interface Probe {
   readonly matched: readonly string[];
 }
 
+export interface View {
+  readonly address: string;
+  readonly started: number;
+  readonly complete: boolean;
+  readonly matched: readonly string[];
+}
+
+export const STEP_MS = 20_000;
+
 type Run<A> = Effect.Effect<A, BrowserFailed>;
 
 export interface Tab {
@@ -109,6 +118,12 @@ export interface Tab {
   readonly id: string;
   /** Only a completed navigation can establish the destination for a document check. */
   readonly go: (url: string, mode?: "document") => Run<string>;
+  /** Read the live address and its document together, only for a fragment step. */
+  readonly view: (
+    checks: Readonly<Record<string, readonly string[]>>
+  ) => Run<View>;
+  /** Leave the document for an empty one in this same tab, keeping session storage. */
+  readonly leave: Run<void>;
   readonly locate: (
     target: Target,
     select: boolean
