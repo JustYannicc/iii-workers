@@ -6,103 +6,33 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 42bc81b2bc75b8176260e94c64e7ca726d090302
+  COMMIT: 82d426a9579f5b19e8ce61791a0e15bf996ffc75
   III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: llm-router }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness-tui }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: llm-router }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-claude-code provider-command-code provider-kimi }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai-codex provider-gemini provider-zai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-opencode-go provider-openrouter provider-github-copilot }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-anthropic provider-xai }
+  model-suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      SKIP_UI_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      WORKERS: ${{ matrix.workers }}
-      COMMIT: ${{ matrix.commit }}
+    timeout-minutes: 60
     steps:
-      - &commit
-        name: Get the commit
+      - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$COMMIT"
           git log --oneline -1
-      - &node
-        uses: actions/setup-node@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the pages the worker embeds
+      - name: Format, Clippy, tests and build of the harness's model suite
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" $WORKERS state
-      - name: Engine and state worker for the engine-backed tests
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+          bash "$RUNNER_TEMP/pages.sh" harness
           rustup show active-toolchain || rustup toolchain install
-          if [ "$WORKERS" = llm-router ] || [ "$WORKERS" = provider-openai ]; then
-            cargo build --locked --manifest-path state/Cargo.toml --bin state
-            echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
-          fi
-      - name: Format, Clippy and tests
-        run: |
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
-          failed=""
-          check() {
-            echo "::group::$WORKER: $*"
-            if "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$WORKER: $* failed"; failed=1; fi
-          }
-          for WORKER in $WORKERS; do
-            cd "$GITHUB_WORKSPACE/$WORKER"
-            check cargo fmt --all -- --check
-            check cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-            check cargo test --locked --workspace --all-features --no-fail-fast
-          done
-          [ -z "$failed" ]
-  scenarios:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - *commit
-      - *node
-      - name: Engine and the stack the scenarios boot
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
-          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"
-          npm install -g pnpm@11.13.1
-          rustup show active-toolchain || rustup toolchain install
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack $(.github/scripts/harness_stack_bundle.sh list | grep -vx ade)
-      - name: Every scenario on a real engine
-        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/stack" INTEGRATION_JOBS="$(nproc)"
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - *commit
-      - *node
-      - name: Types, design lint and tests of the app, style of the changed files
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          failed=""
-          for check in typecheck lint:design test; do
-            echo "::group::$check"; pnpm --dir ade/web run "$check" || { echo "::error::$check failed"; failed=1; }; echo "::endgroup::"
-          done
-          cd ade/web && pnpm exec biome check src/components/chat/AttachmentChip.tsx src/lib/attachments/audio.ts src/lib/attachments/audio.test.ts src/lib/attachments/index.ts src/lib/sessions/entry-mapper.ts src/types/chat.ts || { echo "::error::style failed"; failed=1; }
-          [ -z "$failed" ]
+          cd harness
+          cargo fmt --all -- --check
+          cargo clippy --locked -p harness-e2e --all-targets --all-features -- -D warnings
+          cargo test --locked -p harness-e2e
+          cargo build --locked -p harness -p harness-e2e --bin harness --bin harness-e2e
+          mkdir "$RUNNER_TEMP/bin" && cp target/debug/harness target/debug/harness-e2e "$RUNNER_TEMP/bin/" && sha256sum "$RUNNER_TEMP"/bin/*
+      - uses: actions/upload-artifact@v4
+        with: { name: harness-binaries, path: "${{ runner.temp }}/bin", retention-days: 3 }
