@@ -1,0 +1,52 @@
+name: Examples, words never written and In my style
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: e814a8630ec0996b09351552e5ffa62b5ab6f051, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
+jobs:
+  router:
+    name: llm-router, ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { part: [tests, clippy and format] }
+    steps:
+      - &get
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" $TOOLS/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
+      - if: matrix.part == 'tests'
+        working-directory: llm-router
+        run: cargo test --locked --all-features --no-fail-fast
+      - if: matrix.part != 'tests'
+        working-directory: llm-router
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  page:
+    name: The router's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *get
+      - *node
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - run: |
+          pnpm --dir llm-router/ui test || bad="$bad tests"; pnpm --dir llm-router/ui build || bad="$bad build"
+          npx --yes @biomejs/biome@2.4.10 check llm-router/ui/page.tsx llm-router/ui/styles.css llm-router/ui/src/window llm-router/ui/src/writing || bad="$bad format"
+          echo "red:${bad:- nothing}"; [ -z "${bad:-}" ]
+  policy:
+    name: The tests that read iii-permissions.yaml, and Home's list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *get
+      - *node
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" $TOOLS/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - if: success() || failure()
+        working-directory: home
+        run: cargo test --locked --all-features every_function_of_the_repository_has_its_line_written_down
