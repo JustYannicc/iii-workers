@@ -1,5 +1,6 @@
 // The handlers that read: one request each through connect, decoded with the parts of Google's
 // answer this worker reads, and described as the contract says.
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect } from "effect";
 import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
@@ -10,6 +11,7 @@ import {
   getPresentation,
   getThumbnail,
   readPresentation,
+  UnexpectedAnswer,
 } from "./contracts.ts";
 import {
   cellsOf,
@@ -21,10 +23,37 @@ import {
   textOf,
 } from "./describe.ts";
 import { Page, Thumbnail } from "./google.ts";
-import { slidesFrom } from "./parts.ts";
+import { roomForSlides, slidesFrom } from "./parts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { imageAt } from "./thumbnail.ts";
+import { pageByTools, presentationByTools } from "./tools.ts";
+
+// A change that reads the deck before acting still uses fetchPresentation directly.
+const presentationForRead = (
+  account: string | undefined,
+  id: string,
+  view: "describe" | "read"
+) =>
+  byRoute({
+    api: () =>
+      fetchPresentation(
+        account,
+        id,
+        view === "describe"
+          ? "title,locale,revisionId,pageSize,layouts(objectId,layoutProperties),slides"
+          : "title,slides(objectId,pageElements,slideProperties)"
+      ),
+    tools: () => presentationByTools(account, id, view),
+  }).pipe(onItsWay(service, account));
+
+// There is no cursor within one slide or the layouts. Dropping elements would hide them.
+const tooLarge = () =>
+  new UnexpectedAnswer({
+    reason:
+      "The presentation details or a single slide without its text exceed the size of one answer.",
+    service: "Google Slides",
+  });
 
 /** A page described in `bytes`, its texts cut shorter until it fits; without any where it never does. */
 const describedIn = (page: Page, textLimit: number, bytes: number) => {
@@ -43,11 +72,10 @@ export const getPresentationLive = implement(
     Effect.gen(function* getPresentationHandler() {
       const log = yield* EvlogLogger;
       const { elementTextLimit, slideLimit } = yield* settings.get;
-      // Not the masters, nor the layouts' own elements: they are most of a themed deck.
-      const deck = yield* fetchPresentation(
+      const deck = yield* presentationForRead(
         account,
         presentation_id,
-        "title,locale,revisionId,pageSize,layouts(objectId,layoutProperties),slides"
+        "describe"
       );
       const slides = deck.slides ?? [];
       const layouts = (deck.layouts ?? []).map((layout) => ({
@@ -55,16 +83,35 @@ export const getPresentationLive = implement(
         name: layout.layoutProperties?.name ?? null,
         object_id: layout.objectId,
       }));
-      let used = bytesOf(JSON.stringify(layouts));
+      const details = {
+        edit_link: editLink(deck.presentationId),
+        height_pt: pagePoints(deck.pageSize?.height),
+        layouts,
+        locale: deck.locale ?? null,
+        presentation_id: deck.presentationId,
+        revision_id: deck.revisionId ?? null,
+        slide_count: slides.length,
+        title: deck.title ?? "",
+        width_pt: pagePoints(deck.pageSize?.width),
+      };
+      const room = roomForSlides(details, "slides_truncated");
+      let used = 0;
       const part = slidesFrom(slides, from, slideLimit, (slide, isFirst) => {
         const page = describedIn(
           slide,
           elementTextLimit,
-          isFirst ? MOST_BYTES - used : Number.POSITIVE_INFINITY
+          isFirst ? room : Number.POSITIVE_INFINITY
         );
-        used += bytesOf(JSON.stringify(page)) + 1;
-        return isFirst || used <= MOST_BYTES ? page : undefined;
+        const size = bytesOf(JSON.stringify(page)) + (isFirst ? 0 : 1);
+        if (!isFirst && used + size > room) {
+          return;
+        }
+        used += size;
+        return page;
       });
+      if (used > room) {
+        return yield* tooLarge();
+      }
       log.set({
         "google-slides": {
           presentation: deck.presentationId,
@@ -72,18 +119,10 @@ export const getPresentationLive = implement(
         },
       });
       return {
-        edit_link: editLink(deck.presentationId),
-        height_pt: pagePoints(deck.pageSize?.height),
-        layouts,
-        locale: deck.locale ?? null,
+        ...details,
         next_slide: part.next,
-        presentation_id: deck.presentationId,
-        revision_id: deck.revisionId ?? null,
-        slide_count: slides.length,
         slides: part.taken,
         slides_truncated: part.next !== null,
-        title: deck.title ?? "",
-        width_pt: pagePoints(deck.pageSize?.width),
       };
     })
 );
@@ -111,10 +150,10 @@ const lengthOf = ({ notes, texts }: SlideTexts) =>
   texts.reduce((sum, { text }) => sum + text.length, notes?.length ?? 0);
 
 /** A slide's first `most` characters of text, its notes last, and no more than an answer holds. */
-const cutTo = (slide: SlideTexts, most: number): SlideTexts => {
+const cutTo = (slide: SlideTexts, most: number, room: number): SlideTexts => {
   let left = most;
   const take = (text: string) => {
-    const kept = text.slice(0, fitting(text, left, MOST_BYTES));
+    const kept = text.slice(0, fitting(text, left, room));
     left = kept.length < text.length ? 0 : left - kept.length;
     return kept;
   };
@@ -124,10 +163,11 @@ const cutTo = (slide: SlideTexts, most: number): SlideTexts => {
   const notes = take(slide.notes ?? "");
   const cut = { ...slide, notes: notes === "" ? null : notes, texts };
   const bytes = bytesOf(JSON.stringify(cut));
-  return bytes > MOST_BYTES && most > 1
+  return bytes > room && most > 0
     ? cutTo(
         slide,
-        Math.floor((Math.min(most, lengthOf(cut)) * MOST_BYTES) / bytes / 1.1)
+        Math.floor((Math.min(most, lengthOf(cut)) * room) / bytes / 1.1),
+        room
       )
     : cut;
 };
@@ -138,14 +178,19 @@ export const readPresentationLive = implement(
     Effect.gen(function* readPresentationHandler() {
       const log = yield* EvlogLogger;
       const { textLimit } = yield* settings.get;
-      const deck = yield* fetchPresentation(
-        account,
-        presentation_id,
-        "title,slides(objectId,pageElements,slideProperties)"
-      );
+      const deck = yield* presentationForRead(account, presentation_id, "read");
+      const details = {
+        presentation_id: deck.presentationId,
+        slide_count: deck.slides?.length ?? 0,
+        title: deck.title ?? "",
+      };
+      const room = roomForSlides(details, "truncated");
+      if (room < 0) {
+        return yield* tooLarge();
+      }
       let left = textLimit;
       // Each slide takes a comma more than itself, the first one none.
-      let bytes = MOST_BYTES + 1;
+      let bytes = room + 1;
       let isCut = false;
       const { next, taken: slides } = slidesFrom(
         deck.slides ?? [],
@@ -160,12 +205,15 @@ export const readPresentationLive = implement(
           }
           if (texts > left || bytes < 0) {
             isCut = true;
-            return cutTo(whole, textLimit);
+            return cutTo(whole, textLimit, room);
           }
           left -= texts;
           return whole;
         }
       );
+      if (isCut && bytesOf(JSON.stringify(slides[0])) > room) {
+        return yield* tooLarge();
+      }
       log.set({
         "google-slides": {
           presentation: deck.presentationId,
@@ -174,11 +222,9 @@ export const readPresentationLive = implement(
         },
       });
       return {
+        ...details,
         next_slide: next,
-        presentation_id: deck.presentationId,
-        slide_count: (deck.slides ?? []).length,
         slides,
-        title: deck.title ?? "",
         truncated: isCut || next !== null,
       };
     })
@@ -190,13 +236,17 @@ export const getPageLive = implement(
     Effect.gen(function* getPageHandler() {
       const log = yield* EvlogLogger;
       const { elementTextLimit } = yield* settings.get;
-      const page = yield* service
-        .send({
-          account,
-          method: "GET",
-          ...pagePath(presentation_id, page_id),
-        })
-        .pipe(service.as(Page));
+      const page = yield* byRoute({
+        api: () =>
+          service
+            .send({
+              account,
+              method: "GET",
+              ...pagePath(presentation_id, page_id),
+            })
+            .pipe(service.as(Page)),
+        tools: () => pageByTools(account, presentation_id, page_id),
+      }).pipe(onItsWay(service, account));
       const described = describedIn(page, elementTextLimit, MOST_BYTES);
       log.set({
         "google-slides": {

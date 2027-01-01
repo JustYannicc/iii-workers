@@ -1,0 +1,73 @@
+{
+  "objectId": "slide:2",
+  "pageElements": [
+    {
+      "objectId": "group",
+      "elementGroup": {
+        "children": [
+          {
+            "objectId": "label",
+            "shape": {
+              "text": {
+                "textElements": [
+                  {
+                    "textRun": {
+                      "content": "Quarterly results\n"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "objectId": "table",
+      "table": {
+        "tableRows": [
+          {
+            "tableCells": [
+              {
+                "text": {
+                  "textElements": [
+                    {
+                      "textRun": {
+                        "content": "Revenue\n"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "slideProperties": {
+    "isSkipped": true,
+    "layoutObjectId": "layout",
+    "notesPage": {
+      "notesProperties": {
+        "speakerNotesObjectId": "speaker"
+      },
+      "pageElements": [
+        {
+          "objectId": "speaker",
+          "shape": {
+            "text": {
+              "textElements": [
+                {
+                  "textRun": {
+                    "content": "Private notes\n"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

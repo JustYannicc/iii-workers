@@ -1,4 +1,5 @@
 // The functions that read a presentation and change nothing.
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -10,6 +11,8 @@ import {
   PageSummary,
   presentationId,
 } from "./shared.ts";
+
+const ReadFailure = Schema.Union([Failure, ...toolFailures]);
 
 const fromSlide = Schema.optionalKey(
   Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
@@ -26,7 +29,7 @@ export const getPresentation = defineFunction({
   ...reads,
   description:
     "Describes a Google Slides presentation: its title, page size, layouts, and each slide's elements with their kind, position, size and the start of their text. Use the object ids it gives to change the deck. A long presentation comes in parts: pass next_slide back as from_slide.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-slides::presentations::get",
   input: Schema.Struct({
     account,
@@ -63,7 +66,7 @@ export const readPresentation = defineFunction({
   ...reads,
   description:
     "Reads the text of a Google Slides presentation, slide by slide in order: the text of each shape and table cell with its object id, and each slide's speaker notes. A long presentation comes in parts: pass next_slide back as from_slide.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-slides::presentations::read",
   input: Schema.Struct({
     account,
@@ -101,7 +104,7 @@ export const getPage = defineFunction({
   ...reads,
   description:
     "Describes one page of a Google Slides presentation, a slide, layout or master, by its object id: its elements with their kind, position, size and the start of their text.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-slides::pages::get",
   input: Schema.Struct({
     account,
