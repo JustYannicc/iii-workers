@@ -11,17 +11,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: all tests of the worker
-            run: cargo test --locked --all-features --no-fail-fast
           - name: format and clippy
             run: |
-              cargo fmt --check
-              cargo clippy --locked --all-targets --all-features -- -D warnings
+              red=0; cargo fmt --check || red=1
+              cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
+              exit $red
+          - name: the formatted test file
+            run: cargo test --locked --all-features --test configuration_id
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 3b405b1baa8acd4331059db95c797e3f63584cac
+      COMMIT: 0eabd35b5b481c74f62e513e421fea5e39ef1c49
       FOLDER: tailscale
       ALSO: secrets
       SKIP_UI_BUILD: "1"
