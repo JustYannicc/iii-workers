@@ -17,7 +17,7 @@ jobs:
           - { what: "session-manager: clippy", page: "", run: "cd session-manager && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: "code-runner: tests and clippy", page: code-runner, run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && unset III_ENGINE_WS_URL III_URL && cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
           - { what: "harness: the scenarios are counted right", page: harness, run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration" }
-          - { what: "home: all tests", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/3847.diff https://github.com/iii-hq/workers/pull/3847.diff && git apply $RUNNER_TEMP/3847.diff && cd home && cargo test --locked" }
+          - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
     name: "rust: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
@@ -31,7 +31,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2306f36aab8f1d18feffd6480b1637626a1b405 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 08b9a007cee3c9acb48150e53d1c3e3e29094f85 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
@@ -46,7 +46,7 @@ jobs:
           - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
           - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style of the files settled by hand", run: "pnpm exec biome check src/App.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/conversations-context.tsx src/lib/completion-bell.ts src/lib/completion-bell.test.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts" }
+          - { what: "style of the files settled by hand", run: "pnpm exec biome check src/components/notices/NoticesHost.test.tsx src/App.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/conversations-context.tsx src/lib/completion-bell.ts src/lib/completion-bell.test.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts" }
     name: "web: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2306f36aab8f1d18feffd6480b1637626a1b405 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 08b9a007cee3c9acb48150e53d1c3e3e29094f85 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - working-directory: ade/web
         run: ${{ matrix.run }}
