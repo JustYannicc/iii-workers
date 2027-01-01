@@ -16,7 +16,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - A person wants mail tidied: `gmail::messages::modify` or `gmail::threads::modify` (archive, read, star, important, a tab, not spam, trash, labels by name), `gmail::snoozed::create` to bring it back later.
 - A person wants a mail or an answer sent: `gmail::messages::send` with `from` (`gmail::send-as::list` has the addresses), `to`, `subject` and the whole `body`, in one call; asks the person, who reads all of it there. For an answer give `reply_to_message_id`, the subject with one `Re: `, as `from` the address of theirs the mail came to, and as `to` everyone in `reply_to` of `gmail::messages::read`, or its `from` where that is null or only the person, or its `to` where they wrote that mail themself; the others on it go in `cc` when everyone should get the answer. Write the text to the end, closing included: the person cannot change it, only say no.
 - The mail has files or formatting, is a forward, or the person wants to see or change it in Gmail first: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::get`, and `gmail::drafts::send` with its `id` and everything in `sendable`; asks the person, who has to allow it where the whole call is shown (`not_shown_in_full` means they did not).
-- Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`, given the draft the same way; asks the person. `gmail::scheduled::cancel` stops it.
+- Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`, with the same whole `sendable`, the account, draft id and send time. The person must see the whole call here too. `gmail::scheduled::cancel` stops it.
 - Mail is spam: `gmail::spam::report`, which asks the person, with `senders` for up to five.
 - A sender is unwanted: `gmail::senders::block`, which asks the person, or for a list `gmail::messages::how-to-unsubscribe`, then `gmail::messages::unsubscribe` with its `mail`.
 - Something should happen when mail arrives, is read or is archived: observe `gmail::on-message-received` or `gmail::on-message-changed` ([Observing events](#observing-events)).
@@ -27,10 +27,11 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 ## Boundaries
 
 - `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `NotWhatWasApproved`: read the thing again and ask with what it says now. To delete a draft, give its `id` and everything in `deletable`; for a label, S/MIME certificate or key pair, what its list or get says of it beside the id.
-- A call that asks names labels by name, and everything it gives must fit the one line the person reads. `FieldNotTaken` names a field the function does not take.
+- Use label names when a call asks the person. A send can show totals in its summary. Scheduling requires room for all recipients. `FieldNotTaken` names a field the function does not take.
 - A draft changed after it was scheduled is not sent; the send is listed as `changed` and the person is told: schedule it again. One `failed` with `may_have_gone_out` is never sent again: look whether the mail is under Sent before anything else.
 - A mail with any style, colour, table or picture is `formatted`: its line tells the person to open the draft in Gmail before they approve, so say that too. Plain paragraphs, lists and links are shown as they are. `links_to` names every place its links lead to.
-- `sendable` is null when `not_sendable` says why: the person sends that draft in Gmail. `HasHiddenParts` and `has_hidden_parts`: the HTML has comments, templates or other parts only some mail programs show; write it without them.
+- For sending or scheduling, pass `sendable.text` whole. The summary may show only the beginning or leave the text out. Never substitute `message.text`.
+- When `sendable` is null, the person sends that draft in Gmail. Check `not_sendable`. With `text_too_long` the text exceeds 50,000 characters. `HasHiddenParts` and `has_hidden_parts`: the HTML has comments, templates or other parts only some mail programs show; write it without them.
 - Changing messages or conversations takes at most 100 per call. Ids in `not_changed` need another call; those in `unknown` may have changed: read them first. Drafts take no labels (`OnlyDrafts`).
 - A change hands back what it replaced as `before` once Gmail confirms it; give it back to undo it. After a lost answer, a redirect or a 5xx it may have been made, and a mail may have gone out: look before trying again, for a mail under Sent.
 - An S/MIME certificate never goes in a call: the person gives the .p12 file, and its password if it has one, on the Connections page under the account; `gmail::send-as::smime::insert` uploads them (`key_has_password` when there is one), and connect forgets them after. A `RequestRefused` saying one is not given: ask the person to give it there.
@@ -41,7 +42,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `from` must be the account's own address or a verified send-as alias; `subject` on a reply starts a new conversation. An entry of `to`, `cc` or `bcc` names one person. `InvalidMessage` on a reply names a header of the mail answered that cannot be read for sure: read it with `gmail::messages::original` and give `to` or `cc`.
 - A message may be as large as the worker's `maxMessageMegabytes` setting (10 unless changed; Gmail takes 25). Attachment bytes come back up to `maxAttachmentMegabytes`.
 - Vacation, IMAP and POP change only what is given. Those that ask (`vacation::update` and the `update-any` of IMAP and POP) also take `now`, the setting as its `::get` gives it. A vacation time given as null is taken away. In `update` of IMAP and POP `FieldNotKnown` names a field Gmail does not say, to be given too.
-- Text is cut at the worker's `maxBodyChars` setting and says `truncated`.
+- Before editing, check `truncated` and `html_left_out`. A draft's `message.text` can be cut before `maxBodyChars` to fit the answer or after 500 characters when it repeats `sendable.text`.
 
 ## Functions
 

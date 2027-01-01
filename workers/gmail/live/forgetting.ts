@@ -3,12 +3,14 @@
 //
 //   pnpm engine --with cron
 //   node --env-file=.env --import ./scripts/engine-check.ts workers/gmail/live/forgetting.ts &
-//   pnpm --filter gmail dev
+//   # Once the stand-in has written its public key, in another terminal:
+//   APPROVAL_RECEIPT_KEY_FILE="$PWD/.iii/engine/gmail-proof.pub" pnpm --filter gmail dev
 //
 // It stands in for approval-gate too, and sends as the agent harness what the person approved.
 // It prints a line per check and exits non-zero on a failed one. What state holds is read from its
 // files (STATE_DIR), since gmail's scopes are its own. It refuses an engine that serves connect.
-import { readdirSync, readFileSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { accountChanged, registerService, request } from "connect/contracts";
@@ -51,6 +53,16 @@ const putBack: string[] = [];
 
 /** The person's approval of each send, which reaches gmail through the agent harness alone. */
 const gate = new GateStandIn();
+// The separate worker needs the public half to check that the whole call was shown.
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+const file = ".iii/engine/gmail-proof.pub";
+writeFileSync(file, publicKey.export({ format: "pem", type: "spki" }), {
+  flag: "wx",
+});
+process.on("exit", () => {
+  unlinkSync(file);
+});
+gate.signing = { key: privateKey };
 const SESSION = "s_1";
 const harness = ManagedRuntime.make(
   layer({
@@ -179,7 +191,7 @@ const schedule = (account: string, draft: string, ms: number) =>
       id: draft,
       send_at: new Date(Date.now() + ms).toISOString(),
     };
-    gate.allow(createScheduled, input, SESSION);
+    gate.allowShownWhole(createScheduled, input, SESSION);
     return yield* Effect.promise(
       async () =>
         await harness.runPromise(

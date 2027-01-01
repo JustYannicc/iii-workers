@@ -13,15 +13,13 @@ import { ASKS, SendFailure } from "./asks.ts";
 import { InvalidMessage, MessageSent, TooLarge } from "./compose-contracts.ts";
 import { surelyOne } from "./mime.ts";
 import { writtenLine } from "./send-line.ts";
+import { MOST_TEXT } from "./sendable.ts";
 import { service } from "./service.ts";
 
 const SEND = { id: "gmail::messages::send" };
 
 const ONE_EACH =
   "one entry for each person, as ada@example.com or Ada Lovelace <ada@example.com>";
-
-/** More than any mail a person writes, and little enough that a place that shows calls shows all of it. */
-const MOST_TEXT = 50_000;
 
 const send = askedWithTotals(
   Schema.Struct({

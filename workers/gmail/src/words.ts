@@ -87,7 +87,7 @@ const quotedStart = (words: string, most: number) => {
 
 /**
  * A text in quotes by how it begins, at most `most` characters as shown, and how long all of it is
- * when that is more; `more` is what the call itself leaves out.
+ * when that is more. `more` counts what follows the excerpt.
  */
 export const beginning = (starts: string, more: number, most: number) =>
   more === 0 && fits(starts, most)
