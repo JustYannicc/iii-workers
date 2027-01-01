@@ -1,6 +1,6 @@
 // What the page says when something it asked of connect did not go through: only sentences written
-// here, never a string that travelled with the failure. A failure connect built carries the id of
-// the phrase it said (`said.id`); the page looks that id up in its own small table below and says
+// here or in iii-effect-ui, never a string that travelled with the failure. A failure connect
+// built carries a phrase id (`said.id`). The page looks it up in the table below and says
 // its own sentence for it, filling in only what the page itself holds (the name on the suite's
 // row) and, where a sentence has one, an HTTP status or account count that decodes as a whole number. Nothing else
 // of the failure is read: not its `reason`, not its other fields, not the text arguments of its
@@ -11,6 +11,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { PageInputError } from "iii-effect-ui";
 import { ranUnwritten } from "iii-effect/client";
 import { CallFailed } from "iii-effect/contract";
 
@@ -911,7 +912,7 @@ const isRan = (failure: Failure): boolean =>
  * for; a read, for no suite, gives none, and a sentence that needs one is then the generic one.
  */
 export const wordsFor = (failure: Failure, name?: string): string => {
-  if (failure instanceof SaidHere) {
+  if (failure instanceof SaidHere || failure instanceof PageInputError) {
     return failure.message;
   }
   if (!carriesSaid(failure)) {

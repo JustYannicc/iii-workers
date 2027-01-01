@@ -6,9 +6,13 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import { consoleWorker } from "iii-effect-ui";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { call } from "iii-effect/client";
 import { CallFailed } from "iii-effect/contract";
 import { test } from "vitest";
 
+import { linkNewKey } from "../src/contracts.ts";
 import {
   causeWords,
   GENERIC,
@@ -83,4 +87,21 @@ test("a failure that is none of connect's, or carries a planted message, is the 
     wordsFor(new SaidHere({ message: "Paste the key again." })),
     "Paste the key again."
   );
+});
+
+test("a rejected paste shows only the page's own input advice", async () => {
+  const console = fakeConsole(() => ({}));
+  const cause = await ended(
+    call(linkNewKey, { key: "", service: "notes" }).pipe(
+      Effect.provide(consoleWorker(console.iii))
+    )
+  );
+  assert.equal(words(cause), "Enter a value.");
+  assert.deepEqual(console.calls, []);
+  const untrusted = new CallFailed({
+    code: "invalid_input",
+    functionId: linkNewKey.id,
+    message: PLANTED,
+  });
+  assert.equal(wordsFor(untrusted), GENERIC);
 });

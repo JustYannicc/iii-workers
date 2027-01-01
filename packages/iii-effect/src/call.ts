@@ -221,6 +221,13 @@ const callInternal = <I, O, E>(
     handOver(spec, input, options, deadline).pipe(
       Effect.flatten,
       Effect.catch(failureOf(spec, options, resolveReferences, deadline)),
+      Effect.catchIf(
+        (failure): failure is CallFailed => failure instanceof CallFailed,
+        (failure) =>
+          IIIWorker.use(({ presentFailure }) =>
+            Effect.fail(presentFailure?.(failure) ?? failure)
+          )
+      ),
       Effect.flatMap((result) => decodeOutput(spec, result))
     );
   const needsDeadline = resolveReferences && spec.json.error !== undefined;

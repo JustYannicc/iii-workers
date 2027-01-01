@@ -172,6 +172,8 @@ export class IIIWorker extends Context.Service<
     ) => Effect.Effect<void, never, Scope.Scope>;
     /** Send a call; any failure comes back as `CallFailed` with iii's code and message as sent. */
     readonly invoke: (request: Request) => Effect.Effect<unknown, CallFailed>;
+    /** How a client presents a call failure after decoding, including a local input refusal. */
+    readonly presentFailure?: (failure: CallFailed) => CallFailed;
     /** Run `target` on every matching call of `source` while the scope lives. */
     readonly observe: (
       source: ObserveSource,

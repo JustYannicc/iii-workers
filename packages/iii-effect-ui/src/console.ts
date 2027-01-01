@@ -19,6 +19,7 @@ import type {
 } from "iii-effect/client";
 import { CallFailed, ObserveFailed } from "iii-effect/contract";
 
+import { presentFailure } from "./input-words.ts";
 import { memoryOf } from "./remembered.ts";
 import type { Memory } from "./remembered.ts";
 
@@ -139,6 +140,7 @@ const observer = (
  */
 export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
   Layer.succeed(IIIWorker, {
+    presentFailure,
     // Sent when the call runs, by `send` alone: nothing here closes over the request.
     invoke: (request) => Effect.suspend(() => send(iii, request)),
     // A page offers no events of its own, and the console client does not say who observes.
