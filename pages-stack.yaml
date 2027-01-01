@@ -1,0 +1,10 @@
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine: { url: "ws://127.0.0.1:27335" }
+containers:
+  browser:
+    worker: package://browser
+    version: "0.3.25"
+    config_override: { headless: true }
+    environment: { III_TELEMETRY_ENABLED: "false" }

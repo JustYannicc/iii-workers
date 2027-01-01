@@ -1,25 +1,43 @@
-name: A finger marks and copies in the terminal
+name: A page that a terminal's command opens, with iii's released browser worker
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  browser:
-    name: a phone's Chromium
+  ide:
+    name: the IDE worker, and the try
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 50
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", SKIP_UI_BUILD: "1" }
     steps:
       - uses: actions/checkout@v4
         with: { path: try }
-      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ae75ff5209018a0e00e62f592da77e2bd2e9a254 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
+      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 923f4763c8dd90711c71b503cb4c95ee2e36c94e && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && cd w && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: w/ade/web
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - working-directory: w
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Format, the terminals' tests, clippy, the program
+        working-directory: w/ide
         run: |
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
-          mkdir -p $RUNNER_TEMP/pics && TRY_PICS=$RUNNER_TEMP/pics CONSOLE_E2E_ARTIFACTS_DIR=$RUNNER_TEMP/out pnpm exec playwright test e2e/touch-try.spec.ts e2e/keys-try.spec.ts --workers=1 --reporter=line
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: pics, path: "${{ runner.temp }}/pics", if-no-files-found: ignore }
+          cargo fmt --all -- --check
+          cargo test --locked --lib "pty::"
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo build --locked
+      - name: iii's engine, its released browser worker, a Chromium
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          (cd w/ade/web && for n in 1 2 3; do timeout 240 pnpm exec playwright install --with-deps chromium && break; echo again; done)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          export CHROME=$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); echo "$CHROME"; test -x "$CHROME"
+          mkdir -p "$RUNNER_TEMP/stack" && cp try/pages-stack.yaml "$RUNNER_TEMP/stack/worker-compose.yaml"
+          sed -i "s#III_TELEMETRY_ENABLED: \"false\" }#III_TELEMETRY_ENABLED: \"false\", CHROME: \"$CHROME\" }#" "$RUNNER_TEMP/stack/worker-compose.yaml"; cat "$RUNNER_TEMP/stack/worker-compose.yaml"
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: The try
+        run: |
+          for i in $(seq 90); do $III call --engine ws://127.0.0.1:27335 browser::sessions::list --json '{}' > /dev/null 2>&1 && break; sleep 2; done
+          TRY_URL=ws://127.0.0.1:27335 TRY_SDK=$PWD/w/ade/web/package.json TRY_LOGS=$RUNNER_TEMP/logs TRY_IDE=$PWD/w/ide/target/debug/ide TRY_CONFIG=$PWD/w/ide/config.yaml timeout 240 node try/pages-try.mjs || { tail -40 "$RUNNER_TEMP/stack/compose.log"; tail -30 "$RUNNER_TEMP/logs/ide.log"; exit 1; }
