@@ -74,6 +74,15 @@ export const summaryOf = (at: At, content: RawContent) => ({
   version: content.version?.number ?? null,
 });
 
+/** A body the one way asked for, or both. */
+const readAs = (storage: string, only?: "storage" | "text") => {
+  if (only === "storage") {
+    return { storage };
+  }
+  const text = storageToText(storage);
+  return only === "text" ? { text } : { storage, text };
+};
+
 /** A page or blog post read on its own: its summary, last author, body (both ways, or one), and when. */
 export const detailOf = (
   at: At,
@@ -87,8 +96,7 @@ export const detailOf = (
     author_id: content.version?.authorId ?? null,
     formatting: held === undefined ? null : (formattingOf(held) ?? null),
     holds: held === undefined ? null : (holdsOf(held) ?? null),
-    ...(only === "text" ? {} : { storage }),
-    ...(only === "storage" ? {} : { text: storageToText(storage) }),
+    ...readAs(storage, only),
     updated: content.version?.createdAt ?? null,
   };
 };
