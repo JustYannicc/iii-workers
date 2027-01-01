@@ -195,6 +195,8 @@ interface Options {
 interface Now {
   /** Accounts the backend does not list, such as those of a bridge that does not answer. */
   readonly unlisted: Set<string>;
+  /** Accounts on a network whose bridge does not answer: not listed, and the backend names it. */
+  readonly silent: Set<Account>;
   /** Backend functions that fail, by id, with words that quote a chat. */
   readonly failing: Set<string>;
   /** A message, by id, that a search finds by the words of its edit first, and again by its own. */
@@ -229,6 +231,7 @@ export const twoNetworks = (options: Options = {}) => {
   const now: Now = {
     edited: undefined,
     failing: new Set(),
+    silent: new Set(),
     stored:
       options.mayRead === undefined ? {} : { agentsMayRead: options.mayRead },
     unlisted: new Set(),
@@ -250,6 +253,12 @@ export const twoNetworks = (options: Options = {}) => {
             )
           : Effect.sync(() => answer(input));
       };
+    const silentOf = (ids: readonly Account[]) => {
+      const silent = ids.filter((id) => now.silent.has(id));
+      return silent.length === 0
+        ? {}
+        : { silent_networks: silent.map((id) => NETWORK[id]) };
+    };
     const roomAt = (id: string) => {
       const found = rooms[name].find(({ chat }) => chat.id === id);
       assert.ok(found !== undefined, `no such chat ${id}`);
@@ -259,8 +268,9 @@ export const twoNetworks = (options: Options = {}) => {
       implement(
         b.accounts,
         answering(b.accounts.id, () => ({
+          ...silentOf(accounts),
           accounts: accounts.flatMap((id) =>
-            now.unlisted.has(id)
+            now.unlisted.has(id) || now.silent.has(id)
               ? []
               : [
                   {
@@ -280,7 +290,8 @@ export const twoNetworks = (options: Options = {}) => {
         answering(b.chats.id, (input: typeof b.chats.input.Type) => {
           const chosen = rooms[name]
             .flatMap(({ chat }) =>
-              input.account === undefined || chat.account === input.account
+              (input.account === undefined || chat.account === input.account) &&
+              !accounts.some((id) => now.silent.has(id) && id === chat.account)
                 ? [chat]
                 : []
             )
@@ -289,7 +300,10 @@ export const twoNetworks = (options: Options = {}) => {
             );
           const from = Number(input.cursor ?? "0");
           const to = from + (input.limit ?? 25);
-          const page = { chats: chosen.slice(from, to) };
+          const page = {
+            ...(input.account === undefined && silentOf(accounts)),
+            chats: chosen.slice(from, to),
+          };
           return to < chosen.length
             ? { ...page, has_more: true, older: String(to) }
             : { ...page, has_more: false };

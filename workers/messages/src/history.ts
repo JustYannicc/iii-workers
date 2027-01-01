@@ -323,7 +323,9 @@ const searchable = Effect.gen(function* deciding() {
     return { closed: [], open: undefined, unanswered: [] };
   }
   const listed = yield* accountsSeen(yield* stored(backendsUnnamed));
-  yield* stored(recordAccounts(listed.answers.flatMap(({ answer }) => answer)));
+  yield* stored(
+    recordAccounts(listed.answers.flatMap(({ answer }) => answer.accounts))
+  );
   // A backend that answered may still not list an account it once had.
   const still = new Set(yield* stored(backendsUnnamed));
   const missing = listed.answers

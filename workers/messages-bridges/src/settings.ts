@@ -43,7 +43,7 @@ export const settings = defineSettings({
       20,
       5,
       "Wait for each bridge's logins (seconds)",
-      "How long a search for logins that belong to no account waits for each bridge before leaving a slow one out."
+      "How long to wait for each messaging network before leaving a slow one out and answering for the others."
     ),
     handOverHours: between(
       5,

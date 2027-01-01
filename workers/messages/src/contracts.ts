@@ -189,18 +189,21 @@ const ownWrite = {
   onBehalf: "nobody_else" as const,
 };
 
-/** A backend that could not answer a call that asked all of them; the others' answers stand. */
+/** A backend, or a network of one, that could not answer a call that asked all of them; the others' answers stand. */
 const Unanswered = Schema.Array(
   Schema.Struct({
     backend: Schema.String,
     cursor: Schema.optionalKey(
       said("Pass as cursor to ask this backend again where it was.")
     ),
+    network: Schema.optionalKey(
+      said("The one network that did not answer, when the backend itself did.")
+    ),
     reason: Schema.String,
   })
 ).annotate({
   description:
-    "Backends that could not answer, or did not say which network something is on, and why; the rest is what the others said. has_more says nothing about these.",
+    "Backends, or single networks of one, that could not answer, or did not say which network something is on, and why: what is theirs is missing, so nothing found does not mean nothing there. The rest is what the others said. has_more says nothing about these.",
 });
 
 /** The networks a listing left out because agents may not read them. */

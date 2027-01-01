@@ -736,16 +736,16 @@ test("merges chats newest first, and a joined cursor asks only the backend with 
   assert.equal(second.result.success.older, undefined);
 });
 
-test("a backend that did not answer is named with the cursor that asks it again; it does not keep has_more true", async () => {
-  const { result } = await run(call(chatsList, { account: "gamma:acc" }), {
-    everyNetwork: true,
-  });
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.has_more, false);
-  assert.deepEqual(
-    result.success.unanswered.map((each) => each.backend),
-    ["gamma"]
-  );
+test("the one account a listing names fails it when its backend does not answer: an empty page would read as no chats", async () => {
+  const named = { account: "gamma:acc" };
+  const everywhere = { everyNetwork: true };
+  const [chats, found] = [
+    await run(call(chatsList, named), everywhere),
+    await run(call(search, { ...named, query: "hello" }), everywhere),
+  ];
+  for (const { result } of [chats, found]) {
+    assert.ok(result._tag === "Failure", JSON.stringify(result));
+  }
 });
 
 test("sends through the chat's backend with the network's id, and keeps the text off the wide event", async () => {

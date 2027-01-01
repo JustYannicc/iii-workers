@@ -369,6 +369,44 @@ test("an account its backend does not list just now, as when its bridge is down,
   );
 });
 
+test("a network that did not answer its backend is named, and one closed to the caller only as left out", async () => {
+  const world = twoNetworks();
+  const listings = (who: Caller) =>
+    Effect.all({
+      accounts: world.as(who, (sent) => call(c.accountsList, {}, sent)),
+      chats: world.as(who, (sent) => call(c.chatsList, {}, sent)),
+    });
+  await world.run(
+    Effect.gen(function* silent() {
+      world.now.silent.add("wa");
+      for (const who of [AGENT, CONSOLE]) {
+        const { accounts, chats } = yield* listings(who);
+        for (const { unanswered } of [accounts, chats]) {
+          assert.deepEqual(
+            unanswered.map(({ backend, network }) => [backend, network]),
+            [["mix", "WhatsApp"]]
+          );
+          assert.match(
+            unanswered[0]?.reason ?? "",
+            /^WhatsApp did not answer just now/u
+          );
+        }
+        // What the others have stands.
+        assert.ok(chats.chats.some(({ network }) => network === "Signal"));
+        assert.ok(chats.chats.every(({ network }) => network !== "WhatsApp"));
+      }
+      world.now.silent.clear();
+      world.now.silent.add("tg");
+      const closed = yield* world.as(AGENT, (sent) =>
+        call(c.chatsList, {}, sent)
+      );
+      assert.deepEqual(closed.unanswered, []);
+      assert.deepEqual(closed.networks_left_out, ["telegram"]);
+      saysNothingClosed(JSON.stringify(closed), []);
+    })
+  );
+});
+
 test("a search that finds nothing open looks on past the closed matches, and does not say there is more", async () => {
   const world = twoNetworks();
   await world.run(

@@ -1,0 +1,123 @@
+// One bridge that does not answer: the others are read all the same, its network is named, and an
+// account or chat of it is said to be unreachable, never to be gone or empty.
+import assert from "node:assert/strict";
+
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import * as c from "../src/contracts.ts";
+import { LOGIN, PHONE } from "./bridge.ts";
+import { ROOM } from "./homeserver.ts";
+import { world } from "./world.ts";
+import type { World } from "./world.ts";
+
+const SIGNAL = "signal:+4100000000";
+
+/** WhatsApp signed in and answering, beside a second bridge that does not. */
+const beside = async (secondBridge: true | "stalled", signedIn = true) => {
+  const w = await world({ secondBridge, settings: { foundSeconds: 1 } });
+  w.wa.logins.push({
+    id: LOGIN,
+    name: PHONE,
+    state: { state_event: "CONNECTED" },
+  });
+  await w.keep("main");
+  if (signedIn) {
+    await w.keep("other", "+4100000000", "signal");
+  }
+  return w;
+};
+
+const listings = async (w: World) => {
+  const accounts = await w.run(call(c.accounts, {}));
+  const chats = await w.run(call(c.chats, {}));
+  const found = await w.run(call(c.search, { query: "hello" }));
+  assert.ok(accounts._tag === "Success", JSON.stringify(accounts));
+  assert.ok(chats._tag === "Success", JSON.stringify(chats));
+  assert.ok(found._tag === "Success", JSON.stringify(found));
+  return {
+    accounts: accounts.success,
+    chats: chats.success,
+    found: found.success,
+  };
+};
+
+test.each([true, "stalled"] as const)(
+  "a bridge that is down or hangs (%s) is named, and the others are read all the same",
+  async (secondBridge) => {
+    const w = await beside(secondBridge);
+    const { accounts, chats, found } = await listings(w);
+    assert.deepEqual(
+      accounts.accounts.map(({ network }) => network),
+      ["WhatsApp"]
+    );
+    assert.ok(chats.chats.some(({ id }) => id === ROOM));
+    for (const { silent_networks } of [accounts, chats, found]) {
+      assert.deepEqual(silent_networks, ["Signal"]);
+    }
+  }
+);
+
+test("a bridge nobody signed in to is not named: nothing of it can be missing", async () => {
+  const w = await beside(true, false);
+  const { accounts, chats, found } = await listings(w);
+  for (const answer of [accounts, chats, found]) {
+    assert.ok(!("silent_networks" in answer), JSON.stringify(answer));
+  }
+});
+
+test("an account whose bridge does not answer is unreachable, and one never given out is still refused", async () => {
+  const w = await beside(true);
+  const silent = [
+    await w.run(call(c.chats, { account: SIGNAL })),
+    await w.run(call(c.search, { account: SIGNAL, query: "hello" })),
+    await w.run(call(c.people, { account: SIGNAL, query: "Ada" })),
+  ];
+  for (const asked of silent) {
+    assert.ok(asked._tag === "Failure", JSON.stringify(asked));
+    assert.ok(
+      asked.failure._tag === "BackendUnavailable",
+      JSON.stringify(asked.failure)
+    );
+    assert.equal(asked.failure.reason, "Signal did not answer just now");
+  }
+  // A login no account keeps says nothing of itself, whether its bridge answers or not.
+  const never = await w.run(call(c.chats, { account: "signal:+4199999999" }));
+  assert.ok(never._tag === "Failure", JSON.stringify(never));
+  assert.ok(
+    never.failure._tag === "Refused" && never.failure.status === 404,
+    JSON.stringify(never.failure)
+  );
+  // The one that answers names no other network when it is asked for alone.
+  const own = await w.run(call(c.chats, { account: `whatsapp:${LOGIN}` }));
+  assert.ok(own._tag === "Success", JSON.stringify(own));
+  assert.ok(!("silent_networks" in own.success));
+});
+
+test("a chat whose bridge does not answer is unreachable, never gone, and is there again after", async () => {
+  const w = await beside(true);
+  w.wa.whoamiFails.now = true;
+  const silent = [
+    await w.run(call(c.chat, { chat: ROOM })),
+    await w.run(call(c.list, { chat: ROOM })),
+    await w.run(call(c.search, { chat: ROOM, query: "hello" })),
+  ];
+  for (const asked of silent) {
+    assert.ok(asked._tag === "Failure", JSON.stringify(asked));
+    assert.ok(
+      asked.failure._tag === "BackendUnavailable",
+      JSON.stringify(asked.failure)
+    );
+    assert.equal(asked.failure.reason, "WhatsApp did not answer just now");
+  }
+  const nowhere = await w.run(call(c.chat, { chat: "!nowhere:example.org" }));
+  assert.ok(
+    nowhere._tag === "Failure" &&
+      nowhere.failure._tag === "Refused" &&
+      nowhere.failure.status === 404,
+    JSON.stringify(nowhere)
+  );
+  w.wa.whoamiFails.now = false;
+  const again = await w.run(call(c.chat, { chat: ROOM }));
+  assert.equal(again._tag, "Success", JSON.stringify(again));
+});

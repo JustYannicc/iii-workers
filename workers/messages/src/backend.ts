@@ -97,7 +97,10 @@ export const backendContracts = (backend: string) => {
       description: `The accounts ${backend} reaches.`,
       id: `${prefix}::accounts::list`,
       input: op.AccountsListInput,
-      output: op.AccountsListOutput,
+      output: Schema.Struct({
+        ...op.AccountsListOutput.fields,
+        ...op.SilentNetworks,
+      }),
     }),
     attachment: defineFunction({
       ...reads,
@@ -118,7 +121,10 @@ export const backendContracts = (backend: string) => {
       description: `Chats through ${backend}.`,
       id: `${prefix}::chats::list`,
       input: op.ChatsListInput,
-      output: op.ChatsListOutput,
+      output: Schema.Struct({
+        ...op.ChatsListOutput.fields,
+        ...op.SilentNetworks,
+      }),
     }),
     delete: defineFunction({
       ...sends(hub.remove),
@@ -177,7 +183,10 @@ export const backendContracts = (backend: string) => {
       description: `Searches messages through ${backend}.`,
       id: `${prefix}::search`,
       input: op.SearchInput,
-      output: op.SearchPage,
+      output: Schema.Struct({
+        ...op.SearchPage.fields,
+        ...op.SilentNetworks,
+      }),
     }),
     send: defineFunction({
       ...sends(hub.send),

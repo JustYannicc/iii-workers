@@ -13,7 +13,8 @@ import type { SqlError } from "effect/sql";
 import { implement } from "iii-effect";
 
 import { mayRead, reader } from "./agents.ts";
-import { ask, gather } from "./backends.ts";
+import { ask, gather, silentAt } from "./backends.ts";
+import type { Gathered } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { directoryEntry } from "./display.ts";
 import {
@@ -72,6 +73,17 @@ const remember = <E extends SqlError.SqlError | Schema.SchemaError, R>(
     );
   });
 
+/** The backends that could not list their accounts, and the networks those that did could not ask. */
+const unansweredOf = ({
+  answers,
+  unanswered,
+}: Gathered<{ readonly silent_networks?: readonly string[] }>) => [
+  ...unanswered,
+  ...answers.flatMap(({ answer, backend }) =>
+    silentAt(backend, answer.silent_networks)
+  ),
+];
+
 export const backendsListLive = implement(c.backendsList, () =>
   Effect.gen(function* listing() {
     const gathered = yield* gather((backend) =>
@@ -90,7 +102,7 @@ export const backendsListLive = implement(c.backendsList, () =>
         ].toSorted(),
       })),
       history,
-      unanswered: gathered.unanswered,
+      unanswered: unansweredOf(gathered),
     };
   })
 );
@@ -105,11 +117,9 @@ export const accountsListLive = implement(c.accountsList, () =>
     );
     yield* learnAccounts(accounts);
     yield* remember(recordAccounts(accounts));
-    yield* note({
-      accounts: accounts.length,
-      unanswered: gathered.unanswered.length,
-    });
-    return { accounts, unanswered: gathered.unanswered };
+    const unanswered = unansweredOf(gathered);
+    yield* note({ accounts: accounts.length, unanswered: unanswered.length });
+    return { accounts, unanswered };
   })
 );
 

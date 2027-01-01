@@ -7,7 +7,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 
 import { reader, uncheckedReason } from "./agents.ts";
 import type { BackendContracts } from "./backend.ts";
-import { ask, running } from "./backends.ts";
+import { ask, running, silentAt } from "./backends.ts";
 import {
   cursorOf,
   joinCursors,
@@ -74,19 +74,36 @@ interface Missing {
   readonly reason: string;
 }
 
+/** A network that did not answer its backend, as a listing says it. */
+type Silent = ReturnType<typeof silentAt>[number];
+
 /** What each asked answered, and what is missing. */
 interface Answers<A> {
   readonly answers: readonly { readonly answer: A; readonly asked: Asked }[];
   readonly missing: readonly Missing[];
 }
 
-/** Asks each at once; one failing leaves the rest. */
+/**
+ * Asks each at once; one failing leaves the rest. The one that an account or chat was named of fails
+ * the call: an empty answer would read as if nothing were there.
+ */
 export const askEach = <A, E extends { readonly message: string }, R>(
-  planned: { readonly asks: readonly Asked[] },
+  planned: {
+    readonly asks: readonly Asked[];
+    readonly natives: readonly string[];
+  },
   one: (asked: Asked) => Effect.Effect<A, E, R>
 ) =>
   Effect.gen(function* asking() {
-    const { asks } = planned;
+    const { asks, natives } = planned;
+    const [only] = asks;
+    if (natives.length > 0 && only !== undefined) {
+      const named: Answers<A> = {
+        answers: [{ answer: yield* one(only), asked: only }],
+        missing: [],
+      };
+      return named;
+    }
     const results = yield* Effect.forEach(
       asks,
       (asked) =>
@@ -115,9 +132,15 @@ export const askEach = <A, E extends { readonly message: string }, R>(
  * with the cursor that asks it again where it was; it does not keep `has_more` true.
  */
 export const pageAcross = (
-  gathered: Answers<{ readonly older?: string; readonly has_more: boolean }>,
+  gathered: Answers<{
+    readonly older?: string;
+    readonly has_more: boolean;
+    readonly silent_networks?: readonly string[];
+  }>,
   planned: {
+    readonly leftOut: ReadonlySet<string>;
     readonly own: (key: string) => { readonly cursor?: string };
+    readonly silent: readonly Silent[];
     readonly unchecked: readonly Missing[];
   }
 ) => {
@@ -138,7 +161,23 @@ export const pageAcross = (
         : { ...missing, cursor: cursorOf(asked.key, cursor) };
     }
   );
-  const page = { has_more: older !== undefined, unanswered };
+  // Said once, by the accounts asked before the page or by the page itself; of a network closed to
+  // the caller only that it was left out.
+  const silent = new Map<string, Silent>();
+  for (const each of [
+    ...planned.silent,
+    ...gathered.answers.flatMap(({ answer, asked }) =>
+      silentAt(asked.backend, answer.silent_networks)
+    ),
+  ]) {
+    if (!planned.leftOut.has(each.network)) {
+      silent.set(`${each.backend}:${each.network}`, each);
+    }
+  }
+  const page = {
+    has_more: older !== undefined,
+    unanswered: [...unanswered, ...silent.values()],
+  };
   return older === undefined ? page : { ...page, older };
 };
 
@@ -160,6 +199,15 @@ const askedBy = (key: string) =>
       )
     : Effect.succeed(whole(key));
 
+/** The accounts whose network did answer: asking for one of the others would only say so again. */
+const answering = <A extends { readonly network: string }>(
+  accounts: readonly A[],
+  missing: readonly Silent[]
+) =>
+  accounts.filter(
+    (account) => !missing.some(({ network }) => network === account.network)
+  );
+
 /**
  * What a listing that names no account may ask for this caller. A backend with only open networks
  * is asked for everything, as for a caller nothing is closed to. One that has a closed network too
@@ -172,9 +220,10 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
     const { all, closed } = yield* reader;
     const asks: Asked[] = [];
     const unchecked: Missing[] = [];
+    const silent: Silent[] = [];
     const leftOut = new Set<string>();
     if (all) {
-      return { asks: given, leftOut, unchecked };
+      return { asks: given, leftOut, silent, unchecked };
     }
     const listed = yield* accountsSeen([
       ...new Set(given.map(({ backend }) => backend)),
@@ -183,9 +232,15 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
       listed.answers.map(({ answer, backend }) => [backend, answer])
     );
     for (const asked of given) {
-      const accounts = accountsBy.get(asked.backend);
+      const seen = accountsBy.get(asked.backend);
+      const accounts = seen?.accounts;
       const kept = accounts?.filter(({ network }) => !closed(network)) ?? [];
-      for (const { network } of accounts ?? []) {
+      const missing =
+        asked.account === undefined
+          ? silentAt(asked.backend, seen?.silent)
+          : [];
+      silent.push(...missing.filter(({ network }) => !closed(network)));
+      for (const { network } of [...(accounts ?? []), ...missing]) {
         if (closed(network)) {
           leftOut.add(network);
         }
@@ -205,7 +260,7 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
       } else if (kept.length === accounts.length) {
         asks.push(asked);
       } else if (cursor === undefined) {
-        for (const { id } of kept) {
+        for (const { id } of answering(kept, missing)) {
           asks.push(yield* askedBy(id));
         }
       } else {
@@ -218,7 +273,7 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
       }
     }
     yield* note({ networks_left_out: leftOut.size });
-    return { asks, leftOut, unchecked };
+    return { asks, leftOut, silent, unchecked };
   });
 
 /**
@@ -258,12 +313,14 @@ export const plan = <I extends { readonly cursor?: string }>(
       }
       const asks: readonly Asked[] = [whole(same.backend)];
       const unchecked: readonly Missing[] = [];
+      const silent: readonly Silent[] = [];
       return {
         asks,
         leftOut: new Set<string>(),
         natives,
         own,
         rest,
+        silent,
         unchecked,
       };
     }

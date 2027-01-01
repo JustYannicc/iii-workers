@@ -147,6 +147,14 @@ export interface Gathered<A> {
   }[];
 }
 
+/** The networks a backend that answered could not ask itself, each said as unanswered. */
+export const silentAt = (backend: string, networks: readonly string[] = []) =>
+  networks.map((network) => ({
+    backend,
+    network,
+    reason: `${network} did not answer just now, so what is there is missing here`,
+  }));
+
 /** Asks each of `backends` (every running one unless given) at once; one failing leaves the rest. */
 export const gather = <A, E extends { readonly message: string }, R>(
   one: (backend: string) => Effect.Effect<A, E, R>,
