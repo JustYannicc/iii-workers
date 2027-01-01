@@ -1,0 +1,117 @@
+name: #3305 and #2961 with iii's main of 1 January
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  BASE: 13082aae3ff5d5a6d49b526edb1d199632ea1070
+jobs:
+  console:
+    name: the console's checks, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: '#3305 formulas', commit: 8ca71ce7bfe8ee89985b5ed9fd9eb696be51de22 }
+          - { what: '#2961 themes', commit: 3cf4809c1a7222ba2da88d380ac4f279c5659ef4 }
+    env: { COMMIT: "${{ matrix.commit }}" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:new-findings.mjs" > "$RUNNER_TEMP/new-findings.mjs"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Style of the changed files, against iii's main
+        if: always()
+        working-directory: ade/web
+        run: mapfile -t c < <(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '\.(ts|tsx|css|json)$'); node "$RUNNER_TEMP/new-findings.mjs" "$BASE" "${c[@]}"
+      - name: Design rules
+        if: always()
+        run: pnpm --filter chat-app lint:design
+      - name: Build, with the types
+        if: always()
+        run: pnpm --filter chat-app build
+  tests:
+    name: the console's tests, half ${{ matrix.half }}, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: '#3305 formulas', commit: 8ca71ce7bfe8ee89985b5ed9fd9eb696be51de22, half: 1 }
+          - { what: '#2961 themes', commit: 3cf4809c1a7222ba2da88d380ac4f279c5659ef4, half: 1 }
+          - { what: '#3305 formulas', commit: 8ca71ce7bfe8ee89985b5ed9fd9eb696be51de22, half: 2 }
+          - { what: '#2961 themes', commit: 3cf4809c1a7222ba2da88d380ac4f279c5659ef4, half: 2 }
+    env: { COMMIT: "${{ matrix.commit }}" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - run: pnpm --filter chat-app exec vitest run --shard=${{ matrix.half }}/2
+  rust:
+    name: ade, with an engine, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: '#3305 formulas', commit: 8ca71ce7bfe8ee89985b5ed9fd9eb696be51de22 }
+          - { what: '#2961 themes', commit: 3cf4809c1a7222ba2da88d380ac4f279c5659ef4 }
+    env: { COMMIT: "${{ matrix.commit }}" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - run: cargo fmt --check
+        working-directory: ade
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        if: always()
+        working-directory: ade
+      - name: Tests, the one of the entries by name so that it can't be skipped in silence
+        if: always()
+        working-directory: ade
+        run: |
+          cargo test --locked --all-features -- --nocapture 2>&1 | tee "$RUNNER_TEMP/out.txt"; test "${PIPESTATUS[0]}" = 0
+          ! grep -iE "^skip|skipping|skipped:" "$RUNNER_TEMP/out.txt"
+  policy:
+    name: who may call what, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: '#3305 formulas', commit: 8ca71ce7bfe8ee89985b5ed9fd9eb696be51de22 }
+          - { what: '#2961 themes', commit: 3cf4809c1a7222ba2da88d380ac4f279c5659ef4 }
+    env: { COMMIT: "${{ matrix.commit }}" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE
+      - id: changed
+        run: git diff --quiet $BASE HEAD -- iii-permissions.yaml && echo "The rules are iii's own, nothing to check." || echo "yes=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.changed.outputs.yes
+        with: { node-version: 22, package-manager-cache: false }
+      - if: steps.changed.outputs.yes
+        run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - if: steps.changed.outputs.yes
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
