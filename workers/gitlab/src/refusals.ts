@@ -4,7 +4,7 @@ import { ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { maybe, MergeRequest } from "./contracts.ts";
-import { get, mrAt, reworded } from "./requests.ts";
+import { below, get, getPage, mrAt, projectAt, reworded } from "./requests.ts";
 import type { Which } from "./requests.ts";
 
 // GitLab's detailed_merge_status, https://docs.gitlab.com/api/merge_requests/#merge-status.
@@ -125,6 +125,61 @@ export const sayingWhy =
                       )
                     )
               )
+            )
+          : Effect.void
+      )
+    );
+
+const Open = Schema.Struct({
+  iid: Schema.Int,
+  source_project_id: maybe(Schema.Int),
+  web_url: Schema.String,
+});
+
+/**
+ * GitLab refuses to open a second merge request from one branch into another with 409 and does not hand
+ * on which one is there: this names it. Where none is found, the refusal stays as it came.
+ */
+export const sayingWhichIsOpen =
+  ({
+    account,
+    id,
+    source_branch,
+    target_branch,
+  }: {
+    readonly account: string | undefined;
+    /** The project it was to be opened in, which is where it comes from too. */
+    readonly id: number;
+    readonly source_branch: string;
+    readonly target_branch: string | undefined;
+  }) =>
+  <A, E, R>(open: Effect.Effect<A, E, R>) =>
+    open.pipe(
+      Effect.tapError((failure) =>
+        failure instanceof ServiceRefused && failure.status === 409
+          ? getPage(
+              account,
+              below(projectAt(String(id)), "/merge_requests"),
+              Open,
+              { per_page: 100, source_branch, state: "opened", target_branch }
+            ).pipe(
+              Effect.option,
+              Effect.flatMap((found) => {
+                const there =
+                  found._tag === "None"
+                    ? undefined
+                    : found.value.items.find(
+                        ({ source_project_id }) => source_project_id === id
+                      );
+                return there === undefined
+                  ? Effect.void
+                  : Effect.fail(
+                      reworded(
+                        failure,
+                        `Nothing was opened: !${there.iid} is open already from this branch into that one (${there.web_url}). Read it with gitlab::mr::view and change it with gitlab::mr::edit instead.`
+                      )
+                    );
+              })
             )
           : Effect.void
       )

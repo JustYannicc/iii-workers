@@ -49,7 +49,13 @@ import { editsAlone } from "./own-edit.ts";
 import { mergesAlone } from "./own-merge.ts";
 import { inOwn, leavesOut, mergesNothing, namesNobody } from "./own.ts";
 import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
-import { mergedBefore, Merging, outcomeOf, sayingWhy } from "./refusals.ts";
+import {
+  mergedBefore,
+  Merging,
+  outcomeOf,
+  sayingWhichIsOpen,
+  sayingWhy,
+} from "./refusals.ts";
 import {
   below,
   change,
@@ -84,6 +90,7 @@ const opening = ({
     if (squash === false) {
       yield* squashesAs(false, there);
     }
+    const target = target_branch ?? there.default_branch ?? undefined;
     const created = yield* write(
       account,
       "POST",
@@ -96,9 +103,16 @@ const opening = ({
         remove_source_branch,
         reviewer_ids,
         squash,
-        target_branch: target_branch ?? there.default_branch ?? undefined,
+        target_branch: target,
         target_project_id: there.id,
       }
+    ).pipe(
+      sayingWhichIsOpen({
+        account,
+        id: there.id,
+        source_branch: fields.source_branch,
+        target_branch: target,
+      })
     );
     yield* note({ iid: created.iid });
     return created;

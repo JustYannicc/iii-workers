@@ -15,6 +15,7 @@ import {
   describeAddMember,
   describeChangeMember,
   describeRemoveMember,
+  listMembers,
   NotWhatWasApproved,
   removeMember,
   viewMember,
@@ -107,6 +108,39 @@ const through = async (world: World) => {
   assert.ok(result._tag === "Success", JSON.stringify(result));
   return result.success.through_groups;
 };
+
+test("people are found by a part of their name, whatever lets them in", async () => {
+  const ada = { ...listed(30), id: SELF, name: "Ada", username: "ada" };
+  const { run, sent } = gitlab(
+    ok([
+      ada,
+      listed(20, { expires_at: "2099-03-31", membership_state: "awaiting" }),
+      { ...listed(5), id: 9, username: "min" },
+    ])
+  );
+  const result = await run(
+    call(listMembers, { project: at.project, search: "a" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.members.map(({ awaiting, expires_at, role, username }) => [
+      username,
+      role,
+      expires_at,
+      awaiting,
+    ]),
+    [
+      ["ada", "developer", null, undefined],
+      ["grace.hopper", "reporter", "2099-03-31", true],
+      // GitLab's "minimal access" is no role in a project.
+      ["min", null, null, undefined],
+    ]
+  );
+  assert.equal(result.success.next_page, null);
+  assert.deepEqual(sent.map(wentTo), [
+    `GET ${P}/members/all?per_page=20&query=a`,
+  ]);
+});
 
 test("a member is their own role and end, and what groups give besides", async () => {
   const { result, sent } = await view({

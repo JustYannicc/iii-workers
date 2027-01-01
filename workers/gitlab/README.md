@@ -140,6 +140,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` | Search across GitLab, a group or a project; across a group or GitLab, code and commits need the instance's advanced search |
 | `gitlab::todo::list`, `gitlab::todo::done` | The account's to-do list (review requests, mentions, assignments, failed pipelines); mark one done, which runs without asking |
 | `gitlab::event::list` | Activity: the account's, or a project's |
+| `gitlab::member::list` | Who is in a project, through a group too, or whoever has a word in their name: username, full name, id and role |
 | `gitlab::member::view` | One person in a project: their own role and when it ends, what a group gives them besides, and who can open the project |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove` | Let somebody into a project in a role; change the role or the day it ends; take them out ([below](#who-is-in-a-project)). All ask |
 | `gitlab::invitation::create`, `gitlab::invitation::delete` | Invite one address to a project by mail; take the invitation back. Both ask |
@@ -269,7 +270,7 @@ Other reads can still hand on what a build made or printed, since nobody can tel
 An approval gate sees which function is called, not with what. So a change that can run without a question is two functions with the same input:
 
 - **The plain one,** such as `gitlab::mr::create`, runs without asking. It first reads from GitLab whose project it is, and refuses with `ServiceRefused` (status 403) before anything is written, naming the other one.
-- **The one with `-any`,** such as `gitlab::mr::create-any`, does the same in any project, once the person approved exactly that call. Call it with the input the first one refused.
+- **The one with `-any`,** such as `gitlab::mr::create-any`, does the same in any project, once the person approved exactly that call. Call it with the input the first one refused. Where a client cannot ask the person, such as iii's MCP door, it does not offer this one, and the refusal says to tell the person.
 
 A project is the person's own when it is private, in their personal namespace, no fork, and nobody else is in it: no other member, inherited ones included, no invited group and no open invitation. It also passes nothing on: it has no integration, no webhook and no push mirror, since those tell others or copy the code elsewhere. GitLab is asked before every call, and its ids decide (the project's `owner` and the account's user), never the path. An answer that is missing, withheld or cut off by paging counts as somebody else's. A fork is left out because a commit, a merge request or a pipeline of it can reach the project it was forked from.
 
@@ -609,6 +610,8 @@ iii call gitlab::branch::rules account=work project=team/engine name=main
 - **Too long for the line** can be a change in a project with a long path, mostly taking the protection off `*` where other branches have rules of their own: the project's path and its other rules leave no room then. A person does it in GitLab, under Settings, Repository, Branch rules.
 
 ### Who is in a project
+
+`gitlab::member::list` turns a name into a username: `search` is a part of either. Its `role` is the most somebody can do there, whether their own or a group's.
 
 `gitlab::member::view` says what a change needs: the person's own role in the project and when it ends (`member`), what a group gives them besides (`through_groups`), and who can open the project (`visibility`).
 

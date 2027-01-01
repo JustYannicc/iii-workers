@@ -135,6 +135,9 @@ const CALLS = [
     { ...named, checks: "none", into: WORD, remove_source_branch: true },
     { ...mergeRequest, target_branch: WORD, title: WORD }
   ),
+  logged(contracts.listMembers, { ...at, search: WORD }, [
+    { access_level: 30, id: 8, name: WORD, username: WORD, web_url: WORD },
+  ]),
   logged(contracts.viewMember, { ...at, username: WORD }, []),
   logged(
     contracts.addMember,

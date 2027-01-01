@@ -29,6 +29,7 @@ import {
   listEvents,
   listIssueNotes,
   listIssues,
+  listMembers,
   listMrDiscussions,
   listMrs,
   listPipelines,
@@ -100,6 +101,17 @@ const cases: readonly (readonly [
             namespace: { id: 3, kind: "group" },
           })
         : empty,
+  ],
+  [
+    "listing who is in a project",
+    call(listMembers, {
+      page: 2,
+      per_page: 5,
+      project: PROJECT,
+      search: "Ö A",
+    }),
+    [`GET ${P}/members/all?page=2&per_page=5&query=%C3%96+A`],
+    empty,
   ],
   [
     "reading what protects a branch",
