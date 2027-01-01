@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 326dea727b0a634d96cec3b3d8e62370d8d9977e
+  COMMIT: f87ddfaf013ed0ea201df65bb92a5b5b3d998aa0
 jobs:
   look:
     name: an agent's change, Undo, and the question asked once
