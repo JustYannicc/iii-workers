@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 489830f8de5464abc3b792930c3c103b31334d51
+  COMMIT: 2ad23430b4c77a3e29a307db62b429384bf77f11
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -21,6 +21,18 @@ jobs:
         include:
           - { folder: harness, name: unit tests, run: "cargo test --locked --all-features --no-fail-fast --lib --bins" }
           - { folder: harness, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: harness, name: integration tests, run: "cargo test --locked --all-features --no-fail-fast --test '*'" }
+          - { folder: harness, name: scenario crate, run: "cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings" }
+          - { folder: session-manager, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: session-manager, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: acp-client, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: acp-client, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: provider-claude-code, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: kanban, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: kanban, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: harness-tui, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: harness-tui, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -67,7 +79,7 @@ jobs:
         of: [joined]
         name: [types and lint, tests 1/2, tests 2/2]
         include:
-          - { of: joined, commit: 489830f8de5464abc3b792930c3c103b31334d51 }
+          - { of: joined, commit: 2ad23430b4c77a3e29a307db62b429384bf77f11 }
           - { name: types and lint, run: "pnpm typecheck; a=$?; pnpm typecheck:e2e; b=$?; pnpm lint:design; c=$?; echo types $a e2e $b design $c; exit $((a + b + c))" }
           - { name: tests 1/2, run: "pnpm exec vitest run --shard=1/2" }
           - { name: tests 2/2, run: "pnpm exec vitest run --shard=2/2" }
@@ -96,7 +108,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 489830f8de5464abc3b792930c3c103b31334d51 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 2ad23430b4c77a3e29a307db62b429384bf77f11 && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && pnpm exec biome check e2e/harness-stack.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts e2e/ui-send.spec.ts src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/SentFromMark.tsx src/components/chat/conversation-design.css src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/console-ui-conformance.test.ts src/lib/sent-from.test.ts src/lib/sent-from.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/types.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/types/chat.ts src/types/injectable-ui.ts
   workers:
@@ -108,7 +120,7 @@ jobs:
           - { worker: harness, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test" }
           - { worker: kanban, run: "pnpm --dir kanban/ui build && pnpm --dir kanban/ui check" }
           - { worker: cron, run: "pnpm --dir cron/ui build && pnpm --dir cron/ui test" }
-          - { worker: control-plane, run: "cd control-plane && pnpm install --frozen-lockfile --ignore-workspace && pnpm lint && pnpm typecheck && pnpm run build:ui && pnpm test" }
+          - { worker: control-plane, run: "cd control-plane && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test && cd .. && pnpm --dir control-plane/ui build && pnpm --dir control-plane/ui test" }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
