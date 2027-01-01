@@ -27,13 +27,16 @@ export const marketplace = optional(
 const Positive = Schema.Int.check(
   Schema.isBetween({ maximum: 50, minimum: 1 })
 );
+/** The last page a list can be asked for. */
+export const LAST_PAGE = 1000;
+
 export const paging = {
   limit: optional(
     Positive,
     "Most items to return, 20 unless given; at most 50."
   ),
   page: optional(
-    Schema.Int.check(Schema.isBetween({ maximum: 1000, minimum: 1 })),
+    Schema.Int.check(Schema.isBetween({ maximum: LAST_PAGE, minimum: 1 })),
     "Which page, from 1."
   ),
 };

@@ -25,6 +25,7 @@ import {
   removeFromCollection,
 } from "./contracts.ts";
 import type { LibraryItem, Plan } from "./contracts.ts";
+import { LAST_PAGE } from "./contracts/shapes.ts";
 import { eachStore, reached } from "./reach.ts";
 import type { LeftOut } from "./reach.ts";
 import { at, note, service } from "./service.ts";
@@ -84,20 +85,27 @@ const pageIn = (
 ) =>
   Effect.gen(function* onePage() {
     if (status === "all") {
-      return yield* libraryPage(account, marketplace, size, wanted);
+      const items = yield* libraryPage(account, marketplace, size, wanted);
+      return { isCut: false, items };
     }
     // Audible cannot filter by finished, so its pages are read until this page of matches is
     // full or the library ends: a page of only unfinished books never hides finished ones.
     const finished = status === "finished";
     const matches: LibraryItem[] = [];
+    // Until the library ends or this page is full, there may be more than was looked at.
+    let isCut = true;
     for (let scan = 1; scan <= SCAN_PAGES; scan += 1) {
       const items = yield* libraryPage(account, marketplace, SCAN_PAGE, scan);
       matches.push(...items.filter((item) => item.finished === finished));
       if (items.length < SCAN_PAGE || matches.length >= wanted * size) {
+        isCut = false;
         break;
       }
     }
-    return matches.slice((wanted - 1) * size, wanted * size);
+    return {
+      isCut,
+      items: matches.slice((wanted - 1) * size, wanted * size),
+    };
   });
 
 /** Books of several marketplaces in one list, newest purchase first; undated ones last. */
@@ -133,7 +141,7 @@ export const listLibraryLive = implement(
         (each) => pageIn(found.account, each, size, wanted, status ?? "all"),
         MARKETPLACES_AT_ONCE
       );
-      const books = read.found.flatMap(({ value }) => value);
+      const books = read.found.flatMap(({ value }) => value.items);
       const items = marketplaces.length === 1 ? books : newestFirst(books);
       yield* note({
         count: items.length,
@@ -141,12 +149,18 @@ export const listLibraryLive = implement(
       });
       const missing = [...leftOut, ...read.leftOut];
       // Audible does not say how many there are: a full page is the sign of more.
-      const isMore = read.found.some(({ value }) => value.length >= size);
-      return {
-        items,
-        ...(missing.length === 0 ? {} : { left_out: missing.map(saidOf) }),
-        ...(isMore ? { next_page: wanted + 1 } : {}),
-      };
+      const isMore = read.found.some(({ value }) => value.items.length >= size);
+      const isCut =
+        read.found.some(({ value }) => value.isCut) ||
+        (isMore && wanted === LAST_PAGE);
+      let answer: typeof listLibrary.output.Type = { items };
+      if (missing.length > 0) {
+        answer = { ...answer, left_out: missing.map(saidOf) };
+      }
+      if (isMore && wanted < LAST_PAGE) {
+        answer = { ...answer, next_page: wanted + 1 };
+      }
+      return isCut ? { ...answer, cut_off: true } : answer;
     })
 );
 

@@ -416,13 +416,35 @@ test("a full page of any store says which page follows, so it never passes for t
       call(listLibrary, { limit: 2 }),
       call(listLibrary, { limit: 2, page: 4 }),
       call(listLibrary, { limit: 3 }),
+      // The last page that can be asked for: the rest is out of reach, and it says so.
+      call(listLibrary, { limit: 2, page: 1000 }),
     ])
   );
   assert.ok(result._tag === "Success", String(result));
   assert.deepEqual(
-    result.success.map(({ next_page }) => next_page),
-    [2, 5, undefined]
+    result.success.map(({ cut_off, next_page }) => [next_page, cut_off]),
+    [
+      [2, undefined],
+      [5, undefined],
+      [undefined, undefined],
+      [undefined, true],
+    ]
   );
+});
+
+test("a search for finished books that ends before the library does says that some can be missing", async () => {
+  // Every page is full and none of its books is finished, as in a library longer than is read.
+  const many = Array.from(
+    { length: 50 },
+    (_each, index) => `B0000000${index + 10}`
+  );
+  const { run, sent } = standIn(libraries({ "api.audible.de": many }));
+  const result = await run(
+    call(listLibrary, { marketplace: "de", status: "finished" })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(result.success, { cut_off: true, items: [] });
+  assert.equal(sent.length, 50);
 });
 
 test("a call that no store answers fails with what they answered", async () => {

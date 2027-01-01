@@ -188,6 +188,8 @@ test("a book says its authors, chapters and length, and leaves out what is not k
 /** A console whose worker keeps each feed's token, as the real one does. */
 const page = (
   start: {
+    /** The private address set while the page reads the books after the first ones. */
+    readonly movesTo?: string;
     readonly open?: string[];
     readonly size?: number;
     readonly state?: string;
@@ -217,6 +219,9 @@ const page = (
           throw new Error("the list was not read");
         }
         const { cursor = "" } = asked(payload);
+        if (cursor !== "" && start.movesTo !== undefined) {
+          host = start.movesTo;
+        }
         const left = [HARBOUR, CAFE].filter(({ asin }) => asin > cursor);
         const some = left.slice(0, start.size ?? 100);
         return {
@@ -326,6 +331,21 @@ test("the page reads on until it has every book, when the list answers only some
     at.asked(listBooks.id).map(({ payload }) => payload),
     [{ limit: 100 }, { cursor: ASIN, limit: 100 }]
   );
+});
+
+test("the page starts over when the private address changes while it reads, so all it has is of one place", async () => {
+  const elsewhere = "https://localhost:9443";
+  const at = page({ movesTo: elsewhere, size: 1 });
+  const all = await at.listed();
+  assert.deepEqual(
+    [all.library_feed, ...all.books.map(({ feed }) => feed)],
+    [
+      `${elsewhere}/audiobooks/feed`,
+      `${elsewhere}/audiobooks/books/${ASIN}/feed`,
+      `${elsewhere}/audiobooks/books/${OTHER.asin}/feed`,
+    ]
+  );
+  assert.equal(at.asked(listBooks.id).length, 4);
 });
 
 test("an address made for one book stays while another's is made, and each is the one with its key", async () => {
