@@ -176,7 +176,9 @@ export const searchLive = implement(c.search, (input) =>
     );
     if (input.chat !== undefined) {
       yield* mayReadChat(input.chat);
-    } else if (input.account !== undefined) {
+    }
+    // Each on its own: the chat's network being open says nothing of the account's.
+    if (input.account !== undefined) {
       yield* mayReadAccount(input.account);
     }
     const page = (yield* historyIsOn)

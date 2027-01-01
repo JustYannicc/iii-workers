@@ -33,6 +33,8 @@ import {
 } from "./store.ts";
 
 const DAY = 86_400_000;
+/** How often the backfill runs. */
+const EVERY_MS = 600_000;
 /** Chats asked for in one page of an account's chat list: the most a backend gives. */
 const CHATS_PAGE = 100;
 
@@ -121,7 +123,7 @@ const fillGap = (gap: Gap, budget: number, oldest: number) =>
       const more =
         answer.has_more &&
         answer.older !== undefined &&
-        answer.messages.length > 0 &&
+        // A page of reactions or edits alone has no message: what was missed is further back.
         Math.min(...times) >= until;
       if (!more) {
         for (const id of gap.deleted) {
@@ -136,6 +138,17 @@ const fillGap = (gap: Gap, budget: number, oldest: number) =>
     yield* settleGap(gap, cursor === undefined ? rest : { ...rest, cursor });
     return { done: false, pages };
   });
+
+/** What waits, begun `share` further on at each run, so that in time each comes first. */
+export const inTurn = <A>(
+  waiting: readonly A[],
+  share: number,
+  now: number
+) => {
+  const run = Math.floor(now / EVERY_MS);
+  const first = waiting.length === 0 ? 0 : (run * share) % waiting.length;
+  return [...waiting.slice(first), ...waiting.slice(0, first)];
+};
 
 /** One run of the backfill, within backfillPages backend pages; paused while the history is away. */
 export const backfillHistory = Effect.gen(function* backfilling() {
@@ -163,8 +176,12 @@ export const backfillHistory = Effect.gen(function* backfilling() {
     sayingChanges("the history's gaps, for the backfill", { say: "kind" }),
     Effect.orElseSucceed((): Gap[] => [])
   );
-  for (const gap of gaps) {
-    if (budget === 0) {
+  // Gaps of a network that stays silent cost half the pages at most, and each run begins further
+  // on, so they keep neither the other gaps nor the rest of the backfill waiting.
+  const mayFail = Math.ceil(backfillPages / 2);
+  const now = yield* Clock.currentTimeMillis;
+  for (const gap of inTurn(gaps, mayFail, now)) {
+    if (budget === 0 || tally.failed === mayFail) {
       break;
     }
     const filled = yield* Effect.result(fillGap(gap, budget, oldest));
