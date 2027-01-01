@@ -485,6 +485,16 @@ export const discoveries = defineFunction({
   output: Schema.Struct({
     at: Schema.optionalKey(Schema.String),
     dropped: Schema.Int,
+    problems: Schema.Array(
+      Schema.Literals([
+        "accounts_unavailable",
+        "account_required",
+        "discovery_unreadable",
+      ])
+    ).annotate({
+      description:
+        "If the accounts could not be listed, there was no single account to choose, or the saved discovery could not be read, say so. Only say nothing was saved when `seen` and `problems` are empty and `at` is absent.",
+    }),
     seen: Schema.Array(Seen),
   }),
   readOnly: true,
