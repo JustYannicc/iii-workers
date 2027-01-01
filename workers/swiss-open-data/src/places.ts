@@ -14,6 +14,7 @@ import {
   wasteCollections,
 } from "./contracts.ts";
 import type { Address } from "./contracts.ts";
+import { fitting } from "./fitting.ts";
 import { settings } from "./settings.ts";
 import { Sources } from "./source.ts";
 
@@ -289,6 +290,7 @@ export const holidaysLive = implement(holidays, (input) =>
 const OPENERZ = "openerz.metaodi.ch";
 
 const Calendar = Schema.Struct({
+  _metadata: Schema.optionalKey(Schema.Struct({ total_count: Schema.Int })),
   result: Schema.Array(
     Schema.Struct({
       area: Schema.optionalKey(
@@ -301,6 +303,9 @@ const Calendar = Schema.Struct({
     })
   ),
 });
+
+/** The most entries asked for at once; the busiest calendar known has about 830 in a year. */
+const MOST_ENTRIES = 5000;
 
 const isWasteKind = Schema.is(WasteKind);
 
@@ -325,7 +330,7 @@ export const wasteCollectionsLive = implement(wasteCollections, (input) =>
         fresh: "6 hours",
         query: {
           end: to,
-          limit: 500,
+          limit: MOST_ENTRIES,
           sort: "date",
           start: from,
           // Asking for "other" asks for everything, then keeps what OpenERZ has no name for.
@@ -369,7 +374,18 @@ export const wasteCollectionsLive = implement(wasteCollections, (input) =>
         place: blankToNull(entry.station),
       }))
       .filter((each) => wanted === undefined || wanted.has(each.kind));
-    log.set({ waste: { collections: collections.length } });
-    return { collections };
+    // Only whole days are answered, so asking again from the next one misses and repeats nothing.
+    const { length } = found.result;
+    const cutThere =
+      (found._metadata?.total_count ?? length) > length
+        ? found.result.at(-1)?.date.slice(0, 10)
+        : undefined;
+    const next = collections[fitting(collections).length]?.date ?? cutThere;
+    const whole =
+      next === undefined
+        ? collections
+        : collections.filter(({ date }) => date < next);
+    log.set({ waste: { collections: whole.length, next_from: next } });
+    return { collections: whole, next_from: next ?? null };
   })
 );
