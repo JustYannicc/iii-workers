@@ -407,6 +407,58 @@ test("a network that did not answer its backend is named, and one closed to the 
   );
 });
 
+test("a closed network that does not answer, never listed since the hub started, is not read past either", async () => {
+  const world = twoNetworks();
+  await world.run(
+    Effect.gen(function* cold() {
+      world.now.silent.add("tg");
+      const chats = yield* world.as(AGENT, (sent) =>
+        call(c.chatsList, { limit: 6 }, sent)
+      );
+      const found = yield* world.as(AGENT, (sent) =>
+        call(c.search, { limit: 20, query: "parcel" }, sent)
+      );
+      assert.equal(found.has_more, false);
+      for (const { networks_left_out } of [chats, found]) {
+        assert.deepEqual(networks_left_out, ["telegram"]);
+      }
+      // Its backend is asked for the open account alone, never for everything it has.
+      const reads = world.asked.filter(({ id }) =>
+        ["messages-mix::chats::list", "messages-mix::search"].includes(id)
+      );
+      assert.ok(reads.length >= 2);
+      for (const { input } of reads) {
+        assert.match(JSON.stringify(input), /"account":"wa"/u);
+      }
+      saysNothingClosed(JSON.stringify({ chats, found }), []);
+    })
+  );
+});
+
+test("a search that names one account or chat fails when its backend cannot answer, and one that names none says so", async () => {
+  const world = twoNetworks();
+  await world.run(
+    Effect.gen(function* failing() {
+      world.now.failing.add("messages-mix::search");
+      for (const named of [{ account: "mix:wa" }, { chat: "mix:open-1" }]) {
+        const failed = yield* Effect.flip(
+          world.as(CONSOLE, (sent) =>
+            call(c.search, { ...named, query: "parcel" }, sent)
+          )
+        );
+        assert.equal(failed._tag, "Refused");
+      }
+      const every = yield* world.as(CONSOLE, (sent) =>
+        call(c.search, { query: "parcel" }, sent)
+      );
+      assert.deepEqual(
+        every.unanswered.map(({ backend }) => backend),
+        ["mix"]
+      );
+    })
+  );
+});
+
 test("a search that finds nothing open looks on past the closed matches, and does not say there is more", async () => {
   const world = twoNetworks();
   await world.run(

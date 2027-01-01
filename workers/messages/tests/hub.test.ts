@@ -737,15 +737,14 @@ test("merges chats newest first, and a joined cursor asks only the backend with 
 });
 
 test("the one account a listing names fails it when its backend does not answer: an empty page would read as no chats", async () => {
-  const named = { account: "gamma:acc" };
-  const everywhere = { everyNetwork: true };
-  const [chats, found] = [
-    await run(call(chatsList, named), everywhere),
-    await run(call(search, { ...named, query: "hello" }), everywhere),
-  ];
-  for (const { result } of [chats, found]) {
-    assert.ok(result._tag === "Failure", JSON.stringify(result));
-  }
+  const { result } = await run(call(chatsList, { account: "gamma:acc" }), {
+    everyNetwork: true,
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof CallFailed,
+    JSON.stringify(result)
+  );
+  assert.equal(result.failure.functionId, "messages-gamma::chats::list");
 });
 
 test("sends through the chat's backend with the network's id, and keeps the text off the wide event", async () => {

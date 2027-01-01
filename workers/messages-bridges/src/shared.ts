@@ -284,10 +284,17 @@ const silentAt = (joined: Joined, { atBridge, here, silent }: LoginsNow) => {
   if (info === undefined || !silent.has(info.network)) {
     return;
   }
-  const parts = accountParts(accountOfPortal(info, atBridge) ?? "");
-  return parts === undefined || here.has(`${parts.network}/${parts.login}`)
-    ? info.network
-    : undefined;
+  const account = accountOfPortal(info, atBridge);
+  const keptThere = [...here].filter((key) =>
+    key.startsWith(`${info.network}/`)
+  );
+  const parts = account === undefined ? undefined : accountParts(account);
+  // A room that names no receiver can only be the one kept login's.
+  const canBe =
+    parts === undefined
+      ? account === undefined && keptThere.length === 1
+      : here.has(`${parts.network}/${parts.login}`);
+  return canBe ? info.network : undefined;
 };
 
 /**
@@ -324,10 +331,12 @@ export const onePortal = (id: string) =>
  * `Refused` as an account this backend never gave out, as a found login's is. One that is kept and
  * whose bridge does not answer is `BackendUnavailable`.
  */
-export const keptAccount = (account: string) =>
+export const keptAccountIn = (
+  account: string,
+  { here, kept, silent }: LoginsNow
+) =>
   Effect.gen(function* keptOnly() {
     const parts = accountParts(account);
-    const { here, kept, silent } = yield* loginsByNetwork;
     if (
       parts !== undefined &&
       silent.has(parts.network) &&
@@ -344,3 +353,9 @@ export const keptAccount = (account: string) =>
     }
     return parts;
   });
+
+/** The same, for a read that needs nothing else of the bridges. */
+export const keptAccount = (account: string) =>
+  loginsByNetwork.pipe(
+    Effect.flatMap((logins) => keptAccountIn(account, logins))
+  );

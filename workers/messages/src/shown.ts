@@ -179,12 +179,19 @@ export const checkedAccount = (input: {
 }) =>
   Effect.gen(function* checking() {
     const { backend, native } = yield* split(input.account);
-    const { accounts } = yield* ask(backend, (b) => b.accounts, {});
+    const { accounts, silent_networks = [] } = yield* ask(
+      backend,
+      (b) => b.accounts,
+      {}
+    );
     const found = accounts.find((each) => each.id === native);
     if (found === undefined) {
       return yield* new BadId({
         id: input.account,
-        reason: "no such account: messages::accounts::list has them",
+        reason:
+          silent_networks.length === 0
+            ? "no such account: messages::accounts::list has them"
+            : "it is not among the accounts there just now, and a network did not answer: look again in messages::accounts::list in a while",
       });
     }
     yield* differs(input.account, "network", input.network, found.network).pipe(

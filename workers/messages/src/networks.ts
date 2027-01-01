@@ -106,11 +106,14 @@ const couldNotSay = (failed: { readonly _tag: string }) =>
     ? failed
     : unchecked(kindOf(failed));
 
-/** One backend's accounts with the hub's ids, learned. */
+/** One backend's accounts with the hub's ids, learned, and its networks that did not answer. */
 const accountsOf = (backend: string) =>
   ask(backend, (b) => b.accounts, {}).pipe(
-    Effect.map(({ accounts }) => accounts.map(tag(backend).account)),
-    Effect.tap(learnAccounts)
+    Effect.map(({ accounts, silent_networks = [] }) => ({
+      accounts: accounts.map(tag(backend).account),
+      silent: silent_networks,
+    })),
+    Effect.tap(({ accounts }) => learnAccounts(accounts))
   );
 
 /**
@@ -123,14 +126,13 @@ export const accountsSeen = (backends: readonly string[]) =>
   gather(
     (backend) =>
       Effect.gen(function* listing() {
-        const listed = yield* ask(backend, (b) => b.accounts, {});
-        yield* learnAccounts(listed.accounts.map(tag(backend).account));
+        const { silent } = yield* accountsOf(backend);
         const { accounts } = yield* Known;
         return {
           accounts: [...accounts].flatMap(([id, network]) =>
             id.startsWith(`${backend}:`) ? [{ backend, id, network }] : []
           ),
-          silent: listed.silent_networks ?? [],
+          silent,
         };
       }).pipe(
         Effect.mapError((failed) => ({
@@ -163,12 +165,16 @@ const networkOfAccount = (account: string) =>
     if (found !== undefined) {
       return found;
     }
-    const accounts = yield* accountsOf(backend).pipe(
+    const { accounts, silent } = yield* accountsOf(backend).pipe(
       Effect.mapError(couldNotSay)
     );
     const listed = accounts.find((each) => each.id === account);
     return listed === undefined
-      ? yield* unchecked("its backend lists no such account")
+      ? yield* unchecked(
+          silent.length === 0
+            ? "its backend lists no such account"
+            : "a network of its backend did not answer just now"
+        )
       : listed.network;
   });
 

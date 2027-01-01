@@ -222,6 +222,7 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
     const unchecked: Missing[] = [];
     const silent: Silent[] = [];
     const leftOut = new Set<string>();
+    const shut = (each: { readonly network: string }) => closed(each.network);
     if (all) {
       return { asks: given, leftOut, silent, unchecked };
     }
@@ -234,16 +235,16 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
     for (const asked of given) {
       const seen = accountsBy.get(asked.backend);
       const accounts = seen?.accounts;
-      const kept = accounts?.filter(({ network }) => !closed(network)) ?? [];
+      const kept = accounts?.filter((each) => !shut(each)) ?? [];
       const missing =
         asked.account === undefined
           ? silentAt(asked.backend, seen?.silent)
           : [];
-      silent.push(...missing.filter(({ network }) => !closed(network)));
-      for (const { network } of [...(accounts ?? []), ...missing]) {
-        if (closed(network)) {
-          leftOut.add(network);
-        }
+      silent.push(...missing.filter((each) => !shut(each)));
+      for (const { network } of [...(accounts ?? []), ...missing].filter(
+        shut
+      )) {
+        leftOut.add(network);
       }
       if (accounts === undefined) {
         const failed = listed.unanswered.find(
@@ -257,7 +258,7 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
           const reason = uncheckedReason("its backend lists no such account");
           unchecked.push({ asked, reason });
         }
-      } else if (kept.length === accounts.length) {
+      } else if (![...accounts, ...missing].some(shut)) {
         asks.push(asked);
       } else if (cursor === undefined) {
         for (const { id } of answering(kept, missing)) {
