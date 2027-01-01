@@ -1,0 +1,29 @@
+name: "#2856 with iii's main, and two windows on one draft"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "style", run: "cd ade/web && pnpm exec biome check src/hooks/use-conversations.ts src/hooks/lib/draft-sync.ts src/hooks/use-draft-catch-up.ts src/hooks/use-conversations.draft-elsewhere.test.tsx" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - run: ${{ matrix.run }}
