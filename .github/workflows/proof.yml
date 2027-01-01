@@ -1,3 +1,4 @@
+# 85be0d6240851793ef1ff295e78ff163587d2721 and 218ee4ec528554759a547e53704b2fc2e9a1b83b: same tree 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7. Every job checks that it tests this tree.
 name: Proof of a public commit
 on:
   push:
@@ -18,6 +19,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -40,6 +42,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -56,6 +59,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -72,6 +76,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -88,6 +93,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -109,6 +115,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: The tests that read the policy
@@ -126,6 +133,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 85be0d6240851793ef1ff295e78ff163587d2721 && git checkout -q FETCH_HEAD
           git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = 1dcf88c059fdff8ff19ce28ccfb0f1f3107066c7 ] || { echo "another tree"; exit 1; }
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Words iii no longer uses
