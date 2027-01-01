@@ -17,12 +17,16 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "tests of lib and hooks", kind: test, tests: "src/lib src/hooks src/components/chat/NewChat src/components/chat/EmptyState src/components/chat/ChatPanel" }
+          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
+          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
+          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
+          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
+          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bf0c2900dab0e3a32ab7d315a5f9bc25e7b7fe44 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c9808ce098432029d1291de517707c9ac06e9633 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -33,7 +37,7 @@ jobs:
         working-directory: ade/web
         run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt > "$RUNNER_TEMP/files" && git show FETCH_HEAD:lint.sh > "$RUNNER_TEMP/lint.sh" || exit 1
-          bash "$RUNNER_TEMP/lint.sh" 9945d3659893bd6a34012145dd2ee8a41081e802; a=$?
+          bash "$RUNNER_TEMP/lint.sh" 8ae6bc5558e22f8e3cf6c4b29b4139827973ee4d; a=$?
           pnpm lint:design && [ $a = 0 ]
       - name: Tests
         if: always() && matrix.kind == 'test'
@@ -44,8 +48,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "pulls", commit: bf0c2900dab0e3a32ab7d315a5f9bc25e7b7fe44, name: "pull requests" }
-          - { kind: new, on: "rows", commit: bf0c2900dab0e3a32ab7d315a5f9bc25e7b7fe44, name: "chats and what was left off" }
+          - { kind: new, on: "rows", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "chats and what was left off" }
+          - { kind: new, on: "pulls", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "pull requests" }
+          - { kind: new, on: "help", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "suggestion" }
+          - { kind: new, on: "the link shows its key|no project yet", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "the key and no project" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "looks" }
+          - { kind: new, on: "first message", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "first message" }
+          - { kind: new, on: "an empty chat", commit: c9808ce098432029d1291de517707c9ac06e9633, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
