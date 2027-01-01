@@ -1,0 +1,77 @@
+name: Proof of a public commit
+on:
+  push:
+    branches:
+      - proof/**
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  suites:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "#2664: harness, format, Clippy, every test"
+            commit: 87f70e2e410165ee7a04c36ae7c205eedf6d0541
+            dir: harness
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#2664: code-runner, format, Clippy, every test"
+            commit: 87f70e2e410165ee7a04c36ae7c205eedf6d0541
+            dir: code-runner
+            run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - name: "#2664: cockpit, every test"
+            commit: 87f70e2e410165ee7a04c36ae7c205eedf6d0541
+            dir: cockpit
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: "#2664: approval-gate and eval build with their lock files"
+            commit: 87f70e2e410165ee7a04c36ae7c205eedf6d0541
+            dir: approval-gate
+            run: cargo check --locked --all-targets --all-features && cd ../eval && cargo check --locked --all-targets --all-features
+          - name: "#2664: permissions: fp, approval-gate, workflow, opengantry; retired words"
+            commit: 87f70e2e410165ee7a04c36ae7c205eedf6d0541
+            dir: .
+            run: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Tools some tests start
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh ripgrep tmux
+      - name: Pages
+        if: matrix.dir != '.'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" $(echo "harness ${{ matrix.dir }}" | sed "s#approval-gate#approval-gate eval#")
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: State, which Cockpit's tests start
+        if: matrix.dir == 'cockpit'
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          bash "$RUNNER_TEMP/pages.sh" state
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          if [ "${{ matrix.run }}" = policy ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"; exit $?; fi
+          ${{ matrix.run }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
