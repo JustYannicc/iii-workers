@@ -114,3 +114,30 @@ test("automations and runs stored by the first version are still there and watch
     })
   );
 });
+
+test("the latest runs say how many older runs are still stored", async () => {
+  const memory = memoryState();
+  memory(stateSet.id, {
+    key: FIRST.id,
+    scope: "apps.automations",
+    value: FIRST,
+  });
+  for (let index = 0; index < 22; index += 1) {
+    const id = String(index).padStart(32, "0");
+    memory(stateSet.id, {
+      key: id,
+      scope: `apps.over.${FIRST.id}`,
+      value: { ...FIRST_END, id, startedAt: FIRST_END.startedAt + index },
+    });
+  }
+  const world = makeWorld(withJournalScopes(memory));
+  await onWorld(
+    world,
+    Effect.gen(function* history() {
+      const { runs, runsLeft } = yield* call(getAutomation, { id: FIRST.id });
+      assert.equal(runs.length, 20);
+      assert.equal(runsLeft, 2);
+      assert.equal(runs[0]?.startedAt, FIRST_END.startedAt + 21);
+    })
+  );
+});

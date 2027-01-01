@@ -126,7 +126,7 @@ export class ChatCounts extends Context.Service<
       run?: string
     ) => Kept<void>;
     /** What nobody was told of yet: items and early ends together. */
-    readonly untold: (automation: string) => Kept<number>;
+    readonly untold: (automation: string) => Kept<number | null>;
     /** What the person is to be told now of those: the same until `said`. */
     readonly due: (
       automation: string,
@@ -215,12 +215,26 @@ export const chatCountsLayer: Layer.Layer<ChatCounts, never, IIIWorker> =
               : [undefined, { ...rest, saidAt: now }]
           ),
         untold: (automation) =>
-          change(automation, ({ left, saying }) => [
-            [left, saying].reduce(
-              (sum, one) => sum + (one?.count ?? 0) + (one?.runs.length ?? 0),
-              0
-            ),
-          ]),
+          changing.withPermit(
+            Effect.gen(function* countUntold() {
+              const stored = yield* journal.get(table, {
+                key: automation,
+                scope: SCOPE,
+              });
+              if (Option.isNone(stored)) {
+                return 0;
+              }
+              const chats = readChats(stored.value);
+              if (Option.isNone(chats)) {
+                return null;
+              }
+              const { left, saying } = chats.value;
+              return [left, saying].reduce(
+                (sum, one) => sum + (one?.count ?? 0) + (one?.runs.length ?? 0),
+                0
+              );
+            })
+          ),
       });
     })
   );

@@ -77,6 +77,7 @@ export type Automation = typeof StoredAutomation.Type;
 const RowFields = {
   description: Schema.String,
   id: Schema.String,
+  leftOutUnavailable: Schema.optionalKey(Schema.Literal(true)),
   leftOut: Schema.optionalKey(
     Schema.Int.annotate({
       description:
@@ -135,7 +136,7 @@ export const Id = Schema.String.annotate({
 
 export const listAutomations = defineFunction({
   description:
-    "The person's automations: what starts each, whether it is on, when it last ran and what came of it.",
+    "The person's automations: what starts each, whether it is on, when it last ran and what came of it. leftOutUnavailable means the count of missed chats and early ends could not be read.",
   error: CallFailed,
   id: "apps::automations::list",
   input: Schema.Struct({
@@ -159,7 +160,7 @@ export const listAutomations = defineFunction({
 
 export const getAutomation = defineFunction({
   description:
-    "One automation whole: its definition, to read or to change and save again, its diagram and its latest runs.",
+    "One automation whole: its definition, to read or to change and save again, its diagram and its latest 20 runs. runsLeft counts older saved runs.",
   error: Schema.Union([NoSuchAutomation, CallFailed]),
   id: "apps::automations::get",
   input: Schema.Struct({ id: Id }),
@@ -167,6 +168,7 @@ export const getAutomation = defineFunction({
     automation: StoredAutomation,
     diagram: DiagramSchema,
     runs: Schema.Array(RunRow),
+    runsLeft: Schema.Int,
   }),
   readOnly: true,
 });

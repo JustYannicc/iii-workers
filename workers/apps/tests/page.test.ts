@@ -201,6 +201,7 @@ const keeping = () => {
             trigger: { kind: "byHand" },
           },
           diagram: { edges: [], nodes: [] },
+          runsLeft: 0,
           runs: Array.from({ length: kept.runs }, (_, at) => ({
             automation: row.id,
             chat: `automation_${row.id}_${at}`,

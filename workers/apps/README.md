@@ -107,6 +107,8 @@ What it does not do: catch up on a schedule missed while the engine was off, or 
 
 ## Functions
 
+`runsLeft` counts older saved runs beyond the latest 20. When `leftOutUnavailable` is true, the number of items without a chat or runs that ended early could not be read.
+
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `apps::list` | Every app, automations first and iii's own parts last: a title, one sentence, since when it is connected, and how many tools, events, schedules, web addresses and reactions it has | `CallFailed` |

@@ -61,10 +61,12 @@ const rowFor = (automation: Automation) =>
     const leftOut = startsChats(automation.steps)
       ? yield* (yield* ChatCounts).untold(id).pipe(
           Effect.timeout("3 seconds"),
-          Effect.orElseSucceed(() => 0)
+          Effect.orElseSucceed(() => null)
         )
       : 0;
-    const counted = leftOut === 0 ? row : { ...row, leftOut };
+    const count =
+      leftOut === null ? { leftOutUnavailable: true as const } : { leftOut };
+    const counted = leftOut === 0 ? row : { ...row, ...count };
     const lastRun = Option.getOrUndefined(yield* lastRunShown(id));
     const ran = lastRun === undefined ? counted : { ...counted, lastRun };
     return stoppedBecause === undefined ? ran : { ...ran, stoppedBecause };
@@ -103,12 +105,14 @@ const getLive = implement(getAutomation, ({ id }) =>
     const automation = yield* existing(id);
     const store = yield* Store;
     const live = yield* store.live(id);
-    const latest = [...live, ...(yield* store.over(id))]
+    const all = [...live, ...(yield* store.over(id))];
+    const latest = all
       .toSorted((a, b) => b.startedAt - a.startedAt)
       .slice(0, SHOWN);
     return {
       automation,
       diagram: diagramOf(automation),
+      runsLeft: all.length - latest.length,
       runs: yield* Effect.forEach(
         latest,
         (run) =>

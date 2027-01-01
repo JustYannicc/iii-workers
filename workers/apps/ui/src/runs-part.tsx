@@ -76,7 +76,8 @@ export const RunsPart = ({
 }) => {
   const result = useAtomValue(savedView(id));
   const refresh = useAtomRefresh(savedView(id));
-  const runs = Option.getOrUndefined(AsyncResult.value(result))?.runs;
+  const saved = Option.getOrUndefined(AsyncResult.value(result));
+  const runs = saved?.runs;
   const { errorMessage, status } = blockState(
     result,
     () => "iii did not answer. Refresh to try again."
@@ -86,7 +87,12 @@ export const RunsPart = ({
     <Card>
       <CardHeader>
         <CardTitle>
-          <h3>Latest runs</h3>
+          <h3>
+            Latest runs
+            {saved !== undefined && saved.runsLeft > 0
+              ? ` (${saved.runsLeft} older)`
+              : ""}
+          </h3>
         </CardTitle>
         <CardAction>
           <Button

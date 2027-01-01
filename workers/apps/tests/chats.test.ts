@@ -340,6 +340,7 @@ test("a count that no longer reads begins anew, and keeps no run and no list fro
       yield* call(stateSet, { key: id, scope: "apps.chats", value: "?" });
       const listed = yield* call(listAutomations, {});
       assert.equal(listed.automations.length, 1);
+      assert.equal(listed.automations[0]?.leftOutUnavailable, true);
       const results = yield* through(world, id, [mailOf(1), {}]);
       assert.equal(results.length, 1);
       const { runs } = yield* call(getAutomation, { id });
