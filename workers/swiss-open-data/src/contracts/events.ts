@@ -28,7 +28,7 @@ export const onWarning = defineFunction({
 
 export const onDisruption = defineFunction({
   description:
-    "Raised once for each new notice in SBB's rail traffic information, with the lines it names. Observe it with a filter on input.lines to be told of a disruption on a line. It is checked every watch_disruptions_minutes while something observes it, never when that setting is 0, and only what is new after the first check is raised.",
+    "Raised once for each new notice in SBB's rail traffic information, with the lines it names. That list can stand still for weeks, and then nothing is raised whatever happens on the railway: swiss-open-data::transit::disruptions says whether it does now. Observe it with a filter on input.lines to be told of a disruption on a line. It is checked every watch_disruptions_minutes while something observes it, never when that setting is 0, and only what is new after the first check is raised.",
   id: "swiss-open-data::on-disruption",
   input: Disruption,
   output: Disruption,

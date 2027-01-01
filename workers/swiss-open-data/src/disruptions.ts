@@ -1,6 +1,6 @@
 // Railway disruptions from SBB's open rail traffic information (Opendatasoft on data.sbb.ch), built
-// with `records` as the README's "A new dataset as a function" shows. SBB updates this feed
-// irregularly; departures and journeys carry real-time cancellations.
+// with `records` as the README's "A new dataset as a function" shows. The list can stand still while
+// trains don't, so an answer says when its newest notice is too old to know what is disrupted now.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -34,6 +34,46 @@ export const linesOf = (text: string): string[] => {
     .map((line) => line.trim())
     .filter((line) => /^[A-Z]{1,4}\s?\d{0,3}$/u.test(line))
     .map((line) => line.replaceAll(" ", ""));
+};
+
+/**
+ * How long SBB's list may be quiet before it says nothing about now. It normally gets notices every
+ * day; the longest quiet between October 2025 and November 2026 was three days.
+ */
+const QUIET_DAYS = 3;
+const DAY_MS = 86_400_000;
+
+/** When SBB's list got its newest notice, whatever it is about; null when it holds none. */
+const newestNotice = Effect.gen(function* readNewestNotice() {
+  const page = yield* records(
+    {
+      dataset: "rail-traffic-information",
+      fresh: "2 minutes",
+      limit: 1,
+      orderBy: "published desc",
+      portal: SBB_DATA,
+      select: "published",
+    },
+    Notice
+  );
+  return page.rows[0]?.published ?? null;
+});
+
+const inWords = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "long",
+  timeZone: "Europe/Zurich",
+});
+
+/** Why the list can't say what is disrupted now, or null when it is fresh enough to. */
+const unknownSince = (newest: string | null, now: number): string | null => {
+  const at = newest === null ? Number.NaN : Date.parse(newest);
+  if (now - at <= QUIET_DAYS * DAY_MS) {
+    return null;
+  }
+  const since = Number.isNaN(at)
+    ? "holds no dated notice"
+    : `has had nothing new since ${inWords.format(at)}`;
+  return `I don't know what is disrupted now: SBB's open list ${since}. That doesn't mean that all is running. A station's departures show cancellations and delays.`;
 };
 
 /** The newest notices, matching a line or place when given, current only unless asked. */
@@ -79,12 +119,30 @@ export const disruptionsLive = implement(disruptions, (input) =>
   Effect.gen(function* disruptionsHandler() {
     const log = yield* EvlogLogger;
     log.set({ transit: { query: input.query } });
-    const found = yield* latestDisruptions({
-      current: input.current,
-      limit: input.limit ?? 10,
-      query: input.query,
+    const [found, newest] = yield* Effect.all(
+      [
+        latestDisruptions({
+          current: input.current,
+          limit: input.limit ?? 10,
+          query: input.query,
+        }),
+        newestNotice,
+      ],
+      { concurrency: 2 }
+    );
+    const unknown = unknownSince(newest, Date.now());
+    log.set({
+      transit: {
+        disruptions: found.length,
+        newest_notice: newest,
+        unknown: unknown !== null,
+      },
     });
-    log.set({ transit: { disruptions: found.length } });
-    return { disruptions: found };
+    return {
+      // An empty list would read as "none".
+      disruptions: unknown !== null && found.length === 0 ? null : found,
+      newest_notice: newest,
+      unknown,
+    };
   })
 );

@@ -276,7 +276,7 @@ export type Disruption = typeof Disruption.Type;
 
 export const disruptions = defineFunction({
   description:
-    "Disruptions and planned work on Swiss railways from SBB's open rail traffic information: interruptions, replacement buses, construction. Filter by a line (S12, IC 5) or a place. SBB updates this open feed irregularly, so an empty answer is not proof that all is running; departures and journeys carry real-time cancellations.",
+    "Disruptions and planned work on Swiss railways from SBB's open rail traffic information: interruptions, replacement buses, construction. Filter by a line (S12, IC 5) or a place. SBB's list can stand still for weeks: then unknown says since when, and the answer is that nobody knows, never that there are none. A station's departures show cancellations as they happen.",
   error: SourceFailure,
   id: "swiss-open-data::transit::disruptions",
   input: Schema.Struct({
@@ -292,6 +292,18 @@ export const disruptions = defineFunction({
     ),
     limit: limit(50, 10, "disruptions"),
   }),
-  output: Schema.Struct({ disruptions: Schema.Array(Disruption) }),
+  output: Schema.Struct({
+    unknown: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Why this answer can't say what is disrupted now, to be passed on; null when SBB's list is up to date.",
+    }),
+    newest_notice: Schema.NullOr(Iso).annotate({
+      description: "When SBB's list got its newest notice, on any subject.",
+    }),
+    disruptions: Schema.NullOr(Schema.Array(Disruption)).annotate({
+      description:
+        "Empty when there are none; null when that isn't known, as unknown says.",
+    }),
+  }),
   readOnly: true,
 });

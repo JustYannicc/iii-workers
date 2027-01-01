@@ -26,7 +26,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 - The forecast is daily, at the MeteoSwiss station nearest the place; the answer names the station.
 - `swiss-open-data::datasets::fetch` reads CSV, JSON and GeoJSON from the catalogue's own links, up to a size limit; other formats come back as their link to use elsewhere.
 - Waste calendars exist only where a municipality publishes one; elsewhere the call fails with `NotPublished`.
-- `swiss-open-data::transit::disruptions` reads SBB's open feed, which SBB updates irregularly: an empty answer does not mean all is running. Departures and journeys show real-time delays and cancellations.
+- `swiss-open-data::transit::disruptions` reads SBB's open list, which can stand still for weeks. Then `unknown` says since when and `disruptions` is `null`: pass it on as "I don't know", never as "none". `swiss-open-data::transit::departures` shows cancellations and delays as they happen.
 - `SourceUnavailable` means a public service is busy or down: try again later rather than at once.
 
 ## Functions
@@ -52,7 +52,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 
 ## Observing events
 
-`swiss-open-data::on-warning` is raised once for each new MeteoSwiss warning region, with `postcodes` (every postcode whose centre lies in it), `level` (1 to 5) and the warning's text. `swiss-open-data::on-disruption` is raised once for each new notice in SBB's rail traffic information, with `lines` (such as `S12`, `IC5`). Observe them to tell a person about weather or a train they care about without polling; observing one starts its checks, as often as `watch_warnings_minutes` or `watch_disruptions_minutes` says, and `0` there means it is never raised. Do not observe them to answer a question now: call `swiss-open-data::weather::warnings` or `swiss-open-data::transit::disruptions` instead.
+`swiss-open-data::on-warning` is raised once for each new MeteoSwiss warning region, with `postcodes` (every postcode whose centre lies in it), `level` (1 to 5) and the warning's text. `swiss-open-data::on-disruption` is raised once for each new notice in SBB's rail traffic information, with `lines` (such as `S12`, `IC5`); while SBB's list stands still it is never raised, so before promising to tell someone of disruptions, check `unknown` in `swiss-open-data::transit::disruptions`. Observe them to tell a person about weather or a train they care about without polling; observing one starts its checks, as often as `watch_warnings_minutes` or `watch_disruptions_minutes` says, and `0` there means it is never raised. Do not observe them to answer a question now: call `swiss-open-data::weather::warnings` or `swiss-open-data::transit::disruptions` instead.
 
 Register a target function, then observe the event with a filter. A list field matches with `$any`:
 
