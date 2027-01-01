@@ -1,0 +1,65 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 0db962806b8fa8969dd058d804b84df41e64fd3e
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+defaults:
+  run:
+    shell: bash
+jobs:
+  workers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-24.04, crates: "crates/device-control devices android ios-simulator" }
+          - { on: macos-15, crates: "crates/device-control ios-simulator devices android" }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The pages
+        run: |
+          cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/devices-ui... --filter @iii-workers/ios-simulator-ui... --filter @iii-workers/android-ui...
+          pnpm --dir devices/ui build && pnpm --dir ios-simulator/ui build && pnpm --dir android/ui build && pnpm --dir devices/ui test && pnpm --dir packages/device-ui exec vitest run
+      - name: The workers and the shared crate
+        run: |
+          cd code; failed=
+          for w in ${{ matrix.crates }}; do
+            (cd $w && cargo test --locked --no-fail-fast) || failed="$failed $w-tests"
+            (cd $w && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings) || failed="$failed $w-clippy"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Workers with a page, as the release builds them
+        run: cd code && python3 -m venv ../py && ../py/bin/pip -q install pytest pyyaml && ../py/bin/python -m pytest -q .github/scripts/tests
+      - name: What pipes and agents are denied
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd code
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
