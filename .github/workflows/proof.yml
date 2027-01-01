@@ -1,0 +1,28 @@
+name: Egress routes of the tailscale worker
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: the page's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMMIT: 8ea0e7c2f74d71046894e8bbd90437366ced7c72
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" tailscale
+      - run: pnpm --dir tailscale/ui test
