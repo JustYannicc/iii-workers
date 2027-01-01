@@ -11,12 +11,9 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 3 tests 1", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "part names 3 tests 2", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "part names 3 types and style", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed ab24e4589d0f880ae96ac2bee3febe37c8dd5092" }
-          - { name: "part names 3 pictures 1", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "stories ab24e4589d0f880ae96ac2bee3febe37c8dd5092 0 2" }
-          - { name: "part names 3 pictures 2", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "stories ab24e4589d0f880ae96ac2bee3febe37c8dd5092 1 2" }
-          - { name: "part names 3 pictures of the Workers page", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "workers after && git fetch -q --depth 1 origin ab24e4589d0f880ae96ac2bee3febe37c8dd5092 && git checkout -q ab24e4589d0f880ae96ac2bee3febe37c8dd5092 -- ade packages && workers before && echo MEASURED && STORE=$PWD/node_modules/.pnpm node ../proof/pictures/bands.mjs ../pictures-workers-before ../pictures-workers-after" }
+          - { name: "typed text 4 tests 1", commit: 14b77cb62d712ff7ae8f8a60b8889ce6278ec938, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "typed text 4 tests 2", commit: 14b77cb62d712ff7ae8f8a60b8889ce6278ec938, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "typed text 4 types, style and its pages", commit: 14b77cb62d712ff7ae8f8a60b8889ce6278ec938, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 13082aae3ff5d5a6d49b526edb1d199632ea1070 && node --test packages/console-ui/*.test.mjs && touched 13082aae3ff5d5a6d49b526edb1d199632ea1070" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
