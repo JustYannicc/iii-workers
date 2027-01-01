@@ -1,0 +1,6 @@
+# Searches change nothing. Only configuration events should reload settings.
+version: 1
+
+rules:
+  - "!flights::on-config-change"
+  - flights::offers::search
