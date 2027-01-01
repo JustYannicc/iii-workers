@@ -285,6 +285,30 @@ test("reading a message asks for all of it and answers its text and attachments"
   assert.doesNotMatch(JSON.stringify(event), /plan|ada@/iu);
 });
 
+test("a message says where its sender wants answers, and null where that is the sender", async () => {
+  const { payload } = FULL;
+  const elsewhere = { name: "Reply-To", value: "Desk <desk@example.com>" };
+  const { run } = gmail(({ path }) =>
+    ok(
+      path.endsWith("/m2")
+        ? {
+            ...FULL,
+            payload: { ...payload, headers: [...payload.headers, elsewhere] },
+          }
+        : FULL
+    )
+  );
+  for (const [id, reply_to] of [
+    ["m1", null],
+    ["m2", "Desk <desk@example.com>"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one read after the other.
+    const result = await run(call(readMessage, { id }));
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.reply_to, reply_to);
+  }
+});
+
 test("a long text is cut at the maxBodyChars setting and says so", async () => {
   const long = {
     ...FULL,

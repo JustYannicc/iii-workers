@@ -11,6 +11,7 @@ import {
   wasNotAsked,
   withoutAdvice,
 } from "connect/service";
+import type { ServiceCall } from "connect/service";
 import type { toolFailures } from "connect/tool-contract";
 import { Clock, Effect, Result, Semaphore } from "effect";
 import { EvlogLogger, withoutCallsAgain } from "iii-effect";
@@ -118,32 +119,44 @@ const oneAtATime = Semaphore.makeUnsafe(1);
 export const alone = <A, E, R>(change: Effect.Effect<A, E, R>) =>
   oneAtATime.withPermits(1)(change);
 
+/** What came of a request that sends a mail: a refusal for certain is a 4xx, or never having asked. */
+export const answerOf = (request: ServiceCall) =>
+  service.send(request).pipe(
+    service.as(Message),
+    Effect.match({
+      onFailure: (why) => ({
+        result: mayHaveChanged(why)
+          ? ("may_have_gone_out" as const)
+          : ("not_sent" as const),
+        why,
+      }),
+      onSuccess: (message) => ({
+        message: {
+          id: message.id,
+          label_ids: message.labelIds ?? [],
+          thread_id: message.threadId,
+        },
+        result: "sent" as const,
+      }),
+    })
+  );
+
 /** By Gmail itself: https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/send */
 const byGmail = ({ account, id }: DraftOf) =>
-  service
-    .send({ account, body: { id }, method: "POST", path: `${ME}/drafts/send` })
-    .pipe(
-      service.as(Message),
-      Effect.match({
-        onFailure: (why): SendResult => {
-          if (why._tag === "ServiceRefused" && why.status === 404) {
-            return { result: "draft_gone" };
-          }
-          return {
-            result: mayHaveChanged(why) ? "may_have_gone_out" : "not_sent",
-            why,
-          };
-        },
-        onSuccess: (message): SendResult => ({
-          message: {
-            id: message.id,
-            label_ids: message.labelIds ?? [],
-            thread_id: message.threadId,
-          },
-          result: "sent",
-        }),
-      })
-    );
+  answerOf({
+    account,
+    body: { id },
+    method: "POST",
+    path: `${ME}/drafts/send`,
+  }).pipe(
+    Effect.map((answer): SendResult =>
+      answer.result !== "sent" &&
+      answer.why._tag === "ServiceRefused" &&
+      answer.why.status === 404
+        ? { result: "draft_gone" }
+        : answer
+    )
+  );
 
 /**
  * Sends a draft, once it is, right now, what the person approved. It fails when it is not, or when
@@ -212,16 +225,17 @@ const MOST_TRIES = 3;
 const NO_NEW_TRY_AFTER_MS = 10_000;
 
 /**
- * Runs `send`, the look and the sending of sendApproved, again from its start while connect certainly
- * took none of it. `call` would make a look again by itself, inside a try and past its count: that is
- * off here. No new try begins ten seconds after the first, since each may wait eight for connect to be
- * told who calls, and whoever called waits thirty; the time the approval took is not in it. For a send
- * on a person's approval, which is used up by then; a scheduled one has waits of its own.
+ * Runs `send`, what is read before a mail goes out and the sending, again from its start while connect
+ * certainly took none of it. `call` would make such a read again by itself, inside a try and past its
+ * count: that is off here. No new try begins ten seconds after the first, since each may wait eight for
+ * connect to be told who calls, and whoever called waits thirty; the time the approval took is not in
+ * it. For a send on a person's approval, which is used up by then; a scheduled one has waits of its own.
  */
 export const untilTaken = Effect.fnUntraced(function* untilTaken<
+  A extends SendResult,
   E extends { readonly _tag: string },
   R,
->(send: Effect.Effect<SendResult, E, R>) {
+>(send: Effect.Effect<A, E, R>) {
   const begun = yield* Clock.currentTimeMillis;
   for (let tries = 1; ; tries += 1) {
     const tried = yield* Effect.result(withoutCallsAgain(send));

@@ -24,6 +24,7 @@ import {
 } from "person-approval/line";
 import type { ElseTotals, Said } from "person-approval/line";
 
+import { withoutQuotes } from "./mime.ts";
 import {
   byNumber,
   domainOf,
@@ -175,9 +176,9 @@ const stands = (piece: Said | undefined) =>
 /** The same for what goes with its comma where there is no room: the call holds it. */
 const goes = (round: 1 | 2, piece: Said) => mayGo(round, line`, ${piece}`);
 
-const answersSaid = ({ reply_to }: Mail) =>
+const answersSaid = ({ reply_to }: Mail, unset: Said) =>
   reply_to.length === 0
-    ? goes(1, own("no reply-to set in the draft"))
+    ? unset
     : stands(line`ANSWERS GO TO ${joined(reply_to.map(person))}`);
 
 /** The person opens a formatted mail, where the pictures are. */
@@ -194,7 +195,15 @@ const filesSaid = ({ files }: Mail) =>
     ? undefined
     : line`with ${mayGo(2, exactList(files), count(files.length, "FILE", "FILES"))}`;
 
-const mailSaid = (mail: Mail, people: Said, links?: Said) => {
+/** What the line says where a mail itself does not say where answers go, with the comma before it. */
+const IN_A_DRAFT = goes(1, own("no reply-to set in the draft"));
+/** A mail written in the call: the address it is sent from may have one in Gmail's settings. */
+const IN_THE_CALL = goes(
+  1,
+  own("answers go where Gmail's settings say for that address")
+);
+
+const mailSaid = (mail: Mail, people: Said, unset: Said, links?: Said) => {
   const { from, other_headers, subject } = mail;
   const opens = shorter(own(FORMATTED.ample), own(FORMATTED.short));
   const re = shorter(own("subject"), own("subject"), own("re"));
@@ -207,7 +216,7 @@ const mailSaid = (mail: Mail, people: Said, links?: Said) => {
       stands(from === null ? undefined : line`from ${person(from)}`),
       stands(mail.is_answer ? own("as an answer") : undefined),
       stands(links),
-      answersSaid(mail),
+      answersSaid(mail, unset),
       picturesSaid(mail),
       stands(
         mail.other_plain_text
@@ -242,7 +251,7 @@ const aboutThem = (domain: string | undefined, people: readonly Person[]) => {
     : line`${inside === 0 ? shorter(own("Nobody"), own("None")) : shorter(count(inside, "person", "people"), line`${inside}`)} at ${bare(domain)}, ${outside} elsewhere. ${looksLike}`;
 };
 
-export const sendLine = (mail: Mail): ElseTotals => {
+const lineOf = (mail: Mail, unset: Said): ElseTotals => {
   const { bcc, cc, links_to, to } = mail;
   const entries = joined([
     ...to.map(person),
@@ -250,7 +259,10 @@ export const sendLine = (mail: Mail): ElseTotals => {
     ...bcc.map((each) => line`BCC ${person(each)}`),
   ]);
   const actsFor = { account: mail.account };
-  const full = approvalLine(mailSaid(mail, entries, linksSaid(mail)), actsFor);
+  const full = approvalLine(
+    mailSaid(mail, entries, unset, linksSaid(mail)),
+    actsFor
+  );
   if (!isCountable(mail)) {
     // Nobody can be counted, so a mail without room for every entry whole is refused.
     return elseTotals(full, { always: nothing, parts: [] });
@@ -277,7 +289,7 @@ export const sendLine = (mail: Mail): ElseTotals => {
   const rest = otherPlaces(mail);
   return elseTotals(full, {
     actsFor,
-    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"), others)}`,
+    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"), unset, others)}`,
     parts: [
       named(inTo.map(byNumber), "person", "people", isFirst),
       named(inCc.map(byNumber), "cc", "cc", isFirst),
@@ -289,3 +301,44 @@ export const sendLine = (mail: Mail): ElseTotals => {
     ],
   });
 };
+
+/** The line of a draft that is sent. */
+export const sendLine = (mail: Mail) => lineOf(mail, IN_A_DRAFT);
+
+/** What a call writes that sends a mail of its own: its text whole, and nothing beside it. */
+export interface Written {
+  readonly account?: string | undefined;
+  readonly bcc?: readonly string[] | undefined;
+  readonly body: string;
+  readonly cc?: readonly string[] | undefined;
+  readonly from: string;
+  readonly reply_to_message_id?: string | undefined;
+  readonly subject: string;
+  readonly to: readonly string[];
+}
+
+/** The same for a mail that is written in the call itself. */
+export const writtenLine = (written: Written) =>
+  lineOf(
+    {
+      account: written.account,
+      bcc: (written.bcc ?? []).map(withoutQuotes),
+      cc: (written.cc ?? []).map(withoutQuotes),
+      files: [],
+      formatted: false,
+      from: withoutQuotes(written.from),
+      is_answer: written.reply_to_message_id !== undefined,
+      links_shown_as: [],
+      links_to: [],
+      message_id: "",
+      more_characters: 0,
+      other_headers: [],
+      other_plain_text: false,
+      pictures: 0,
+      reply_to: [],
+      starts_with: written.body,
+      subject: written.subject,
+      to: written.to.map(withoutQuotes),
+    },
+    IN_THE_CALL
+  );

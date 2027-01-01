@@ -205,6 +205,7 @@ export {
   describeSendDraft,
   sendDraft,
 } from "./draft-send-contracts.ts";
+export { describeSendMessage, sendMessage } from "./send-mail-contracts.ts";
 export { Deletable } from "./deletable.ts";
 export { Sendable } from "./sendable.ts";
 export { describeReportSpam, reportSpam } from "./spam-contracts.ts";

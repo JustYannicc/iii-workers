@@ -11,23 +11,12 @@ import { forwardOf } from "./forward.ts";
 import { everyHeader, header, ME, Message, SendAsList } from "./google.ts";
 import type { Header, SendAs } from "./google.ts";
 import { entriesIn } from "./groups.ts";
-import { compose, parseAddress, UnbuildableError } from "./mime.ts";
+import { compose, parseAddress, surelyOne, UnbuildableError } from "./mime.ts";
 import type { Address, Outgoing } from "./mime.ts";
-import { lower, onePerson } from "./people.ts";
+import { lower } from "./people.ts";
 import { answeredText } from "./raw-head.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-
-/** A name in quotes of its own before one address, whatever the name says. */
-const QUOTED_NAME = /^"(?:[^"\\]|\\.)*"\s*<[^<>]+>$/su;
-
-/** The address of an entry in which nobody else can stand; null for any other. */
-const surelyOne = (entry: string): Address | null => {
-  const written = entry.trim();
-  const address = parseAddress(written);
-  const named = QUOTED_NAME.test(written) ? address?.email : written;
-  return named !== undefined && onePerson(named) !== undefined ? address : null;
-};
 
 // A reason names the field, never what it holds: a failure's message lands on the wide event.
 const invalid = (reason: string) => new InvalidMessage({ reason });

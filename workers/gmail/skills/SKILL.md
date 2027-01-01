@@ -14,7 +14,8 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 
 - A person asks what is new, whether someone wrote, or about a subject: `gmail::messages::search` (`from:ada is:unread newer_than:7d`), then `gmail::messages::read` or `gmail::threads::read`.
 - A person wants mail tidied: `gmail::messages::modify` or `gmail::threads::modify` (archive, read, star, important, a tab, not spam, trash, labels by name), `gmail::snoozed::create` to bring it back later.
-- A person wants a reply, a forward or a new message written: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::get`, and `gmail::drafts::send` with its `id` and everything in `sendable`; asks the person, who has to allow it where the whole call is shown (`not_shown_in_full` means they did not).
+- A person wants a mail or an answer sent: `gmail::messages::send` with `from` (`gmail::send-as::list` has the addresses), `to`, `subject` and the whole `body`, in one call; asks the person, who reads all of it there. For an answer give `reply_to_message_id`, the subject with one `Re: `, as `from` the address of theirs the mail came to, and as `to` everyone in `reply_to` of `gmail::messages::read`, or its `from` where that is null or only the person, or its `to` where they wrote that mail themself; the others on it go in `cc` when everyone should get the answer. Write the text to the end, closing included: the person cannot change it, only say no.
+- The mail has files or formatting, is a forward, or the person wants to see or change it in Gmail first: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::get`, and `gmail::drafts::send` with its `id` and everything in `sendable`; asks the person, who has to allow it where the whole call is shown (`not_shown_in_full` means they did not).
 - Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`, given the draft the same way; asks the person. `gmail::scheduled::cancel` stops it.
 - Mail is spam: `gmail::spam::report`, which asks the person, with `senders` for up to five.
 - A sender is unwanted: `gmail::senders::block`, which asks the person, or for a list `gmail::messages::how-to-unsubscribe`, then `gmail::messages::unsubscribe` with its `mail`.
@@ -53,6 +54,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::spam::report` — report messages and conversations as spam; asks the person, since Google gets a copy.
 - `gmail::labels::list`, `gmail::labels::create`, `gmail::labels::update`, `gmail::labels::delete` — labels with counts; make, rename, colour, delete (asks).
 - `gmail::drafts::create`, `gmail::drafts::update`, `gmail::drafts::update-any`, `gmail::drafts::get`, `gmail::drafts::list`, `gmail::drafts::send`, `gmail::drafts::delete` — drafts, replies and forwards; send or delete one, or take files or formatting out of it (all three ask); `DraftNotFound` when it is gone.
+- `gmail::messages::send` — send a mail or an answer of plain text in one call (asks).
 - `gmail::scheduled::create`, `gmail::scheduled::list`, `gmail::scheduled::cancel` — send a draft at a time (asks); see sends; stop a waiting one or dismiss a failed one.
 - `gmail::on-scheduled-not-sent` — event: a scheduled mail did not go out; see Observing events.
 - `gmail::snoozed::create`, `gmail::snoozed::list`, `gmail::snoozed::cancel` — snooze a conversation and bring it back.

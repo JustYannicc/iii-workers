@@ -67,6 +67,10 @@ export const ReadMessage = Schema.Struct({
   ...Message.fields,
   attachments: Schema.Array(Attachment),
   cc: Schema.NullOr(Schema.String),
+  reply_to: Schema.NullOr(Schema.String).annotate({
+    description:
+      "Where the sender wants answers, as the mail writes it, several with commas between them; null when it names nobody, and answers go to from.",
+  }),
   text: Schema.String.annotate({
     description:
       "The message's text: its plain-text part, or its HTML turned into text when it has none.",

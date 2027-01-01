@@ -58,6 +58,18 @@ test("every line writes out what a call puts into it", async () => {
           remove_labels: [],
         },
       ],
+      "gmail::messages::send": [
+        {
+          account: "work",
+          bcc: ["cy@example.com"],
+          body: "See you",
+          cc: ["dee@example.com"],
+          from: "Bo <bo@example.com>",
+          reply_to_message_id: "m1",
+          subject: "Friday",
+          to: ["ada@example.com"],
+        },
+      ],
       "gmail::settings::accounts::check-mail-from": [
         {
           address: "bo@example.org",
