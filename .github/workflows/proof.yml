@@ -1,133 +1,64 @@
-name: Chat links and running servers
+name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-
-# Unchanged from main plus #2693 and #2943, already tested at these commits.
-# #2693 204d6902724eb262671fcb0d7d2686f81ed5eedf (ADE, IDE page and calling-chat)
-# https://github.com/JustYannicc/iii-workers/actions/runs/53122878534
-# #2943 5638f26941a82744caf057ee785999f47f335464 (IDE, tmux, harness, code-runner,
-# processes, calling-chat and policy.sh including fp and approval-gate)
-# https://github.com/JustYannicc/iii-workers/actions/runs/53119188823
-env:
-  COMMIT: 513fdb9132aea6addab12413af186fb1dc138c2c
-  III_TELEMETRY_ENABLED: "false"
-  III_NATIVE_UI_BUDGET_SCALE: "4"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-
 jobs:
-  browser:
-    name: Browser worker with iii, Chromium and ffmpeg
+  test:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 2a3df80fee505bfb50379e522c1e347647cffb2a
       SKIP_UI_BUILD: "1"
-      BROWSER_TEST_REQUIRE_ENGINE: "1"
-      PYTHONHASHSEED: "0"
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
+      III_TELEMETRY_ENABLED: "false"
+      III_NATIVE_UI_BUDGET_SCALE: "4"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          repository: JustYannicc/workers
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Build the browser and dependency pages
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q "$COMMIT"
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the browser pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" browser
-      - name: Install the engine for the integration tests
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Get the engine some tests start
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh
-          sh "$RUNNER_TEMP/iii.sh"
-          bin="$HOME/.local/bin/iii"
-          if [ ! -x "$bin" ]; then bin="$HOME/.iii/bin/iii"; fi
-          "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-          dirname "$bin" >> "$GITHUB_PATH"
-      - name: Check Chromium and install ffmpeg
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get what the browser's tests need
         run: |
-          google-chrome --version
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          sudo apt-get update -qq
-          for attempt in 1 2 3 4 5 6; do
-            timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break
+          google-chrome --version
+          sudo apt-get update -q
+          # Ubuntu's server can be very slow (94 MB took 40 minutes once): a new connection goes on where the last one stopped.
+          for i in 1 2 3 4 5 6; do timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break; echo "slow, try $((i + 1))"; done
+          sudo apt-get install -yq --no-install-recommends ffmpeg && ffmpeg -version | head -1
+          echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: Check formatting and lint
+        working-directory: browser
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Run the browser suite
+        working-directory: browser
+        run: cargo test --locked --no-fail-fast
+      - name: Repeat the page crash tests ten times
+        working-directory: browser
+        run: |
+          for round in {1..10}; do
+            echo "Round $round"
+            cargo test --locked --lib --test integration page_crash_
           done
-          sudo apt-get install -yq --no-install-recommends ffmpeg
-          ffmpeg -version
-      - name: Check formatting and Clippy
-        working-directory: browser
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
-          cargo +1.97.1 fmt --all -- --check
-          cargo +1.97.1 clippy --locked --all-targets -- -D warnings
-      # As in the standard browser build. The certified scrapling-compat
-      # artifacts belong to browser-scrapling-e2e.yml.
-      - name: Run every browser test target
-        working-directory: browser
-        run: cargo +1.97.1 test --locked --no-fail-fast
-
-  pages:
-    name: ${{ matrix.page }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        page: [browser/ui, ade/web]
-    env:
-      III_ENGINE_URL: "ws://127.0.0.1:9"
-      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-      III_URL: "ws://127.0.0.1:9"
-      III_CONSOLE_URL: "http://127.0.0.1:9"
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          repository: JustYannicc/workers
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Install the locked workspace
-        run: |
-          npm install -g pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build the browser page
-        if: matrix.page == 'browser/ui'
-        run: pnpm --dir browser/ui build
-      - name: Check the console with TypeScript 6
-        if: matrix.page == 'ade/web'
-        run: pnpm --dir ade/web typecheck
-      - name: Biome and design lint on the console files changed by this topic
-        if: matrix.page == 'ade/web'
-        working-directory: ade/web
-        run: |
-          files=(
-            src/components/chat/ChatContextPanel.tsx
-            src/components/chat/mentions/MentionPreviewCard.tsx
-            src/components/chat/mentions/WorkerMentionPill.tsx
-            src/components/chat/mentions/open-mention.ts
-            src/components/shadcn/dropdown-menu.tsx
-            src/hooks/use-web-link.tsx
-            src/lib/markdown.tsx
-            src/lib/open-link.test.tsx
-            src/lib/open-link.ts
-            src/pages/Configuration/lib/general-settings-index.ts
-            src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
-            src/pages/Configuration/tabs/LinkBrowserRow.tsx
-          )
-          pnpm exec biome check "${files[@]}"
-          # lint:design is eslint src. Limit it to the same files as Biome.
-          pnpm exec eslint "${files[@]}"
-      - name: Run all page tests
-        if: "!cancelled()"
-        run: pnpm --dir "${{ matrix.page }}" test
