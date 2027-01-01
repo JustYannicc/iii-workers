@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - &code
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c85b6159cc983119e6511c74751a4044b630db36 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git feb99395947343287eec1626ee4d66fba0d18f9e && git checkout -q FETCH_HEAD
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c85b6159cc983119e6511c74751a4044b630db36 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git feb99395947343287eec1626ee4d66fba0d18f9e && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -89,7 +89,7 @@ jobs:
     steps:
       - name: Get the commit and the look
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c85b6159cc983119e6511c74751a4044b630db36 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git feb99395947343287eec1626ee4d66fba0d18f9e && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
