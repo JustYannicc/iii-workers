@@ -13,11 +13,12 @@ jobs:
       matrix:
         include:
           - { name: "format and clippy", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "tests of the list", run: "cargo test --locked --all-features --lib -- needs_you ask_store inflight ext_turn && cargo test --locked --all-features --test schemas" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5f8c9a00564a75e231fedf647c0298654e32883e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5ef39908b75c336f1663fe3675421689bdaeae97 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
