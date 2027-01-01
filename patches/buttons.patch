@@ -1,0 +1,4634 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 1bb6d40aa8d..eed6fc11894 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -47,6 +47,12 @@
+   worker's manager token to the page's `secrets::set`, `access`, `import` and `delete` calls. A
+   `secrets` worker from before the token gets the calls unchanged. Update the ADE before
+   `secrets`: with an older ADE, a newer `secrets` refuses to store a key from the Console.
++- **A reply shows the reply.** The agent and model head a reply only where either changes, no longer
++  a first one the composer already speaks for, and by name ("Codex", "GPT-6.0 Astra") instead of by id. Under a reply are copy and the time, on hover or keyboard focus and always on a
++  touch screen. How long the turn worked moved to its first batch of calls ("Worked for 39s").
++  Gone: the side chat button (select text, or New under Sidechats in the context pane), "Download
++  as Markdown", the ⋯ menu, the changed-file chips (the calls and the context pane's Changes name
++  the files) and the words "beginning of conversation".
+ - **What you attached stays in your sentence.** In a sent message a picture's or file's chip stands
+   where you put it, with its name and the picture itself, small. One tap opens it. Before, all chips
+   moved to a row above the words. The same after a reload and in a fork, and in the message box.
+@@ -83,6 +89,8 @@
+   that finds chats by them.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
++- **A worker can put a button under a reply.** `host.chat.registerReplyAction` adds one after "Copy
++  reply", with the reply's text and the place it is drawn in, such as for reading it aloud.
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+   was opened with, whatever is typed in it. The line above its composer says "This chat only reads.
+   Open a new chat to change things." (session metadata `held_to_reads`, the
+diff --git a/ade/README.md b/ade/README.md
+index 30e791e409c..b2b454251e7 100644
+--- a/ade/README.md
++++ b/ade/README.md
+@@ -127,7 +127,7 @@ Returns `{ http_port, engine_url, version }` — useful for liveness and readine
+ A purpose-built agentic chat UI on top of [Lexical](https://lexical.dev). Lives in [`web/src/components/chat/`](web/src/components/chat).
+ 
+ - **Two modes** — `ask` and `agent` toggle right in the composer
+-- **Harness** — on an engine with `harness::harnesses::list` (chat harnesses), the composer's bar starts with the chat's harness: iii by default, the catalogue in a menu with each harness's state (Ready, Sign in, Install, Soon; only a Ready one can be picked). Between turns, a started chat can move to another agent that supports switching (`harness::switch`, after a confirm): the new agent gets the earlier messages as text, and the menu says why a row can't take the chat. The session records it (`session::ensure`, then `harness::send`), its mark shows in the chat list, the header and each answer's footer ("iii · Claude Opus 5.5"), and the composer shows only the controls the harness describes (model, effort, profile, attachments, `/compact`). An answer another harness wrote, before a switch or in an imported conversation, names that harness and its model id in its footer ("Codex · gpt-5.5"). **Settings › General › Harnesses** lists them, with iii's models and providers
++- **Harness** — on an engine with `harness::harnesses::list` (chat harnesses), the composer's bar starts with the chat's harness: iii by default, the catalogue in a menu with each harness's state (Ready, Sign in, Install, Soon; only a Ready one can be picked). Between turns, a started chat can move to another agent that supports switching (`harness::switch`, after a confirm): the new agent gets the earlier messages as text, and the menu says why a row can't take the chat. The session records it (`session::ensure`, then `harness::send`), its mark shows in the chat list and the header, and the composer shows only the controls the harness describes (model, effort, profile, attachments, `/compact`). An answer is headed by its agent and model only where either differs from the answer before it (the first one: from the composer, or when there is none), by their names ("Codex", "GPT-6.0 Astra"), not their ids. **Settings › General › Harnesses** lists them, with iii's models and providers
+ - **Live model picker** — provider-grouped from the chat's harness (`harness::harnesses::models`, re-read on `harness::harnesses::on-models-changed`; iii's list is the router's), or from `router::models::list` on an engine without it; static fallback (OpenAI, Anthropic, Google) when the catalog is unreachable
+ - **`@`-mentions** — one paged menu over every function registered against the engine _and_ the files under the session's working directory (the shell worker's `.gitignore`-aware quick-open search); a file pill carries an optional line window (`#file(src/a.ts:12-40)`), opens the shell explorer on those lines when clicked, and is what the shell's "Reference in chat" selection action inserts. A whole-file or folder pill is a reference — the token reaches the model as-is and the agent reads the file or lists the folder on demand; only a line window is read at send time and attached inline as an `<attached-file …>` block
+ - **`/compact` slash command** — sent to the harness like any message; `harness::send` runs it as a server-side compaction (summarising older history via the `context-manager` worker, keeping a recent tail verbatim) instead of a turn, so it means the same from every client and survives this tab disconnecting. Every device watching the session sees it start (a "compacting the conversation…" row and "compacting context" on the status line) and end (the compaction marker, or a notice saying why not), and the context meter updates. The durable transcript is untouched — the marker renders from the `compaction` session entry and the summary anchors future turns (and the next `/compact`, which updates it in place instead of re-summarising from scratch). Text after the command — `/compact keep the schema decisions, drop the CSS detour` — is one-shot guidance for the summariser on what to keep, drop, or emphasise
+@@ -135,6 +135,7 @@ A purpose-built agentic chat UI on top of [Lexical](https://lexical.dev). Lives
+ - **Function calls** — running / pending / error cards; consecutive calls collapse to the latest and expand as one tight stack, while rich code/screenshot displays, approvals, and live calls stay visible; intermediate agent prose summarizes the completed batch; pending approvals use **approve/deny** gating (`approval::resolve`), and an answer counts only for the request on the card. The approve, deny and always commands answer the row last clicked or focused, a message or a call, and are off while it does not wait; when no row was used yet, they answer the only waiting call, even if it is out of view
+ - **Background shells and monitors** — a conversation on a harness whose `harness::harnesses::list` row declares `capabilities.background` (iii, for its agents' `shell::exec_bg` jobs, and Claude Code, `claude-code`), on an engine with all four of that harness's background functions (`<harness>::background::list`, `read`, `stop`, `on-changed`; internal; the chat harnesses spec, H26), shows what the agent left running: a row in the composer strip while something runs ("2 shells · 1 monitor", the oldest one's clock) opens the list (a bottom sheet on a phone); an item opens its live output or a monitor's events, with Stop; a shell's call gets a chip ("Running in background · shell 2", "Exited 1", "Lost", "Stopped by you") and a monitor's call a card with its last five events. Only a running item is green; a nonzero exit, a lost item and a failed stop are red. A sub-agent's conversation shows the items it started. Without the capability or any of the four functions, nothing shows
+ - **Checklist** — the agent's execution list (`harness::todo`, read from `harness::status` → `todo`) is a strip above the composer: the done count and the current step, opening onto the whole list by group. It stays while a step is open; a finished list leaves the strip at once and is kept under **Checklists** in the context pane, newest first, each opening onto its steps. The transcript draws no rows for the todo calls, only one "Checklist started · 4 steps" (or "updated", "completed", "cleared") notice per exchange. A screen reader hears the done count and the current step each time the list moves, and "Checklist completed" when it leaves the strip
++- **Under a reply** — copy and the time, on hover or keyboard focus, always on a touch screen. How long the turn worked stands on its first batch of calls ("Called 4 functions · Worked for 39s") once the turn is over. A side chat starts from selected text or from **New** under Sidechats in the context pane
+ - **Streaming** — abortable mid-flight; live thought stream removed from the DOM on completion
+ - **Markdown** — GFM, code blocks with [prism-react-renderer](https://github.com/FormidableLabs/prism-react-renderer), syntax-highlighted JSON inputs and outputs; a picture from another origin is a chip naming its host until you tap "Show picture"
+ - **Conversation sidebar** — create, delete, auto-title from the first message; **Conversation details** (F2, a double-click or the row menu) edits the name, the one-line description, the agent's switch and the project in one `session::patch-meta` (`session::set-meta` on an older session-manager). On an engine with chat projects (`harness::projects`, chat-projects phase 1) the list groups by project — a colour dot, the folder count, the 3 newest conversations then "N more", "No project" last — with **New project**, **Edit project**, **Move to project** and a second line per row (the status, else the description, else the folder); without them it groups by folder as before. Saved folders live in `harness::folders` ("Add folder"), with the old `harness::projects` ids on an older harness
+diff --git a/ade/skills/injectable-ui.md b/ade/skills/injectable-ui.md
+index 3abb5cb3c4f..8f29b898c7a 100644
+--- a/ade/skills/injectable-ui.md
++++ b/ade/skills/injectable-ui.md
+@@ -188,7 +188,7 @@ consoles: feature-detect them.
+ | `host.observerRenderers?` | Layered observer presentation; see below. |
+ | `host.configForms` | The deliberate form for one configuration entry in global Settings. There is no schema-generated fallback: every configurable worker registers one. The host owns dirty tracking, validation, save, reset and the SaveBar; honor `focusField`. `{ layout: 'full' }` only for a workbench that owns its scrolling. Form anatomy and primitives: `ade/design-console-ui` › Configuration forms. |
+ | `host.providerConfigForms?` | Replace the form body for one exact `llm-router` provider id inside the model picker; provider-owned OAuth, device flow or companion login. Never solicit a plaintext API key. Props: `ProviderConfigFormProps`. |
+-| `host.chat?` | `registerSessionChip`, `registerTurnSummary?`, `registerContextSection?`, `registerMessageBlockRenderer?`, `registerComposerAction?`, `registerComposerControl?`, `registerTranscriptRenderer?`, `compose?`, `openDraft?`, `selectConversation?`, `openConversation?`, `composerModel?`, `requestWorkingDirectoryChange?`, `requestThinkingLevelChange?`. Feature-detect each method. `registerComposerControl` puts a compact per-session setting beside the model picker; it gets the session's `metadata` and a `setMetadata(patch)` the console persists through its own writer (never call `session::set-meta` yourself), and the value applies from the next turn like the model (the judge's provider picker). With `placement: 'project'` the control sits in the working-directory strip after the folder instead, only where that strip shows, for what belongs to the folder (the ide's worktree switcher); with `placement: 'agent'` it sits right after the agent picker, for what belongs to the chat's agent profile (iii-directory's run settings gear), and in the footer where the chat has no agent picker; every control also gets the session's `workingDir`, and moves it with `requestWorkingDirectoryChange`. Every control also gets `agentProfile` (`{ id, name?, icon?, color? }`, the chat's selected Directory agent, a draft's included), absent when none. `setMetadata` merges top-level keys only, so a nested value is written whole. A control's optional `label` names it when the composer folds its pickers into a list; a control without one fills its row alone, and takes no row when it renders `null`. `registerContextSection({ id, title, order?, render })` adds a section to the chat's Context side panel: the console draws the header (title, worker unless it reads the same as the title, count, live mark, fold, drag handle) and keeps the user's order; the panel's own sections rank 100 to 900 in this default order: Subagents, Pull requests and issues, Links, Attachments, Images, Tracking, Project, Tickets, Observers (a worker section without `order` lands at 1000); `render` gets `{ sessionId, workingDir?, active, open?, isStreaming, setSummary }`, reads only while `active`, skips detail reads while folded (`open === false`; absent on older consoles means open), and reports `setSummary({ count, brief, tone, live, empty })`, where `live` (`2 running`) shows with a pulsing dot folded or not and `empty: true` leaves the section out. `registerMessageBlockRenderer({ tag, render })` draws a block the worker writes into a user message: a `<tag name="value" …>` line, the body and a `</tag>` line, standing as their own paragraph (`tag` matches `^[a-z][a-z0-9_-]*$`); the console cuts every such block out of the bubble and renders each below it, in order, with `{ tag, attributes, body, sessionId? }`, and keeps the copy of the whole message. A tag nobody registered, or one inside code, stays text; the last registration of a tag wins. Treat `body` as data (the workflow worker's `<workflow_input>` is untrusted upstream output). `selectConversation` jumps the sidebar to a session; `openConversation` opens or reuses a pane pinned to it: a workspace tab already showing the session is activated, otherwise a pane opens beside the chat, and a host without workspace panes selects the session instead (`(chat.openConversation ?? chat.selectConversation)?.(id)`). |
++| `host.chat?` | `registerSessionChip`, `registerTurnSummary?`, `registerContextSection?`, `registerMessageBlockRenderer?`, `registerComposerAction?`, `registerComposerControl?`, `registerReplyAction?`, `registerTranscriptRenderer?`, `compose?`, `openDraft?`, `selectConversation?`, `openConversation?`, `composerModel?`, `requestWorkingDirectoryChange?`, `requestThinkingLevelChange?`. Feature-detect each method. `registerComposerControl` puts a compact per-session setting beside the model picker; it gets the session's `metadata` and a `setMetadata(patch)` the console persists through its own writer (never call `session::set-meta` yourself), and the value applies from the next turn like the model (the judge's provider picker). With `placement: 'project'` the control sits in the working-directory strip after the folder instead, only where that strip shows, for what belongs to the folder (the ide's worktree switcher); with `placement: 'agent'` it sits right after the agent picker, for what belongs to the chat's agent profile (iii-directory's run settings gear), and in the footer where the chat has no agent picker; every control also gets the session's `workingDir`, and moves it with `requestWorkingDirectoryChange`. Every control also gets `agentProfile` (`{ id, name?, icon?, color? }`, the chat's selected Directory agent, a draft's included), absent when none. `setMetadata` merges top-level keys only, so a nested value is written whole. A control's optional `label` names it when the composer folds its pickers into a list; a control without one fills its row alone, and takes no row when it renders `null`. `registerReplyAction({ id, order?, render })` puts an icon button under each finished text of a reply, after "Copy reply" (reading it aloud); `render` gets `{ sessionId, messageId, textId, text, element, reveal }`: the entry's id, a mark that tells an entry's texts apart until the chat is read again, the Markdown, the element that text is drawn in (read only, `null` while the reply isn't on the page; a code block's header and buttons are in it too) and a way to bring it into view. A reply that is scrolled away leaves the page with its button, so keep what is under way outside of the component; `element()` and `reveal()` go on working. `null` takes no room. `registerContextSection({ id, title, order?, render })` adds a section to the chat's Context side panel: the console draws the header (title, worker unless it reads the same as the title, count, live mark, fold, drag handle) and keeps the user's order; the panel's own sections rank 100 to 900 in this default order: Subagents, Pull requests and issues, Links, Attachments, Images, Tracking, Project, Tickets, Observers (a worker section without `order` lands at 1000); `render` gets `{ sessionId, workingDir?, active, open?, isStreaming, setSummary }`, reads only while `active`, skips detail reads while folded (`open === false`; absent on older consoles means open), and reports `setSummary({ count, brief, tone, live, empty })`, where `live` (`2 running`) shows with a pulsing dot folded or not and `empty: true` leaves the section out. `registerMessageBlockRenderer({ tag, render })` draws a block the worker writes into a user message: a `<tag name="value" …>` line, the body and a `</tag>` line, standing as their own paragraph (`tag` matches `^[a-z][a-z0-9_-]*$`); the console cuts every such block out of the bubble and renders each below it, in order, with `{ tag, attributes, body, sessionId? }`, and keeps the copy of the whole message. A tag nobody registered, or one inside code, stays text; the last registration of a tag wins. Treat `body` as data (the workflow worker's `<workflow_input>` is untrusted upstream output). `selectConversation` jumps the sidebar to a session; `openConversation` opens or reuses a pane pinned to it: a workspace tab already showing the session is activated, otherwise a pane opens beside the chat, and a host without workspace panes selects the session instead (`(chat.openConversation ?? chat.selectConversation)?.(id)`). |
+ | `host.panels?` | `open({ pageId, context })` places or reuses a registered page beside chat and delivers `panelContext`. Pass opaque ids; fetch bodies from the worker. |
+ | `host.mentions?` | `registerRenderer({ provider, Preview })` draws the hover preview of the worker's own `@<provider>(id="…")` chat mentions from the mention view (`view.data`); `Preview` gets `{ provider, view, open }`. The provider itself is declared by the worker's backend, not here (`ade/mentions`). A renderer that throws falls back to the generic card. |
+ | `host.overlays?` | `register({ id, render })` — a floating layer over the workspace (the browser's live preview, the learn-iii tour). `render` receives `{ conversationId }`, the active chat. A worker command registered with `host.commands` is listed whether or not its page exists, so an overlay-only worker keeps its palette row. Fall back to the page when absent. |
+diff --git a/ade/web/e2e/harness-stack.ts b/ade/web/e2e/harness-stack.ts
+index a5296ace491..2c3b2c11484 100644
+--- a/ade/web/e2e/harness-stack.ts
++++ b/ade/web/e2e/harness-stack.ts
+@@ -338,3 +338,12 @@ export async function openSession(
+ export function expectPassingResult(result: PlaygroundResult): void {
+   expect(result.classification).toBe('pass')
+ }
++
++/** Start a side chat the way a person does: New, in the context pane. */
++export async function newSideChat(page: Page): Promise<void> {
++  const pane = page.locator('[data-context-pane-button]')
++  if ((await pane.getAttribute('aria-label')) !== 'Hide context pane') {
++    await pane.click()
++  }
++  await page.locator('[data-side-chat-new]').click()
++}
+diff --git a/ade/web/e2e/side-chat-send-on-open.spec.ts b/ade/web/e2e/side-chat-send-on-open.spec.ts
+index b66b6ea52d2..ae8cfef0aa9 100644
+--- a/ade/web/e2e/side-chat-send-on-open.spec.ts
++++ b/ade/web/e2e/side-chat-send-on-open.spec.ts
+@@ -1,5 +1,5 @@
+ import type { Page } from '@playwright/test'
+-import { expect, openSession, test } from './harness-stack'
++import { expect, newSideChat, openSession, test } from './harness-stack'
+ 
+ /**
+  * P31: a message sent in a side chat the moment it opens is sent, to that
+@@ -150,9 +150,6 @@ test.describe('a side chat sent in as it opens', () => {
+         `[data-chat-session-id="${conversationId}"]`,
+       )
+       await expect(transcript).toContainText(REPLY)
+-      const reply = transcript
+-        .locator('[data-message-role="assistant"]')
+-        .first()
+       const view = page.locator('[data-side-chat-view]')
+       const sideChat = view.locator('[data-chat-session-id]')
+       const input = view.getByRole('textbox', { name: 'Ask aside…' })
+@@ -161,8 +158,7 @@ test.describe('a side chat sent in as it opens', () => {
+       for (let i = 1; i <= PER_ROUND; i += 1) {
+         const message = `Why five attempts and not eight? (${round}.${i})`
+         engine.hold()
+-        await reply.hover()
+-        await reply.locator('[data-message-action="side-chat"]').click()
++        await newSideChat(page)
+         await input.click()
+         // The window the race lives in: the composer is there, the side
+         // chat's transcript not read yet.
+@@ -212,8 +208,7 @@ test.describe('a side chat sent in as it opens', () => {
+       if (round === 1) {
+         // An empty side chat shows its fork strip over an empty transcript,
+         // not the app's "New session / Connect a model".
+-        await reply.hover()
+-        await reply.locator('[data-message-action="side-chat"]').click()
++        await newSideChat(page)
+         await expect(sideChat).toHaveAttribute(
+           'data-chat-session-hydrated',
+           'true',
+@@ -232,8 +227,7 @@ test.describe('a side chat sent in as it opens', () => {
+ 
+       // Left at once, unread and empty: discarded all the same.
+       engine.hold()
+-      await reply.hover()
+-      await reply.locator('[data-message-action="side-chat"]').click()
++      await newSideChat(page)
+       await expect(sideChat).toHaveAttribute(
+         'data-chat-session-hydrated',
+         'false',
+diff --git a/ade/web/e2e/side-chat.spec.ts b/ade/web/e2e/side-chat.spec.ts
+index 9ea264b20ad..98a4b6a6961 100644
+--- a/ade/web/e2e/side-chat.spec.ts
++++ b/ade/web/e2e/side-chat.spec.ts
+@@ -1,11 +1,17 @@
+-import { expect, expectPassingResult, openSession, test } from './harness-stack'
++import {
++  expect,
++  expectPassingResult,
++  newSideChat,
++  openSession,
++  test,
++} from './harness-stack'
+ 
+ /*
+  * chat-projects §2.4 / §2.8 (1–4), on the scripted stack of harness
+  * integration UI-007 (`console-side-chat`, D96).
+  *
+  * The conversation runs one turn. The CONSOLE then opens a side chat with
+- * "Side chat" on the reply (`harness::side-chat::open`) and sends in it
++ * New in the context pane (`harness::side-chat::open`) and sends in it
+  * through `harness::send` with no model, provider or effort: the harness
+  * runs it on the conversation's lock. The run's own check (its `verify`,
+  * read here as the playground result) holds the cache claim: both router
+@@ -92,11 +98,8 @@ test.describe('side chats from the engine', () => {
+     const transcript = page.locator(`[data-chat-session-id="${session}"]`)
+     await expect(transcript).toContainText(REPLY)
+ 
+-    // "Side chat" on the reply, no quote.
+-    await transcript
+-      .locator('[data-message-action="side-chat"]')
+-      .first()
+-      .click()
++    // New, in the context pane: it forks at the last reply, no quote.
++    await newSideChat(page)
+     const view = page.locator('[data-side-chat-view]')
+     const strip = view.locator('[data-side-chat-strip]')
+     await expect(strip).toContainText(
+diff --git a/ade/web/eslint-suppressions.json b/ade/web/eslint-suppressions.json
+index b1deb26b3ad..625d6098994 100644
+--- a/ade/web/eslint-suppressions.json
++++ b/ade/web/eslint-suppressions.json
+@@ -150,7 +150,7 @@
+       "count": 2
+     },
+     "shadcn/no-restyle": {
+-      "count": 12
++      "count": 9
+     },
+     "shadcn/no-unknown-classes": {
+       "count": 1
+diff --git a/ade/web/src/components/chat/AskInSideChatButton.test.tsx b/ade/web/src/components/chat/AskInSideChatButton.test.tsx
+deleted file mode 100644
+index 8c775d4e39d..00000000000
+--- a/ade/web/src/components/chat/AskInSideChatButton.test.tsx
++++ /dev/null
+@@ -1,121 +0,0 @@
+-// @vitest-environment jsdom
+-
+-import { act } from 'react'
+-import { createRoot, type Root } from 'react-dom/client'
+-import { afterEach, describe, expect, it, vi } from 'vitest'
+-import { AskInSideChatContext, type SideChatQuote } from '@/lib/chat-aside'
+-import { AskInSideChatButton } from './CopyMessageButton'
+-
+-;(
+-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+-).IS_REACT_ACT_ENVIRONMENT = true
+-
+-let root: Root | null = null
+-let container: HTMLElement | null = null
+-
+-function render(ask: ((quote: SideChatQuote) => void) | null) {
+-  container = document.createElement('div')
+-  document.body.appendChild(container)
+-  root = createRoot(container)
+-  act(() =>
+-    root?.render(
+-      <AskInSideChatContext.Provider
+-        value={ask ? { ask, quotedIds: new Set() } : null}
+-      >
+-        <article>
+-          <p data-prose>first sentence. second sentence.</p>
+-          <AskInSideChatButton
+-            text="the whole message"
+-            messageId="m1"
+-            agent="Frontend"
+-          />
+-        </article>
+-        <p data-outside>elsewhere</p>
+-      </AskInSideChatContext.Provider>,
+-    ),
+-  )
+-  return container
+-}
+-
+-const askButton = () =>
+-  container?.querySelector<HTMLButtonElement>('[aria-label="Ask in side chat"]')
+-
+-function select(node: Element) {
+-  const range = document.createRange()
+-  range.selectNodeContents(node)
+-  const selection = window.getSelection()
+-  selection?.removeAllRanges()
+-  selection?.addRange(range)
+-}
+-
+-afterEach(() => {
+-  window.getSelection()?.removeAllRanges()
+-  act(() => root?.unmount())
+-  container?.remove()
+-  root = null
+-  container = null
+-})
+-
+-describe('AskInSideChatButton', () => {
+-  it('renders nothing where the chat has no side panel', () => {
+-    render(null)
+-    expect(askButton()).toBeNull()
+-  })
+-
+-  it('asks about the whole message when nothing is selected', () => {
+-    const ask = vi.fn()
+-    render(ask)
+-    act(() => askButton()?.click())
+-    expect(ask).toHaveBeenCalledWith({
+-      messageId: 'm1',
+-      text: 'the whole message',
+-      agent: 'Frontend',
+-    })
+-  })
+-
+-  it('asks about the selection inside the message', () => {
+-    const ask = vi.fn()
+-    const view = render(ask)
+-    select(view.querySelector('[data-prose]') as Element)
+-    act(() => askButton()?.click())
+-    expect(ask).toHaveBeenCalledWith({
+-      messageId: 'm1',
+-      text: 'first sentence. second sentence.',
+-      agent: 'Frontend',
+-    })
+-  })
+-
+-  it('ignores a selection outside the message', () => {
+-    const ask = vi.fn()
+-    const view = render(ask)
+-    select(view.querySelector('[data-outside]') as Element)
+-    act(() => askButton()?.click())
+-    expect(ask).toHaveBeenCalledWith({
+-      messageId: 'm1',
+-      text: 'the whole message',
+-      agent: 'Frontend',
+-    })
+-  })
+-
+-  it('ignores a selection that runs on into the next message', () => {
+-    const ask = vi.fn()
+-    const view = render(ask)
+-    const range = document.createRange()
+-    range.setStart(
+-      (view.querySelector('[data-prose]') as Element).firstChild as Node,
+-      0,
+-    )
+-    range.setEnd(
+-      (view.querySelector('[data-outside]') as Element).firstChild as Node,
+-      4,
+-    )
+-    window.getSelection()?.removeAllRanges()
+-    window.getSelection()?.addRange(range)
+-    act(() => askButton()?.click())
+-    expect(ask).toHaveBeenCalledWith({
+-      messageId: 'm1',
+-      text: 'the whole message',
+-      agent: 'Frontend',
+-    })
+-  })
+-})
+diff --git a/ade/web/src/components/chat/ChatAside.side-chats.test.tsx b/ade/web/src/components/chat/ChatAside.side-chats.test.tsx
+index 4af7044fa8e..abd12d35dfe 100644
+--- a/ade/web/src/components/chat/ChatAside.side-chats.test.tsx
++++ b/ade/web/src/components/chat/ChatAside.side-chats.test.tsx
+@@ -414,16 +414,6 @@ describe('ChatAside with the engine side chats', () => {
+     })
+   })
+ 
+-  it('forks at the reply a "Side chat" action names', async () => {
+-    mocks.call.mockResolvedValue({ session_id: 'why', meta: {} })
+-    render({ seq: 1, tab: 'side-chat', fork: { entryId: 'e1' } })
+-    await settle()
+-    expect(mocks.call).toHaveBeenCalledWith('harness::side-chat::open', {
+-      session_id: 'main',
+-      entry_id: 'e1',
+-    })
+-  })
+-
+   it('keeps one as a conversation through harness::side-chat::keep', async () => {
+     mocks.call.mockResolvedValue({ meta: {} })
+     render()
+diff --git a/ade/web/src/components/chat/ChatAside.tsx b/ade/web/src/components/chat/ChatAside.tsx
+index b54a03640fd..8d441422ebd 100644
+--- a/ade/web/src/components/chat/ChatAside.tsx
++++ b/ade/web/src/components/chat/ChatAside.tsx
+@@ -125,8 +125,6 @@ export interface AsideRequest {
+   quote?: SideChatQuote
+   /** A Context section to unfold and scroll to (`observers`). */
+   section?: string
+-  /** Engine side chats: open a new one forked at this entry ("Side chat"). */
+-  fork?: { entryId?: string }
+   /** Engine side chats: open this one (its mark in the transcript). */
+   openId?: string
+ }
+@@ -497,7 +495,7 @@ export function ChatAside({
+   }, [])
+ 
+   const openNewSideChat = useCallback(
+-    async (target: { entryId?: string; quote?: SideChatQuote }) => {
++    async (target: { quote?: SideChatQuote }) => {
+       if (openingRef.current) return
+       openingRef.current = true
+       setOpening(true)
+@@ -743,7 +741,7 @@ export function ChatAside({
+     [setTab, phone, onSheetOpenChange, listLoading, ensureFork, engine],
+   )
+ 
+-  // An outside request (a message's "Ask in side chat", the palette).
++  // An outside request (a side chat's mark, the palette).
+   const handledRequest = useRef(0)
+   useEffect(() => {
+     if (!request || request.seq === handledRequest.current) return
+@@ -754,9 +752,7 @@ export function ChatAside({
+       if (phone) onSheetOpenChange(false)
+       else setExpandSeq((seq) => seq + 1)
+       if (request.openId) openExistingSideChat(request.openId)
+-      else if (request.fork) {
+-        void openNewSideChat({ entryId: request.fork.entryId })
+-      } else if (request.quote) {
++      else if (request.quote) {
+         // Into the side chat on screen, else a new one that opens about it.
+         if (openIdRef.current) setComposerKey((key) => key + 1)
+         else void openNewSideChat({ quote: request.quote })
+diff --git a/ade/web/src/components/chat/ChatContextPanel.tsx b/ade/web/src/components/chat/ChatContextPanel.tsx
+index 7ddcc985ac6..36ad9d8bc50 100644
+--- a/ade/web/src/components/chat/ChatContextPanel.tsx
++++ b/ade/web/src/components/chat/ChatContextPanel.tsx
+@@ -1806,7 +1806,7 @@ export function ChatContextPanel({
+       >
+         {sideChats.rows.length === 0 ? (
+           <p className="px-2 py-1.5 font-inter text-xs text-ink-faint">
+-            No side chats yet. “Side chat” on a reply, or New, starts one.
++            No side chats yet. New starts one, or select text in a reply.
+           </p>
+         ) : null}
+         {sideChats.rows.map((row) => (
+diff --git a/ade/web/src/components/chat/ChatView.starting-model.test.tsx b/ade/web/src/components/chat/ChatView.starting-model.test.tsx
+index 7be47dea1c0..61c7fa44bf4 100644
+--- a/ade/web/src/components/chat/ChatView.starting-model.test.tsx
++++ b/ade/web/src/components/chat/ChatView.starting-model.test.tsx
+@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
+     vi.fn<(id: string, harness: string, model?: string | null) => void>(),
+   append: vi.fn(),
+   stream: vi.fn<ChatBackend['stream']>(async function* () {}),
++  list: null as { composer?: unknown } | null,
+   composer: null as null | {
+     onSubmit: (payload: ComposerSubmitPayload) => Promise<void>
+     modelOptions: { id: string }[]
+@@ -84,7 +85,10 @@ vi.mock('./ChatAside', async (importOriginal) => ({
+ }))
+ vi.mock('./MessageList', async (importOriginal) => ({
+   ...(await importOriginal<object>()),
+-  MessageList: () => null,
++  MessageList: (props: { composer?: unknown }) => {
++    mocks.list = props
++    return null
++  },
+ }))
+ 
+ import { ChatView } from './ChatView'
+@@ -342,3 +346,15 @@ it('a draft gets its starting model before any transcript read', async () => {
+     'claude-code::one',
+   )
+ })
++
++it("tells the transcript the chat's own agent before the engine lists its harnesses, and no composer when read-only", async () => {
++  setChatCapabilitiesForTests({})
++  const codex = { ...switched, harness: 'acp-codex', model: 'acp-codex::gpt' }
++  await open(codex)
++  expect(mocks.list?.composer).toEqual({
++    agent: 'acp-codex',
++    model: 'acp-codex::gpt',
++  })
++  await open({ ...codex, id: 'c-ro', sessionMetadata: { read_only: true } })
++  expect(mocks.list?.composer).toBeUndefined()
++})
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index 840cdbb5144..5eb5ab7d476 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -115,12 +115,12 @@ import type {
+ } from '@/lib/backend/types'
+ import { isWaitingOnAnswer, WAITING_ON_ANSWER_LABEL } from '@/lib/chat-activity'
+ import {
+-  AskInSideChatContext,
+   dismissedPullRequests,
+   findSideChat,
+   SIDE_CHAT_LOCK_HINT,
+   SIDE_CHAT_QUOTES_KEY,
+   type SideChatMark,
++  SideChatMarksContext,
+   type SideChatQuote,
+   SideChatQuotesContext,
+   SideChatRepliesContext,
+@@ -752,18 +752,10 @@ export function ChatView({
+     conversation.id,
+     harnessId,
+   ])
+-  // Each answer's footer reads "<harness> · <model>" (D7, D13).
++  // Where an answer names its agent and model, it does so from these (D7, D13).
+   const replyHarness = useMemo<ReplyHarness | null>(
+-    () =>
+-      harnessUi
+-        ? {
+-            id: harnessId,
+-            name: harness.name,
+-            modelOptions,
+-            catalog: harnessCatalog,
+-          }
+-        : null,
+-    [harnessUi, harnessId, harness.name, modelOptions, harnessCatalog],
++    () => (harnessUi ? { modelOptions, catalog: harnessCatalog } : null),
++    [harnessUi, modelOptions, harnessCatalog],
+   )
+   const harnessSendRef = useRef<{ harness?: string; compact: boolean }>({
+     compact: true,
+@@ -911,17 +903,7 @@ export function ChatView({
+     () => (pendingQuote ? [...sentQuotes, pendingQuote] : sentQuotes),
+     [sentQuotes, pendingQuote],
+   )
+-  // Engine side chats (chat-projects §2.3.1): "Side chat" on a reply forks
+-  // at it, and the mark under each forked message opens its side chat.
+-  const forkSideChat = useCallback(
+-    (entryId: string) =>
+-      setAsideRequest((current) => ({
+-        seq: (current?.seq ?? 0) + 1,
+-        tab: 'side-chat',
+-        fork: { entryId },
+-      })),
+-    [],
+-  )
++  // The mark under each message a side chat was forked at opens it.
+   const openSideChat = useCallback(
+     (id: string) =>
+       setAsideRequest((current) => ({
+@@ -965,26 +947,16 @@ export function ChatView({
+     () =>
+       asideEnabled
+         ? {
+-            ask: askInSideChat,
+             quotedIds: new Set(heldQuotes.map((quote) => quote.messageId)),
+             ...(engineSideChats
+               ? {
+-                  fork: forkSideChat,
+                   marks: sideChatMarks,
+                   open: openSideChat,
+                 }
+               : {}),
+           }
+         : null,
+-    [
+-      asideEnabled,
+-      askInSideChat,
+-      heldQuotes,
+-      engineSideChats,
+-      forkSideChat,
+-      sideChatMarks,
+-      openSideChat,
+-    ],
++    [asideEnabled, heldQuotes, engineSideChats, sideChatMarks, openSideChat],
+   )
+   // A quote card's way back: land this transcript on its source message.
+   const [quoteFocusId, setQuoteFocusId] = useState<string | null>(null)
+@@ -4105,7 +4077,11 @@ export function ChatView({
+       !chatFocus
+         ? null
+         : chatFocus.entryId
+-          ? entryAnchorMessageId(conversation.messages, chatFocus.entryId)
++          ? entryAnchorMessageId(
++              conversation.messages,
++              chatFocus.entryId,
++              chatFocus.text,
++            )
+           : turnAnchorMessageId(conversation.messages, chatFocus.turnId),
+     [chatFocus, conversation.messages],
+   )
+@@ -5182,7 +5158,7 @@ export function ChatView({
+             loaded={observersSnapshotSessionId === conversation.id}
+             observersById={observersById}
+           >
+-            <AskInSideChatContext.Provider value={sideChatValue}>
++            <SideChatMarksContext.Provider value={sideChatValue}>
+               <SideChatQuotesContext.Provider value={sideQuotesValue}>
+                 <SideChatRepliesContext.Provider value={sideRepliesValue}>
+                   <LockedAccountContext.Provider value={lockedAccount}>
+@@ -5201,6 +5177,19 @@ export function ChatView({
+                             conversation.sessionMetadata,
+                           )}
+                           agentName={conversation.agentProfile?.name}
++                          composer={
++                            readOnly
++                              ? undefined
++                              : {
++                                  // The chat's own, also before the engine
++                                  // lists its harnesses and in a side chat.
++                                  agent: conversation.harness ?? harnessId,
++                                  model:
++                                    effectiveModel ??
++                                    side?.locked?.model ??
++                                    null,
++                                }
++                          }
+                           sessionId={conversation.id}
+                           spawnContext={{
+                             title: conversation.title,
+@@ -5216,6 +5205,9 @@ export function ChatView({
+                           isThinking={isThinking || showWaitingOnAnswer}
+                           waitingOnPerson={showWaitingOnAnswer}
+                           turnVisualPhase={turnVisualState.phase}
++                          stopping={
++                            stopRequested && (isStreaming || serverWorking)
++                          }
+                           turnKey={turnVisualState.turnKey}
+                           thinkingDetail={
+                             showWaitingOnAnswer
+@@ -5266,7 +5258,7 @@ export function ChatView({
+                   </LockedAccountContext.Provider>
+                 </SideChatRepliesContext.Provider>
+               </SideChatQuotesContext.Provider>
+-            </AskInSideChatContext.Provider>
++            </SideChatMarksContext.Provider>
+           </RegisteredObserverStatusProvider>
+         </ChatFileNavigation>
+         <LiveRegion announcement={announcer.announcement} />
+diff --git a/ade/web/src/components/chat/CopyMessageButton.tsx b/ade/web/src/components/chat/CopyMessageButton.tsx
+index df9e5067f0e..6b57720f7ba 100644
+--- a/ade/web/src/components/chat/CopyMessageButton.tsx
++++ b/ade/web/src/components/chat/CopyMessageButton.tsx
+@@ -1,18 +1,11 @@
+-import { Copy, Download, MessageSquareQuote } from '@iii-workers/icons'
++import { Copy } from '@iii-workers/icons'
+ import { motion, useReducedMotion } from 'motion/react'
+-import { forwardRef, useContext, useRef, useState } from 'react'
+-import {
+-  Tooltip,
+-  TooltipContent,
+-  TooltipTrigger,
+-} from '@/components/shadcn/tooltip'
++import { forwardRef, useState } from 'react'
+ import { Pressable } from '@/components/ui/Pressable'
+ import { copyPromptWithAttachments } from '@/lib/attachments/prompt-clipboard'
+-import { AskInSideChatContext } from '@/lib/chat-aside'
+ import { copyTextToClipboard } from '@/lib/clipboard'
+-import { messagesToMarkdown, startMarkdownDownload } from '@/lib/export-session'
+ import { cn } from '@/lib/utils'
+-import type { AssistantMessage, Attachment } from '@/types/chat'
++import type { Attachment } from '@/types/chat'
+ import { DrawnCheck } from './ChatGlyphs'
+ 
+ const actionClassName =
+@@ -87,109 +80,3 @@ export const CopyMessageButton = forwardRef<
+     </MotionPressable>
+   )
+ })
+-
+-/** Text selected inside the message `button` belongs to, if any. */
+-function selectionWithin(button: HTMLElement): string {
+-  const selection = window.getSelection()
+-  const article = button.closest('article')
+-  if (!selection || selection.isCollapsed || !article) return ''
+-  // Both ends: a selection running on into the next message is not this one's.
+-  const inside = (node: Node | null) => node !== null && article.contains(node)
+-  return inside(selection.anchorNode) && inside(selection.focusNode)
+-    ? selection.toString()
+-    : ''
+-}
+-
+-/**
+- * "Ask in side chat" for a message: quotes the text selected inside it, or
+- * the whole message, into the chat's side chat. Renders nothing where the
+- * chat has no side panel.
+- */
+-export function AskInSideChatButton({
+-  text,
+-  messageId,
+-  agent,
+-  className,
+-}: {
+-  text: string
+-  /** The message's transcript row id: where the side chat's card leads back. */
+-  messageId: string
+-  agent?: string
+-  className?: string
+-}) {
+-  const sideChat = useContext(AskInSideChatContext)
+-  // Pressing the button can collapse the selection before the click lands.
+-  const pressedSelection = useRef('')
+-  if (!sideChat) return null
+-  return (
+-    <Tooltip>
+-      <TooltipTrigger
+-        render={
+-          <Pressable
+-            data-message-action="ask-side-chat"
+-            onPointerDown={(event) => {
+-              pressedSelection.current = selectionWithin(event.currentTarget)
+-            }}
+-            onClick={(event) => {
+-              const quote =
+-                pressedSelection.current || selectionWithin(event.currentTarget)
+-              pressedSelection.current = ''
+-              sideChat.ask({ messageId, text: quote || text, agent })
+-            }}
+-            className={cn(actionClassName, className)}
+-            aria-label="Ask in side chat"
+-          >
+-            <span
+-              className="pointer-events-none absolute top-1/2 left-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+-              aria-hidden="true"
+-            />
+-            <MessageSquareQuote className="size-4 shrink-0" aria-hidden />
+-          </Pressable>
+-        }
+-      />
+-      <TooltipContent side="top">Ask in side chat</TooltipContent>
+-    </Tooltip>
+-  )
+-}
+-
+-/** Save one reply as a Markdown file, named after its id and the moment. */
+-export function downloadReply(message: AssistantMessage): void {
+-  const stamp = new Date(message.createdAt || Date.now())
+-    .toISOString()
+-    .slice(0, 16)
+-    .replace(/[:T]/g, '-')
+-  startMarkdownDownload(
+-    messagesToMarkdown([message]),
+-    `iii-reply-${message.id.slice(0, 8)}-${stamp}.md`,
+-  )
+-}
+-
+-export const DownloadMessageButton = forwardRef<
+-  HTMLButtonElement,
+-  { message: AssistantMessage; className?: string }
+->(function DownloadMessageButton({ message, className }, ref) {
+-  const reduceMotion = useReducedMotion()
+-  return (
+-    <Tooltip>
+-      <TooltipTrigger
+-        render={
+-          <MotionPressable
+-            ref={ref}
+-            whileTap={reduceMotion ? undefined : { scale: 0.9 }}
+-            data-message-action="download"
+-            onClick={() => downloadReply(message)}
+-            className={cn(actionClassName, className)}
+-            aria-label="Download reply as Markdown"
+-          >
+-            <span
+-              className="pointer-events-none absolute top-1/2 left-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+-              aria-hidden="true"
+-            />
+-            <Download className="size-4 shrink-0" aria-hidden />
+-          </MotionPressable>
+-        }
+-      />
+-      <TooltipContent side="top">Download as Markdown</TooltipContent>
+-    </Tooltip>
+-  )
+-})
+diff --git a/ade/web/src/components/chat/Message.test.tsx b/ade/web/src/components/chat/Message.test.tsx
+index 024a9480aa4..2b5fadb9e42 100644
+--- a/ade/web/src/components/chat/Message.test.tsx
++++ b/ade/web/src/components/chat/Message.test.tsx
+@@ -4,7 +4,7 @@ import { act } from 'react'
+ import { createRoot } from 'react-dom/client'
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+-import { AskInSideChatContext } from '@/lib/chat-aside'
++import { SideChatMarksContext, SideChatRepliesContext } from '@/lib/chat-aside'
+ import { ALL_HARNESS_CAPABILITIES } from '@/lib/harnesses'
+ import { ScopedExtension } from '@/lib/ui-loader'
+ import { registerExtMessageBlockRenderer } from '@/lib/ui-slots'
+@@ -235,17 +235,41 @@ describe('Message in a chat with a side panel', () => {
+   }
+   const render = (quotedIds: string[]) =>
+     renderToStaticMarkup(
+-      <AskInSideChatContext.Provider
+-        value={{ ask: () => {}, quotedIds: new Set(quotedIds) }}
+-      >
++      <SideChatMarksContext.Provider value={{ quotedIds: new Set(quotedIds) }}>
+         <Message message={reply} />
+-      </AskInSideChatContext.Provider>,
++      </SideChatMarksContext.Provider>,
+     )
+ 
+-  it('offers the reply menu, where "Ask in side chat" lives, on an agent reply', () => {
+-    const html = render([])
+-    expect(html).toContain('aria-label="More reply actions"')
+-    expect(html).toContain('data-reply-footer=""')
++  it('offers copy and the time under a reply, and nothing else', () => {
++    const host = document.createElement('div')
++    host.innerHTML = render([])
++    const footer = host.querySelector('[data-reply-footer]')
++    expect(
++      [...(footer?.querySelectorAll('button') ?? [])].map((button) =>
++        button.getAttribute('aria-label'),
++      ),
++    ).toEqual(['Copy reply'])
++    expect(footer?.querySelector('[data-reply-meta]')?.textContent).toMatch(
++      /\d:\d\d [AP]M$/,
++    )
++  })
++
++  it('keeps "Bring back" out of the part that hides, in a side chat', () => {
++    const host = document.createElement('div')
++    host.innerHTML = renderToStaticMarkup(
++      <SideChatRepliesContext.Provider
++        value={{
++          summaries: new Set(),
++          bringBack: () => {},
++          bringBackLabel: 'Bring back',
++        }}
++      >
++        <Message message={reply} />
++      </SideChatRepliesContext.Provider>,
++    )
++    const bringBack = host.querySelector('[data-bring-back]')
++    expect(bringBack).not.toBeNull()
++    expect(bringBack?.closest('[data-reply-actions]')).toBeNull()
+   })
+ 
+   it('marks a reply the side chat holds a quote of', () => {
+@@ -437,8 +461,6 @@ describe('HarnessSwitchDivider', () => {
+     const html = renderToStaticMarkup(
+       <ReplyHarnessContext.Provider
+         value={{
+-          id: 'claude-code',
+-          name: 'Claude Code',
+           modelOptions: [],
+           catalog: {
+             default: 'iii',
+@@ -482,3 +504,97 @@ describe('replyProvider', () => {
+     expect(replyProvider(undefined)).toBeNull()
+   })
+ })
++
++describe('the header of a reply whose agent or model changed', () => {
++  const acpCodex = {
++    id: 'acp-codex',
++    name: 'Codex',
++    description: '',
++    worker: 'acp-client',
++    state: 'ready' as const,
++    capabilities: ALL_HARNESS_CAPABILITIES,
++  }
++  const header = (
++    message: Partial<AssistantMessage>,
++    listed = true,
++    showHeader = true,
++  ) => {
++    const host = document.createElement('div')
++    host.innerHTML = renderToStaticMarkup(
++      <ReplyHarnessContext.Provider
++        value={{
++          modelOptions: listed
++            ? [{ id: 'acp-codex::gpt-6-astra', label: 'gpt 6.0 astra' }]
++            : [],
++          catalog: { default: 'iii', harnesses: listed ? [acpCodex] : [] },
++        }}
++      >
++        <Message
++          message={{
++            id: 'r',
++            role: 'assistant',
++            content: 'ready',
++            createdAt: 1,
++            ...message,
++          }}
++          showHeader={showHeader}
++        />
++      </ReplyHarnessContext.Provider>,
++    )
++    return host
++  }
++  const codex = {
++    agent: 'acp-codex',
++    provider: 'acp-codex',
++    model: 'gpt-6-astra',
++  }
++
++  /** Every name the header shows: the agent, the model, the provider. */
++  const names = (host: HTMLElement) =>
++    [
++      ...host.querySelectorAll(
++        '.chat-agent-name, .chat-agent-model .truncate, [data-model-provider]',
++      ),
++    ].map((node) => node.textContent)
++
++  it('names an ACP agent and its model as a person knows them, once each', () => {
++    expect(names(header(codex))).toEqual(['Codex', 'GPT-6.0 Astra'])
++  })
++
++  it('reads the names off the ids when no list has them', () => {
++    expect(names(header(codex, false))).toEqual(['Codex', 'GPT-6 Astra'])
++    const claude = {
++      agent: 'claude-code',
++      provider: 'claude-code',
++      model: 'claude-opus-5-6',
++    }
++    expect(names(header(claude, false))).toEqual(['Claude Code', 'Opus 5.6'])
++  })
++
++  it.each([
++    ['claude-haiku-4-5-20251001', 'Haiku 4.5'],
++    ['gpt-4o-2024-08-06', 'GPT-4o'],
++    ['llama-3-8b-instruct', 'Llama 3 8b Instruct'],
++    ['gemma-3-27b-it', 'Gemma 3 27b It'],
++    ['claude-3-5-sonnet-20241022', '3.5 Sonnet'],
++    ['gpt-5.6-luna', 'GPT-5.6 Luna'],
++    ['claude-opus-5-6[1m]', 'Opus 5.6[1m]'],
++  ])('spells %s out as %s', (model, name) => {
++    expect(names(header({ provider: 'x', model }, false))[1]).toBe(name)
++  })
++
++  it('shows no model when the agent reported none', () => {
++    expect(names(header({ ...codex, model: 'acp-codex' }))).toEqual(['Codex'])
++  })
++
++  it('keeps a provider that is not the agent', () => {
++    const iii = { provider: 'anthropic', model: 'claude-opus-5-6' }
++    expect(names(header(iii))).toEqual(['Agent', 'Opus 5.6', 'Anthropic'])
++  })
++
++  it('names nobody on any other reply, above or below', () => {
++    const host = header(codex, true, false)
++    expect(host.querySelector('header')).toBeNull()
++    expect(host.textContent).not.toMatch(/codex|astra/i)
++  })
++})
+diff --git a/ade/web/src/components/chat/Message.tsx b/ade/web/src/components/chat/Message.tsx
+index ad0dd7020e3..920fe396235 100644
+--- a/ade/web/src/components/chat/Message.tsx
++++ b/ade/web/src/components/chat/Message.tsx
+@@ -3,15 +3,9 @@ import {
+   Check,
+   Copy,
+   CornerDownLeft,
+-  Download,
+-  Ellipsis,
+-  FileCode,
+-  FileIcon,
+-  FileText,
+   MessageSquareQuote,
+   MessagesSquare,
+   Sparkles,
+-  Trash2,
+ } from '@iii-workers/icons'
+ import {
+   type RefObject,
+@@ -27,14 +21,8 @@ import type { ObserverRegistration } from '@/components/observer-activity/model'
+ import { ObserverActivityCard } from '@/components/observer-activity/ObserverActivityCard'
+ import type { FilesystemAccessAction } from '@/components/permissions/FilesystemAccessPrompt'
+ import { Button } from '@/components/shadcn/button'
+-import {
+-  DropdownMenu,
+-  DropdownMenuTrigger,
+-} from '@/components/shadcn/dropdown-menu'
+ import { Badge } from '@/components/ui/Badge'
+-import { ChatMenuContent, ChatMenuItem } from '@/components/ui/ChatMenu'
+ import { Chip } from '@/components/ui/Chip'
+-import { IconButton } from '@/components/ui/IconButton'
+ import { Pressable } from '@/components/ui/Pressable'
+ import { Prompt } from '@/components/ui/Prompt'
+ import { Card, CardBody, CardHeader } from '@/components/ui/Surface'
+@@ -42,25 +30,21 @@ import { useMediaQuery } from '@/hooks/use-media-query'
+ import { markChips } from '@/lib/attachments/chip-marks'
+ import { isOffset } from '@/lib/attachments/placement'
+ import {
+-  AskInSideChatContext,
+   isSummaryPrompt,
++  SideChatMarksContext,
+   SideChatQuotesContext,
+   SideChatRepliesContext,
+   splitQuotedMessage,
+ } from '@/lib/chat-aside'
+ import { copyTextToClipboard } from '@/lib/clipboard'
+-import { FileMessageContext, useOpenMessageFile } from '@/lib/file-navigation'
++import { FileMessageContext } from '@/lib/file-navigation'
+ import { BUILT_IN_CATALOG, harnessEntry } from '@/lib/harnesses'
+ import { chipsDrawnIn, Markdown } from '@/lib/markdown'
+ import { splitMessageBlocks } from '@/lib/message-blocks'
+ import { entryIdOfMessage } from '@/lib/sessions/entry-mapper'
+ import { invocationCommand, parseSlashInvocations } from '@/lib/slash-commands'
+ import { JsonHighlight } from '@/lib/syntax'
+-import {
+-  type ChangedFile,
+-  formatReplyClock,
+-  formatTurnDuration,
+-} from '@/lib/turn-summary'
++import { formatReplyClock } from '@/lib/turn-summary'
+ import { useExtMessageBlockRenderers } from '@/lib/ui-slots'
+ import {
+   type AssistantMessage as AssistantMessageType,
+@@ -73,15 +57,20 @@ import {
+ import { SUBAGENT_ICON_COMPONENTS } from './ActiveSubagentChips'
+ import { AttachmentChip } from './AttachmentChip'
+ import { BackgroundCallAttachment } from './background/BackgroundCallAttachment'
+-import { CopyMessageButton, downloadReply } from './CopyMessageButton'
++import { CopyMessageButton } from './CopyMessageButton'
+ import { hasMemoryChip, MemoryChip } from './MemoryChip'
+ import { ReplyPictures } from './MessagePicture'
+ import { ModelDetailsPopover } from './ModelDetailsPopover'
+ import { ModelIdentityMeta, modelIdentityTitle } from './ModelIdentity'
+ import { ModelMark } from './ModelMark'
+-import { formatModelLabel, providerName } from './model-picker-presentation'
++import { providerName } from './model-picker-presentation'
+ import { PlacedChipsContext } from './PlacedChips'
+-import { ReplyHarnessContext } from './reply-harness'
++import { ReplyActions, replyProse } from './ReplyActions'
++import {
++  ReplyHarnessContext,
++  replyAgentLabel,
++  replyModelLabel,
++} from './reply-harness'
+ import { SystemNotice } from './SystemNotice'
+ import { ThoughtMessage } from './ThoughtMessage'
+ import { UploadStatus } from './UploadStatus'
+@@ -160,10 +149,6 @@ interface MessageProps {
+    * reading pace instead of dropping it in.
+    */
+   revealOnMount?: boolean
+-  /** How long the turn took up to this reply; null when unknown. */
+-  turnDurationMs?: number | null
+-  /** Files the turn's calls wrote, for the reply footer's chips. */
+-  changedFiles?: ChangedFile[]
+   /**
+    * The conversation's session id, for chips whose original bytes live in
+    * that session's attachment store. Absent on surfaces with no live session
+@@ -206,8 +191,6 @@ function MessageBody({
+   agentName,
+   showHeader,
+   revealOnMount,
+-  turnDurationMs,
+-  changedFiles,
+ }: MessageProps) {
+   switch (message.role) {
+     case 'user':
+@@ -235,8 +218,6 @@ function MessageBody({
+           agentName={agentName}
+           showHeader={showHeader}
+           revealOnMount={revealOnMount}
+-          turnDurationMs={turnDurationMs}
+-          changedFiles={changedFiles}
+         />
+       )
+     case 'thought':
+@@ -676,6 +657,7 @@ function UserMessage({
+     () => splitMessageBlocks(text, blockRenderers),
+     [text, blockRenderers],
+   )
++  const replyHarness = useContext(ReplyHarnessContext)
+   // Any other stands above them, also one the words had no room for.
+   const inWords = useMemo(() => chipsDrawnIn(prose), [prose])
+   const above = chips.filter((_, index) => !inWords.has(index))
+@@ -714,7 +696,13 @@ function UserMessage({
+           className="flex max-w-[92%] flex-col gap-1 rounded-md bg-surface px-3 py-2 text-left hover:bg-surface-active @2xl:max-w-[80%]"
+         >
+           <Eyebrow className="text-ink-ghost">
+-            Quoted · {quoted.quote.agent || 'Agent'}
++            Quoted ·{' '}
++            {quoted.quote.agent
++              ? replyAgentLabel(
++                  replyHarness?.catalog ?? BUILT_IN_CATALOG,
++                  quoted.quote.agent,
++                )
++              : 'Agent'}
+           </Eyebrow>
+           <span className="line-clamp-3 text-xs leading-4.5 text-ink-faint">
+             {quoted.quote.text}
+@@ -821,8 +809,6 @@ function AssistantMessage({
+   agentName,
+   showHeader = true,
+   revealOnMount = false,
+-  turnDurationMs = null,
+-  changedFiles,
+ }: {
+   message: AssistantMessageType
+   sessionId?: string
+@@ -830,8 +816,6 @@ function AssistantMessage({
+   agentName?: string
+   showHeader?: boolean
+   revealOnMount?: boolean
+-  turnDurationMs?: number | null
+-  changedFiles?: ChangedFile[]
+ }) {
+   const generating = !!message.streaming
+   const pictures = message.pictures ?? []
+@@ -841,16 +825,25 @@ function AssistantMessage({
+   // produced (it appeared live, or was still empty and generating); then the
+   // text is written out at reading pace instead of dropped in.
+   const [watched] = useState(revealOnMount || (generating && !message.content))
+-  // The footer (copy, timing, changed files) waits for the prose to finish
++  // The footer (copy, the time) waits for the prose to finish
+   // writing out, so it never lands under a half-written reply.
+   const [revealing, setRevealing] = useState(watched)
+-  const sideChat = useContext(AskInSideChatContext)
++  const sideChat = useContext(SideChatMarksContext)
+   // A turn of only function calls has no prose but still carries a copy payload (its
+   // function calls) via copyText; direct renders without a list-provided
+   // payload fall back to the prose gate.
+   const copySource = copyText ?? (message.content || undefined)
+   const quoted = sideChat?.quotedIds.has(message.id) === true
+   const replyProviderId = message.provider || replyProvider(message.model)
++  // An agent worker names itself on the message; the harness's own turns do
++  // not. Fall back to the session's configured profile name, then to the
++  // literal "Agent": a model id is not a name, since two agents can run the
++  // same model.
++  const replyHarness = useContext(ReplyHarnessContext)
++  const agentLabel = message.agent
++    ? replyAgentLabel(replyHarness?.catalog ?? BUILT_IN_CATALOG, message.agent)
++    : agentName || 'Agent'
++  const modelLabel = replyModelLabel(replyHarness?.modelOptions ?? [], message)
+   // A side chat's summary reply (`side_chat_summaries`): the summary card.
+   const sideReplies = useContext(SideChatRepliesContext)
+   if (
+@@ -861,7 +854,8 @@ function AssistantMessage({
+   ) {
+     return (
+       <SummaryCard
+-        text={message.content}
++        message={message}
++        sessionId={sessionId}
+         bringBackLabel={sideReplies.bringBackLabel}
+         onBringBack={() => sideReplies.bringBack(message.content)}
+       />
+@@ -871,23 +865,20 @@ function AssistantMessage({
+     <article
+       className="chat-message group flex flex-col gap-2"
+       data-message-role="assistant"
+-      data-continuation={showHeader ? undefined : ''}
++      // Nothing on screen says who wrote this any more, only where it is.
++      aria-label={`Reply from ${agentLabel}`}
+     >
+       {showHeader || hasMemoryChip(message.memory) || quoted ? (
+         <header className="chat-agent-header flex flex-wrap items-center font-sans">
+           {showHeader ? (
+             <>
+-              {/* An agent worker names itself on the message; the harness's own
+- turns do not. Fall back to the session's configured profile
+- name, then to the literal "Agent" — a model id is not a name,
+- since two agents can run the same model. */}
+-              <span className="chat-agent-name">
+-                {message.agent || agentName || 'Agent'}
+-              </span>
+-              {message.model ? (
++              <span className="chat-agent-name">{agentLabel}</span>
++              {message.model && modelLabel ? (
+                 <ReplyModel
+                   model={message.model}
++                  name={modelLabel}
+                   providerId={replyProviderId}
++                  agentLabel={agentLabel}
+                 />
+               ) : null}
+             </>
+@@ -905,7 +896,10 @@ function AssistantMessage({
+         </header>
+       ) : null}
+       {message.content || !pictures.length ? (
+-        <div className="chat-prose min-w-0 pr-1">
++        <div
++          className="chat-prose min-w-0 pr-1"
++          {...replyProse(message.id, message.content)}
++        >
+           {message.content ? (
+             <StreamingMarkdown
+               content={message.content}
+@@ -934,9 +928,7 @@ function AssistantMessage({
+           <ReplyFooter
+             message={message}
+             copySource={copySource}
+-            agentName={agentName}
+-            turnDurationMs={turnDurationMs}
+-            changedFiles={changedFiles ?? []}
++            sessionId={sessionId}
+           />
+         </div>
+       ) : null}
+@@ -950,15 +942,18 @@ function AssistantMessage({
+  * titled "Summary for the main chat", with "Bring back" and "Copy".
+  */
+ function SummaryCard({
+-  text,
++  message,
++  sessionId,
+   bringBackLabel,
+   onBringBack,
+ }: {
+-  text: string
++  message: AssistantMessageType
++  sessionId?: string
+   bringBackLabel: string
+   onBringBack: () => void
+ }) {
+   const [copied, setCopied] = useState(false)
++  const text = message.content
+   return (
+     <article
+       className="chat-message flex flex-col gap-2 rounded-xl bg-card px-3.5 py-3 ring-1 ring-card-edge"
+@@ -969,7 +964,7 @@ function SummaryCard({
+         <Sparkles aria-hidden className="size-4 shrink-0" />
+         Summary for the main chat
+       </header>
+-      <div className="chat-prose min-w-0">
++      <div className="chat-prose min-w-0" {...replyProse(message.id, text)}>
+         <Markdown>{text}</Markdown>
+       </div>
+       <div className="flex flex-wrap items-center gap-1.5">
+@@ -1000,6 +995,9 @@ function SummaryCard({
+           )}
+           {copied ? 'Copied' : 'Copy'}
+         </Button>
++        {sessionId ? (
++          <ReplyActions message={message} sessionId={sessionId} />
++        ) : null}
+       </div>
+     </article>
+   )
+@@ -1010,7 +1008,7 @@ function SummaryCard({
+  * "Sidechat from here · <title>"; a click opens it (chat-projects §2.3.1).
+  */
+ function ForkMarks({ messageId }: { messageId: string }) {
+-  const sideChat = useContext(AskInSideChatContext)
++  const sideChat = useContext(SideChatMarksContext)
+   const marks = sideChat?.marks?.get(messageId)
+   const open = sideChat?.open
+   if (!marks?.length || !open) return null
+@@ -1033,138 +1031,26 @@ function ForkMarks({ messageId }: { messageId: string }) {
+   )
+ }
+ 
+-const FILE_CHIP_ICONS: [RegExp, typeof FileIcon][] = [
+-  [/\.(pdf|md|txt|docx?)$/i, FileText],
+-  [
+-    /\.(html?|json|jsx?|tsx?|mjs|cjs|css|ya?ml|toml|sh|py|rs|go|rb|java|kt|swift|sql)$/i,
+-    FileCode,
+-  ],
+-]
+-
+-/** How many file chips show before the rest fold into "+N more". */
+-const VISIBLE_FILE_CHIPS = 2
+-
+-function ChangedFileChip({
+-  file,
+-  onOpen,
+-}: {
+-  file: ChangedFile
+-  onOpen?: (path: string) => void
+-}) {
+-  const Icon =
+-    file.kind === 'delete'
+-      ? Trash2
+-      : (FILE_CHIP_ICONS.find(([pattern]) => pattern.test(file.name))?.[1] ??
+-        FileIcon)
+-  return (
+-    <Tooltip>
+-      <TooltipTrigger
+-        render={
+-          <Pressable
+-            className="chat-reply-chip"
+-            data-reply-file={file.path}
+-            data-kind={file.kind}
+-            onClick={() => onOpen?.(file.path)}
+-          >
+-            <Icon aria-hidden className="size-4 shrink-0 text-ink-faint" />
+-            <span className="chat-reply-chip__name">{file.name}</span>
+-            {file.additions > 0 ? (
+-              <span className="chat-reply-chip__stat" data-sign="plus">
+-                +{file.additions}
+-              </span>
+-            ) : null}
+-            {file.deletions > 0 ? (
+-              <span className="chat-reply-chip__stat" data-sign="minus">
+-                −{file.deletions}
+-              </span>
+-            ) : null}
+-          </Pressable>
+-        }
+-      />
+-      <TooltipContent side="top">{file.path}</TooltipContent>
+-    </Tooltip>
+-  )
+-}
+-
+ /**
+- * The line under a reply: how long the turn took and when it landed, a copy
+- * button, a menu for the rarer actions, and a chip per file the turn wrote
+- * (the first two, then "+N more" with the rest's totals that unfolds). All
+- * of it is always on show; a reader should not have to hunt for the tools.
++ * The line under a reply: what a reader can do with it, then when it landed.
++ * On show for a pointer over the reply and for keyboard focus, always for a
++ * finger (`.chat-reply-actions`). Further actions on one reply go between
++ * Copy and the time. "Bring back" is what a side chat is for, so it never
++ * hides.
+  */
+ function ReplyFooter({
+   message,
+   copySource,
+-  agentName,
+-  turnDurationMs,
+-  changedFiles,
++  sessionId,
+ }: {
+   message: AssistantMessageType
+   copySource?: string | (() => string)
+-  agentName?: string
+-  turnDurationMs: number | null
+-  changedFiles: ChangedFile[]
++  sessionId?: string
+ }) {
+   useDateTimeFormat()
+-  const sideChat = useContext(AskInSideChatContext)
+   const sideReplies = useContext(SideChatRepliesContext)
+-  const fork = sideChat?.fork
+-  const forkHere = fork ? () => fork(entryIdOfMessage(message.id)) : undefined
+-  const openFile = useOpenMessageFile()
+-  const [showAllFiles, setShowAllFiles] = useState(false)
+-  const visible = showAllFiles
+-    ? changedFiles
+-    : changedFiles.slice(0, VISIBLE_FILE_CHIPS)
+-  const folded = showAllFiles ? [] : changedFiles.slice(VISIBLE_FILE_CHIPS)
+-  const foldedAdditions = folded.reduce((n, f) => n + f.additions, 0)
+-  const foldedDeletions = folded.reduce((n, f) => n + f.deletions, 0)
+-  const open = openFile ? (path: string) => void openFile({ path }) : undefined
+   return (
+     <footer className="chat-reply-footer" data-reply-footer="">
+-      <span className="chat-reply-meta" data-reply-meta="">
+-        {turnDurationMs !== null ? (
+-          <>
+-            <Tooltip>
+-              <TooltipTrigger
+-                render={<span>{formatTurnDuration(turnDurationMs)}</span>}
+-              />
+-              <TooltipContent side="top">
+-                Time from your message to this reply
+-              </TooltipContent>
+-            </Tooltip>
+-            <span className="chat-reply-meta__dot" aria-hidden>
+-              ·
+-            </span>
+-          </>
+-        ) : null}
+-        <Tooltip>
+-          <TooltipTrigger
+-            render={<span>{formatReplyClock(message.createdAt)}</span>}
+-          />
+-          <TooltipContent side="top">When the reply landed</TooltipContent>
+-        </Tooltip>
+-      </span>
+-      {copySource !== undefined ? (
+-        <Tooltip>
+-          <TooltipTrigger
+-            render={<CopyMessageButton text={copySource} label="Copy reply" />}
+-          />
+-          <TooltipContent side="top">Copy reply</TooltipContent>
+-        </Tooltip>
+-      ) : null}
+-      {forkHere ? (
+-        // Next to Copy on wide screens; in the menu on phones (§2.3.1).
+-        <IconButton
+-          label="Side chat"
+-          tooltipSide="top"
+-          size="sm"
+-          data-message-action="side-chat"
+-          className="relative max-sm:hidden"
+-          onClick={forkHere}
+-        >
+-          <MessagesSquare className="size-4 shrink-0" aria-hidden />
+-        </IconButton>
+-      ) : null}
+       {sideReplies && message.content ? (
+         <Button
+           type="button"
+@@ -1178,87 +1064,31 @@ function ReplyFooter({
+           {sideReplies.bringBackLabel}
+         </Button>
+       ) : null}
+-      <DropdownMenu>
+-        <Tooltip>
+-          <TooltipTrigger
+-            render={
+-              <DropdownMenuTrigger
+-                render={
+-                  <Pressable className="chat-message-action relative flex size-12 shrink-0 cursor-pointer items-center justify-center text-ink-ghost hover:text-ink sm:size-5" />
+-                }
+-                aria-label="More reply actions"
+-                data-message-action="more"
+-              >
+-                <Ellipsis className="size-4 shrink-0" aria-hidden />
+-              </DropdownMenuTrigger>
+-            }
+-          />
+-          <TooltipContent side="top">More</TooltipContent>
+-        </Tooltip>
+-        <ChatMenuContent align="start" sideOffset={6} className="min-w-52">
+-          {forkHere ? (
+-            <ChatMenuItem className="sm:hidden" onClick={forkHere}>
+-              <MessagesSquare aria-hidden />
+-              Side chat
+-            </ChatMenuItem>
+-          ) : null}
+-          {sideChat && message.content ? (
+-            <ChatMenuItem
+-              onClick={() =>
+-                sideChat.ask({
+-                  messageId: message.id,
+-                  text: message.content,
+-                  agent: message.agent || agentName,
+-                })
++      <div className="chat-reply-actions" data-reply-actions="">
++        {copySource !== undefined ? (
++          <Tooltip>
++            <TooltipTrigger
++              render={
++                <CopyMessageButton text={copySource} label="Copy reply" />
+               }
+-            >
+-              <MessageSquareQuote aria-hidden />
+-              Ask about this in side chat
+-            </ChatMenuItem>
+-          ) : null}
+-          <ChatMenuItem onClick={() => downloadReply(message)}>
+-            <Download aria-hidden />
+-            Download as Markdown
+-          </ChatMenuItem>
+-        </ChatMenuContent>
+-      </DropdownMenu>
+-      {visible.map((file) => (
+-        <ChangedFileChip key={file.path} file={file} onOpen={open} />
+-      ))}
+-      {folded.length > 0 ? (
++            />
++            <TooltipContent side="top">Copy reply</TooltipContent>
++          </Tooltip>
++        ) : null}
++        {sessionId && message.content ? (
++          <ReplyActions message={message} sessionId={sessionId} />
++        ) : null}
+         <Tooltip>
+           <TooltipTrigger
+             render={
+-              <Pressable
+-                className="chat-reply-chip"
+-                data-reply-more-files={folded.length}
+-                onClick={() => setShowAllFiles(true)}
+-              >
+-                <FileIcon
+-                  aria-hidden
+-                  className="size-4 shrink-0 text-ink-faint"
+-                />
+-                <span className="chat-reply-chip__name">
+-                  +{folded.length} more
+-                </span>
+-                {foldedAdditions > 0 ? (
+-                  <span className="chat-reply-chip__stat" data-sign="plus">
+-                    +{foldedAdditions}
+-                  </span>
+-                ) : null}
+-                {foldedDeletions > 0 ? (
+-                  <span className="chat-reply-chip__stat" data-sign="minus">
+-                    −{foldedDeletions}
+-                  </span>
+-                ) : null}
+-              </Pressable>
++              <span className="chat-reply-meta" data-reply-meta="">
++                {formatReplyClock(message.createdAt)}
++              </span>
+             }
+           />
+-          <TooltipContent side="top">
+-            {folded.map((f) => f.path).join('\n')}
+-          </TooltipContent>
++          <TooltipContent side="top">When the reply landed</TooltipContent>
+         </Tooltip>
+-      ) : null}
++      </div>
+     </footer>
+   )
+ }
+@@ -1407,29 +1237,32 @@ function StreamingMarkdown({
+   )
+ }
+ 
+-/**
+- * The provider that served a reply, from its model id's first segment
+- * (`openrouter/aion-labs/aion-3.5` → `openrouter`), so the reply wears that
+- * provider's logo rather than a letter tile. `null` for a bare model id.
+- */
+ /**
+  * Who answered, in the header: the model's name, the provider that served
+- * it and how it is paid for; the raw id stays in the tooltip.
++ * it and how it is paid for; the raw id stays in the tooltip. A provider that
++ * is the agent itself (Codex on Codex) is not said twice.
+  */
+ function ReplyModel({
+   model,
++  name,
+   providerId,
++  agentLabel,
+ }: {
+   model: string
++  name: string
+   providerId: string | null
++  agentLabel: string
+ }) {
+   const provider = providerId ? rememberedProvider(providerId) : undefined
+   const providerLabel = providerName(providerId, provider?.display_name)
++  const isAgent =
++    providerLabel === agentLabel ||
++    (providerId !== null &&
++      replyAgentLabel(BUILT_IN_CATALOG, providerId) === agentLabel)
+   // A reply records no account: the one in use now may not be the one that
+   // answered (the chat or the global account changed since), so a past
+   // reply names its provider and how it is paid for, never an account.
+   const account = null
+-  const name = formatModelLabel(replyModelName(model, providerId))
+   const title = modelIdentityTitle({
+     modelLabel: name,
+     providerLabel,
+@@ -1460,7 +1293,7 @@ function ReplyModel({
+       >
+         <ModelIdentityMeta
+           providerId={providerId}
+-          providerLabel={providerLabel}
++          providerLabel={isAgent ? null : providerLabel}
+           provider={provider}
+           account={account}
+           className="text-meta"
+@@ -1470,22 +1303,11 @@ function ReplyModel({
+   )
+ }
+ 
+-/** The model half of a reply's model id (`openrouter/aion-labs/aion-3.5` →
+- *  `aion-3.5`, `openai-codex::gpt-5` → `gpt-5`). */
+-export function replyModelName(
+-  model: string,
+-  providerId: string | null,
+-): string {
+-  const keyed = model.split(CATALOG_MODEL_KEY_SEP)
+-  const bare =
+-    keyed.length > 1 ? keyed.slice(1).join(CATALOG_MODEL_KEY_SEP) : model
+-  const withoutProvider =
+-    providerId && bare.startsWith(`${providerId}/`)
+-      ? bare.slice(providerId.length + 1)
+-      : bare
+-  return withoutProvider.split('/').at(-1) || withoutProvider
+-}
+-
++/**
++ * The provider that served a reply, from its model id's first segment
++ * (`openrouter/aion-labs/aion-3.5` → `openrouter`), so the reply wears that
++ * provider's logo rather than a letter tile. `null` for a bare model id.
++ */
+ export function replyProvider(model: string | null | undefined): string | null {
+   // A catalog key (`anthropic::claude-…`) names its provider before the `::`.
+   const keyed = model?.indexOf(CATALOG_MODEL_KEY_SEP) ?? -1
+diff --git a/ade/web/src/components/chat/MessageList.interaction.test.tsx b/ade/web/src/components/chat/MessageList.interaction.test.tsx
+index 45ea68b143d..c164c577503 100644
+--- a/ade/web/src/components/chat/MessageList.interaction.test.tsx
++++ b/ade/web/src/components/chat/MessageList.interaction.test.tsx
+@@ -3,7 +3,7 @@
+ import { act, StrictMode } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+-import type { FunctionCallMessage } from '@/types/chat'
++import type { FunctionCallMessage, Message } from '@/types/chat'
+ import { MessageList } from './MessageList'
+ 
+ const placeholder: FunctionCallMessage = {
+@@ -307,3 +307,240 @@ describe('approval buttons for a call in another namespace', () => {
+     )
+   })
+ })
++
++describe('how long the last turn worked', () => {
++  it('stays while a /compact sent after it runs', () => {
++    const host = document.createElement('div')
++    const root = createRoot(host)
++    const turn: Message[] = [
++      { id: 'e_idem_a', role: 'user', content: 'go', createdAt: 1_000 },
++      {
++        id: 'e_t_1_0_assistant:1',
++        role: 'function-call',
++        functionId: 'shell::run',
++        input: {},
++        output: { ok: true },
++        createdAt: 2_000,
++      },
++      {
++        id: 'e_t_1_1_assistant:0',
++        role: 'assistant',
++        content: 'Done.',
++        createdAt: 49_000,
++      },
++    ]
++    const show = (messages: Message[], phase: 'idle' | 'waiting') =>
++      act(() =>
++        root.render(
++          <MessageList messages={messages} turnVisualPhase={phase} />,
++        ),
++      )
++    const worked = () => host.querySelector('[data-turn-worked]')?.textContent
++    show(turn, 'waiting')
++    expect(worked()).toBeUndefined()
++    show(turn, 'idle')
++    expect(worked()).toBe('Worked for 48s')
++    show(
++      [
++        ...turn,
++        {
++          id: 'e_cmd_1',
++          role: 'user',
++          content: '/compact',
++          command: true,
++          createdAt: 50_000,
++        },
++      ],
++      'waiting',
++    )
++    expect(worked()).toBe('Worked for 48s')
++    act(() => root.unmount())
++  })
++
++  it('waits for the end of a turn whose Stop has not landed', () => {
++    const host = document.createElement('div')
++    const root = createRoot(host)
++    const turn: Message[] = [
++      { id: 'e_idem_a', role: 'user', content: 'go', createdAt: 1_000 },
++      {
++        id: 'e_t_1_0_assistant:1',
++        role: 'function-call',
++        functionId: 'shell::run',
++        input: {},
++        output: { ok: true },
++        createdAt: 2_000,
++      },
++      {
++        id: 'e_t_1_1_assistant:0',
++        role: 'assistant',
++        content: 'So far',
++        createdAt: 9_000,
++      },
++    ]
++    const show = (phase: 'idle' | 'answering', stopping: boolean) =>
++      act(() =>
++        root.render(
++          <MessageList
++            messages={turn}
++            turnVisualPhase={phase}
++            stopping={stopping}
++          />,
++        ),
++      )
++    const worked = () => host.querySelector('[data-turn-worked]')?.textContent
++    show('answering', false)
++    show('idle', true)
++    expect(worked()).toBeUndefined()
++    // The Stop failed: the agent goes on, and so does the turn.
++    show('answering', false)
++    expect(worked()).toBeUndefined()
++    show('idle', false)
++    expect(worked()).toBe('Worked for 8s')
++    act(() => root.unmount())
++  })
++})
++
++describe('who wrote the first reply', () => {
++  const ask = (n: number): Message => ({
++    id: `e_idem_${n}`,
++    role: 'user',
++    content: 'go',
++    createdAt: n,
++  })
++  const reply = (n: number, model: string, agent?: string): Message => ({
++    id: `e_t_${n}_0_assistant:0`,
++    role: 'assistant',
++    content: 'Done.',
++    createdAt: n,
++    model,
++    agent,
++  })
++  const iii = (model: string | null) => ({ agent: 'iii', model })
++  const mount = () => {
++    const host = document.createElement('div')
++    const root = createRoot(host)
++    return {
++      show: (
++        messages: Message[],
++        composer?: { agent: string; model: string | null },
++        sessionId = 's1',
++      ) => {
++        act(() =>
++          root.render(
++            <MessageList
++              messages={messages}
++              composer={composer}
++              sessionId={sessionId}
++            />,
++          ),
++        )
++        // The agent and the model each reply is headed by, null for none.
++        return [
++          ...host.querySelectorAll('[data-message-role="assistant"]'),
++        ].map((article) => {
++          const names = article.querySelectorAll(
++            '.chat-agent-name, .chat-agent-model .truncate',
++          )
++          return names.length > 0
++            ? [...names].map((name) => name.textContent).join(' · ')
++            : null
++        })
++      },
++      done: () => act(() => root.unmount()),
++    }
++  }
++  const chat = [ask(1), reply(1, 'gpt-6-astra')]
++
++  it('is not said where the composer names the same agent and model', () => {
++    const { show, done } = mount()
++    expect(show(chat, iii('openai::gpt-6-astra'))).toEqual([null])
++    // Nor for the same model by a longer id, nor before a model is known.
++    expect(
++      show(
++        [ask(2), reply(2, 'claude-haiku-4-5-20251001')],
++        iii('x::claude-haiku-4-5'),
++        's2',
++      ),
++    ).toEqual([null])
++    expect(
++      show(
++        [ask(3), reply(3, 'claude-opus-5-6[1m]')],
++        iii('x::claude-opus-5-6'),
++        's3',
++      ),
++    ).toEqual([null])
++    expect(show(chat, iii(null), 's4')).toEqual([null])
++    done()
++  })
++
++  it('is said in a chat without a composer', () => {
++    const { show, done } = mount()
++    expect(show(chat)).toEqual(['Agent · GPT-6 Astra'])
++    done()
++  })
++
++  it('is said once the chat goes on with another model, not while one is picked', () => {
++    const { show, done } = mount()
++    expect(show(chat, iii('openai::gpt-6-astra'))).toEqual([null])
++    expect(show(chat, iii('openai::gpt-6-luna'))).toEqual([null])
++    expect(show([...chat, ask(2)], iii('openai::gpt-6-luna'))).toEqual([
++      'Agent · GPT-6 Astra',
++    ])
++    expect(
++      show(
++        [...chat, ask(2), reply(2, 'gpt-6-luna')],
++        iii('openai::gpt-6-luna'),
++      ),
++    ).toEqual(['Agent · GPT-6 Astra', 'Agent · GPT-6 Luna'])
++    done()
++  })
++
++  it('is said when a chat opens on another model than its first reply', () => {
++    const { show, done } = mount()
++    expect(show(chat, iii('openai::gpt-6-luna'))).toEqual([
++      'Agent · GPT-6 Astra',
++    ])
++    done()
++  })
++
++  it('counts no pick when older messages load, and follows a reply on another model', () => {
++    const { show, done } = mount()
++    const page = [reply(1, 'gpt-6-astra'), reply(2, 'gpt-6-astra')]
++    expect(show(page, iii('openai::gpt-6-astra'))).toEqual([null, null])
++    expect(show([ask(1), ...page], iii('openai::gpt-6-luna'))).toEqual([
++      null,
++      null,
++    ])
++    // Another client's send: the chat's model is read off its latest reply.
++    const others = [...chat, ask(2)]
++    expect(show(others, iii('openai::gpt-6-astra'), 's2')).toEqual([null])
++    expect(
++      show(
++        [...others, reply(2, 'gpt-6-luna')],
++        iii('openai::gpt-6-luna'),
++        's2',
++      )[0],
++    ).toBe('Agent · GPT-6 Astra')
++    done()
++  })
++
++  it('is not said in a chat continued from the same agent', () => {
++    const { show, done } = mount()
++    expect(
++      show([ask(1), reply(1, 'gpt-6-astra', 'codex')], {
++        agent: 'acp-codex',
++        model: 'acp-codex::gpt-6-astra',
++      }),
++    ).toEqual([null])
++    done()
++  })
++
++  it('is said when the chat runs on another agent', () => {
++    const { show, done } = mount()
++    const codex = [ask(1), reply(1, 'gpt-6-astra', 'acp-codex')]
++    const on = (agent: string) => ({ agent, model: 'x::gpt-6-astra' })
++    expect(show(codex, on('acp-codex'))).toEqual([null])
++    expect(show(codex, on('claude-code'))).toEqual(['Codex · GPT-6 Astra'])
++    done()
++  })
++})
+diff --git a/ade/web/src/components/chat/MessageList.test.tsx b/ade/web/src/components/chat/MessageList.test.tsx
+index 8960f3c4c5b..5f0213d037f 100644
+--- a/ade/web/src/components/chat/MessageList.test.tsx
++++ b/ade/web/src/components/chat/MessageList.test.tsx
+@@ -352,6 +352,73 @@ describe('MessageList paged history', () => {
+     } satisfies FunctionCallMessage
+   }
+ 
++  it('says how long the turn worked once, on its first batch', () => {
++    const step = (n: number, at: number, functionId?: string): Message =>
++      functionId
++        ? {
++            ...call(`e_t_1_${n}_assistant:1`),
++            functionId,
++            createdAt: at,
++          }
++        : {
++            ...assistant(`e_t_1_${n}_assistant:0`, 'text', 'end'),
++            createdAt: at,
++          }
++    const messages: Message[] = [
++      { id: 'e_idem_a', role: 'user', content: 'go', createdAt: 1_000 },
++      step(0, 2_000, 'shell::run'),
++      step(1, 3_000),
++      step(1, 3_000, 'shell::run'),
++      step(2, 49_000),
++    ]
++    const shown = (phase: 'idle' | 'calling') =>
++      renderToStaticMarkup(
++        <MessageList messages={messages} turnVisualPhase={phase} />,
++      ).match(/data-turn-worked="">[^<]*/g)
++    expect(shown('idle')).toEqual(['data-turn-worked="">Worked for 48s'])
++    expect(shown('calling')).toBeNull()
++  })
++
++  it('says it on a batch that opens with observer records', () => {
++    const fired = (n: number): Message[] => [
++      {
++        id: `e_obsfired_obs_${n}_1`,
++        role: 'system',
++        kind: 'observer-fired',
++        content: 'build · notified this chat',
++        observer: {
++          observer_id: `obs_${n}`,
++          target: 'harness::send',
++          once: false,
++          retired: false,
++          fired_at: 1,
++        },
++        createdAt: 1_000,
++      },
++      {
++        id: `e_fire_obs_${n}_1`,
++        role: 'user',
++        content: '[notification] build: {"ok":true}',
++        createdAt: 1_000,
++        notification: true,
++      },
++    ]
++    const html = renderToStaticMarkup(
++      <MessageList
++        messages={[
++          ...fired(1),
++          ...fired(2),
++          { ...call('e_t_1_0_assistant:1'), createdAt: 2_000 },
++          {
++            ...assistant('e_t_1_1_assistant:0', 'Done.', 'end'),
++            createdAt: 9_000,
++          },
++        ]}
++      />,
++    )
++    expect(html).toContain('Worked for 8s')
++  })
++
+   it('says when earlier messages are loading', () => {
+     const html = renderToStaticMarkup(
+       <MessageList
+@@ -363,12 +430,12 @@ describe('MessageList paged history', () => {
+     expect(html).toContain('loading earlier messages…')
+   })
+ 
+-  it('marks the beginning of the conversation when nothing is above', () => {
++  it('says nothing at the beginning of the conversation, and keeps the row', () => {
+     const html = renderToStaticMarkup(
+       <MessageList messages={transcript()} history={{ hasMore: false }} />,
+     )
+     expect(html).toContain('data-history-edge="beginning"')
+-    expect(html).toContain('beginning of conversation')
++    expect(html).not.toContain('beginning of conversation')
+   })
+ 
+   it('says there who started the chat, once its beginning is loaded', () => {
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index e74e77cbe1a..5874fdc3020 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -11,6 +11,7 @@ import {
+   type TouchEvent,
+   type UIEvent,
+   useCallback,
++  useContext,
+   useEffect,
+   useId,
+   useLayoutEffect,
+@@ -71,8 +72,9 @@ import {
+ } from '@/lib/sessions/entry-mapper'
+ import {
+   assistantHeaderIds,
+-  changedFilesFromCalls,
+-  turnDurationMs,
++  formatTurnDuration,
++  type TurnTimes,
++  turnTimes,
+ } from '@/lib/turn-summary'
+ import { cn } from '@/lib/utils'
+ import type {
+@@ -96,6 +98,11 @@ import {
+   questionCardNode,
+   useOffscreenQuestions,
+ } from './question-jump'
++import {
++  type ComposerSays,
++  composerNames,
++  ReplyHarnessContext,
++} from './reply-harness'
+ import {
+   nextTailScrollTop,
+   type PrependScrollMetrics,
+@@ -155,6 +162,8 @@ interface MessageListProps {
+   waitingOnPerson?: boolean
+   /** Current protocol-derived phase; presence animations never own this. */
+   turnVisualPhase?: TurnVisualPhase
++  /** A Stop was pressed and the agent still works: the chat looks idle, but the turn isn't over yet. */
++  stopping?: boolean
+   /** User message that began the active turn; keeps elapsed time across gaps. */
+   turnKey?: string
+   density?: 'route' | 'dock'
+@@ -247,6 +256,11 @@ interface MessageListProps {
+    */
+   history?: Conversation['history']
+   onLoadOlder?: () => void
++  /**
++   * The composer under the list. Absent where there is none (a read-only
++   * chat): then the first reply names who wrote it.
++   */
++  composer?: ComposerSays
+   /**
+    * Fetch whole entries for placeholder calls a paged read left behind, so a
+    * group can show them when expanded, a single card can show them when
+@@ -550,6 +564,11 @@ export function resolveRegistrations(
+   return out
+ }
+ 
++/** A message or a reply; not a slash command's row, which no turn follows. */
++function isTurnText(m: MessageType): boolean {
++  return m.role === 'assistant' || (m.role === 'user' && !m.command)
++}
++
+ export function MessageList({
+   messages: rawMessages,
+   transcriptHydrated = true,
+@@ -557,6 +576,7 @@ export function MessageList({
+   thinkingDetail,
+   waitingOnPerson = false,
+   turnVisualPhase = 'idle',
++  stopping = false,
+   turnKey,
+   density = 'route',
+   header,
+@@ -583,6 +603,7 @@ export function MessageList({
+   onQuestionsOffscreen,
+   history,
+   onLoadOlder,
++  composer,
+   onLoadActivityEntries,
+   onShowObservers,
+ }: MessageListProps) {
+@@ -632,11 +653,47 @@ export function MessageList({
+     () => functionCallsByAssistant(rawMessages),
+     [rawMessages],
+   )
+-  // A turn names its agent and model once, on its first reply.
++  // A reply names its agent and model only where they change, the first one
++  // where the composer doesn't say them. A picked model counts once the chat
++  // goes on with it: trying models in the picker moves nothing here.
++  let newest = messages.length - 1
++  while (newest >= 0 && !isTurnText(messages[newest])) newest--
++  const sentKey = `${sessionId}|${messages[newest]?.id}`
++  const pickedModel = composer?.model ?? null
++  const [sent, setSent] = useState({ key: sentKey, model: pickedModel })
++  if (sent.key !== sentKey || (sent.model === null && pickedModel !== null)) {
++    setSent({ key: sentKey, model: pickedModel })
++  }
++  const replyHarness = useContext(ReplyHarnessContext)
++  const firstReply = messages.find((m) => m.role === 'assistant')
++  const nameFirst =
++    firstReply !== undefined &&
++    !(
++      composer &&
++      composerNames(
++        { agent: composer.agent, model: sent.model },
++        firstReply,
++        replyHarness,
++      )
++    )
+   const headerIds = useMemo(
+-    () => assistantHeaderIds(messages, agentName),
+-    [messages, agentName],
++    () => assistantHeaderIds(messages, agentName, nameFirst),
++    [messages, agentName, nameFirst],
++  )
++  const idle = turnVisualPhase === 'idle' && !stopping
++  const endedTurnsRef = useRef(new Set<string>())
++  const times = useMemo(
++    () =>
++      turnTimes(messages, {
++        idle,
++        partial: history?.hasMore,
++        ended: endedTurnsRef.current,
++      }),
++    [messages, idle, history?.hasMore],
+   )
++  useLayoutEffect(() => {
++    if (idle && times.lastTurn) endedTurnsRef.current.add(times.lastTurn)
++  }, [idle, times.lastTurn])
+   const rows = useMemo(
+     () =>
+       mergeThoughtRuns(
+@@ -1733,6 +1790,7 @@ export function MessageList({
+             reducedMotion={reducedMotion}
+             livePhaseChildKeys={livePresentationKeys}
+             groupKey={flat.key}
++            turnsWorked={times.worked}
+             expandedGroups={expandedGroupsRef.current}
+             agentMovedOn={agentMovedPast(
+               flatRows,
+@@ -1775,11 +1833,10 @@ export function MessageList({
+         >
+           <Message
+             message={summary}
++            sessionId={sessionId}
+             copyText={copyText}
+             agentName={agentName}
+             showHeader={headerIds.has(summary.id)}
+-            turnDurationMs={turnDurationMs(messages, summary.id)}
+-            changedFiles={changedFilesFromCalls(calls ?? [])}
+             revealOnMount={
+               !reducedMotion && livePresentationKeys.has(summary.id)
+             }
+@@ -1831,14 +1888,6 @@ export function MessageList({
+           waitingOnPerson={awaitingQuestionSet.has(m.id)}
+           sessionId={sessionId}
+           copyText={copyText}
+-          turnDurationMs={
+-            m.role === 'assistant' ? turnDurationMs(messages, m.id) : null
+-          }
+-          changedFiles={
+-            m.role === 'assistant'
+-              ? changedFilesFromCalls(calls ?? [])
+-              : undefined
+-          }
+           revealOnMount={
+             !reducedMotion &&
+             m.role === 'assistant' &&
+@@ -2050,9 +2099,11 @@ const HistoryEdgeRow = forwardRef<
+           ) : null}
+         </span>
+       ) : state === 'beginning' ? (
+-        <span className="truncate" title={startedBy}>
+-          {startedBy ?? 'beginning of conversation'}
+-        </span>
++        startedBy ? (
++          <span className="truncate" title={startedBy}>
++            {startedBy}
++          </span>
++        ) : null
+       ) : onLoadOlder ? (
+         // The explicit path to older history: the only one when the page is
+         // too short to scroll, and a visible promise that nothing loads on
+@@ -2073,6 +2124,8 @@ interface FunctionCallGroupProps {
+   livePhaseChildKeys: ReadonlySet<string>
+   /** This row's key in the window, stable as older calls merge into it. */
+   groupKey: string
++  /** How long each turn took, by its first call (`turnTimes`). */
++  turnsWorked: TurnTimes['worked']
+   /** The reader's choices by group key, outliving this group's mount. */
+   expandedGroups: Map<string, boolean>
+   /** The turn ended, or something other than a thought came after this batch. */
+@@ -2181,6 +2234,7 @@ function FunctionCallGroup({
+   reducedMotion,
+   livePhaseChildKeys,
+   groupKey,
++  turnsWorked,
+   expandedGroups,
+   agentMovedOn,
+   readerIsIn,
+@@ -2221,6 +2275,16 @@ function FunctionCallGroup({
+     : row.items.length === 1
+       ? 'function'
+       : 'functions'
++  // Said on the turn's first batch. Turns that observers started can share
++  // one: their times add up, once all of them are known.
++  const turnMs = row.items.flatMap((item) => {
++    const ms = turnsWorked.get(item.message.id)
++    return ms === undefined ? [] : [ms]
++  })
++  const worked =
++    turnMs.length > 0 && !turnMs.includes(null)
++      ? `Worked for ${formatTurnDuration(turnMs.reduce<number>((sum, ms) => sum + (ms ?? 0), 0))}`
++      : null
+   const failedCount = row.items.filter(
+     (item) =>
+       item.kind === 'function-call' &&
+@@ -2518,7 +2582,7 @@ function FunctionCallGroup({
+       <Pressable
+         aria-expanded={expanded}
+         aria-disabled={!canCollapse || undefined}
+-        aria-label={`${observedOnly ? 'Observed' : 'Agent called'} ${row.items.length} ${noun} · ${expanded ? 'show latest' : 'show all'}`}
++        aria-label={`${observedOnly ? 'Observed' : 'Agent called'} ${row.items.length} ${noun}${worked ? ` · ${worked}` : ''} · ${expanded ? 'show latest' : 'show all'}`}
+         aria-controls={contentId}
+         onClick={canCollapse ? toggleExpanded : undefined}
+         tabIndex={canCollapse ? undefined : -1}
+@@ -2540,6 +2604,11 @@ function FunctionCallGroup({
+           {/* iii has functions, not "tools": the batch says what it called. */}
+           <span>{noun}</span>
+         </span>
++        {worked ? (
++          <span className="chat-tool-group__worked" data-turn-worked="">
++            {worked}
++          </span>
++        ) : null}
+         {failedCount > 0 ? (
+           <span
+             className="chat-tool-group__failed"
+diff --git a/ade/web/src/components/chat/ModelIdentity.test.tsx b/ade/web/src/components/chat/ModelIdentity.test.tsx
+index 5d93a43ea3c..bc2a94ae066 100644
+--- a/ade/web/src/components/chat/ModelIdentity.test.tsx
++++ b/ade/web/src/components/chat/ModelIdentity.test.tsx
+@@ -1,13 +1,13 @@
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import { describe, expect, it } from 'vitest'
+ import type { ProviderAccount } from '@/lib/provider-accounts'
+-import { replyModelName } from './Message'
+ import { ModelIdentityMeta, modelIdentityTitle } from './ModelIdentity'
+ import { flattenSearchGroups } from './model-picker-catalog'
+ import {
+   getModelPresentation,
+   modelNameFromId,
+ } from './model-picker-presentation'
++import { replyModelName } from './reply-harness'
+ 
+ const WORK: ProviderAccount = {
+   label: 'Work',
+diff --git a/ade/web/src/components/chat/ReplyActions.test.tsx b/ade/web/src/components/chat/ReplyActions.test.tsx
+new file mode 100644
+index 00000000000..a2750b3ce47
+--- /dev/null
++++ b/ade/web/src/components/chat/ReplyActions.test.tsx
+@@ -0,0 +1,197 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import { SideChatRepliesContext } from '@/lib/chat-aside'
++import { getChatMessageFocus, resetTraceLinksForTests } from '@/lib/trace-links'
++import { registerExtReplyAction } from '@/lib/ui-slots'
++import type { ReplyActionProps } from '@/types/injectable-ui'
++import { Message } from './Message'
++import { MessageList } from './MessageList'
++
++let host: HTMLDivElement
++let root: Root
++let offs: (() => void)[] = []
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal('matchMedia', () => ({
++    matches: true,
++    addEventListener: vi.fn(),
++    removeEventListener: vi.fn(),
++  }))
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  for (const off of offs) off()
++  offs = []
++  resetTraceLinksForTests()
++  vi.unstubAllGlobals()
++})
++
++const register = (
++  id: string,
++  render: (props: ReplyActionProps) => React.ReactNode,
++  order?: number,
++) => {
++  offs.push(
++    registerExtReplyAction({
++      id,
++      order,
++      scope: 'w',
++      path: 'w/page.js',
++      render,
++    }),
++  )
++}
++const reply = (id: string, content: string, streaming = false) => (
++  <Message
++    message={{ id, role: 'assistant', content, streaming, createdAt: 1 }}
++    sessionId="s1"
++  />
++)
++const show = (node: React.ReactNode) =>
++  act(() =>
++    root.render(
++      <TooltipProvider>
++        <div data-chat-session-id="s1">{node}</div>
++      </TooltipProvider>,
++    ),
++  )
++const buttons = () =>
++  Array.from(
++    host.querySelectorAll('[data-reply-actions] button'),
++    (button) => button.getAttribute('aria-label') ?? button.textContent,
++  )
++
++it('stands after Copy, in its order, and only under a finished text', () => {
++  register('w-late', () => <button type="button">Late</button>, 200)
++  register('w-old', () => <button type="button">Old</button>)
++  register('w-old', () => <button type="button">Read</button>)
++  register('w-off', () => null)
++  show(reply('e1:0', 'Hello', true))
++  expect(buttons()).toEqual([])
++  show(reply('e1:0', 'Hello'))
++  expect(buttons()).toEqual(['Copy reply', 'Read', 'Late'])
++})
++
++it('gets the text, where it is drawn, and a way to it, also after it is gone', () => {
++  let got: ReplyActionProps | undefined
++  register('w-read', (props) => {
++    got = props
++    return null
++  })
++  const drawn = () => (
++    <>
++      {reply('e0:0', 'Another')}
++      {reply('e1:2', 'Hello **you**')}
++    </>
++  )
++  show(drawn())
++  const { sessionId, messageId, text, element, reveal } =
++    got as ReplyActionProps
++  expect([sessionId, messageId, text]).toEqual(['s1', 'e1', 'Hello **you**'])
++  // Its words alone: no name above, no buttons below.
++  expect(element()?.textContent?.trim()).toBe('Hello you')
++  // Scrolled away, and back as another element.
++  show(null)
++  expect(element()).toBeNull()
++  reveal()
++  expect(getChatMessageFocus()).toMatchObject({
++    sessionId: 's1',
++    entryId: 'e1',
++    text: { id: 'e1:2', content: 'Hello **you**' },
++  })
++  show(drawn())
++  expect(element()?.textContent?.trim()).toBe('Hello you')
++})
++
++it('tells two texts of one entry apart, also when only one is on the page', () => {
++  const got = new Map<string, ReplyActionProps>()
++  register('w-read', (props) => {
++    got.set(props.text, props)
++    return null
++  })
++  const text = (which: string) => got.get(which)?.element()?.textContent?.trim()
++  show([
++    <div key="1">{reply('e1:1', 'One')}</div>,
++    <div key="2">{reply('e1:3', 'Two')}</div>,
++  ])
++  expect(got.get('One')?.messageId).toBe(got.get('Two')?.messageId)
++  expect(got.get('One')?.textId).not.toBe(got.get('Two')?.textId)
++  expect([text('One'), text('Two')]).toEqual(['One', 'Two'])
++  // The far one of a long chat isn't drawn: none, rather than the other text.
++  show(reply('e1:3', 'Two'))
++  expect(text('One')).toBeUndefined()
++  expect(text('Two')).toBe('Two')
++  // Read again without the thought before them: One has Two's old number.
++  const [one, two] = [got.get('One'), got.get('Two')]
++  show([
++    <div key="1">{reply('e1:2', 'Zero')}</div>,
++    <div key="2">{reply('e1:3', 'One')}</div>,
++    <div key="3">{reply('e1:4', 'Two')}</div>,
++  ])
++  expect(one?.element()?.textContent?.trim()).toBe('One')
++  expect(two?.element()?.textContent?.trim()).toBe('Two')
++})
++
++it("stands on a side chat's summary too", () => {
++  register('w-read', () => <button type="button">Read</button>)
++  show(
++    <SideChatRepliesContext
++      value={{
++        summaries: new Set(['e1']),
++        bringBackLabel: 'Bring back',
++        bringBack: () => {},
++      }}
++    >
++      {reply('e1:0', 'In short.')}
++    </SideChatRepliesContext>,
++  )
++  expect(host.querySelector('[data-side-chat-summary]')?.textContent).toContain(
++    'Read',
++  )
++  expect(host.querySelector('[data-reply-prose]')?.textContent?.trim()).toBe(
++    'In short.',
++  )
++})
++
++it('stands under a text between two rounds of calls too', () => {
++  register('w-read', ({ text }) => <button type="button">{text}</button>)
++  const call = (id: string) =>
++    ({
++      id,
++      role: 'function-call',
++      functionCallId: id,
++      functionId: 'shell::exec',
++      input: {},
++      output: 'ok',
++      createdAt: 1,
++      durationMs: 1,
++    }) as const
++  const text = (id: string, content: string) =>
++    ({ id, role: 'assistant', content, createdAt: 1 }) as const
++  show(
++    <MessageList
++      sessionId="s1"
++      messages={[
++        text('e1:0', 'First'),
++        call('c1'),
++        call('c2'),
++        text('e2:0', 'Between'),
++        call('c3'),
++        call('c4'),
++        text('e3:0', 'Last'),
++      ]}
++    />,
++  )
++  expect(buttons().filter((name) => name !== 'Copy reply')).toEqual([
++    'First',
++    'Between',
++    'Last',
++  ])
++})
+diff --git a/ade/web/src/components/chat/ReplyActions.tsx b/ade/web/src/components/chat/ReplyActions.tsx
+new file mode 100644
+index 00000000000..e7ddbec00ac
+--- /dev/null
++++ b/ade/web/src/components/chat/ReplyActions.tsx
+@@ -0,0 +1,86 @@
++import { useCallback } from 'react'
++import { belongsToEntry, entryIdOfMessage } from '@/lib/sessions/entry-mapper'
++import { requestChatMessageFocus } from '@/lib/trace-links'
++import { useExtReplyActions } from '@/lib/ui-slots'
++import type { AssistantMessage } from '@/types/chat'
++
++/** The Markdown each drawn reply was made from. */
++const drawnFrom = new WeakMap<HTMLElement, string>()
++
++/** Marks the element that holds the drawn words of a reply. */
++export const replyProse = (textId: string, text: string) => ({
++  'data-reply-prose': textId,
++  ref: (element: HTMLElement | null) => {
++    if (element) drawnFrom.set(element, text)
++  },
++})
++
++/**
++ * The words of a reply on the page, asked for by name: whoever reads them
++ * aloud goes on after the row has left the page and come back as another one.
++ * By its text and not only by its id: a chat that is read again can number the
++ * texts of an entry anew, and the id would be another one's.
++ */
++function drawnReply(
++  sessionId: string,
++  messageId: string,
++  textId: string,
++  text: string,
++): HTMLElement | null {
++  const same = Array.from(
++    document.querySelectorAll<HTMLElement>('[data-reply-prose]'),
++  ).filter(
++    (prose) =>
++      belongsToEntry(prose.dataset.replyProse ?? '', messageId) &&
++      drawnFrom.get(prose) === text &&
++      prose.closest<HTMLElement>('[data-chat-session-id]')?.dataset
++        .chatSessionId === sessionId,
++  )
++  // An entry can say the same twice.
++  const named = same.filter((prose) => prose.dataset.replyProse === textId)
++  const drawn = named.length > 0 ? named : same
++  // The same chat can be open twice, one of them in a tab behind another.
++  return (
++    drawn.find((prose) =>
++      prose.checkVisibility?.({ visibilityProperty: true }),
++    ) ??
++    drawn[0] ??
++    null
++  )
++}
++
++/** The buttons workers put under a finished reply (`registerReplyAction`). */
++export function ReplyActions({
++  message,
++  sessionId,
++}: {
++  message: AssistantMessage
++  sessionId: string
++}) {
++  const actions = useExtReplyActions()
++  const { id: textId, content } = message
++  const messageId = entryIdOfMessage(textId)
++  const element = useCallback(
++    () => drawnReply(sessionId, messageId, textId, content),
++    [sessionId, messageId, textId, content],
++  )
++  // The chat's own "go to message": it waits for the chat to be on the page.
++  const reveal = useCallback(() => {
++    requestChatMessageFocus({
++      sessionId,
++      entryId: messageId,
++      text: { id: textId, content },
++    })
++  }, [sessionId, messageId, textId, content])
++  return actions.map(({ id, render: Action }) => (
++    <Action
++      key={id}
++      sessionId={sessionId}
++      messageId={messageId}
++      textId={textId}
++      text={content}
++      element={element}
++      reveal={reveal}
++    />
++  ))
++}
+diff --git a/ade/web/src/components/chat/conversation-design.css b/ade/web/src/components/chat/conversation-design.css
+index a860ff6043f..87ebdcc62ca 100644
+--- a/ade/web/src/components/chat/conversation-design.css
++++ b/ade/web/src/components/chat/conversation-design.css
+@@ -39,8 +39,8 @@
+ 
+ /* ── the two speakers ─────────────────────────────────────────────── */
+ 
+-/* A reply opens with the agent's name, then the model's logo and its name
+-   as a quiet chip, so one line says who answered and with what. */
++/* Where the agent or the model changes, the reply opens with the agent's
++   name, then the model's logo and its name as a quiet chip. */
+ .chat-agent-header {
+   display: flex;
+   min-width: 0;
+@@ -531,10 +531,6 @@
+   color: var(--color-ink-faint);
+ }
+ 
+-/* A reply closes with its facts and its tools on one always-visible line:
+-   how long the turn took and when it landed, then copy and the more menu,
+-   then a chip per file the turn wrote. */
+-
+ /* Under a reply the list watched being written, the line arrives once the
+    last word has landed: its room opens and it rises into it, instead of
+    the line and its height appearing in one frame. */
+@@ -588,78 +584,39 @@
+   margin-top: 2px;
+ }
+ 
+-.chat-reply-meta {
+-  display: inline-flex;
+-  align-items: baseline;
++.chat-reply-actions {
++  display: flex;
++  align-items: center;
+   gap: 6px;
+-  margin-right: 2px;
+-  font-family: var(--font-inter);
+-  font-size: 13px;
+-  line-height: 20px;
+-  color: var(--color-ink-faint);
+-  font-variant-numeric: tabular-nums;
+-  white-space: nowrap;
+-}
+-
+-.chat-reply-meta__dot {
+-  color: var(--color-ink-ghost);
+ }
+ 
+-.chat-reply-chip {
+-  display: inline-flex;
+-  max-width: 100%;
+-  height: 28px;
+-  align-items: center;
+-  gap: 6px;
+-  padding: 0 9px 0 8px;
+-  border-radius: var(--radius-md);
+-  box-shadow: inset 0 0 0 1px var(--color-edge);
+-  font-family: var(--font-inter);
+-  font-size: 13px;
+-  line-height: 20px;
+-  color: var(--color-ink);
+-  cursor: pointer;
+-  transition:
+-    background-color 160ms ease-out,
+-    box-shadow 160ms ease-out;
++/* The first glyph, not its button's edge, lines up with the prose. */
++.chat-reply-actions:first-child > .chat-message-action:first-child {
++  margin-left: -6px;
+ }
+ 
+-@media (hover: hover) {
+-  .chat-reply-chip:hover {
+-    background: var(--color-surface-hover);
++/* A mouse finds the line on the reply it points at, a keyboard by reaching
++   it. Its room is always kept, so nothing moves. A finger has no hover: there
++   it stays on show. */
++@media (hover: hover) and (pointer: fine) {
++  .chat-reply-actions {
++    opacity: 0;
++    transition: opacity 150ms ease-out;
+   }
+-}
+ 
+-.chat-reply-chip:focus-visible {
+-  outline: 2px solid var(--color-accent);
+-  outline-offset: 1px;
++  .chat-message:hover .chat-reply-actions,
++  .chat-reply-actions:has(:focus-visible, [data-popup-open]) {
++    opacity: 1;
++  }
+ }
+ 
+-.chat-reply-chip[data-kind="delete"] {
++.chat-reply-meta {
++  font-family: var(--font-inter);
++  font-size: 13px;
++  line-height: 20px;
+   color: var(--color-ink-faint);
+-  text-decoration: line-through;
+-  text-decoration-color: color-mix(in srgb, var(--color-ink) 40%, transparent);
+-}
+-
+-.chat-reply-chip__name {
+-  max-width: 14ch;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-  white-space: nowrap;
+-}
+-
+-.chat-reply-chip__stat {
+-  font-family: var(--font-geist-mono);
+-  font-size: 12px;
+   font-variant-numeric: tabular-nums;
+-}
+-
+-.chat-reply-chip__stat[data-sign="plus"] {
+-  color: var(--color-ok);
+-}
+-
+-.chat-reply-chip__stat[data-sign="minus"] {
+-  color: var(--color-alert);
++  white-space: nowrap;
+ }
+ 
+ .chat-message .chat-message-action {
+@@ -708,14 +665,6 @@
+   color: var(--color-ink-ghost);
+ }
+ 
+-.conversation-transcript [data-history-edge="beginning"]::before,
+-.conversation-transcript [data-history-edge="beginning"]::after {
+-  content: "";
+-  height: 1px;
+-  width: 32px;
+-  background: var(--color-edge);
+-}
+-
+ .conversation-transcript .function-call-surface {
+   font-family: var(--font-inter);
+ }
+@@ -991,6 +940,7 @@
+ @media (prefers-reduced-motion: reduce) {
+   .chat-message-action,
+   .chat-message-actions,
++  .chat-reply-actions,
+   .chat-user-copy,
+   .composer-shell .composer-card {
+     transition: none;
+diff --git a/ade/web/src/components/chat/reply-harness.test.ts b/ade/web/src/components/chat/reply-harness.test.ts
+deleted file mode 100644
+index cbbde41b537..00000000000
+--- a/ade/web/src/components/chat/reply-harness.test.ts
++++ /dev/null
+@@ -1,110 +0,0 @@
+-import { describe, expect, it } from 'vitest'
+-import { ALL_HARNESS_CAPABILITIES, BUILT_IN_CATALOG } from '@/lib/harnesses'
+-import { replyRunsLabel } from './reply-harness'
+-
+-const options = [
+-  { id: 'anthropic::claude-opus-5-5', label: 'claude opus 5.5' },
+-  {
+-    id: 'claude-code::claude-opus-5-5',
+-    label: 'claude opus 5.5 (subscription)',
+-  },
+-  { id: 'openai::gpt-5.6-luna', label: 'gpt 5.6 luna' },
+-]
+-
+-describe('the reply footer’s harness and model (chat harnesses D7, D13)', () => {
+-  const iii = {
+-    id: 'iii',
+-    name: 'iii',
+-    modelOptions: options,
+-    catalog: BUILT_IN_CATALOG,
+-  }
+-
+-  it('reads "<harness> · <model>" with the model by its name in the list', () => {
+-    expect(
+-      replyRunsLabel(iii, {
+-        model: 'claude-opus-5-5',
+-        provider: 'anthropic',
+-      }),
+-    ).toBe('iii · Claude Opus 5.5')
+-    expect(
+-      replyRunsLabel(iii, {
+-        model: 'claude-opus-5-5',
+-        provider: 'claude-code',
+-      }),
+-    ).toBe('iii · Claude Opus 5.5')
+-    expect(
+-      replyRunsLabel(iii, { model: 'gpt-5.6-luna', provider: 'openai' }),
+-    ).toBe('iii · GPT-5.6 Luna')
+-  })
+-
+-  it('finds a model the reply names without its provider', () => {
+-    expect(replyRunsLabel(iii, { model: 'gpt-5.6-luna' })).toBe(
+-      'iii · GPT-5.6 Luna',
+-    )
+-  })
+-
+-  it('keeps a model the list doesn’t have as its id, and the harness alone without one', () => {
+-    expect(
+-      replyRunsLabel(iii, { model: 'qwen3-coder', provider: 'llamacpp' }),
+-    ).toBe('iii · qwen3-coder')
+-    expect(replyRunsLabel(iii, {})).toBe('iii')
+-  })
+-})
+-
+-describe('a reply an earlier harness wrote (harness switch)', () => {
+-  const entry = (id: string, name: string) => ({
+-    id,
+-    name,
+-    description: '',
+-    worker: 'acp-client',
+-    state: 'ready' as const,
+-    capabilities: ALL_HARNESS_CAPABILITIES,
+-  })
+-  const claude = {
+-    id: 'claude-code',
+-    name: 'Claude Code',
+-    modelOptions: options,
+-    catalog: {
+-      default: 'iii',
+-      harnesses: [entry('codex', 'Codex'), entry('claude-code', 'Claude Code')],
+-    },
+-  }
+-
+-  it('names that harness and the raw model id', () => {
+-    expect(
+-      replyRunsLabel(claude, {
+-        agent: 'codex',
+-        provider: 'codex',
+-        model: 'gpt-5.5',
+-      }),
+-    ).toBe('Codex · gpt-5.5')
+-    expect(
+-      replyRunsLabel(claude, {
+-        agent: 'removed-agent',
+-        provider: 'removed-agent',
+-        model: 'm-1',
+-      }),
+-    ).toBe('removed-agent · m-1')
+-    // No model reported: acp-client stores the harness id as the model.
+-    expect(
+-      replyRunsLabel(claude, {
+-        agent: 'codex',
+-        provider: 'codex',
+-        model: 'codex',
+-      }),
+-    ).toBe('Codex')
+-  })
+-
+-  it("keeps today's footer for the chat's own harness and a reply naming none", () => {
+-    expect(
+-      replyRunsLabel(claude, {
+-        agent: 'claude-code',
+-        provider: 'claude-code',
+-        model: 'claude-opus-5-5',
+-      }),
+-    ).toBe('Claude Code · Claude Opus 5.5')
+-    expect(replyRunsLabel(claude, { model: 'gpt-5.6-luna' })).toBe(
+-      'Claude Code · GPT-5.6 Luna',
+-    )
+-  })
+-})
+diff --git a/ade/web/src/components/chat/reply-harness.ts b/ade/web/src/components/chat/reply-harness.ts
+index 10d50923484..d61a3a33da2 100644
+--- a/ade/web/src/components/chat/reply-harness.ts
++++ b/ade/web/src/components/chat/reply-harness.ts
+@@ -1,17 +1,24 @@
+ import { createContext } from 'react'
+ import { makeCatalogModelKey } from '@/lib/catalog-model-key'
+-import { type HarnessCatalog, harnessEntry } from '@/lib/harnesses'
+-import type { ModelOption } from '@/types/chat'
++import {
++  BUILT_IN_CATALOG,
++  DEFAULT_HARNESS_ID,
++  type HarnessCatalog,
++  harnessEntry,
++} from '@/lib/harnesses'
++import { replyModelId } from '@/lib/turn-summary'
++import { CATALOG_MODEL_KEY_SEP, type ModelOption } from '@/types/chat'
++import {
++  formatModelLabel,
++  formatProviderLabel,
++} from './model-picker-presentation'
+ 
+ /**
+- * Who ran a conversation's answers (chat harnesses D7, D13): the chat's
+- * harness and the model list its replies' models are named from. Provided
+- * by ChatView on an engine with the harness catalogue; absent elsewhere, so
+- * the reply footer stays as it was.
++ * What a conversation's answers are named from (chat harnesses D7, D13): the
++ * agents the engine lists and the chat's model list. Provided by ChatView on
++ * an engine with the harness catalogue; elsewhere names are read off the ids.
+  */
+ export interface ReplyHarness {
+-  id: string
+-  name: string
+   modelOptions: readonly ModelOption[]
+   catalog: HarnessCatalog
+ }
+@@ -19,41 +26,91 @@ export interface ReplyHarness {
+ export const ReplyHarnessContext = createContext<ReplyHarness | null>(null)
+ 
+ /**
+- * The footer's "<harness> · <model>" ("iii · Claude Opus 5.5"): the
+- * conversation's harness, and the reply's model by its name in the list
+- * (its id when the list has no row for it). The harness alone when the
+- * reply names no model. A reply an earlier harness wrote (before a switch)
+- * names that harness and its raw model id: the list is the current
+- * harness's.
++ * An agent as a person knows it: its name in the catalogue, else its id
++ * spelled out. acp-client's ids carry its own prefix (`acp-codex`), which is
++ * no part of the name.
+  */
+-export function replyRunsLabel(
+-  harness: ReplyHarness,
++export function replyAgentLabel(catalog: HarnessCatalog, id: string): string {
++  const { name } = harnessEntry(catalog, id)
++  return name === id
++    ? (formatProviderLabel(id.replace(/^acp-(?=.)/, '')) ?? id)
++    : name
++}
++
++/**
++ * The reply's model by its name in the chat's list, else its id spelled out
++ * (the list is the chat's own harness's, so a reply from before a switch may
++ * not be in it). `null` when the reply names none.
++ */
++export function replyModelLabel(
++  options: readonly ModelOption[],
+   message: { agent?: string; model?: string; provider?: string },
+-): string {
+-  const model = message.model?.trim()
+-  if (message.agent && message.agent !== harness.id) {
+-    const name = harnessEntry(harness.catalog, message.agent).name
+-    // acp-client stores the harness id as the model when the agent reported none.
+-    return model && model !== message.agent ? `${name} · ${model}` : name
+-  }
+-  if (!model) return harness.name
++): string | null {
++  const model = replyModelId(message)
++  if (!model) return null
+   const key = message.provider
+     ? makeCatalogModelKey(message.provider, model)
+-    : null
++    : model
+   const row =
+-    (key ? harness.modelOptions.find((o) => o.id === key) : undefined) ??
+-    harness.modelOptions.find(
+-      (o) => o.id === model || o.id.endsWith(`::${model}`),
++    options.find((option) => option.id === key) ??
++    options.find((option) =>
++      option.id.endsWith(`${CATALOG_MODEL_KEY_SEP}${model}`),
+     )
+-  return `${harness.name} · ${row ? modelName(row.label) : model}`
++  return formatModelLabel(
++    row?.label ??
++      replyModelName(model, message.provider ?? null)
++        // The release date is no part of the name; the tooltip has the id.
++        .replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
++        // `claude-opus-5-6` is version 5.6; `llama-3-8b` is no 3.8.
++        .replace(/(?<!\d)(\d{1,2})-(\d{1,2})(?![\da-z])/i, '$1.$2'),
++  )
++}
++
++/** Who answers next, as the composer shows it. */
++export interface ComposerSays {
++  agent: string
++  /** Null while it names no model. */
++  model: string | null
+ }
+ 
+-/** A list label (kept lower case for search) as a name: `Claude Opus 5.5`. */
+-function modelName(label: string): string {
+-  return label
+-    .replace(/\s+\([^)]+\)\s*$/, '')
+-    .replace(/-/g, ' ')
+-    .replace(/\b[a-z]/g, (character) => character.toUpperCase())
+-    .replace(/\bGpt\b/g, 'GPT')
+-    .replace(/^GPT (?=\d)/, 'GPT-')
++/**
++ * Whether the composer already says who wrote `reply`: the same agent, and a
++ * model that reads the same. Names are compared, not ids: a chat continued
++ * from Codex runs on `acp-codex`, and an agent may report `claude-haiku-4-5-20251001` or `claude-opus-5-6[1m]` for the model
++ * picked without the date or the window.
++ */
++export function composerNames(
++  composer: ComposerSays,
++  reply: { agent?: string; model?: string; provider?: string },
++  harness: ReplyHarness | null,
++): boolean {
++  const agent = (id: string) =>
++    replyAgentLabel(harness?.catalog ?? BUILT_IN_CATALOG, id)
++  if (agent(reply.agent || DEFAULT_HARNESS_ID) !== agent(composer.agent)) {
++    return false
++  }
++  const read = (message: Parameters<typeof replyModelLabel>[1]) =>
++    replyModelLabel(harness?.modelOptions ?? [], {
++      ...message,
++      model: message.model?.replace(/\[[^\]]*\]$/, ''),
++    })
++  const picked = composer.model ? read({ model: composer.model }) : null
++  const wrote = read(reply)
++  return picked === null || wrote === null || picked === wrote
++}
++
++/** The model half of a reply's model id (`openrouter/aion-labs/aion-3.5` →
++ *  `aion-3.5`, `openai-codex::gpt-5` → `gpt-5`). */
++export function replyModelName(
++  model: string,
++  providerId: string | null,
++): string {
++  const keyed = model.split(CATALOG_MODEL_KEY_SEP)
++  const bare =
++    keyed.length > 1 ? keyed.slice(1).join(CATALOG_MODEL_KEY_SEP) : model
++  const withoutProvider =
++    providerId && bare.startsWith(`${providerId}/`)
++      ? bare.slice(providerId.length + 1)
++      : bare
++  return withoutProvider.split('/').at(-1) || withoutProvider
+ }
+diff --git a/ade/web/src/components/chat/tool-group.css b/ade/web/src/components/chat/tool-group.css
+index b16a25c5d4f..59d3d98bd4e 100644
+--- a/ade/web/src/components/chat/tool-group.css
++++ b/ade/web/src/components/chat/tool-group.css
+@@ -69,6 +69,14 @@
+   grid-area: 1 / 1;
+ }
+ 
++.chat-tool-group__worked {
++  flex-shrink: 0;
++  font-size: 13px;
++  font-weight: var(--font-weight-normal);
++  color: var(--color-ink-faint);
++  font-variant-numeric: tabular-nums;
++}
++
+ .chat-tool-group__failed {
+   flex-shrink: 0;
+   font-size: 13px;
+diff --git a/ade/web/src/demo/LandingDemo.tsx b/ade/web/src/demo/LandingDemo.tsx
+index f4e65c235e5..26513c080ea 100644
+--- a/ade/web/src/demo/LandingDemo.tsx
++++ b/ade/web/src/demo/LandingDemo.tsx
+@@ -268,6 +268,7 @@ export function LandingDemo({ active = true, loop = false }: LandingDemoProps) {
+           <div ref={listWrapRef} className="flex min-h-0 flex-1 flex-col">
+             <MessageList
+               messages={player.messages}
++              composer={{ agent: 'iii', model: MODEL_ID }}
+               spawnContext={
+                 player.activeChild
+                   ? {
+diff --git a/ade/web/src/lib/backend/side-chats.ts b/ade/web/src/lib/backend/side-chats.ts
+index 2b469547361..d83f62d555a 100644
+--- a/ade/web/src/lib/backend/side-chats.ts
++++ b/ade/web/src/lib/backend/side-chats.ts
+@@ -28,11 +28,8 @@ export interface SideChatOpenQuote {
+ }
+ 
+ export interface SideChatOpenInput {
+-  /** The conversation to fork. */
++  /** The conversation to fork, at its last user or assistant message. */
+   sessionId: string
+-  /** The conversation's entry to fork at; the engine's default is its last
+-   *  user or assistant message. */
+-  entryId?: string
+   quote?: SideChatOpenQuote
+ }
+ 
+@@ -47,7 +44,6 @@ export async function openSideChat(
+   const client = await getIiiClient()
+   return client.call<SideChatOpened>(SIDE_CHAT_FUNCTIONS.open, {
+     session_id: input.sessionId,
+-    ...(input.entryId ? { entry_id: input.entryId } : {}),
+     ...(input.quote
+       ? {
+           quote: {
+diff --git a/ade/web/src/lib/chat-aside.ts b/ade/web/src/lib/chat-aside.ts
+index e29bb30e1fd..7c48bbf0764 100644
+--- a/ade/web/src/lib/chat-aside.ts
++++ b/ade/web/src/lib/chat-aside.ts
+@@ -43,15 +43,11 @@ export interface SideChatQuote {
+ }
+ 
+ /**
+- * Set by a chat that has a side panel: asks about a quote in its side chat,
+- * and names the messages the side chat holds quotes of. Messages read it to
+- * offer "Ask in side chat" and to mark themselves; absent, they do neither.
++ * Set by a chat that has a side panel: the messages its side chats hold
++ * quotes of or were forked at, which mark themselves.
+  */
+-export const AskInSideChatContext = createContext<{
+-  ask: (quote: SideChatQuote) => void
++export const SideChatMarksContext = createContext<{
+   quotedIds: ReadonlySet<string>
+-  /** "Side chat" on a reply: fork at its entry (engine side chats). */
+-  fork?: (entryId: string) => void
+   /** The side chats forked at each message, by message id: the marks. */
+   marks?: ReadonlyMap<string, readonly SideChatMark[]>
+   /** Open a side chat from its mark. */
+diff --git a/ade/web/src/lib/console-ui-conformance.test.ts b/ade/web/src/lib/console-ui-conformance.test.ts
+index c07164ca033..c860b54bbb3 100644
+--- a/ade/web/src/lib/console-ui-conformance.test.ts
++++ b/ade/web/src/lib/console-ui-conformance.test.ts
+@@ -236,6 +236,7 @@ import type {
+   DecisionChatHandle,
+   DecisionChatRequest,
+   Host,
++  ReplyActionProps,
+ } from '@/types/injectable-ui'
+ 
+ /**
+@@ -646,6 +647,12 @@ describe('@iii-dev/console-ui surface', () => {
+       NonNullable<ConsoleUi.Host['chat']>['rebindDecisionChat']
+     >().toEqualTypeOf<Host['chat']['rebindDecisionChat']>()
+   })
++  it('mirrors the buttons under a reply', () => {
++    expectTypeOf<ConsoleUi.ReplyActionProps>().toEqualTypeOf<ReplyActionProps>()
++    expectTypeOf<
++      NonNullable<ConsoleUi.Host['chat']>['registerReplyAction']
++    >().toEqualTypeOf<Host['chat']['registerReplyAction']>()
++  })
+   it('the curated components record matches the package manifest', () => {
+     expectSameNames(
+       Object.keys(components),
+diff --git a/ade/web/src/lib/trace-links.ts b/ade/web/src/lib/trace-links.ts
+index fb9f858474d..e72b059b289 100644
+--- a/ade/web/src/lib/trace-links.ts
++++ b/ade/web/src/lib/trace-links.ts
+@@ -18,6 +18,7 @@
+  */
+ 
+ import { useSyncExternalStore } from 'react'
++import type { EntryText } from './turn-anchor'
+ 
+ /** Traces → chat: land the transcript on one turn's messages. Context pane
+  * → another chat: land on one entry ("Show in conversation" for a row a
+@@ -31,6 +32,8 @@ export interface ChatMessageFocusEvent {
+   turnId: string
+   /** A transcript entry to land on (`e_…`), which wins over `turnId`. */
+   entryId?: string
++  /** Which text of that entry is meant, when it has several. */
++  text?: EntryText
+ }
+ 
+ let nextEventId = 1
+@@ -51,13 +54,17 @@ function subscribeChatMessageFocus(listener: () => void): () => void {
+ export function requestChatMessageFocus(
+   request:
+     | { sessionId: string; turnId: string }
+-    | { sessionId: string; entryId: string },
++    | { sessionId: string; entryId: string; text?: EntryText },
+ ): ChatMessageFocusEvent {
+   chatMessageFocus = {
+     id: nextEventId++,
+     sessionId: request.sessionId,
+     ...('entryId' in request
+-      ? { turnId: '', entryId: request.entryId }
++      ? {
++          turnId: '',
++          entryId: request.entryId,
++          text: request.text,
++        }
+       : { turnId: request.turnId }),
+   }
+   emit()
+diff --git a/ade/web/src/lib/turn-anchor.test.ts b/ade/web/src/lib/turn-anchor.test.ts
+index 072680d7a75..25e56fb1866 100644
+--- a/ade/web/src/lib/turn-anchor.test.ts
++++ b/ade/web/src/lib/turn-anchor.test.ts
+@@ -140,4 +140,16 @@ describe('entryAnchorMessageId', () => {
+     expect(entryAnchorMessageId(messages, 'e_t_zzz_0_assistant')).toBeNull()
+     expect(entryAnchorMessageId(messages, '')).toBeNull()
+   })
++
++  it('lands on the one text that is meant, or on the first when it is gone', () => {
++    const texts = ['e1:1', 'e1:3'].map(
++      (id): Message => ({ id, role: 'assistant', content: id, createdAt: 0 }),
++    )
++    const land = (id: string, content: string) =>
++      entryAnchorMessageId(texts, 'e1', { id, content })
++    expect(land('e1:3', 'e1:3')).toBe('e1:3')
++    // Its number is another text's now.
++    expect(land('e1:1', 'e1:3')).toBe('e1:3')
++    expect(land('e1:3', 'gone')).toBe('e1:1')
++  })
+ })
+diff --git a/ade/web/src/lib/turn-anchor.ts b/ade/web/src/lib/turn-anchor.ts
+index d07dcdb31b1..f2844cb52bb 100644
+--- a/ade/web/src/lib/turn-anchor.ts
++++ b/ade/web/src/lib/turn-anchor.ts
+@@ -1,18 +1,36 @@
+ import { belongsToEntry } from '@/lib/sessions/entry-mapper'
+ import type { Message } from '@/types/chat'
+ 
++/** One text of an entry. Its id counts from the entry's start and can be another
++ *  text's once the chat is read again; its words stay. */
++export interface EntryText {
++  id: string
++  content: string
++}
++
+ /**
+  * The transcript row one entry lands on: the entry's first row, else the
+  * call row its `function_result` was folded into. A result has no row of
+  * its own, and what `harness::context-items` lists from a call (a fetched
+  * page, a created pull request, a file a function wrote) names the result.
+- * Null when no loaded row holds it.
++ * Null when no loaded row holds it. `text` picks one of the entry's rows.
+  */
+ export function entryAnchorMessageId(
+   messages: ReadonlyArray<Message>,
+   entryId: string,
++  text?: EntryText,
+ ): string | null {
+   if (!entryId) return null
++  if (text) {
++    const same = messages.filter(
++      (m) =>
++        m.role === 'assistant' &&
++        belongsToEntry(m.id, entryId) &&
++        m.content === text.content,
++    )
++    const meant = same.find((m) => m.id === text.id) ?? same[0]
++    if (meant) return meant.id
++  }
+   const own = messages.find((m) => belongsToEntry(m.id, entryId))
+   if (own) return own.id
+   const call = messages.find(
+diff --git a/ade/web/src/lib/turn-starts.ts b/ade/web/src/lib/turn-starts.ts
+index 6dddc649cf4..d03c4f6a0b3 100644
+--- a/ade/web/src/lib/turn-starts.ts
++++ b/ade/web/src/lib/turn-starts.ts
+@@ -2,8 +2,8 @@
+  * When turns that no user message started began, by harness turn id: the
+  * turns `harness::retry` runs (the limit card's "Continue in", "Try again"),
+  * timed by this tab as it asks for them. The transcript keeps no turn start,
+- * so a re-run reply's duration reads it here; a re-run this tab didn't ask
+- * for (another client, or before a reload) has none, and its reply shows no
++ * so a re-run turn's duration reads it here; a re-run this tab didn't ask
++ * for (another client, or before a reload) has none, and the turn shows no
+  * duration rather than one measured from the failed turn's message.
+  */
+ 
+diff --git a/ade/web/src/lib/turn-summary.test.ts b/ade/web/src/lib/turn-summary.test.ts
+index b7b13c560cb..3f67031df9e 100644
+--- a/ade/web/src/lib/turn-summary.test.ts
++++ b/ade/web/src/lib/turn-summary.test.ts
+@@ -1,12 +1,13 @@
+ import { describe, expect, it } from 'vitest'
+ import type { FunctionCallMessage, Message } from '@/types/chat'
++import ids from '../../../../harness/tests/golden/transcript-ids.json'
+ import {
+   assistantHeaderIds,
+-  changedFilesFromCalls,
+   formatReplyClock,
+   formatTurnDuration,
+   harnessTurnOf,
+-  turnDurationMs,
++  isSentNotice,
++  turnTimes,
+ } from './turn-summary'
+ 
+ function call(
+@@ -17,196 +18,6 @@ function call(
+   return { id, role: 'function-call', functionId, input, createdAt: 0 }
+ }
+ 
+-describe('changedFilesFromCalls', () => {
+-  it('counts lines written by the coder and merges by path', () => {
+-    const files = changedFilesFromCalls([
+-      call('coder::create-file', {
+-        files: [{ path: '/repo/src/App.tsx', content: 'a\nb\nc' }],
+-      }),
+-      call(
+-        'coder::update-file',
+-        {
+-          files: [
+-            {
+-              path: '/repo/src/App.tsx',
+-              ops: [
+-                { op: 'insert', at_line: 1, content: 'x\ny' },
+-                { op: 'remove', from_line: 2, to_line: 4 },
+-                { op: 'replace', pattern: 'a', replacement: 'b' },
+-              ],
+-            },
+-          ],
+-        },
+-        'u1',
+-      ),
+-      call('coder::delete-file', { paths: ['/repo/old.txt'] }),
+-    ])
+-    expect(files).toEqual([
+-      {
+-        path: '/repo/src/App.tsx',
+-        name: 'App.tsx',
+-        additions: 6,
+-        deletions: 4,
+-        kind: 'write',
+-      },
+-      {
+-        path: '/repo/old.txt',
+-        name: 'old.txt',
+-        additions: 0,
+-        deletions: 0,
+-        kind: 'delete',
+-      },
+-    ])
+-  })
+-
+-  it('reads shell writes and peels the iii envelope', () => {
+-    const files = changedFilesFromCalls([
+-      call('shell::fs::write', {
+-        content: [{ type: 'text', text: '' }],
+-        details: { path: '/w/notes.md', content: 'one\ntwo' },
+-      }),
+-      call('shell::fs::sed', { path: '/w/notes.md' }, 's1'),
+-      call('shell::exec', { command: 'ls' }),
+-    ])
+-    expect(files).toEqual([
+-      {
+-        path: '/w/notes.md',
+-        name: 'notes.md',
+-        additions: 3,
+-        deletions: 1,
+-        kind: 'write',
+-      },
+-    ])
+-  })
+-
+-  it('ignores calls still waiting for approval', () => {
+-    expect(
+-      changedFilesFromCalls([
+-        {
+-          ...call('coder::create-file', {
+-            files: [{ path: '/a', content: 'x' }],
+-          }),
+-          pendingApproval: true,
+-        },
+-      ]),
+-    ).toEqual([])
+-  })
+-})
+-
+-describe('turnDurationMs', () => {
+-  const messages: Message[] = [
+-    { id: 'u1', role: 'user', content: 'hi', createdAt: 1000 },
+-    { id: 'a1', role: 'assistant', content: 'hello', createdAt: 4200 },
+-    { id: 'u2', role: 'user', content: 'more', createdAt: 9000 },
+-    { id: 'a2', role: 'assistant', content: 'sure', createdAt: 8000 },
+-  ]
+-  it('measures from the user message that started the turn', () => {
+-    expect(turnDurationMs(messages, 'a1')).toBe(3200)
+-  })
+-  it('is null without a preceding user message or with a backwards clock', () => {
+-    expect(turnDurationMs(messages, 'a2')).toBeNull()
+-    expect(turnDurationMs(messages.slice(1), 'a1')).toBeNull()
+-  })
+-  it('shows no duration for a reply stamped with its message’s own time', () => {
+-    const copied: Message[] = [
+-      { id: 'u1', role: 'user', content: 'hi', createdAt: 5000 },
+-      { id: 'a1', role: 'assistant', content: 'hello', createdAt: 5000 },
+-    ]
+-    expect(turnDurationMs(copied, 'a1')).toBeNull()
+-  })
+-  it('skips a /compact sent while the turn ran', () => {
+-    // The harness's command row carries no time of its own: a re-read gives
+-    // it the time it was read, after the reply.
+-    const compacted: Message[] = [
+-      messages[0],
+-      {
+-        id: 'e_idem_c1',
+-        role: 'user',
+-        content: '/compact',
+-        createdAt: 99_000,
+-        command: true,
+-      },
+-      messages[1],
+-    ]
+-    expect(turnDurationMs(compacted, 'a1')).toBe(3200)
+-  })
+-
+-  // The live acceptance: the turn failed on its account's limit, Continue
+-  // re-ran it 27 s later, and the reply came in under a second.
+-  const rerun: Message[] = [
+-    { id: 'e_idem_m1', role: 'user', content: 'Go', createdAt: 1_000 },
+-    {
+-      id: 'e_t_1_error',
+-      role: 'system',
+-      kind: 'turn-failure',
+-      content: 'Claude Code usage limit reached.',
+-      createdAt: 1_500,
+-    },
+-    {
+-      id: 'e_t_2_0_assistant:0',
+-      role: 'assistant',
+-      content: 'Done',
+-      createdAt: 28_400,
+-    },
+-  ]
+-
+-  it('measures a re-run turn from its own start, never the failed turn’s message', () => {
+-    const starts = new Map([['t_2', 27_700]])
+-    expect(
+-      turnDurationMs(rerun, 'e_t_2_0_assistant:0', (t) => starts.get(t)),
+-    ).toBe(700)
+-    // A re-run this tab didn't time (another client, a reload): no duration.
+-    expect(
+-      turnDurationMs(rerun, 'e_t_2_0_assistant:0', () => undefined),
+-    ).toBeNull()
+-    // An earlier turn's reply in between says the same.
+-    const afterReply: Message[] = [
+-      rerun[0],
+-      {
+-        id: 'e_t_1_0_assistant:0',
+-        role: 'assistant',
+-        content: 'Part',
+-        createdAt: 1_400,
+-      },
+-      rerun[2],
+-    ]
+-    expect(
+-      turnDurationMs(afterReply, 'e_t_2_0_assistant:0', () => undefined),
+-    ).toBeNull()
+-  })
+-
+-  it("keeps measuring a turn's later steps from its message", () => {
+-    const steps: Message[] = [
+-      { id: 'e_idem_m1', role: 'user', content: 'Go', createdAt: 1_000 },
+-      {
+-        id: 'e_t_1_0_assistant:0',
+-        role: 'assistant',
+-        content: 'Looking',
+-        createdAt: 2_000,
+-      },
+-      {
+-        id: 'e_t_1_fc_1',
+-        role: 'function-call',
+-        functionId: 'shell::exec',
+-        input: {},
+-        createdAt: 2_100,
+-      },
+-      {
+-        id: 'e_t_1_1_assistant:0',
+-        role: 'assistant',
+-        content: 'Done',
+-        createdAt: 9_000,
+-      },
+-    ]
+-    expect(turnDurationMs(steps, 'e_t_1_1_assistant:0', () => undefined)).toBe(
+-      8_000,
+-    )
+-    expect(harnessTurnOf('e_t_1_1_assistant:0')).toBe('t_1')
+-    expect(harnessTurnOf('e_t_1_1_assistant')).toBe('t_1')
+-    expect(harnessTurnOf('local-uid')).toBeNull()
+-  })
+-})
+-
+ describe('formatting', () => {
+   it('formats durations on a human scale', () => {
+     expect(formatTurnDuration(850)).toBe('0.9s')
+@@ -240,7 +51,7 @@ describe('assistantHeaderIds', () => {
+     createdAt: 0,
+   })
+ 
+-  it('names the author once in the chat, again only when it changes', () => {
++  it('names the author only where it changes, never on the first reply', () => {
+     const ids = assistantHeaderIds([
+       { id: 'u1', role: 'user', content: 'go', createdAt: 0 },
+       reply('a1'),
+@@ -252,7 +63,330 @@ describe('assistantHeaderIds', () => {
+       reply('a5', 'claude-opus-5-5'),
+       reply('a6', 'claude-opus-5-5', 'pi'),
+     ])
+-    // a5 is a new turn on the same model: no header repeated.
+-    expect([...ids]).toEqual(['a1', 'a3', 'a6'])
++    expect([...ids]).toEqual(['a3', 'a6'])
++  })
++
++  it('takes a reply without a model for no change', () => {
++    const ids = assistantHeaderIds([
++      reply('a1', ''),
++      reply('a2'),
++      reply('a3', ''),
++      reply('a4'),
++      reply('a5', 'claude-opus-5-5'),
++    ])
++    expect([...ids]).toEqual(['a5'])
++  })
++})
++
++describe('a reply of an ACP agent that reported no model', () => {
++  const codex = (id: string, model: string): Message => ({
++    id,
++    role: 'assistant',
++    content: id,
++    agent: 'acp-codex',
++    model,
++    createdAt: 0,
++  })
++
++  it('is no change of model, before or after one that names it', () => {
++    expect([
++      ...assistantHeaderIds([
++        codex('a1', 'acp-codex'),
++        codex('a2', 'gpt-6-astra'),
++        codex('a3', 'acp-codex'),
++        codex('a4', 'gpt-6-astra'),
++        codex('a5', 'gpt-6-luna'),
++      ]),
++    ]).toEqual(['a5'])
++  })
++})
++
++describe('turnTimes', () => {
++  const user = (createdAt: number, more: Partial<Message> = {}): Message =>
++    ({
++      id: `e_idem_${createdAt}`,
++      role: 'user',
++      content: 'go',
++      createdAt,
++      ...more,
++    }) as Message
++  const reply = (turn: string, step: number, createdAt: number): Message => ({
++    id: `e_${turn}_${step}_assistant:0`,
++    role: 'assistant',
++    content: 'text',
++    createdAt,
++  })
++  const calls = (turn: string, step: number, createdAt: number): Message => ({
++    ...call('shell::exec', {}, `e_${turn}_${step}_assistant:1`),
++    createdAt,
++  })
++  const failure = (turn: string, createdAt: number): Message => ({
++    id: `e_${turn}_error`,
++    role: 'system',
++    kind: 'turn-failure',
++    content: 'Usage limit reached.',
++    createdAt,
++  })
++  const none = () => undefined
++  const worked = (
++    messages: Message[],
++    idle = true,
++    ended?: ReadonlySet<string>,
++    startedAt: (turn: string) => number | undefined = none,
++    partial = false,
++  ) =>
++    Object.fromEntries(
++      turnTimes(messages, { idle, ended, startedAt, partial }).worked,
++    )
++  const first = (turn: string, step = 0) => `e_${turn}_${step}_assistant:1`
++
++  const turn = [
++    user(1_000),
++    calls('t_1', 0, 2_000),
++    reply('t_1', 1, 3_000),
++    calls('t_1', 1, 3_000),
++    reply('t_1', 2, 49_000),
++  ]
++
++  it('is the whole turn, said once, by its first call', () => {
++    expect(worked(turn)).toEqual({ [first('t_1')]: 48_000 })
++  })
++
++  it('waits for the turn to be over, and a new message does not reopen it', () => {
++    expect(worked(turn, false)).toEqual({ [first('t_1')]: null })
++    const sent = [...turn, user(60_000)]
++    expect(worked(sent, false)).toEqual({ [first('t_1')]: null })
++    expect(worked(sent, false, new Set(['t_1']))).toEqual({
++      [first('t_1')]: 48_000,
++    })
++    expect(worked([...sent, reply('t_2', 0, 61_000)], false)).toEqual({
++      [first('t_1')]: 48_000,
++    })
++  })
++
++  it('is not split by a message sent while the turn runs', () => {
++    const steered = [
++      user(1_000),
++      calls('t_1', 0, 2_000),
++      reply('t_1', 1, 5_000),
++      user(6_000),
++      calls('t_1', 2, 7_000),
++    ]
++    expect(worked(steered, false)).toEqual({ [first('t_1')]: null })
++    expect(worked([...steered, reply('t_1', 3, 61_000)])).toEqual({
++      [first('t_1')]: 60_000,
++    })
++  })
++
++  it('does not count a /compact sent while the turn ran as its start', () => {
++    // The command row carries no time of its own: a re-read gives it the time
++    // it was read, after the reply.
++    const compacted = [
++      turn[0],
++      user(99_000, { content: '/compact', command: true }),
++      ...turn.slice(1),
++    ]
++    expect(worked(compacted)).toEqual({ [first('t_1')]: 48_000 })
++  })
++
++  it('has no time for a turn stopped in its calls: its end is not known', () => {
++    expect(worked(turn.slice(0, 4))).toEqual({ [first('t_1')]: null })
++  })
++
++  it('has no time when the start is not loaded, the clock ran backwards or none passed', () => {
++    expect(worked(turn.slice(1))).toEqual({ [first('t_1')]: null })
++    for (const at of [500, 1_000]) {
++      expect(
++        worked([user(1_000), calls('t_1', 0, 900), reply('t_1', 1, at)]),
++      ).toEqual({ [first('t_1')]: null })
++    }
++  })
++
++  // The live acceptance: the turn failed on its account's limit, Continue
++  // re-ran it 27 s later, and the reply came in under a second.
++  it('measures a re-run turn from its own start, never the failed turn’s message', () => {
++    const rerun = [
++      user(1_000),
++      failure('t_1', 1_500),
++      calls('t_2', 0, 28_000),
++      reply('t_2', 1, 28_400),
++    ]
++    expect(
++      worked(rerun, true, undefined, (t) => (t === 't_2' ? 27_700 : undefined)),
++    ).toEqual({ [first('t_2')]: 700 })
++    // A re-run this tab didn't time (another client, a reload), or one after
++    // a reply of the turn before it.
++    expect(worked(rerun)).toEqual({ [first('t_2')]: null })
++    expect(
++      worked([rerun[0], reply('t_1', 0, 1_400), ...rerun.slice(2)]),
++    ).toEqual({ [first('t_2')]: null })
++  })
++
++  it('has no time for the first turn of a page that starts inside it', () => {
++    const page = [
++      user(40_000),
++      calls('t_1', 3, 41_000),
++      reply('t_1', 4, 61_000),
++      ...[user(70_000), calls('t_2', 0, 71_000), reply('t_2', 1, 75_000)],
++    ]
++    expect(worked(page, true, undefined, none, true)).toEqual({
++      [first('t_1', 3)]: null,
++      [first('t_2')]: 5_000,
++    })
++  })
++
++  it('does not count the time a message waited for the turn before it', () => {
++    expect(
++      worked([
++        ...turn.slice(0, 4),
++        user(5_000),
++        reply('t_1', 2, 95_000),
++        calls('t_2', 0, 96_000),
++        reply('t_2', 1, 100_000),
++      ]),
++    ).toEqual({ [first('t_1')]: 94_000, [first('t_2')]: null })
++    expect(
++      worked([
++        ...turn.slice(0, 4),
++        reply('t_1', 2, 95_000),
++        user(5_000),
++        calls('t_2', 0, 96_000),
++        reply('t_2', 1, 100_000),
++      ]),
++    ).toEqual({ [first('t_1')]: 94_000, [first('t_2')]: 5_000 })
++  })
++
++  it('is not split by a row this tab made, such as a sub-agent’s approval', () => {
++    const local = (createdAt: number): Message => ({
++      ...call('shell::exec', {}, `local-${createdAt}`),
++      createdAt,
++    })
++    const open = [
++      user(1_000),
++      calls('t_1', 0, 2_000),
++      reply('t_1', 1, 9_000),
++      local(10_000),
++    ]
++    expect(worked(open, false)).toEqual({ [first('t_1')]: null })
++    expect(worked(open)).toEqual({ [first('t_1')]: null })
++    expect(worked([...open, reply('t_1', 2, 20_000)])).toEqual({
++      [first('t_1')]: 19_000,
++    })
++    expect(
++      worked([
++        ...open.slice(0, 3),
++        user(9_500),
++        local(10_000),
++        reply('t_1', 2, 20_000),
++      ]),
++    ).toEqual({ [first('t_1')]: 19_000 })
++  })
++
++  it('times what a notice woke the agent for from that notice', () => {
++    const wake = (createdAt: number, id = `e_idem_cc_wake_${createdAt}`) =>
++      ({
++        id,
++        role: 'system',
++        kind: 'notice',
++        content: 'Background work finished',
++        createdAt,
++      }) as Message
++    const named = [
++      user(1_000),
++      calls('t_1', 1, 2_000),
++      reply('t_1', 2, 10_000),
++      wake(200_000),
++      calls('t_2', 1, 201_000),
++      reply('t_2', 2, 205_000),
++    ]
++    const first = named[1]?.id ?? ''
++    const second = named[4]?.id ?? ''
++    expect(worked(named)).toEqual({ [first]: 9_000, [second]: 5_000 })
++    // In the middle of a turn it begins nothing new.
++    const mid = [...named.slice(0, 2), wake(5_000), ...named.slice(2, 3)]
++    expect(worked(mid)).toEqual({ [first]: 9_000 })
++    // Nor while a message still waits for its answer.
++    const waiting = [user(1_000), wake(1_500), ...named.slice(1, 3)]
++    expect(worked(waiting)).toEqual({ [first]: 9_000 })
++    // A line that was only written down wakes nobody.
++    const noted = named.map((m) =>
++      m.role === 'system' ? { ...m, id: 'e_t_1_note' } : m,
++    )
++    expect(worked(noted)).toEqual({ [first]: 9_000, [second]: null })
++    // Without the harness's names the wake isn't counted to the turn before.
++    const cc = named.map((m, at) =>
++      m.role === 'system' ? m : { ...m, id: `cc-${at}:1` },
++    )
++    expect(worked(cc)).toEqual({ 'cc-1:1': 9_000, 'cc-4:1': 5_000 })
++  })
++
++  // A sub-agent the `claude-code` worker runs: its entries are `cc-<uuid>`.
++  it('times a Claude Code sub-agent’s turns from their messages', () => {
++    const cc = (m: Message, uuid: string): Message => ({
++      ...m,
++      id: `cc-${uuid}`,
++    })
++    const run = [
++      cc(user(1_000), 'u1'),
++      cc(calls('', 0, 2_000), 'a1:1'),
++      cc(reply('', 1, 31_000), 'a2:0'),
++    ]
++    expect(worked(run)).toEqual({ 'cc-a1:1': 30_000 })
++    expect(worked(run, false)).toEqual({ 'cc-a1:1': null })
++    expect(worked(run.slice(0, 2))).toEqual({ 'cc-a1:1': null })
++    const again = [
++      ...run,
++      cc(user(60_000), 'u2'),
++      cc(calls('', 0, 61_000), 'a3:1'),
++    ]
++    expect(worked(again, false)).toEqual({ 'cc-a1:1': 30_000, 'cc-a3:1': null })
++    expect(worked([...again, cc(reply('', 1, 65_000), 'a4:0')])).toEqual({
++      'cc-a1:1': 30_000,
++      'cc-a3:1': 5_000,
++    })
++    // Older messages not loaded: the prompt still opens its turn, and a page
++    // that starts after the prompt has no start.
++    expect(worked(run, true, undefined, none, true)).toEqual({
++      'cc-a1:1': 30_000,
++    })
++    expect(worked(run.slice(1), true, undefined, none, true)).toEqual({})
++  })
++
++  it('has no time for copies that name no turn', () => {
++    const fork = turn.map((m, n) => ({ ...m, id: `e_${n}f3a:0` }))
++    expect(worked(fork)).toEqual({})
++  })
++
++  it('reads the turn off an entry id', () => {
++    expect(harnessTurnOf('e_t_1_1_assistant:0')).toBe('t_1')
++    expect(harnessTurnOf('e_t_1_1_assistant')).toBe('t_1')
++    expect(harnessTurnOf('local-uid')).toBeNull()
++  })
++
++  // The harness and claude-code write these; their tests read the same file.
++  it('reads the ids the workers have written down', () => {
++    expect(harnessTurnOf(ids.reply.entry_id)).toBe(ids.reply.turn_id)
++    const notice = (id: string): Message => ({
++      id,
++      role: 'system',
++      kind: 'notice',
++      content: 'A background task ended',
++      createdAt: 0,
++    })
++    for (const { entry_id } of ids.sent) {
++      expect(harnessTurnOf(entry_id)).toBeNull()
++      expect(isSentNotice(notice(entry_id))).toBe(true)
++    }
++    const child = `${ids.claude_code_child.prefix}0b1c`
++    const at = (createdAt: number) => createdAt * 1000
++    const times = turnTimes(
++      [
++        { id: 'p', role: 'user', content: 'Look', createdAt: at(1) },
++        { ...call('claude-code::Bash', {}, `${child}:0`), createdAt: at(2) },
++        { id: child, role: 'assistant', content: 'Done', createdAt: at(5) },
++      ],
++      { idle: true },
++    )
++    expect([...times.worked.values()]).toEqual([4000])
+   })
+ })
+diff --git a/ade/web/src/lib/turn-summary.ts b/ade/web/src/lib/turn-summary.ts
+index a955c087173..47d30a1c16e 100644
+--- a/ade/web/src/lib/turn-summary.ts
++++ b/ade/web/src/lib/turn-summary.ts
+@@ -1,154 +1,12 @@
+ import { formatDateTime } from '@iii-dev/console-ui/format'
+ import { turnStartedAt } from '@/lib/turn-starts'
+-import type { FunctionCallMessage, Message } from '@/types/chat'
++import type { Message } from '@/types/chat'
+ 
+ /**
+- * What a reply's footer says about the turn behind it: how long it took,
+- * when it landed, and which files the agent's calls wrote on the way.
++ * What the transcript says about a turn: how long it took, when its reply
++ * landed, and who answered when that changes.
+  */
+ 
+-export interface ChangedFile {
+-  path: string
+-  name: string
+-  additions: number
+-  deletions: number
+-  kind: 'write' | 'delete'
+-}
+-
+-function record(value: unknown): Record<string, unknown> | null {
+-  return value && typeof value === 'object' && !Array.isArray(value)
+-    ? (value as Record<string, unknown>)
+-    : null
+-}
+-
+-/** A call's arguments, with the iii envelope peeled when one wraps them. */
+-function callInput(call: FunctionCallMessage): Record<string, unknown> | null {
+-  const raw = record(call.input)
+-  if (!raw) return null
+-  const details = record(raw.details)
+-  if (details && Array.isArray(raw.content)) return details
+-  return raw
+-}
+-
+-function lineCount(text: unknown): number {
+-  if (typeof text !== 'string' || text.length === 0) return 0
+-  return text.split('\n').length
+-}
+-
+-export function fileName(path: string): string {
+-  return path.split('/').filter(Boolean).pop() ?? path
+-}
+-
+-interface Tally {
+-  additions: number
+-  deletions: number
+-  kind: ChangedFile['kind']
+-}
+-
+-/**
+- * Files touched by a reply's calls, merged by path, newest-first in order
+- * of first appearance. Line counts come from the arguments the agent sent
+- * (content inserted, ranges removed), so they are exact for the coder and
+- * shell writers and conservative (1/1) for pattern replacements.
+- */
+-export function changedFilesFromCalls(
+-  calls: readonly FunctionCallMessage[],
+-): ChangedFile[] {
+-  const byPath = new Map<string, Tally>()
+-  const bump = (
+-    path: unknown,
+-    additions: number,
+-    deletions: number,
+-    kind: ChangedFile['kind'] = 'write',
+-  ) => {
+-    if (typeof path !== 'string' || !path.trim()) return
+-    const current = byPath.get(path) ?? { additions: 0, deletions: 0, kind }
+-    current.additions += additions
+-    current.deletions += deletions
+-    if (kind === 'delete') current.kind = 'delete'
+-    byPath.set(path, current)
+-  }
+-
+-  for (const call of calls) {
+-    if (call.pendingApproval) continue
+-    const input = callInput(call)
+-    if (!input) continue
+-    switch (call.functionId) {
+-      case 'coder::create-file': {
+-        const files = Array.isArray(input.files) ? input.files : []
+-        for (const file of files) {
+-          const spec = record(file)
+-          if (spec) bump(spec.path, lineCount(spec.content), 0)
+-        }
+-        break
+-      }
+-      case 'coder::update-file': {
+-        const files = Array.isArray(input.files) ? input.files : []
+-        for (const file of files) {
+-          const spec = record(file)
+-          if (!spec) continue
+-          let additions = 0
+-          let deletions = 0
+-          const ops = Array.isArray(spec.ops) ? spec.ops : []
+-          for (const raw of ops) {
+-            const op = record(raw)
+-            if (!op) continue
+-            const span =
+-              typeof op.from_line === 'number' && typeof op.to_line === 'number'
+-                ? Math.max(0, op.to_line - op.from_line + 1)
+-                : 0
+-            switch (op.op) {
+-              case 'insert':
+-                additions += lineCount(op.content)
+-                break
+-              case 'remove':
+-                deletions += span
+-                break
+-              case 'update_lines':
+-                additions += lineCount(op.content)
+-                deletions += span
+-                break
+-              default:
+-                additions += 1
+-                deletions += 1
+-            }
+-          }
+-          bump(spec.path, additions, deletions)
+-        }
+-        break
+-      }
+-      case 'coder::delete-file': {
+-        const paths = Array.isArray(input.paths) ? input.paths : []
+-        for (const path of paths) bump(path, 0, 0, 'delete')
+-        break
+-      }
+-      case 'shell::fs::write':
+-        bump(input.path, lineCount(input.content), 0)
+-        break
+-      case 'shell::fs::sed':
+-        bump(input.path, 1, 1)
+-        break
+-      case 'shell::fs::rm': {
+-        const paths = Array.isArray(input.paths)
+-          ? input.paths
+-          : typeof input.path === 'string'
+-            ? [input.path]
+-            : []
+-        for (const path of paths) bump(path, 0, 0, 'delete')
+-        break
+-      }
+-      default:
+-        break
+-    }
+-  }
+-
+-  return [...byPath.entries()].map(([path, tally]) => ({
+-    path,
+-    name: fileName(path),
+-    ...tally,
+-  }))
+-}
+-
+ /**
+  * The harness turn a transcript reply belongs to: its entry is
+  * `e_<turn_id>_<step>_assistant` (harness/src/ids.rs), a block of it
+@@ -158,50 +16,128 @@ export function harnessTurnOf(messageId: string): string | null {
+   return /^e_(.+)_\d+_assistant(?::\d+)?$/.exec(messageId)?.[1] ?? null
+ }
+ 
+-/** A row that ends a turn other than `turn`: its failure, or one of its replies. */
+-function otherTurnRow(m: Message, turn: string): boolean {
+-  if (m.role === 'system' && m.kind === 'turn-failure') {
+-    return !m.id.startsWith(`e_${turn}_`)
+-  }
+-  if (m.role !== 'assistant') return false
+-  const own = harnessTurnOf(m.id)
+-  return own !== null && own !== turn
++/**
++ * A notice that was sent to the agent, and not only written down: what woke
++ * Claude Code when its background work ended (`e_idem_cc_wake_…`). It starts a
++ * turn as a message does. `harness::send` names its message by the sender's
++ * key, the queue, or not at all, and a fork does so with every copy.
++ */
++export function isSentNotice(message: Message): boolean {
++  return (
++    message.role === 'system' &&
++    message.kind === 'notice' &&
++    /^e_(?:idem_|q_|[0-9a-f]{32}$)/.test(message.id)
++  )
++}
++
++export interface TurnTimes {
++  /**
++   * By the id of a turn's first call: how long the turn took. `null` while it
++   * runs, and when its start or its end is not known.
++   */
++  worked: ReadonlyMap<string, number | null>
++  /** The newest turn, for `ended` once the chat is idle. */
++  lastTurn: string | null
+ }
+ 
+ /**
+- * How long the turn took up to this reply: from the turn's own start to the
+- * reply's timestamp. A turn a user message started runs from that message.
+- * A turn that started without one (`harness::retry` re-runs a failed turn:
+- * the failure sits between the message and this reply) runs from the start
+- * this tab noted when it asked for it, or has no duration: never one
+- * measured from the failed turn's message. Null too when no user message
+- * precedes it (a seeded or imported transcript) or no time passed (a copied
+- * history stamps a reply with its message's own time) or the clock ran
+- * backwards.
++ * How long each turn took, from what started it to its closing reply. A turn
++ * is told apart by its harness id, so a message sent while it runs (a steer,
++ * a nudge, an observer's report) does not split it. A turn a message started
++ * runs from that message, or from the end of the turn before it when the
++ * message waited for that. One that started without one (`harness::retry`
++ * re-runs a failed turn) runs from the start this tab noted when it asked
++ * for it, or has no time: never one measured from the failed turn's message.
++ *
++ * No time is better than a wrong one, so there is none either when the turn
++ * did not close on a reply (stopped in its calls: the transcript does not say
++ * when), when no time passed (a copied history) or the clock ran backwards,
++ * for rows that name no turn (a fork gives its copies new ids), and for the
++ * first turn on the page while older messages are not loaded (`partial`):
++ * the message above it may be one sent while it ran.
++ *
++ * A sub-agent the `claude-code` worker runs has entries named `cc-<uuid>`.
++ * Each of its turns opens with its prompt (claude-code/src/session-writer.ts),
++ * so that message stands for the turn. A notice that woke the agent does too.
++ *
++ * Every turn but the last is over. The last is when the chat is `idle`, or
++ * was since (`ended`): a message just sent does not reopen it.
+  */
+-export function turnDurationMs(
++export function turnTimes(
+   messages: readonly Message[],
+-  assistantId: string,
+-  startedAt: (turnId: string) => number | undefined = turnStartedAt,
+-): number | null {
+-  const index = messages.findIndex((m) => m.id === assistantId)
+-  if (index < 0) return null
+-  const reply = messages[index]
+-  const since = (start: number) => {
+-    const delta = reply.createdAt - start
+-    return delta > 0 ? delta : null
++  {
++    idle,
++    partial = false,
++    ended,
++    startedAt = turnStartedAt,
++  }: {
++    idle: boolean
++    partial?: boolean
++    ended?: ReadonlySet<string>
++    startedAt?: (turnId: string) => number | undefined
++  },
++): TurnTimes {
++  interface Turn {
++    id: string | null
++    start: number | null
++    end: number | null
++    firstCall?: string
+   }
+-  const turn = harnessTurnOf(reply.id)
+-  const noted = turn ? startedAt(turn) : undefined
+-  if (noted !== undefined) return since(noted)
+-  for (let i = index - 1; i >= 0; i--) {
+-    const m = messages[i]
+-    // A `/compact` sent while the turn ran starts nothing: not its start.
+-    if (m.role === 'user' && m.command) continue
+-    if (m.role === 'user') return since(m.createdAt)
+-    if (turn && otherTurnRow(m, turn)) return null
++  const turns: Turn[] = []
++  let turn: Turn | undefined
++  // When the message no turn has answered yet was sent.
++  let asked: number | null = null
++  let prompt: string | null = null
++  let lastRowAt = 0
++  for (const m of messages) {
++    if (m.role === 'user' || isSentNotice(m)) {
++      // A `/compact` sent while the turn ran starts nothing, and neither does
++      // a notice while a message still waits for its answer.
++      if (m.role === 'user' ? !m.command : asked === null) {
++        asked = m.createdAt
++        prompt = m.id
++      }
++      continue
++    }
++    if (m.role === 'system') {
++      if (m.kind === 'turn-failure') asked = null
++      continue
++    }
++    const named = harnessTurnOf(m.id)
++    const id = named ?? (m.id.startsWith('cc-') ? prompt : null)
++    if (id === null && turn?.id) {
++      // A row this tab made (a sub-agent's approval) among a turn's own: it
++      // starts none, and a call still leaves the open turn unclosed.
++      if (asked === null && m.role === 'function-call') turn.end = null
++      continue
++    }
++    if (!turn || turn.id !== id) {
++      const known = named === null || !(partial && turns.length === 0)
++      turn = {
++        id,
++        start:
++          (id === null ? undefined : startedAt(id)) ??
++          (known && asked !== null ? Math.max(asked, lastRowAt) : null),
++        end: null,
++      }
++      turns.push(turn)
++    }
++    asked = null
++    lastRowAt = m.createdAt
++    if (m.role === 'assistant') turn.end = m.createdAt
++    if (m.role === 'function-call') {
++      turn.end = null
++      turn.firstCall ??= m.id
++    }
++  }
++  const worked = new Map<string, number | null>()
++  for (const { id, start, end, firstCall } of turns) {
++    if (id === null || firstCall === undefined) continue
++    const over = id !== turn?.id || idle || ended?.has(id) === true
++    const ms = over && start !== null && end !== null ? end - start : 0
++    worked.set(firstCall, ms > 0 ? ms : null)
+   }
+-  return null
++  return { worked, lastTurn: turn?.id ?? null }
+ }
+ 
+ /** `1.2s`, `48s`, `23m 37s`, `1h 05m`. */
+@@ -250,25 +186,39 @@ export function formatReplyClock(ts: number, now = Date.now()): string {
+ }
+ 
+ /**
+- * The assistant replies that open with the agent / model header: the chat's
+- * first reply, and any later reply whose agent or model differs from the
+- * reply before it. A model switched mid-chat names itself on its first
+- * reply; otherwise the header is not repeated on every turn.
++ * The model a reply names. acp-client stores the agent's id as the model when
++ * the agent reported none, so that one is no model.
++ */
++export function replyModelId(message: {
++  agent?: string
++  model?: string
++}): string | undefined {
++  const model = message.model?.trim()
++  return model && model !== message.agent ? model : undefined
++}
++
++/**
++ * The assistant replies that open with the agent / model header: those whose
++ * agent or model differs from the reply before them, and the first one when
++ * nothing else on screen says who wrote it (`nameFirst`). A reply that names
++ * no model is no change of model.
+  */
+ export function assistantHeaderIds(
+   messages: readonly Message[],
+   agentName?: string,
++  nameFirst = false,
+ ): Set<string> {
+   const ids = new Set<string>()
+-  // The header (mark, agent, model) names who answers once: on the chat's
+-  // first reply, and again only when the agent or the model changes. A turn
+-  // the person starts no longer repeats it on every reply.
+-  let author: string | null = null
++  let last = null as { agent: string; model?: string } | null
+   for (const message of messages) {
+     if (message.role !== 'assistant') continue
+-    const next = `${message.agent || agentName || ''}\u0000${message.model ?? ''}`
+-    if (next !== author) ids.add(message.id)
+-    author = next
++    const agent = message.agent || agentName || ''
++    const same = agent === last?.agent
++    const model = replyModelId(message) ?? (same ? last?.model : undefined)
++    if (last ? !same || (last.model && model !== last.model) : nameFirst) {
++      ids.add(message.id)
++    }
++    last = { agent, model }
+   }
+   return ids
+ }
+diff --git a/ade/web/src/lib/ui-loader.tsx b/ade/web/src/lib/ui-loader.tsx
+index ed4a9120438..7cdad96317c 100644
+--- a/ade/web/src/lib/ui-loader.tsx
++++ b/ade/web/src/lib/ui-loader.tsx
+@@ -47,6 +47,7 @@ import {
+   registerExtPage,
+   registerExtProviderConfigForm,
+   registerExtRenderer,
++  registerExtReplyAction,
+   registerExtSessionChip,
+   registerExtSessionTurnSummary,
+   setUiAssetsStatus,
+@@ -65,6 +66,7 @@ import type {
+   Host,
+   MessageBlockProps,
+   ProviderConfigFormProps,
++  ReplyActionProps,
+   SessionChipProps,
+   SessionTurnSummaryProps,
+   SetupFn,
+@@ -535,6 +537,21 @@ function makeHost(
+           }),
+         )
+       },
++      registerReplyAction(action) {
++        const Action = action.render
++        return track(
++          registerExtReplyAction({
++            ...action,
++            scope,
++            path,
++            render: (props: ReplyActionProps) => (
++              <ScopedExtension scope={scope} path={path}>
++                <Action {...props} />
++              </ScopedExtension>
++            ),
++          }),
++        )
++      },
+       registerComposerControl(control) {
+         const Control = control.render
+         return track(
+diff --git a/ade/web/src/lib/ui-slots.ts b/ade/web/src/lib/ui-slots.ts
+index 93bea51adcc..50ae760187e 100644
+--- a/ade/web/src/lib/ui-slots.ts
++++ b/ade/web/src/lib/ui-slots.ts
+@@ -20,6 +20,7 @@ import type {
+   OverlayRegistration,
+   PageRegistration,
+   ProviderConfigFormProps,
++  ReplyActionRegistration,
+   SessionChipRegistration,
+   SessionTurnSummaryRegistration,
+ } from '@/types/injectable-ui'
+@@ -113,6 +114,11 @@ export interface RegisteredComposerControl extends ComposerControlRegistration {
+   path: string
+ }
+ 
++export interface RegisteredReplyAction extends ReplyActionRegistration {
++  scope: string
++  path: string
++}
++
+ export interface RegisteredOverlay extends OverlayRegistration {
+   scope: string
+   path: string
+@@ -205,6 +211,7 @@ const contextSectionsStore = createStore<RegisteredContextSection>()
+ let lastContextSectionRegistration = 0
+ const composerActionsStore = createStore<RegisteredComposerAction>()
+ const composerControlsStore = createStore<RegisteredComposerControl>()
++const replyActionsStore = createStore<RegisteredReplyAction>()
+ const overlaysStore = createStore<RegisteredOverlay>()
+ const mentionRenderersStore = createStore<RegisteredMentionRenderer>()
+ const messageBlockRenderersStore = createStore<RegisteredMessageBlockRenderer>()
+@@ -335,6 +342,22 @@ export function registerExtComposerControl(
+   return composerControlsStore.add(entry)
+ }
+ 
++/** Duplicate action id: last registration wins under a reply. */
++export function registerExtReplyAction(
++  entry: RegisteredReplyAction,
++): () => void {
++  const duplicate = replyActionsStore
++    .get()
++    .find((action) => action.id === entry.id)
++  if (duplicate && duplicate.path !== entry.path) {
++    console.warn(
++      `[iii-ui] duplicate reply action id '${entry.id}' - ` +
++        `'${entry.path}' overrides '${duplicate.path}'`,
++    )
++  }
++  return replyActionsStore.add(entry)
++}
++
+ /** Duplicate overlay id: last registration wins in the overlay layer. */
+ export function registerExtOverlay(entry: RegisteredOverlay): () => void {
+   const duplicate = overlaysStore.get().find((o) => o.id === entry.id)
+@@ -710,6 +733,24 @@ export function useExtComposerControls(): readonly RegisteredComposerControl[] {
+   return useMemo(() => dedupeComposerControls(controls), [controls])
+ }
+ 
++const REPLY_ACTION_ORDER = 100
++
++/** Buttons under a reply, in their order; of one id the last registration. */
++export function useExtReplyActions(): readonly RegisteredReplyAction[] {
++  const actions = useSyncExternalStore(
++    replyActionsStore.subscribe,
++    replyActionsStore.get,
++    () => EMPTY,
++  )
++  return useMemo(() => {
++    const byId = new Map(actions.map((action) => [action.id, action]))
++    return [...byId.values()].sort(
++      (a, b) =>
++        (a.order ?? REPLY_ACTION_ORDER) - (b.order ?? REPLY_ACTION_ORDER),
++    )
++  }, [actions])
++}
++
+ export function useExtComposerActions(): readonly RegisteredComposerAction[] {
+   const actions = useSyncExternalStore(
+     composerActionsStore.subscribe,
+diff --git a/ade/web/src/types/injectable-ui.ts b/ade/web/src/types/injectable-ui.ts
+index 91a4801fdfe..1bf11deb0da 100644
+--- a/ade/web/src/types/injectable-ui.ts
++++ b/ade/web/src/types/injectable-ui.ts
+@@ -713,6 +713,50 @@ export interface ComposerActionRegistration {
+   command?: ComposerActionCommand
+ }
+ 
++/**
++ * The finished text a reply action belongs to. A turn that wrote something,
++ * called functions and wrote again has a button under each text; `text` and
++ * `element()` are always that one text, never the whole turn.
++ */
++export interface ReplyActionProps {
++  sessionId: string
++  /** The entry's id in the session's transcript: `entry_id` of
++   *  `session::messages-tail`, the same after a reload. */
++  messageId: string
++  /** Tells an entry's texts apart, when it has more than one. A chat that is
++   *  read again (a reload, a new connection) can number them anew: then look
++   *  for the button with the same `messageId` and `text`. */
++  textId: string
++  /** What the agent wrote, in Markdown. Some agents don't say when a text is
++   *  done and add to it: the button is drawn again with the whole of it. */
++  text: string
++  /**
++   * The element `text` is drawn in; null while the reply isn't on the page. A
++   * long chat draws only the rows near the view, so ask each time. Read it,
++   * change nothing in it; a code block has its header and buttons in there too.
++   * It and `reveal` go on working after the button has left the page.
++   */
++  element(): HTMLElement | null
++  /** Brings the reply into view in its open chat, or once that chat is opened.
++   *  Only the newest request in the console counts. */
++  reveal(): void
++}
++
++/**
++ * A button under each finished text of a reply, after "Copy reply" and before the
++ * time: `Button` with `variant="quiet"` and `size="icon-xs"`, and a tooltip.
++ * One that renders `null` takes no room. The reply leaves the page when it is
++ * scrolled away, and its button with it: keep what is under way outside of the
++ * component. Duplicate `id`: last registration wins.
++ */
++export interface ReplyActionRegistration {
++  /** kebab-case; convention `<worker>-<name>`. */
++  id: string
++  /** Lower comes first; 100 without one, and those in registration order. */
++  order?: number
++  render: React.ComponentType<ReplyActionProps>
++}
++
+ /**
+  * Props a composer control receives: the active session, its live turn
+  * state, and that session's metadata with a writer. The console persists
+@@ -1002,6 +1046,8 @@ export interface Host {
+     ): () => void
+     registerComposerAction(action: ComposerActionRegistration): () => void
+     registerComposerControl(control: ComposerControlRegistration): () => void
++    /** Feature-detect on older consoles. */
++    registerReplyAction?(action: ReplyActionRegistration): () => void
+     /** Jump the sidebar to this session. Feature-detect on older consoles. */
+     selectConversation?(sessionId: string): void
+     /**
+diff --git a/claude-code/README.md b/claude-code/README.md
+index 938c3a79904..4b69cea59ed 100644
+--- a/claude-code/README.md
++++ b/claude-code/README.md
+@@ -179,7 +179,9 @@ independently, and `seq` advances for every frame, observed or not. The feeds
+ are ephemeral: nothing is stored or replayed, and an observer added after a
+ frame was published never sees it. The durable history is the session record
+ (`claude::status`, `claude::sessions::list`), the turn's return value, and the
+-session-manager transcript (`session::messages`) the console renders. A
++session-manager transcript (`session::messages`) the console renders. Its
++entries are named `cc-<uuid>` and each turn opens with its prompt; the ADE
++tells a turn from that (harness's README, "Entry ids a client may read"). A
+ consumer that fails or disappears never fails the turn.
+ 
+ The feeds do not use iii-stream (see the guide "Migrate from iii-stream and
+diff --git a/claude-code/src/session-writer.ts b/claude-code/src/session-writer.ts
+index cebdc702a64..df5f7f8a3cd 100644
+--- a/claude-code/src/session-writer.ts
++++ b/claude-code/src/session-writer.ts
+@@ -78,6 +78,9 @@ type Draft = {
+   /** The final output count from the stream's message_delta; the SDK's own
+    *  usage is a snapshot from the start of the message. */
+   outputTokens?: number;
++  /** When the message was complete. Its entry has the time it began until
++   *  then, and this one after, as the harness's own replies do. */
++  finishedAt?: number;
+ };
+ 
+ type StreamEvent = {
+@@ -174,6 +177,8 @@ export class ChildTranscript implements TurnSink {
+     } else if (event.type === 'message_delta') {
+       if (typeof event.usage?.output_tokens !== 'number') return;
+       draft.outputTokens = event.usage.output_tokens;
++      // Goes with the write a changed count causes, never with one of its own.
++      draft.finishedAt = Date.now();
+     } else if (event.type === 'message_stop') {
+       draft.streaming = false;
+       this.current = undefined;
+@@ -314,7 +319,8 @@ export class ChildTranscript implements TurnSink {
+     ) {
+       return;
+     }
+-    draft.entry.message = { ...before, content, usage: message.usage };
++    const timestamp = draft.finishedAt ?? before.timestamp;
++    draft.entry.message = { ...before, content, usage: message.usage, timestamp };
+     draft.entry.dirty = true;
+     if (schedule) this.schedule();
+   }
+@@ -409,6 +415,7 @@ export class ChildTranscript implements TurnSink {
+           session_id: this.sessionId,
+           entry_id: entry.entryId,
+           content: entry.message.content,
++          timestamp: entry.message.timestamp,
+           ...(usage ? { usage } : {}),
+         },
+         timeoutMs: TIMEOUT_MS,
+diff --git a/claude-code/tests/_helpers/fake-iii.ts b/claude-code/tests/_helpers/fake-iii.ts
+index a5c1a510f10..1ba31d8ee55 100644
+--- a/claude-code/tests/_helpers/fake-iii.ts
++++ b/claude-code/tests/_helpers/fake-iii.ts
+@@ -241,7 +241,7 @@ export function fakeIii(): FakeIii {
+         return { created, meta: state.get(sessionKey), session_id: payload.session_id };
+       }
+       // The transcript: `append` returns the entry id, `update-message`
+-      // replaces an entry's content (and usage), as session-manager does.
++      // replaces an entry's content (usage and time too), as session-manager does.
+       if (req.function_id === 'session::append') {
+         const sid = String(payload.session_id);
+         const list = transcripts.get(sid) ?? [];
+@@ -265,6 +265,7 @@ export function fakeIii(): FakeIii {
+           ...entry.message,
+           content: structuredClone(payload.content),
+           ...(payload.usage !== undefined ? { usage: structuredClone(payload.usage) } : {}),
++          ...(payload.timestamp !== undefined ? { timestamp: payload.timestamp } : {}),
+         };
+         entry.revision += 1;
+         return { updated: true, revision: entry.revision };
+diff --git a/claude-code/tests/session-transcript.test.ts b/claude-code/tests/session-transcript.test.ts
+index 60b0808d247..b8b523bcab0 100644
+--- a/claude-code/tests/session-transcript.test.ts
++++ b/claude-code/tests/session-transcript.test.ts
+@@ -1,3 +1,4 @@
++import { readFileSync } from 'node:fs';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ 
+ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: vi.fn() }));
+@@ -213,6 +214,56 @@ describe('live child session', () => {
+     });
+   });
+ 
++  // The ADE tells a turn from these, and reads the same file in its own test.
++  it('opens a turn with its prompt and names its entries as written down', async () => {
++    const file = new URL('../../harness/tests/golden/transcript-ids.json', import.meta.url);
++    const ids = JSON.parse(readFileSync(file, 'utf8'));
++    const { prefix } = ids.claude_code_child as { prefix: string };
++    const fake = fakeIii();
++    await run(
++      fake,
++      { prompt: 'x', session_id: 'named-1', parent_session_id: 'p-1' },
++      streamedTurn,
++    );
++    const written = fake.calls
++      .filter((c) => c.function_id === 'session::append')
++      .map((c) => c.payload as { entry_id?: string; message: { role: string } });
++    expect(written[0].message.role).toBe('user');
++    const own = written.filter((entry) => entry.message.role === 'assistant');
++    expect(own.length).toBeGreaterThan(0);
++    for (const { entry_id } of own) expect(entry_id?.startsWith(prefix)).toBe(true);
++  });
++
++  it('gives a streamed reply the time it was complete, and the time it began until then', async () => {
++    // Each look at the clock is a second later than the one before.
++    let now = 1_000_000;
++    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1_000));
++    const fake = fakeIii();
++    try {
++      await run(
++        fake,
++        { prompt: 'x', session_id: 'timed-1', parent_session_id: 'p-1' },
++        streamedTurn,
++      );
++    } finally {
++      clock.mockRestore();
++    }
++    const began = fake.calls
++      .filter((c) => c.function_id === 'session::append')
++      .map((c) => c.payload.message as { role: string; timestamp: number })
++      .find((m) => m.role === 'assistant')?.timestamp;
++    const updates = fake.calls.filter((c) => c.function_id === 'session::update-message');
++    const complete = (c: (typeof updates)[number]) =>
++      (c.payload.usage as { output?: number } | undefined)?.output === 42;
++    const growing = updates.filter((c) => !complete(c));
++    expect(growing.length).toBeGreaterThan(0);
++    for (const update of growing) expect(update.payload.timestamp).toBe(began);
++
++    const [, reply, result] = appended(fake, 'timed-1') as Array<{ timestamp: number }>;
++    expect(reply.timestamp).toBeGreaterThan(began as number);
++    expect(reply.timestamp).toBeLessThan(result.timestamp);
++  });
++
+   it('asks the SDK for partial messages only when a child session is streamed', async () => {
+     const child = fakeIii();
+     const childCapture: QueryCapture = { interrupted: false };
+diff --git a/harness/README.md b/harness/README.md
+index 7444898dba1..ce932b5c8ee 100644
+--- a/harness/README.md
++++ b/harness/README.md
+@@ -2849,6 +2849,24 @@ An answer's harness is the one that wrote it: the assistant message's
+ `agent` names the agent worker that produced it, and is absent on this
+ worker's turns. After a switch, a chat holds replies of both harnesses.
+ 
++### Entry ids a client may read
++
++A client may tell a turn's start and end from the ids of its entries, as the ADE
++does for "Worked for 39s". These hold for every transcript, and a change to one
++of them changes `tests/golden/transcript-ids.json` with it, which the tests of
++this worker, of claude-code and of the ADE read:
++
++| Entry | Id | What it says |
++|---|---|---|
++| A reply of a turn on this worker's loop, or of an agent that acp-client runs | `e_<turn_id>_<step>_assistant` | The turn it belongs to. |
++| A message sent with an idempotency key | `e_idem_<key>` | It was sent, so it can start a turn. So was the notice that a background task of Claude Code ended, whose key starts with `cc_wake_`. |
++| A message that waited in the queue | `e_<queued_id>`, `e_q_…` | The same. |
++| A message sent with neither | `e_<32 hex digits>` | The same. |
++| What a sub-agent that claude-code runs wrote | `cc-<uuid>` | It names no turn. Each of its turns opens with its prompt, a user message, so that stands for the turn. |
++
++A forked chat gives its copies new ids, `e_<32 hex digits>` too. So a copied reply
++names no turn, and a copied message still reads as one that was sent.
++
+ ### A sub-agent in another harness
+ 
+ An agent's way to hand work to another harness's agent is a sub-agent there
+diff --git a/harness/src/ids.rs b/harness/src/ids.rs
+index 82809398b44..db2cb98df10 100644
+--- a/harness/src/ids.rs
++++ b/harness/src/ids.rs
+@@ -234,6 +234,25 @@ fn sanitize(s: &str) -> String {
+ mod tests {
+     use super::*;
+ 
++    /// Prevents: an id that changes here and leaves the ADE, which reads turns
++    /// from these, with wrong times or none.
++    #[test]
++    fn the_ids_a_client_reads_are_the_written_down_ones() {
++        let shared = include_str!("../tests/golden/transcript-ids.json");
++        let shared: serde_json::Value = serde_json::from_str(shared).unwrap();
++        let reply = &shared["reply"];
++        let turn = reply["turn_id"].as_str().unwrap();
++        let step = reply["step"].as_u64().unwrap();
++        assert_eq!(assistant_entry_id(turn, step), reply["entry_id"]);
++        let [by_key, queued] = &shared["sent"].as_array().unwrap()[..] else {
++            panic!("two ways to send");
++        };
++        let key = by_key["idempotency_key"].as_str().unwrap();
++        assert_eq!(idem_user_entry_id(key), by_key["entry_id"]);
++        let id = queued["queued_id"].as_str().unwrap();
++        assert_eq!(queued_entry_id(id), queued["entry_id"]);
++    }
++
+     #[test]
+     fn deterministic_ids_are_stable() {
+         assert_eq!(assistant_entry_id("t_1", 3), "e_t_1_3_assistant");
+diff --git a/harness/tests/golden/transcript-ids.json b/harness/tests/golden/transcript-ids.json
+new file mode 100644
+index 00000000000..9c7414dc823
+--- /dev/null
++++ b/harness/tests/golden/transcript-ids.json
+@@ -0,0 +1,9 @@
++{
++  "about": "The entry ids a client may read a turn from. The harness and claude-code write them, the ADE's lib/turn-summary.ts reads them; the tests of all three use this file. See 'Entry ids a client may read' in harness/README.md.",
++  "reply": { "turn_id": "t_1a2b", "step": 3, "entry_id": "e_t_1a2b_3_assistant" },
++  "sent": [
++    { "idempotency_key": "cc_wake_0b1c-9f", "entry_id": "e_idem_cc_wake_0b1c-9f" },
++    { "queued_id": "q_9f3c", "entry_id": "e_q_9f3c" }
++  ],
++  "claude_code_child": { "prefix": "cc-" }
++}
+diff --git a/harness/tests/integration/README.md b/harness/tests/integration/README.md
+index 56bc0fad6a1..824b9f08499 100644
+--- a/harness/tests/integration/README.md
++++ b/harness/tests/integration/README.md
+@@ -161,8 +161,7 @@ compiled send through the SDK or submits through the Console UI.
+ UI-007 (`console-side-chat`) needs two stimuli. After the manifest's `send`
+ completes (reply `Five attempts cover the provider's usual outage window.`),
+ the Console opens a side chat of the manifest's session at that reply
+-(`harness::side-chat::open`: "Side chat" on the reply, or "+ New" in the
+-Sidechats section) and sends `Why five attempts and not eight?` in it
++(`harness::side-chat::open`: "New" in the Sidechats section) and sends `Why five attempts and not eight?` in it
+ through `harness::send` with no `model`, `provider` or effort option. The
+ scripted provider answers `Eight would outlast the delivery receipt's
+ expiry.` The run holds until that second generation was served, then takes
+diff --git a/harness/tests/integration/src/scenarios/console_side_chat.rs b/harness/tests/integration/src/scenarios/console_side_chat.rs
+index 1ca72881d1d..e05808d8bf1 100644
+--- a/harness/tests/integration/src/scenarios/console_side_chat.rs
++++ b/harness/tests/integration/src/scenarios/console_side_chat.rs
+@@ -5,8 +5,8 @@
+ //! (`ade/web/e2e/side-chat.spec.ts`). The conversation's turn is the
+ //! playground's usual one (the ready manifest's `send`, through the SDK or
+ //! the Console) and answers `REPLY`. The CONSOLE then opens a side chat at
+-//! that reply (`harness::side-chat::open`, from "Side chat" on the reply or
+-//! "+ New" in the Sidechats section) and sends `SIDE_MESSAGE` in it through
++//! that reply (`harness::side-chat::open`, from "New" in the Sidechats
++//! section) and sends `SIDE_MESSAGE` in it through
+ //! `harness::send`, naming no model, provider or effort: the harness runs it
+ //! on the conversation's lock. The fixture never sends in the side chat
+ //! itself; it waits until the router served that second generation
+diff --git a/harness/tests/quickstart/console-first-capability.spec.ts b/harness/tests/quickstart/console-first-capability.spec.ts
+index a124c36a94e..9a21d182539 100644
+--- a/harness/tests/quickstart/console-first-capability.spec.ts
++++ b/harness/tests/quickstart/console-first-capability.spec.ts
+@@ -1,6 +1,6 @@
+ import { mkdir, writeFile } from 'node:fs/promises'
+ import path from 'node:path'
+-import { expect, type Locator, type Page, test } from '@playwright/test'
++import { expect, type Page, test } from '@playwright/test'
+ 
+ const MODEL_ID = 'claude-sonnet-5-5'
+ const MODEL_LABEL = /^sonnet[\s-]+5\.5(?:\s+default)?$/i
+@@ -33,14 +33,6 @@ async function selectSonnet(page: Page) {
+   )
+ }
+ 
+-// The Console names the model once per turn, in the header of the turn's
+-// first reply; the reply after the function call continues under it.
+-async function expectTurnModel(userMessage: Locator) {
+-  const firstReply = userMessage.locator('xpath=following::article[@data-message-role="assistant"][1]')
+-  await expect(firstReply).not.toHaveAttribute('data-continuation')
+-  await expect(firstReply.locator(':scope > header')).toContainText(MODEL_ID)
+-}
+-
+ test('completes and reloads the first real Harness capability', async ({ page }) => {
+   const consoleUrl = required('HARNESS_QUICKSTART_CONSOLE_URL')
+   const artifactsRoot = required('HARNESS_QUICKSTART_ARTIFACTS_DIR')
+@@ -71,8 +63,7 @@ test('completes and reloads the first real Harness capability', async ({ page })
+     hasText: RESPONSE_MARKER,
+   })
+   await expect(assistant).toHaveCount(1, { timeout: 90_000 })
+-  await expect(assistant.locator(':scope > div')).toHaveText(RESPONSE_MARKER)
+-  await expectTurnModel(userMessage)
++  await expect(assistant.locator('.chat-prose')).toHaveText(RESPONSE_MARKER)
+   await expect(chat).toHaveAttribute('data-chat-session-hydrated', 'true')
+ 
+   await page.reload()
+@@ -91,8 +82,7 @@ test('completes and reloads the first real Harness capability', async ({ page })
+   )
+   const reloadedAssistant = reloaded.locator('[data-message-role="assistant"]', { hasText: RESPONSE_MARKER })
+   await expect(reloadedAssistant).toHaveCount(1)
+-  await expect(reloadedAssistant.locator(':scope > div')).toHaveText(RESPONSE_MARKER)
+-  await expectTurnModel(reloadedUserMessage)
++  await expect(reloadedAssistant.locator('.chat-prose')).toHaveText(RESPONSE_MARKER)
+ 
+   await mkdir(artifactsRoot, { recursive: true })
+   await writeFile(
+diff --git a/harness/tests/quickstart/console-first-message.spec.ts b/harness/tests/quickstart/console-first-message.spec.ts
+index b51f3bfcefb..2e20844348e 100644
+--- a/harness/tests/quickstart/console-first-message.spec.ts
++++ b/harness/tests/quickstart/console-first-message.spec.ts
+@@ -33,7 +33,17 @@ async function selectModel(page: Page, filter: string, modelLabel: RegExp, picke
+   await expect(modelPicker).toHaveAccessibleName(pickerLabel)
+ }
+ 
+-async function sendExactMessage(page: Page, chat: Locator, prompt: string, marker: string, modelId: string) {
++// A reply names its model only where it changes: `switchedTo` is the id its
++// header carries then. Without one the reply has no header.
++async function expectReplyModel(reply: Locator, switchedTo?: string) {
++  if (switchedTo) {
++    await expect(reply.locator(':scope > header .chat-agent-model')).toHaveAttribute('title', new RegExp(switchedTo))
++  } else {
++    await expect(reply.locator(':scope > header')).toHaveCount(0)
++  }
++}
++
++async function sendExactMessage(page: Page, chat: Locator, prompt: string, marker: string, switchedTo?: string) {
+   const composer = page.getByLabel('message composer')
+   await composer.pressSequentially(prompt)
+   await expect(composer).toHaveText(prompt)
+@@ -44,8 +54,8 @@ async function sendExactMessage(page: Page, chat: Locator, prompt: string, marke
+     hasText: marker,
+   })
+   await expect(assistant).toHaveCount(1)
+-  await expect(assistant.locator(':scope > div')).toHaveText(marker)
+-  await expect(assistant).toContainText(modelId)
++  await expect(assistant.locator('.chat-prose')).toHaveText(marker)
++  await expectReplyModel(assistant, switchedTo)
+ }
+ 
+ // The sidebar title is a heading the chat's model writes after the first ask,
+@@ -77,7 +87,7 @@ test('switches from Sonnet 5.5 to Luna and starts a new Luna chat', async ({ pag
+   const firstChat = page.locator('[data-chat-session-id]').first()
+   const firstSessionId = await firstChat.getAttribute('data-chat-session-id')
+   if (!firstSessionId) throw new Error('Console did not expose the persisted session id')
+-  await sendExactMessage(page, firstChat, ANTHROPIC_PROMPT, ANTHROPIC_MARKER, ANTHROPIC_MODEL_ID)
++  await sendExactMessage(page, firstChat, ANTHROPIC_PROMPT, ANTHROPIC_MARKER)
+   await expect(firstChat).toHaveAttribute('data-chat-session-hydrated', 'true')
+ 
+   await selectModel(
+@@ -105,7 +115,7 @@ test('switches from Sonnet 5.5 to Luna and starts a new Luna chat', async ({ pag
+     OPENAI_MODEL_LABEL,
+     /^model:\s*gpt[\s-]*5\.6[\s-]*luna\s+via\s+openai,\s*reasoning effort:/i,
+   )
+-  await sendExactMessage(page, secondChat, OPENAI_NEW_CHAT_PROMPT, OPENAI_NEW_CHAT_MARKER, OPENAI_MODEL_ID)
++  await sendExactMessage(page, secondChat, OPENAI_NEW_CHAT_PROMPT, OPENAI_NEW_CHAT_MARKER)
+   await expect(secondChat).toHaveAttribute('data-chat-session-hydrated', 'true')
+ 
+   await page.reload()
+@@ -117,7 +127,8 @@ test('switches from Sonnet 5.5 to Luna and starts a new Luna chat', async ({ pag
+   ).toHaveCount(1)
+   const reloadedAnthropic = reloadedFirst.locator('[data-message-role="assistant"]', { hasText: ANTHROPIC_MARKER })
+   await expect(reloadedAnthropic).toHaveCount(1)
+-  await expect(reloadedAnthropic).toContainText(ANTHROPIC_MODEL_ID)
++  // The composer names Luna by now, so this reply says that it is Sonnet's.
++  await expectReplyModel(reloadedAnthropic, ANTHROPIC_MODEL_ID)
+   await expect(
+     reloadedFirst.locator('[data-message-role="user"]', {
+       hasText: OPENAI_SWITCH_PROMPT,
+@@ -125,7 +136,7 @@ test('switches from Sonnet 5.5 to Luna and starts a new Luna chat', async ({ pag
+   ).toHaveCount(1)
+   const reloadedSwitch = reloadedFirst.locator('[data-message-role="assistant"]', { hasText: OPENAI_SWITCH_MARKER })
+   await expect(reloadedSwitch).toHaveCount(1)
+-  await expect(reloadedSwitch).toContainText(OPENAI_MODEL_ID)
++  await expectReplyModel(reloadedSwitch, OPENAI_MODEL_ID)
+ 
+   const reloadedSecond = await persistedChat(page, secondSessionId)
+   await expect(
+@@ -135,7 +146,7 @@ test('switches from Sonnet 5.5 to Luna and starts a new Luna chat', async ({ pag
+   ).toHaveCount(1)
+   const reloadedNewChat = reloadedSecond.locator('[data-message-role="assistant"]', { hasText: OPENAI_NEW_CHAT_MARKER })
+   await expect(reloadedNewChat).toHaveCount(1)
+-  await expect(reloadedNewChat).toContainText(OPENAI_MODEL_ID)
++  await expectReplyModel(reloadedNewChat)
+ 
+   await mkdir(artifactsRoot, { recursive: true })
+   await writeFile(
+diff --git a/packages/console-ui/index.d.ts b/packages/console-ui/index.d.ts
+index 382f014c5a2..98210279434 100644
+--- a/packages/console-ui/index.d.ts
++++ b/packages/console-ui/index.d.ts
+@@ -724,6 +724,50 @@ export interface ComposerControlRegistration {
+   label?: string
+ }
+ 
++/**
++ * The finished text a reply action belongs to. A turn that wrote something,
++ * called functions and wrote again has a button under each text; `text` and
++ * `element()` are always that one text, never the whole turn.
++ */
++export interface ReplyActionProps {
++  sessionId: string
++  /** The entry's id in the session's transcript: `entry_id` of
++   *  `session::messages-tail`, the same after a reload. */
++  messageId: string
++  /** Tells an entry's texts apart, when it has more than one. A chat that is
++   *  read again (a reload, a new connection) can number them anew: then look
++   *  for the button with the same `messageId` and `text`. */
++  textId: string
++  /** What the agent wrote, in Markdown. Some agents don't say when a text is
++   *  done and add to it: the button is drawn again with the whole of it. */
++  text: string
++  /**
++   * The element `text` is drawn in; null while the reply isn't on the page. A
++   * long chat draws only the rows near the view, so ask each time. Read it,
++   * change nothing in it; a code block has its header and buttons in there too.
++   * It and `reveal` go on working after the button has left the page.
++   */
++  element(): HTMLElement | null
++  /** Brings the reply into view in its open chat, or once that chat is opened.
++   *  Only the newest request in the console counts. */
++  reveal(): void
++}
++
++/**
++ * A button under each finished text of a reply, after "Copy reply" and before the
++ * time: `Button` with `variant="quiet"` and `size="icon-xs"`, and a tooltip.
++ * One that renders `null` takes no room. The reply leaves the page when it is
++ * scrolled away, and its button with it: keep what is under way outside of the
++ * component. Duplicate `id`: last registration wins.
++ */
++export interface ReplyActionRegistration {
++  /** kebab-case; convention `<worker>-<name>`. */
++  id: string
++  /** Lower comes first; 100 without one, and those in registration order. */
++  order?: number
++  render: React.ComponentType<ReplyActionProps>
++}
++
+ /** Props for a worker-owned annotation detail rendered in the transcript. */
+ export interface TranscriptAnnotationProps {
+   version: number
+@@ -973,6 +1017,8 @@ export interface Host {
+     registerComposerAction?(action: ComposerActionRegistration): () => void
+     /** Optional on consoles that predate the composer footer control slot. */
+     registerComposerControl?(control: ComposerControlRegistration): () => void
++    /** Optional on consoles that predate buttons under a reply. */
++    registerReplyAction?(action: ReplyActionRegistration): () => void
+     registerTranscriptRenderer?(renderer: TranscriptRendererRegistration): () => void
+     /** Optional on consoles that predate worker-driven conversation switching. */
+     selectConversation?(sessionId: string): void
+diff --git a/session-manager/tests/features/engine_roundtrip.feature b/session-manager/tests/features/engine_roundtrip.feature
+index 971ec715614..0499b9ef049 100644
+--- a/session-manager/tests/features/engine_roundtrip.feature
++++ b/session-manager/tests/features/engine_roundtrip.feature
+@@ -91,12 +91,14 @@ Feature: engine roundtrip — every function over the bus, persisted as JSONL
+     When over the engine I call "session::update-message" with:
+       """
+       { "session_id": "${S1}", "entry_id": "idem-1",
+-        "content": [{ "type": "text", "text": "edited" }], "expected_revision": 0 }
++        "content": [{ "type": "text", "text": "edited" }], "expected_revision": 0,
++        "timestamp": 7 }
+       """
+     Then the engine response field "updated" is true
+     And the engine response field "revision" is 1
+     And the latest record for entry "idem-1" of session "${S1}" has "revision" = 1
+     And the latest record for entry "idem-1" of session "${S1}" has "message.content.0.text" = "edited"
++    And the latest record for entry "idem-1" of session "${S1}" has "message.timestamp" = 7
+ 
+     When over the engine I call "session::messages" with:
+       """

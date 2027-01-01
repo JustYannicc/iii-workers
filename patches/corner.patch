@@ -1,0 +1,1741 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 42ddc23c86c..40d881f9153 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -335,3 +335,7 @@
+   `attached-file` tag, iii's source code for example, reaches the agent whole. The tag is written with a
+   backslash there (`<\/attached-file>`), and a `<` in a file's name no longer reads as a tag. The chip
+   and the stored original are as before.
++- **A copy that fails says so.** When the browser didn't allow it, most copy buttons did nothing, and
++  pasting gave what had been copied before. A message in the corner says it now. A screen reader
++  hears a copy that worked, also one from a menu. Claude's sign-in and the traces said "copied"
++  either way; the traces' buttons say it only when it's true now.
+diff --git a/ade/NOTICE b/ade/NOTICE
+index 1cda3c374bc..f6c3910c7c4 100644
+--- a/ade/NOTICE
++++ b/ade/NOTICE
+@@ -1,4 +1,4 @@
+-ADE third-party notices: the logos in the console
++ADE third-party notices: the logos in the console, and code from T3 Code
+ 
+ The logos of harnesses and model services belong to their companies and are
+ used to name them. iii's own is iii's.
+@@ -34,6 +34,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+ 
++The console's messages in the corner are from T3 Code too (commit
++72387102edd), changed for iii and under the license above; each file says what
++changed: web/src/components/ui/Toast.tsx, toast-body.tsx, toast-helpers.ts and
++toast-layout.ts.
++
+ web/src/assets/logos/acp-registry/*.svg come from the Agent Client Protocol
+ registry (https://github.com/agentclientprotocol/registry, as published at
+ https://cdn.agentclientprotocol.com/registry/v1/latest on 23 December 2026),
+diff --git a/ade/web/src/components/chat/ClaudeSignInDialog.tsx b/ade/web/src/components/chat/ClaudeSignInDialog.tsx
+index 869a7e7297a..8cc7174ca2a 100644
+--- a/ade/web/src/components/chat/ClaudeSignInDialog.tsx
++++ b/ade/web/src/components/chat/ClaudeSignInDialog.tsx
+@@ -312,9 +312,7 @@ export function ClaudeSignInDialog({
+                     size="sm"
+                     variant="secondary"
+                     onClick={() => {
+-                      void copyTextToClipboard(phase.url).then(() =>
+-                        setCopied(true),
+-                      )
++                      void copyTextToClipboard(phase.url).then(setCopied)
+                     }}
+                   >
+                     {copied ? W.LINK_COPIED : W.COPY_LINK}
+diff --git a/ade/web/src/components/chat/CopyMessageButton.tsx b/ade/web/src/components/chat/CopyMessageButton.tsx
+index df9e5067f0e..02afb349c93 100644
+--- a/ade/web/src/components/chat/CopyMessageButton.tsx
++++ b/ade/web/src/components/chat/CopyMessageButton.tsx
+@@ -9,7 +9,7 @@ import {
+ import { Pressable } from '@/components/ui/Pressable'
+ import { copyPromptWithAttachments } from '@/lib/attachments/prompt-clipboard'
+ import { AskInSideChatContext } from '@/lib/chat-aside'
+-import { copyTextToClipboard } from '@/lib/clipboard'
++import { copyTextToClipboard, sayCopied } from '@/lib/clipboard'
+ import { messagesToMarkdown, startMarkdownDownload } from '@/lib/export-session'
+ import { cn } from '@/lib/utils'
+ import type { AssistantMessage, Attachment } from '@/types/chat'
+@@ -27,7 +27,7 @@ const MotionPressable = motion.create(Pressable)
+ 
+ /**
+  * Copy affordance for a chat message — the PaneShell copy idiom (12px
+- * Copy→Check flip on success, nothing on failure) lifted to a message
++ * Copy→Check flip on success; `sayCopied` says a failure) lifted to a message
+  * header. Visibility is the parent's job (hover/focus opacity classes);
+  * this component only copies and flips.
+  */
+@@ -61,7 +61,9 @@ export const CopyMessageButton = forwardRef<
+       window.setTimeout(() => setCopied(false), 1200)
+     }
+     if (attachments && attachments.length > 0) {
+-      flip(copyPromptWithAttachments(value, attachments, sessionId))
++      const ok = copyPromptWithAttachments(value, attachments, sessionId)
++      sayCopied(ok)
++      flip(ok)
+       return
+     }
+     void copyTextToClipboard(value).then(flip)
+diff --git a/ade/web/src/components/chat/DeviceSignIn.tsx b/ade/web/src/components/chat/DeviceSignIn.tsx
+index f032ed5071e..215b9757e67 100644
+--- a/ade/web/src/components/chat/DeviceSignIn.tsx
++++ b/ade/web/src/components/chat/DeviceSignIn.tsx
+@@ -239,7 +239,7 @@ export function DeviceSignIn({
+   )
+ 
+   const copy = async (current: DeviceCode) => {
+-    const ok = await copyTextToClipboard(current.user_code)
++    const ok = await copyTextToClipboard(current.user_code, { speaks: true })
+     if (!ok) return
+     if (copiedTimer.current) clearTimeout(copiedTimer.current)
+     setCopied(true)
+diff --git a/ade/web/src/components/chat/background/BackgroundItemView.tsx b/ade/web/src/components/chat/background/BackgroundItemView.tsx
+index a5e9527d554..4da3a0b5860 100644
+--- a/ade/web/src/components/chat/background/BackgroundItemView.tsx
++++ b/ade/web/src/components/chat/background/BackgroundItemView.tsx
+@@ -365,8 +365,8 @@ function ViewFooter({
+         disabled={!copyText}
+         onClick={() => {
+           if (copyText)
+-            void copyTextToClipboard(copyText()).then((ok) =>
+-              setCopied(ok ? 'copied' : 'failed'),
++            void copyTextToClipboard(copyText(), { showsFailure: true }).then(
++              (ok) => setCopied(ok ? 'copied' : 'failed'),
+             )
+         }}
+       >
+diff --git a/ade/web/src/components/ui/CommandCard.tsx b/ade/web/src/components/ui/CommandCard.tsx
+index a84ef8fd0d9..b9831be89ef 100644
+--- a/ade/web/src/components/ui/CommandCard.tsx
++++ b/ade/web/src/components/ui/CommandCard.tsx
+@@ -46,7 +46,10 @@ export function CommandCard({
+   // The shared helper, never the raw async clipboard API: that API is
+   // undefined over `http://<LAN-IP>` (insecure context) and would no-op.
+   const handleCopy = useCallback(() => {
+-    void copyTextToClipboard(command).then((ok) => {
++    void copyTextToClipboard(command, {
++      showsFailure: true,
++      speaks: true,
++    }).then((ok) => {
+       setCopyState(ok ? 'copied' : 'failed')
+       if (flashRef.current != null) window.clearTimeout(flashRef.current)
+       flashRef.current = window.setTimeout(
+diff --git a/ade/web/src/components/ui/TerminalCommandLine.test.tsx b/ade/web/src/components/ui/TerminalCommandLine.test.tsx
+index 9127e9d88ea..91f9802522a 100644
+--- a/ade/web/src/components/ui/TerminalCommandLine.test.tsx
++++ b/ade/web/src/components/ui/TerminalCommandLine.test.tsx
+@@ -65,7 +65,7 @@ describe('TerminalCommandLine', () => {
+ 
+   it('funnels the copy through the insecure-origin-safe helper', () => {
+     expect(SRC).toContain("from '@/lib/clipboard'")
+-    expect(SRC).toContain('copyTextToClipboard(command)')
++    expect(SRC).toContain('copyTextToClipboard(command,')
+     expect(SRC).not.toContain('navigator.clipboard')
+   })
+ 
+diff --git a/ade/web/src/components/ui/TerminalCommandLine.tsx b/ade/web/src/components/ui/TerminalCommandLine.tsx
+index 4de2de6edb9..8edb34370dd 100644
+--- a/ade/web/src/components/ui/TerminalCommandLine.tsx
++++ b/ade/web/src/components/ui/TerminalCommandLine.tsx
+@@ -48,7 +48,7 @@ export function TerminalCommandLine({
+   // The shared helper, never the raw async clipboard API: that API is
+   // undefined over `http://<LAN-IP>` (insecure context) and would no-op.
+   const handleCopy = useCallback(() => {
+-    void copyTextToClipboard(command).then((ok) => {
++    void copyTextToClipboard(command, { showsFailure: true }).then((ok) => {
+       setCopyState(ok ? 'copied' : 'failed')
+       if (flashRef.current != null) window.clearTimeout(flashRef.current)
+       flashRef.current = window.setTimeout(() => {
+diff --git a/ade/web/src/components/ui/Toast.stories.tsx b/ade/web/src/components/ui/Toast.stories.tsx
+new file mode 100644
+index 00000000000..348e6bd8233
+--- /dev/null
++++ b/ade/web/src/components/ui/Toast.stories.tsx
+@@ -0,0 +1,100 @@
++import type { Meta, StoryObj } from '@storybook/react-vite'
++import { Button } from './Button'
++import { stackedToast, ToastProvider, toastManager } from './Toast'
++import type { StackedToastOptions } from './toast-helpers'
++
++const LONG_ERROR =
++  "fatal: unable to access 'https://git.example.com/notes.git/': Could not resolve host: git.example.com. The address may have a typo, the server may be down, or this machine may be offline. Check the address and the connection, then try again."
++
++const again = { children: 'Try again' }
++
++const MESSAGES: Record<string, StackedToastOptions> = {
++  Success: {
++    type: 'success',
++    title: 'Cloned notes',
++    description: '~/projects/notes',
++    actionProps: { children: 'Open project' },
++  },
++  Info: { type: 'info', title: 'Stopped cloning notes' },
++  Warning: {
++    type: 'warning',
++    title: 'Two files were left out',
++    timeout: 0,
++    data: { expandableContent: 'photo.raw, video.mov' },
++  },
++  Error: {
++    type: 'error',
++    title: 'Cloning notes failed',
++    description: 'The disk is full.',
++    timeout: 0,
++    actionProps: again,
++  },
++  'Long error': {
++    type: 'error',
++    title: 'Cloning notes failed',
++    description: LONG_ERROR,
++    timeout: 0,
++    actionProps: again,
++    data: { secondaryActionProps: { children: 'Remove' } },
++  },
++}
++
++/** One message from start to end: its progress, "Stop", and the result. */
++function clone() {
++  let percent = 0
++  const progress = () =>
++    stackedToast({
++      type: 'loading',
++      title: 'Cloning notes',
++      description: `Receiving objects, ${percent}%`,
++      timeout: 0,
++      actionProps: {
++        children: 'Stop',
++        onClick: () => {
++          window.clearInterval(timer)
++          toastManager.update(id, stackedToast(MESSAGES.Info))
++        },
++      },
++    })
++  const timer = window.setInterval(() => {
++    percent += 10
++    if (percent < 100) return toastManager.update(id, progress())
++    window.clearInterval(timer)
++    toastManager.update(id, stackedToast(MESSAGES.Success))
++  }, 400)
++  const id = toastManager.add(progress())
++}
++
++function Demo() {
++  return (
++    <ToastProvider>
++      <div className="flex flex-wrap gap-2">
++        <Button variant="pill" size="sm" onClick={clone}>
++          Progress
++        </Button>
++        {Object.entries(MESSAGES).map(([name, message]) => (
++          <Button
++            key={name}
++            variant="pill"
++            size="sm"
++            onClick={() => toastManager.add(stackedToast(message))}
++          >
++            {name}
++          </Button>
++        ))}
++      </div>
++    </ToastProvider>
++  )
++}
++
++const meta = {
++  title: 'UI/Toast',
++  component: Demo,
++  parameters: { layout: 'padded' },
++} satisfies Meta<typeof Demo>
++
++export default meta
++type Story = StoryObj<typeof meta>
++
++/** Each button adds one: several lie as a stack that opens under the pointer. */
++export const AllKinds: Story = {}
+diff --git a/ade/web/src/components/ui/Toast.test.tsx b/ade/web/src/components/ui/Toast.test.tsx
+new file mode 100644
+index 00000000000..34774df85f4
+--- /dev/null
++++ b/ade/web/src/components/ui/Toast.test.tsx
+@@ -0,0 +1,395 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { stackedToast, ToastProvider, toastManager } from './Toast'
++import type { StackedToastOptions } from './toast-helpers'
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++const copy = vi.hoisted(() => vi.fn(async (_text: string) => true))
++vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: copy }))
++
++const LONG = `fatal: could not read from the remote repository. ${'Please check the address. '.repeat(8)}`
++
++let root: Root
++let ids: string[] = []
++
++const pass = (ms: number) =>
++  act(async () => {
++    await vi.advanceTimersByTimeAsync(ms)
++  })
++const mount = async () => {
++  await act(async () => root.render(<ToastProvider>{null}</ToastProvider>))
++  await pass(50)
++}
++const add = async (
++  message: Partial<StackedToastOptions> & { id?: string; onClose?: () => void },
++) => {
++  const { id, onClose, ...options } = message
++  const added = toastManager.add({
++    ...stackedToast({ type: 'info', title: 'Hello', timeout: 0, ...options }),
++    ...(id && { id }),
++    onClose,
++  })
++  ids.push(added)
++  await pass(50)
++  return added
++}
++const update = async (id: string, options: StackedToastOptions) => {
++  toastManager.update(id, stackedToast(options))
++  await pass(50)
++}
++
++/** With a related element Base UI skips it: jsdom's window isn't the target it expects. */
++const turn = (event: 'blur' | 'focus') =>
++  act(async () => {
++    window.dispatchEvent(
++      new FocusEvent(event, { relatedTarget: document.body }),
++    )
++  })
++const messages = () => [
++  ...document.querySelectorAll<HTMLElement>(
++    '[role="region"][aria-label="Notifications"] [role="dialog"], [role="region"][aria-label="Notifications"] [role="alertdialog"]',
++  ),
++]
++const titles = () =>
++  messages().map((message) => message.querySelector('h2')?.textContent)
++const button = (label: string) =>
++  [...document.querySelectorAll('button')].find(
++    (candidate) =>
++      candidate.textContent === label ||
++      candidate.getAttribute('aria-label') === label,
++  )
++const click = async (label: string) => {
++  const found = button(label)
++  if (!found) throw new Error(`no button "${label}"`)
++  await act(async () => found.click())
++  await pass(50)
++}
++const description = () => document.querySelector('[role="region"] p')
++
++beforeEach(() => {
++  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
++  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
++  copy.mockClear()
++  const host = document.createElement('div')
++  document.body.append(host)
++  root = createRoot(host)
++})
++
++afterEach(async () => {
++  for (const id of ids) toastManager.close(id)
++  ids = []
++  await pass(1_000)
++  await act(async () => root.unmount())
++  document.body.innerHTML = ''
++  vi.useRealTimers()
++  vi.restoreAllMocks()
++})
++
++describe('a message in the corner', () => {
++  it('shows one that was added before the provider was there', async () => {
++    await add({ title: 'Added early' })
++    expect(titles()).toEqual([])
++    await mount()
++    expect(titles()).toEqual(['Added early'])
++  })
++
++  it('changes in place, and keeps nothing of what it said before', async () => {
++    await mount()
++    const id = await add({
++      type: 'loading',
++      title: 'Cloning notes',
++      description: 'Receiving objects, 40%',
++      actionProps: { children: 'Stop' },
++      data: { secondaryActionProps: { children: 'Hide' } },
++    })
++    const drawn = messages()[0]
++    await update(id, {
++      type: 'loading',
++      title: 'Cloning notes',
++      description: 'Receiving objects, 80%',
++      actionProps: { children: 'Stop' },
++    })
++    expect(messages()).toEqual([drawn])
++    expect(description()?.textContent).toBe('Receiving objects, 80%')
++    expect(button('Stop')).toBeDefined()
++
++    await update(id, { type: 'success', title: 'Cloned notes' })
++    expect(messages()).toEqual([drawn])
++    expect(titles()).toEqual(['Cloned notes'])
++    expect(description()).toBeNull()
++    expect(button('Stop')).toBeUndefined()
++    expect(button('Hide')).toBeUndefined()
++  })
++
++  it('leaves one alone that was closed, unless it is added again', async () => {
++    await mount()
++    const id = await add({ id: 'clone', title: 'Cloning notes' })
++    await click('Dismiss notification')
++    await pass(1_000)
++    await update(id, { type: 'loading', title: 'Still cloning' })
++    expect(titles()).toEqual([])
++    await add({ id: 'clone', title: 'Cloning failed' })
++    expect(titles()).toEqual(['Cloning failed'])
++  })
++
++  it('is read out at once where it is urgent', async () => {
++    await mount()
++    await add({ title: 'Cloning failed', priority: 'high' })
++    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
++      'Cloning failed',
++    )
++  })
++
++  it.each(['error', 'info', 'loading', 'success', 'warning'] as const)(
++    'has the icon of its kind: %s',
++    async (type) => {
++      await mount()
++      await add({ type })
++      const icon = () => document.querySelector('[data-slot="toast-icon"]')
++      expect(icon()?.querySelector('svg')).toBeTruthy()
++      await add({ type, data: { leadingIcon: <i>mine</i> } })
++      expect(icon()?.textContent).toBe('mine')
++    },
++  )
++})
++
++describe('how long it stays', () => {
++  it('stays until it is closed with a timeout of 0, else goes by itself', async () => {
++    await mount()
++    const onClose = vi.fn()
++    await add({ title: 'Stays', onClose })
++    await add({ title: 'Goes', timeout: undefined })
++    await pass(6_000)
++    expect(titles()).toEqual(['Stays'])
++    await pass(3_600_000)
++    expect(titles()).toEqual(['Stays'])
++    expect(onClose).not.toHaveBeenCalled()
++    await click('Dismiss notification')
++    await pass(1_000)
++    expect(titles()).toEqual([])
++    expect(onClose).toHaveBeenCalledTimes(1)
++  })
++
++  it('does not go from under the pointer, however long it was there', async () => {
++    await mount()
++    await add({ title: 'Seen', data: { dismissAfterVisibleMs: 5_000 } })
++    const over = (target: Element) =>
++      act(async () => {
++        target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
++      })
++    await pass(4_800)
++    await over(messages()[0])
++    await pass(20_000)
++    expect(titles()).toEqual(['Seen'])
++    await over(document.body)
++    await pass(5_500)
++    expect(titles()).toEqual([])
++  })
++
++  it('counts only the time in front of the person, from the last update', async () => {
++    await mount()
++    const message: StackedToastOptions = {
++      type: 'info',
++      title: 'Done',
++      timeout: 0,
++      data: { dismissAfterVisibleMs: 5_000 },
++    }
++    const id = await add(message)
++    await pass(3_000)
++    vi.mocked(document.hasFocus).mockReturnValue(false)
++    await turn('blur')
++    await pass(60_000)
++    expect(titles()).toEqual(['Done'])
++    vi.mocked(document.hasFocus).mockReturnValue(true)
++    await turn('focus')
++    await pass(1_000)
++    await update(id, message)
++    await pass(4_000)
++    expect(titles()).toEqual(['Done'])
++    await pass(2_000)
++    expect(titles()).toEqual([])
++  })
++})
++
++describe('what can be done with it', () => {
++  it('has its buttons, and stays when one is used', async () => {
++    await mount()
++    const used: string[] = []
++    const does = (children: string) => ({
++      children,
++      onClick: () => used.push(children),
++    })
++    await add({
++      actionProps: does('Try again'),
++      data: {
++        secondaryActionProps: does('Remove'),
++        additionalActions: [{ id: 'log', props: does('Open log') }],
++      },
++    })
++    for (const label of ['Try again', 'Remove', 'Open log']) await click(label)
++    expect(used).toEqual(['Try again', 'Remove', 'Open log'])
++    expect(titles()).toEqual(['Hello'])
++  })
++
++  describe('goes by itself although an update took away the button', () => {
++    const over = (target: Element) =>
++      act(async () => {
++        target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
++      })
++    const cloning = async () => {
++      await mount()
++      const id = await add({
++        type: 'loading',
++        title: 'Cloning notes',
++        actionProps: { children: 'Stop' },
++      })
++      const stop = button('Stop')
++      if (!stop) throw new Error('no "Stop"')
++      const done = () => update(id, { type: 'success', title: 'Cloned notes' })
++      return { stop, done }
++    }
++
++    it('the pointer was on', async () => {
++      const { stop, done } = await cloning()
++      await over(stop)
++      await done()
++      // Still on the message: it waits.
++      await over(messages()[0])
++      await pass(6_000)
++      expect(titles()).toEqual(['Cloned notes'])
++      await over(document.body)
++      await pass(6_000)
++      expect(titles()).toEqual([])
++    })
++
++    it('a finger was on', async () => {
++      const { stop, done } = await cloning()
++      await act(async () => {
++        const tap = new MouseEvent('pointerdown', { bubbles: true })
++        Object.assign(tap, { pointerType: 'touch' })
++        stop.dispatchEvent(tap)
++        const up = new MouseEvent('pointerup', { bubbles: true })
++        Object.assign(up, { pointerType: 'touch' })
++        stop.dispatchEvent(up)
++      })
++      await over(stop)
++      await done()
++      await pass(6_000)
++      expect(titles()).toEqual([])
++    })
++
++    it('the focus was on', async () => {
++      const { stop, done } = await cloning()
++      await act(async () => stop.focus())
++      await pass(6_000)
++      expect(titles()).toEqual(['Cloning notes'])
++      await done()
++      await pass(6_000)
++      expect(titles()).toEqual([])
++    })
++  })
++
++  it('opens a long error, and copies all of it', async () => {
++    await mount()
++    await add({ type: 'error', description: LONG })
++    expect(description()?.className).toContain('line-clamp-4')
++    await click('Show more')
++    expect(description()?.className).not.toContain('line-clamp-4')
++    expect(button('Show less')?.getAttribute('aria-expanded')).toBe('true')
++    await click('Copy error')
++    expect(copy).toHaveBeenCalledWith(LONG)
++    expect(button('Copied error')).toBeDefined()
++    await pass(1_300)
++    expect(button('Copy error')).toBeDefined()
++    await click('Show less')
++    expect(description()?.className).toContain('line-clamp-4')
++  })
++
++  it('does not say "copied" when it was not', async () => {
++    await mount()
++    copy.mockResolvedValueOnce(false)
++    await add({
++      type: 'error',
++      description: 'No',
++      data: { copyText: 'No, 42' },
++    })
++    await click('Copy error')
++    expect(copy).toHaveBeenCalledWith('No, 42')
++    expect(button('Copied error')).toBeUndefined()
++  })
++
++  it('cuts and copies nothing where the message says so, or is no error', async () => {
++    await mount()
++    await add({
++      type: 'error',
++      description: LONG,
++      data: { fullDescription: true, hideCopyButton: true },
++    })
++    await add({ type: 'warning', description: LONG })
++    expect(document.querySelector('.line-clamp-4')).toBeNull()
++    expect(button('Show more')).toBeUndefined()
++    expect(button('Copy error')).toBeUndefined()
++  })
++
++  it('has more behind "Show details"', async () => {
++    await mount()
++    await add({ data: { expandableContent: <ul>three files</ul> } })
++    expect(document.querySelector('ul')).toBeNull()
++    await click('Show details')
++    expect(document.querySelector('ul')?.textContent).toBe('three files')
++    await click('Hide details')
++    expect(document.querySelector('ul')).toBeNull()
++  })
++
++  it('goes with Escape while the focus is in it, and only it', async () => {
++    await mount()
++    const heard = vi.fn()
++    document.addEventListener('keydown', heard)
++    await add({ actionProps: { children: 'Try again' } })
++    const press = (target: Element | undefined) =>
++      act(async () => {
++        target?.dispatchEvent(
++          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
++        )
++        await vi.advanceTimersByTimeAsync(1_000)
++      })
++    await press(document.body)
++    expect(titles()).toEqual(['Hello'])
++    expect(heard).toHaveBeenCalledTimes(1)
++    await act(async () => button('Try again')?.focus())
++    await press(button('Try again'))
++    expect(titles()).toEqual([])
++    expect(heard).toHaveBeenCalledTimes(1)
++    document.removeEventListener('keydown', heard)
++  })
++})
++
++describe('several', () => {
++  it('are one stack: the newest in front, the others behind it', async () => {
++    await mount()
++    const readable = { first: vi.fn(), second: vi.fn() }
++    await add({ title: 'First', data: { onReadable: readable.first } })
++    expect(readable.first.mock.calls).toEqual([[true]])
++    await add({ title: 'Second', data: { onReadable: readable.second } })
++    expect(titles()).toEqual(['Second', 'First'])
++    const contents = [...document.querySelectorAll('[data-toast-content]')]
++    expect(
++      contents.map(({ className }) =>
++        className.includes('not-data-expanded:opacity-0'),
++      ),
++    ).toEqual([false, true])
++    expect(readable.first.mock.calls).toEqual([[true], [false]])
++    expect(readable.second.mock.calls).toEqual([[true]])
++
++    // Closing the one in front brings the other forward.
++    await click('Dismiss notification')
++    await pass(1_000)
++    expect(titles()).toEqual(['First'])
++    expect(readable.second.mock.calls).toEqual([[true], [false]])
++    expect(readable.first.mock.lastCall).toEqual([true])
++  })
++})
+diff --git a/ade/web/src/components/ui/Toast.tsx b/ade/web/src/components/ui/Toast.tsx
+new file mode 100644
+index 00000000000..a7bd80fc648
+--- /dev/null
++++ b/ade/web/src/components/ui/Toast.tsx
+@@ -0,0 +1,311 @@
++/**
++ * The console's messages in the corner. From T3 Code
++ * (apps/web/src/components/ui/toast.tsx at 72387102edd).
++ * Copyright (c) 2026 T3 Tools Inc., MIT: see ade/NOTICE.
++ *
++ * Changed for iii: the console's buttons, icons and colours; one stack at the
++ * top right; a toast says whether it can be read; an update starts its time
++ * again, also when it takes away the button that was just pressed. Left out: toasts tied to a thread and toasts at an element. What is
++ * in a toast is in `toast-body.tsx`.
++ *
++ *   const id = toastManager.add(stackedToast({ type: 'loading', title, timeout: 0 }))
++ *   toastManager.update(id, stackedToast({ type: 'success', title }))
++ *   toastManager.close(id)
++ *
++ * `update` leaves one alone that was closed; `add` with the same `id` brings
++ * it back.
++ */
++import { Toast } from '@base-ui/react/toast'
++import { X } from '@iii-workers/icons'
++import {
++  type CSSProperties,
++  type RefObject,
++  useEffect,
++  useEffectEvent,
++  useRef,
++} from 'react'
++import { Button } from '@/components/shadcn/button'
++import { cn } from '@/lib/utils'
++import { ToastBodyContent, type ToastData } from './toast-body'
++import {
++  buildVisibleToastLayout,
++  shouldHideCollapsedToastContent,
++} from './toast-layout'
++
++export { stackedToast } from './toast-helpers'
++
++type ToastManager = ReturnType<typeof Toast.createToastManager<ToastData>>
++type ToastManagerListener = Parameters<ToastManager[' subscribe']>[0]
++type ToastManagerEvent = Parameters<ToastManagerListener>[0]
++
++/** Base UI's manager drops what is added before a provider listens. */
++function createBufferedToastManager(): ToastManager {
++  const manager = Toast.createToastManager<ToastData>()
++  const listeners = new Set<ToastManagerListener>()
++  const pending: ToastManagerEvent[] = []
++  manager[' subscribe']((event) => {
++    if (listeners.size === 0) {
++      pending.push(event)
++      return
++    }
++    for (const listener of listeners) listener(event)
++  })
++  return {
++    ...manager,
++    ' subscribe'(listener) {
++      listeners.add(listener)
++      for (const event of pending.splice(0)) listener(event)
++      return () => {
++        listeners.delete(listener)
++      }
++    },
++  }
++}
++
++export const toastManager = createBufferedToastManager()
++
++function ToastVisibleAutoDismiss({
++  toastId,
++  dismissAfterVisibleMs,
++  held,
++}: {
++  toastId: string
++  dismissAfterVisibleMs: number | undefined
++  /** The pointer or the focus is on the messages: its time starts after that. */
++  held: boolean
++}) {
++  // It pauses on visibilitychange, focus and blur: only visible time counts.
++  useEffect(() => {
++    if (held || !dismissAfterVisibleMs || dismissAfterVisibleMs <= 0) return
++    let remainingMs = dismissAfterVisibleMs
++    let startedAtMs: number | null = null
++    let timeoutId: number | undefined
++
++    const pause = () => {
++      if (startedAtMs === null) return
++      remainingMs = Math.max(0, remainingMs - (Date.now() - startedAtMs))
++      startedAtMs = null
++      window.clearTimeout(timeoutId)
++    }
++    const start = () => {
++      if (startedAtMs !== null) return
++      startedAtMs = Date.now()
++      timeoutId = window.setTimeout(
++        () => toastManager.close(toastId),
++        remainingMs,
++      )
++    }
++    const syncTimer = () => {
++      if (document.visibilityState === 'visible' && document.hasFocus()) start()
++      else pause()
++    }
++
++    syncTimer()
++    document.addEventListener('visibilitychange', syncTimer)
++    window.addEventListener('focus', syncTimer)
++    window.addEventListener('blur', syncTimer)
++    return () => {
++      document.removeEventListener('visibilitychange', syncTimer)
++      window.removeEventListener('focus', syncTimer)
++      window.removeEventListener('blur', syncTimer)
++      pause()
++    }
++  }, [held, dismissAfterVisibleMs, toastId])
++
++  return null
++}
++
++/** There as long as the toast it is in can be read. */
++function ToastReadable({ onReadable }: Pick<ToastData, 'onReadable'>) {
++  const tell = useEffectEvent((readable: boolean) => onReadable?.(readable))
++  useEffect(() => {
++    tell(true)
++    return () => tell(false)
++  }, [])
++  return null
++}
++
++const consumeToastEscape: NonNullable<Toast.Root.Props['onKeyDown']> = (
++  event,
++) => {
++  if (
++    event.key !== 'Escape' ||
++    !event.currentTarget.contains(
++      event.currentTarget.ownerDocument.activeElement,
++    )
++  )
++    return
++  if (
++    event.defaultPrevented ||
++    event.nativeEvent.isComposing ||
++    event.keyCode === 229
++  )
++    return event.preventBaseUIHandler()
++  event.preventDefault()
++  event.nativeEvent.stopPropagation()
++}
++
++/**
++ * An update can take away the button the pointer or the focus is on. The
++ * browser reports no leaving of an element that is gone, so Base UI would hold
++ * the stack open, and its time, for good. This says it in the browser's place.
++ */
++function useLeaveOfGoneButtons(
++  viewport: RefObject<HTMLElement | null>,
++  toasts: readonly unknown[],
++) {
++  const touched = useRef(false)
++  const pointerLeft = useEffectEvent((to: EventTarget | null) => {
++    viewport.current?.dispatchEvent(
++      new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }),
++    )
++  })
++
++  // biome-ignore lint/correctness/useExhaustiveDependencies: looks after every change of a toast.
++  useEffect(() => {
++    if (!viewport.current?.contains(document.activeElement))
++      viewport.current?.dispatchEvent(
++        new FocusEvent('focusout', { bubbles: true }),
++      )
++    // A tap counts as a pointer that came, and no finger ever says it left.
++    if (touched.current) pointerLeft(document.body)
++  }, [viewport, toasts])
++
++  useEffect(() => {
++    let inside = false
++    const down = ({ pointerType }: PointerEvent) => {
++      touched.current = pointerType === 'touch'
++    }
++    const over = ({ target }: MouseEvent) => {
++      const was = inside
++      inside = viewport.current?.contains(target as Node) ?? false
++      if (was && !inside) pointerLeft(target)
++    }
++    document.addEventListener('mouseover', over)
++    document.addEventListener('pointerdown', down, true)
++    return () => {
++      document.removeEventListener('mouseover', over)
++      document.removeEventListener('pointerdown', down, true)
++    }
++  }, [viewport])
++}
++
++export function ToastProvider({
++  children,
++  ...props
++}: Omit<Toast.Provider.Props, 'toastManager'>) {
++  return (
++    <Toast.Provider toastManager={toastManager} {...props}>
++      {children}
++      <Toasts />
++    </Toast.Provider>
++  )
++}
++
++function Toasts() {
++  const { toasts } = Toast.useToastManager<ToastData>()
++  const layout = buildVisibleToastLayout(toasts)
++  const viewport = useRef<HTMLDivElement>(null)
++  useLeaveOfGoneButtons(viewport, toasts)
++  return (
++    <Toast.Portal>
++      <Toast.Viewport
++        ref={viewport}
++        aria-label="Notifications"
++        // viewport: phone chrome. Below the console's bar and the pane's: one that
++        // waits for the person must not lie on their buttons.
++        className="fixed top-[calc(var(--toast-inset)+var(--toast-header-offset))] right-(--toast-inset) z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 font-inter [--toast-header-offset:--spacing(28)] [--toast-inset:--spacing(4)] sm:[--toast-header-offset:--spacing(23)]"
++        style={
++          {
++            '--toast-frontmost-height': `${layout.frontmostHeight}px`,
++          } as CSSProperties
++        }
++      >
++        {layout.items.map(({ toast, visibleIndex, offsetY }) => (
++          <Toast.Root
++            key={toast.id}
++            className={cn(
++              'absolute top-0 right-0 bottom-auto left-auto z-[calc(9999-var(--toast-index))] w-full origin-top overflow-visible rounded-lg bg-popover text-popover-foreground shadow-floating ring-1 ring-popover-edge select-none [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s] motion-reduce:transition-none',
++              'after:absolute after:top-full after:left-0 after:h-[calc(var(--toast-gap)+1px)] after:w-full',
++              visibleIndex > 0
++                ? 'not-data-expanded:[--toast-calc-height:var(--toast-frontmost-height)] data-expanded:[--toast-calc-height:max(var(--toast-frontmost-height,var(--toast-height)),var(--toast-height))]'
++                : '[--toast-calc-height:max(var(--toast-frontmost-height,var(--toast-height)),var(--toast-height))]',
++              '[--toast-gap:--spacing(3)] [--toast-peek:--spacing(3)] [--toast-scale:calc(max(0,1-(var(--toast-index)*.1)))] [--toast-shrink:calc(1-var(--toast-scale))]',
++              // Base UI measures with height:auto; --toast-height as min-height would prevent shrinking.
++              visibleIndex > 0
++                ? 'not-data-expanded:h-(--toast-calc-height) data-expanded:h-auto'
++                : 'h-auto',
++              '[--toast-calc-offset-y:calc(var(--toast-offset-y)+var(--toast-index)*var(--toast-gap)+var(--toast-swipe-movement-y))]',
++              'transform-[translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)+(var(--toast-index)*var(--toast-peek))+(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]',
++              'data-limited:opacity-0',
++              'data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]',
++              'data-starting-style:transform-[translateX(calc(100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]',
++              'data-ending-style:opacity-0',
++              'data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateX(calc(100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]',
++              'data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]',
++              'data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(var(--toast-swipe-movement-y)-100%-var(--toast-inset)))]',
++            )}
++            onKeyDown={
++              toast.transitionStatus === 'ending'
++                ? undefined
++                : consumeToastEscape
++            }
++            style={
++              {
++                '--toast-index': visibleIndex,
++                '--toast-offset-y': `${offsetY}px`,
++              } as CSSProperties
++            }
++            swipeDirection={['right', 'up']}
++            toast={toast}
++          >
++            <div className="absolute -top-1.5 -right-1.5 z-20">
++              <Button
++                aria-label="Dismiss notification"
++                className="rounded-full bg-popover dark:bg-popover"
++                onClick={() => toastManager.close(toast.id)}
++                size="icon-xs"
++                variant="outline"
++              >
++                <X aria-hidden />
++              </Button>
++            </div>
++            <Toast.Content
++              data-toast-content=""
++              render={(props, { expanded, behind }) => (
++                <div {...props}>
++                  {props.children}
++                  {/* An update in place starts its time again. */}
++                  <ToastVisibleAutoDismiss
++                    key={`dismiss-${toast.updateKey}`}
++                    dismissAfterVisibleMs={toast.data?.dismissAfterVisibleMs}
++                    held={expanded}
++                    toastId={toast.id}
++                  />
++                  {(expanded || !behind) &&
++                  !toast.limited &&
++                  toast.transitionStatus !== 'ending' ? (
++                    <ToastReadable
++                      key={toast.updateKey}
++                      onReadable={toast.data?.onReadable}
++                    />
++                  ) : null}
++                </div>
++              )}
++              className={cn(
++                'pointer-events-auto min-h-0 overflow-y-visible text-sm transition-opacity duration-250 [overflow-x:clip] data-expanded:opacity-100',
++                shouldHideCollapsedToastContent(
++                  visibleIndex,
++                  layout.items.length,
++                ) &&
++                  'not-data-expanded:pointer-events-none not-data-expanded:opacity-0',
++              )}
++            >
++              <ToastBodyContent toast={toast} />
++            </Toast.Content>
++          </Toast.Root>
++        ))}
++      </Toast.Viewport>
++    </Toast.Portal>
++  )
++}
+diff --git a/ade/web/src/components/ui/toast-body.tsx b/ade/web/src/components/ui/toast-body.tsx
+new file mode 100644
+index 00000000000..cb432782f96
+--- /dev/null
++++ b/ade/web/src/components/ui/toast-body.tsx
+@@ -0,0 +1,290 @@
++/**
++ * What is in a toast. From T3 Code (apps/web/src/components/ui/toast.tsx at
++ * 72387102edd). Copyright (c) 2026 T3 Tools Inc., MIT: see ade/NOTICE.
++ *
++ * Changed for iii: the console's buttons, icons, colours and clipboard. Left
++ * out: toasts tied to a thread, the look of a toast at an element, the
++ * description that opens its details itself, and a second `onClose` (the
++ * toast's own hears every way it closes).
++ */
++import { Toast } from '@base-ui/react/toast'
++import {
++  Check,
++  ChevronDown,
++  ChevronUp,
++  CircleAlert,
++  CircleCheck,
++  Copy,
++  Info,
++  LoaderCircle,
++  TriangleAlert,
++} from '@iii-workers/icons'
++import type { VariantProps } from 'class-variance-authority'
++import { type ComponentPropsWithoutRef, type ReactNode, useState } from 'react'
++import { Button, buttonVariants } from '@/components/shadcn/button'
++import { copyTextToClipboard } from '@/lib/clipboard'
++import { cn } from '@/lib/utils'
++import {
++  hasVisibleToastAction,
++  isLongErrorToastDescription,
++} from './toast-layout'
++
++type ToastButtonVariant = NonNullable<
++  VariantProps<typeof buttonVariants>['variant']
++>
++
++export interface ToastData {
++  /** Instead of the icon of the toast's `type`. */
++  leadingIcon?: ReactNode
++  /** Closes by itself after this long in front of the person. */
++  dismissAfterVisibleMs?: number
++  /** Whether it lies in front, or behind another one. */
++  onReadable?: (readable: boolean) => void
++  /** An error's text can be copied, unless this says no. */
++  hideCopyButton?: boolean
++  /** What is copied instead of the description. */
++  copyText?: string
++  additionalActions?: ReadonlyArray<{
++    id: string
++    props: ComponentPropsWithoutRef<'button'>
++  }>
++  secondaryActionProps?: ComponentPropsWithoutRef<'button'>
++  /** Of the second action and the additional ones. */
++  secondaryActionVariant?: ToastButtonVariant
++  /** The description is written for the person and is read whole: a long error isn't cut. */
++  fullDescription?: boolean
++  /** More, behind "Show details". */
++  expandableContent?: ReactNode
++  expandableLabels?: { expand?: string; collapse?: string }
++  /** Beside the text, or in a row under it. */
++  actionLayout?: 'inline' | 'stacked-end'
++  actionVariant?: ToastButtonVariant
++}
++
++/** The parts of a toast that say what is drawn in it. */
++export interface ToastBody {
++  type?: string
++  description?: ReactNode
++  actionProps?: ComponentPropsWithoutRef<'button'>
++  data?: ToastData
++}
++
++const TOAST_ICONS: Record<string, ReactNode> = {
++  error: <CircleAlert aria-hidden className="size-4 text-alert" />,
++  info: <Info aria-hidden className="size-4 text-ink" />,
++  loading: (
++    <LoaderCircle
++      aria-hidden
++      className="size-4 animate-spin text-ink-faint motion-reduce:animate-none"
++    />
++  ),
++  success: <CircleCheck aria-hidden className="size-4 text-ok" />,
++  warning: <TriangleAlert aria-hidden className="size-4 text-warn" />,
++}
++
++function CopyErrorButton({ text }: { text: string }) {
++  const [copied, setCopied] = useState(false)
++  const label = copied ? 'Copied error' : 'Copy error'
++  return (
++    <Button
++      size="icon-xs"
++      variant="quiet"
++      aria-label={label}
++      // The console's tooltips lie under a toast.
++      title={label}
++      onClick={() => {
++        void copyTextToClipboard(text).then((ok) => {
++          if (!ok) return
++          setCopied(true)
++          window.setTimeout(() => setCopied(false), 1200)
++        })
++      }}
++    >
++      {copied ? (
++        <Check aria-hidden className="text-ok" />
++      ) : (
++        <Copy aria-hidden />
++      )}
++    </Button>
++  )
++}
++
++function ToastExpandToggle({
++  open,
++  onToggle,
++  expandLabel,
++  collapseLabel,
++}: {
++  open: boolean
++  onToggle: () => void
++  expandLabel: string
++  collapseLabel: string
++}) {
++  return (
++    <Button
++      aria-expanded={open}
++      className="-ml-2 self-start aria-expanded:bg-transparent"
++      onClick={onToggle}
++      size="xs"
++      variant="quiet"
++    >
++      {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
++      {open ? collapseLabel : expandLabel}
++    </Button>
++  )
++}
++
++function ToastExpandableSection({
++  children,
++  labels,
++}: {
++  children: ReactNode
++  labels: ToastData['expandableLabels']
++}) {
++  const [open, setOpen] = useState(false)
++  return (
++    <div className="flex min-w-0 flex-col">
++      <ToastExpandToggle
++        collapseLabel={labels?.collapse ?? 'Hide details'}
++        expandLabel={labels?.expand ?? 'Show details'}
++        onToggle={() => setOpen((prev) => !prev)}
++        open={open}
++      />
++      {open ? (
++        <div
++          className="mt-2 max-h-40 min-h-0 overflow-y-auto overscroll-contain pr-0.5 select-text"
++          // A finger scrolls the text here, it doesn't push the toast away.
++          data-base-ui-swipe-ignore=""
++        >
++          {children}
++        </div>
++      ) : null}
++    </div>
++  )
++}
++
++const descriptionClass =
++  'min-w-0 select-text wrap-break-word text-muted-foreground'
++
++function ToastLongErrorDescription() {
++  const [open, setOpen] = useState(false)
++  return (
++    <div className="flex min-w-0 flex-col">
++      <Toast.Description
++        className={cn(
++          descriptionClass,
++          open
++            ? 'max-h-48 overflow-y-auto overscroll-contain pr-0.5'
++            : 'line-clamp-4',
++        )}
++        data-base-ui-swipe-ignore={open ? '' : undefined}
++      />
++      <ToastExpandToggle
++        collapseLabel="Show less"
++        expandLabel="Show more"
++        onToggle={() => setOpen((prev) => !prev)}
++        open={open}
++      />
++    </div>
++  )
++}
++
++function ToastDescriptionAndExpandable({ type, description, data }: ToastBody) {
++  return (
++    <>
++      {!data?.fullDescription &&
++      isLongErrorToastDescription(type, description) ? (
++        <ToastLongErrorDescription />
++      ) : (
++        <Toast.Description className={descriptionClass} />
++      )}
++      {data?.expandableContent ? (
++        <ToastExpandableSection labels={data.expandableLabels}>
++          {data.expandableContent}
++        </ToastExpandableSection>
++      ) : null}
++    </>
++  )
++}
++
++function copyErrorText({ type, description, data }: ToastBody): string | null {
++  if (type !== 'error' || data?.hideCopyButton) return null
++  return (
++    data?.copyText ?? (typeof description === 'string' ? description : null)
++  )
++}
++
++export function ToastBodyContent({ toast }: { toast: ToastBody }) {
++  const { actionProps, data } = toast
++  const hasAction = hasVisibleToastAction(actionProps)
++  const stacked = hasAction && data?.actionLayout === 'stacked-end'
++  const icon = data?.leadingIcon ?? (toast.type && TOAST_ICONS[toast.type])
++  const copyText = copyErrorText(toast)
++  const additionalActions = data?.additionalActions ?? []
++  const secondaryActionProps = data?.secondaryActionProps
++  const secondaryVariant = data?.secondaryActionVariant ?? 'secondary'
++  const hasTrailingControls =
++    copyText !== null ||
++    hasAction ||
++    additionalActions.length > 0 ||
++    secondaryActionProps !== undefined
++
++  return (
++    <div
++      className={cn(
++        'flex pl-3.5',
++        stacked
++          ? 'flex-col gap-2 py-2.5 pr-3.5'
++          : 'items-center justify-between gap-1.5 py-3 pr-6',
++      )}
++    >
++      <div
++        className={cn(
++          'flex min-h-0 min-w-0 flex-col gap-0.5',
++          stacked ? 'pr-5' : 'flex-1',
++        )}
++      >
++        <div className="flex min-w-0 gap-2">
++          {icon ? (
++            <div
++              className="flex h-lh w-4 shrink-0 items-center justify-center"
++              data-slot="toast-icon"
++            >
++              {icon}
++            </div>
++          ) : null}
++          <Toast.Title className="min-w-0 font-medium wrap-break-word" />
++        </div>
++        <ToastDescriptionAndExpandable {...toast} />
++      </div>
++      {hasTrailingControls ? (
++        <div
++          className={cn(
++            'flex items-center gap-1.5',
++            stacked ? 'w-full flex-wrap justify-end' : 'shrink-0',
++          )}
++        >
++          {copyText !== null ? <CopyErrorButton text={copyText} /> : null}
++          {additionalActions.map(({ id, props }) => (
++            <Button {...props} key={id} size="xs" variant={secondaryVariant} />
++          ))}
++          {secondaryActionProps ? (
++            <Button
++              {...secondaryActionProps}
++              size="xs"
++              variant={secondaryVariant}
++            />
++          ) : null}
++          {hasAction ? (
++            <Toast.Action
++              className={cn(
++                buttonVariants({ size: 'xs', variant: data?.actionVariant }),
++                'shrink-0',
++              )}
++            />
++          ) : null}
++        </div>
++      ) : null}
++    </div>
++  )
++}
+diff --git a/ade/web/src/components/ui/toast-helpers.ts b/ade/web/src/components/ui/toast-helpers.ts
+new file mode 100644
+index 00000000000..38a8a1b0e37
+--- /dev/null
++++ b/ade/web/src/components/ui/toast-helpers.ts
+@@ -0,0 +1,46 @@
++/**
++ * From T3 Code (apps/web/src/components/ui/toastHelpers.ts at 72387102edd).
++ * Copyright (c) 2026 T3 Tools Inc., MIT: see ade/NOTICE.
++ *
++ * Changed for iii: the name (T3's says "thread"), and every field that is drawn
++ * is in the result, so an update shows nothing of the message it replaces. The
++ * `onClose` it was added with stays.
++ */
++import type { ToastManagerAddOptions } from '@base-ui/react/toast'
++import type { ComponentPropsWithoutRef, ReactNode } from 'react'
++import type { ToastData } from './toast-body'
++
++export interface StackedToastOptions {
++  type: 'error' | 'warning' | 'success' | 'info' | 'loading'
++  title: ReactNode
++  description?: ReactNode
++  /** In ms, 5 seconds by default. 0 stays until it is closed. */
++  timeout?: number
++  /** "high" is read out at once. */
++  priority?: 'low' | 'high'
++  actionProps?: ComponentPropsWithoutRef<'button'>
++  actionVariant?: ToastData['actionVariant']
++  data?: Omit<ToastData, 'actionLayout' | 'actionVariant'>
++}
++
++/** A message with its buttons in a row under the text. */
++export function stackedToast({
++  type,
++  title,
++  description,
++  timeout,
++  priority,
++  actionProps,
++  actionVariant,
++  data,
++}: StackedToastOptions): ToastManagerAddOptions<ToastData> {
++  return {
++    type,
++    title,
++    description,
++    timeout,
++    priority,
++    actionProps,
++    data: { ...data, actionVariant, actionLayout: 'stacked-end' },
++  }
++}
+diff --git a/ade/web/src/components/ui/toast-layout.ts b/ade/web/src/components/ui/toast-layout.ts
+new file mode 100644
+index 00000000000..a625215d311
+--- /dev/null
++++ b/ade/web/src/components/ui/toast-layout.ts
+@@ -0,0 +1,93 @@
++/**
++ * From T3 Code (apps/web/src/components/ui/toast.logic.ts at 72387102edd).
++ * Copyright (c) 2026 T3 Tools Inc., MIT: see ade/NOTICE.
++ *
++ * Changed for iii: nothing about toasts that belong to a thread.
++ */
++
++/**
++ * An update by the same id keeps what it doesn't name, so one without a
++ * button says so: `actionProps: { children: '' }`.
++ */
++export function hasVisibleToastAction(actionProps: unknown): boolean {
++  if (actionProps == null || typeof actionProps !== 'object') return false
++  if (!('children' in actionProps)) return false
++  const children = actionProps.children
++  return children != null && children !== false && children !== ''
++}
++
++const LONG_ERROR_TOAST_DESCRIPTION_MIN_CHARS = 180
++
++export function isLongErrorToastDescription(
++  type: unknown,
++  description: unknown,
++): boolean {
++  return (
++    type === 'error' &&
++    typeof description === 'string' &&
++    description.length >= LONG_ERROR_TOAST_DESCRIPTION_MIN_CHARS
++  )
++}
++
++export function shouldHideCollapsedToastContent(
++  visibleToastIndex: number,
++  visibleToastCount: number,
++): boolean {
++  if (visibleToastCount <= 1) return false
++  return visibleToastIndex > 0
++}
++
++interface ToastWithLayoutProps {
++  height?: number | null | undefined
++  transitionStatus?: 'starting' | 'ending' | undefined
++}
++
++interface VisibleToastLayoutItem<TToast extends object> {
++  toast: TToast
++  visibleIndex: number
++  offsetY: number
++}
++
++export function buildVisibleToastLayout<TToast extends object>(
++  visibleToasts: readonly (TToast & ToastWithLayoutProps)[],
++): {
++  frontmostHeight: number
++  items: VisibleToastLayoutItem<TToast & ToastWithLayoutProps>[]
++} {
++  let fullIndex = 0
++  let fullOffsetY = 0
++  let liveIndex = 0
++  let liveOffsetY = 0
++
++  const items = visibleToasts.map((toast) => {
++    const height = normalizeToastHeight(toast.height)
++
++    if (toast.transitionStatus === 'ending') {
++      const item = { toast, visibleIndex: fullIndex, offsetY: fullOffsetY }
++      fullOffsetY += height
++      fullIndex += 1
++      return item
++    }
++
++    const item = { toast, visibleIndex: liveIndex, offsetY: liveOffsetY }
++    fullOffsetY += height
++    fullIndex += 1
++    liveOffsetY += height
++    liveIndex += 1
++    return item
++  })
++
++  const frontmostLiveToast = visibleToasts.find(
++    (toast) => toast.transitionStatus !== 'ending',
++  )
++  return {
++    frontmostHeight: normalizeToastHeight(frontmostLiveToast?.height),
++    items,
++  }
++}
++
++function normalizeToastHeight(height: number | null | undefined): number {
++  return typeof height === 'number' && Number.isFinite(height) && height > 0
++    ? height
++    : 0
++}
+diff --git a/ade/web/src/lib/announce.test.ts b/ade/web/src/lib/announce.test.ts
+new file mode 100644
+index 00000000000..0a1f1325966
+--- /dev/null
++++ b/ade/web/src/lib/announce.test.ts
+@@ -0,0 +1,45 @@
++// @vitest-environment jsdom
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { announce } from './announce'
++
++beforeEach(() => {
++  vi.useFakeTimers()
++})
++afterEach(() => {
++  vi.useRealTimers()
++  document.body.innerHTML = ''
++})
++
++const regions = () => [...document.querySelectorAll('[role="status"]')]
++
++it('changes one hidden line, also for the same words', () => {
++  announce('Copied')
++  vi.runAllTimers()
++  expect(regions().map((r) => r.textContent)).toEqual(['Copied'])
++  expect(regions()[0].className).toBe('sr-only')
++  announce('Copied')
++  expect(regions().map((r) => r.textContent)).toEqual([''])
++  vi.runAllTimers()
++  expect(regions().map((r) => r.textContent)).toEqual(['Copied'])
++})
++
++it('speaks inside the dialog that is open, and outside again after it', () => {
++  announce('one')
++  document.body.insertAdjacentHTML(
++    'beforeend',
++    '<div role="dialog"><button type="button">Copy</button></div>',
++  )
++  const dialog = document.querySelector('[role="dialog"]')
++  document.querySelector('button')?.focus()
++  announce('two')
++  vi.runAllTimers()
++  expect(regions().map((r) => [r.parentElement, r.textContent])).toEqual([
++    [dialog, 'two'],
++  ])
++  dialog?.remove()
++  announce('three')
++  vi.runAllTimers()
++  expect(regions().map((r) => [r.parentElement, r.textContent])).toEqual([
++    [document.body, 'three'],
++  ])
++})
+diff --git a/ade/web/src/lib/announce.ts b/ade/web/src/lib/announce.ts
+new file mode 100644
+index 00000000000..61ba5aec880
+--- /dev/null
++++ b/ade/web/src/lib/announce.ts
+@@ -0,0 +1,30 @@
++let region: HTMLElement | null = null
++let timer: ReturnType<typeof setTimeout> | undefined
++
++/**
++ * Say something to a screen reader that people who look see anyway. For code
++ * outside of React, and for a control that is gone once it was used, such as
++ * a menu's item; a component with words of its own uses `useLiveAnnouncer`.
++ */
++export function announce(text: string): void {
++  if (typeof document === 'undefined') return
++  // What is behind an open dialog is hidden from a screen reader.
++  const home =
++    document.activeElement?.closest('[role="dialog"], [role="alertdialog"]') ??
++    document.body
++  if (region?.parentElement !== home) {
++    region?.remove()
++    region = document.createElement('div')
++    region.className = 'sr-only'
++    region.setAttribute('role', 'status')
++    region.setAttribute('aria-live', 'polite')
++    home.append(region)
++  }
++  // Only a change is read, also when the same words come twice.
++  const at = region
++  at.textContent = ''
++  clearTimeout(timer)
++  timer = setTimeout(() => {
++    at.textContent = text
++  }, 100)
++}
+diff --git a/ade/web/src/lib/clipboard.test.ts b/ade/web/src/lib/clipboard.test.ts
+index bd1e2ce79a5..66e903aad9a 100644
+--- a/ade/web/src/lib/clipboard.test.ts
++++ b/ade/web/src/lib/clipboard.test.ts
+@@ -1,6 +1,21 @@
+-import { afterEach, describe, expect, it, vi } from 'vitest'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++const said = vi.hoisted(() => ({
++  announce: vi.fn(),
++  add: vi.fn(),
++  close: vi.fn(),
++}))
++vi.mock('@/lib/announce', () => ({ announce: said.announce }))
++vi.mock('@/components/ui/Toast', async () => ({
++  ...(await vi.importActual<object>('@/components/ui/toast-helpers')),
++  toastManager: { add: said.add, close: said.close },
++}))
++
+ import { copyTextToClipboard } from './clipboard'
+ 
++beforeEach(() => {
++  for (const mock of Object.values(said)) mock.mockReset()
++})
+ afterEach(() => {
+   vi.unstubAllGlobals()
+ })
+@@ -77,3 +92,53 @@ describe('copyTextToClipboard', () => {
+     await expect(copyTextToClipboard('x')).resolves.toBe(false)
+   })
+ })
++
++describe('how a copy went', () => {
++  const browser = (allows: boolean) => {
++    const writeText = allows
++      ? vi.fn().mockResolvedValue(undefined)
++      : vi.fn().mockRejectedValue(new Error('denied'))
++    vi.stubGlobal('navigator', { clipboard: { writeText } })
++    vi.stubGlobal('document', fakeDocument(false).doc)
++  }
++
++  it('says a failure in the corner, each time as the same message', async () => {
++    browser(false)
++    await copyTextToClipboard('one')
++    await copyTextToClipboard('two')
++    expect(said.add).toHaveBeenCalledTimes(2)
++    for (const [message] of said.add.mock.calls)
++      expect(message).toMatchObject({
++        id: 'copy-failed',
++        type: 'error',
++        title: "Couldn't copy",
++        data: { hideCopyButton: true },
++      })
++    expect(said.announce).not.toHaveBeenCalled()
++  })
++
++  it('tells a screen reader of one that worked, and takes the failure away', async () => {
++    browser(true)
++    await copyTextToClipboard('one')
++    expect(said.announce).toHaveBeenCalledWith('Copied')
++    expect(said.close).toHaveBeenCalledWith('copy-failed')
++    expect(said.add).not.toHaveBeenCalled()
++  })
++
++  it('leaves to a place what it shows or speaks itself', async () => {
++    const heard = () => said.announce.mock.calls.map(([text]) => text)
++    browser(false)
++    await copyTextToClipboard('x', { showsFailure: true })
++    expect(heard()).toEqual(["Couldn't copy"])
++    await copyTextToClipboard('x', { showsFailure: true, speaks: true })
++    expect(heard()).toHaveLength(1)
++    expect(said.add).not.toHaveBeenCalled()
++    await copyTextToClipboard('x', { speaks: true })
++    expect(said.add).toHaveBeenCalledTimes(1)
++    browser(true)
++    await copyTextToClipboard('x', { showsFailure: true, speaks: true })
++    expect(heard()).toHaveLength(1)
++    // What failed before is over, whoever copied now.
++    expect(said.close).toHaveBeenCalledTimes(1)
++  })
++})
+diff --git a/ade/web/src/lib/clipboard.ts b/ade/web/src/lib/clipboard.ts
+index 7391acd4446..ad26677835c 100644
+--- a/ade/web/src/lib/clipboard.ts
++++ b/ade/web/src/lib/clipboard.ts
+@@ -3,4 +3,56 @@
+  * `navigator.clipboard` is undefined). The implementation is the shared
+  * `@iii-dev/console-ui/format` one so workers and the Console copy alike.
+  */
+-export { copyText as copyTextToClipboard } from '@iii-dev/console-ui/format'
++import { copyText } from '@iii-dev/console-ui/format'
++import { stackedToast, toastManager } from '@/components/ui/Toast'
++import { announce } from '@/lib/announce'
++
++/** One message for all failed copies: a second one doesn't stack on it. */
++const COPY_FAILED = 'copy-failed'
++const FAILED = "Couldn't copy"
++
++interface CopyPlace {
++  /** The button itself shows a failure: no message in the corner. */
++  showsFailure?: boolean
++  /** The place has a line for screen readers: nothing is said for it. */
++  speaks?: boolean
++}
++
++/**
++ * Copy, and say how it went (`sayCopied`). The result is whether it worked;
++ * it never throws.
++ */
++export async function copyTextToClipboard(
++  text: string,
++  place?: CopyPlace,
++): Promise<boolean> {
++  const ok = await copyText(text)
++  sayCopied(ok, place)
++  return ok
++}
++
++/**
++ * A copy that failed says so in the corner, or the person pastes what they had
++ * copied before. A screen reader hears one that worked.
++ */
++export function sayCopied(
++  ok: boolean,
++  { showsFailure = false, speaks = false }: CopyPlace = {},
++): void {
++  if (ok) toastManager.close(COPY_FAILED)
++  if (ok || showsFailure) {
++    if (!speaks) announce(ok ? 'Copied' : FAILED)
++    return
++  }
++  toastManager.add({
++    ...stackedToast({
++      type: 'error',
++      title: FAILED,
++      description:
++        'The browser did not allow it. The clipboard still has what was in it before.',
++      priority: 'high',
++      data: { hideCopyButton: true },
++    }),
++    id: COPY_FAILED,
++  })
++}
+diff --git a/ade/web/src/lib/viewport-breakpoint-conformance.test.ts b/ade/web/src/lib/viewport-breakpoint-conformance.test.ts
+index b23c2e001c9..c75c8907fe8 100644
+--- a/ade/web/src/lib/viewport-breakpoint-conformance.test.ts
++++ b/ade/web/src/lib/viewport-breakpoint-conformance.test.ts
+@@ -113,6 +113,11 @@ const viewportAllowlist: Record<string, { max: number; reason: string }> = {
+   },
+   'components/ui/Selector.tsx': { max: 2, reason: TOUCH },
+   'components/ui/SettingsDeck.tsx': { max: 4, reason: TOUCH },
++  'components/ui/Toast.tsx': {
++    max: 1,
++    reason:
++      'phone chrome: messages lie below the two bars, which are 56px each on phones, 48px and 44px on desktop',
++  },
+   'components/workspace/TabStrip.tsx': { max: 7, reason: TOUCH },
+   'components/workspace/WorkspaceHeader.tsx': {
+     max: 2,
+diff --git a/ade/web/src/main.test.ts b/ade/web/src/main.test.ts
+index 4eed2c5aa0c..3a2093b61cd 100644
+--- a/ade/web/src/main.test.ts
++++ b/ade/web/src/main.test.ts
+@@ -43,6 +43,15 @@ describe('main.tsx injectable UI readiness wiring', () => {
+   })
+ })
+ 
++describe('main.tsx messages in the corner', () => {
++  const src = readFileSync(new URL('./main.tsx', import.meta.url), 'utf8')
++
++  it('has them once, around the console and a page that stands alone', () => {
++    expect(src).toMatch(/const Root = .*\? Standalone : App\n/)
++    expect(src).toMatch(/<ToastProvider>\s*<Root [^>]*>\s*<\/ToastProvider>/)
++  })
++})
++
+ describe('main.tsx official favicon wiring', () => {
+   const src = readFileSync(new URL('./main.tsx', import.meta.url), 'utf8')
+   const icon = readFileSync(
+diff --git a/ade/web/src/main.tsx b/ade/web/src/main.tsx
+index e268058a7af..a11e70f6ee4 100644
+--- a/ade/web/src/main.tsx
++++ b/ade/web/src/main.tsx
+@@ -12,6 +12,7 @@ import * as ReactDOM from 'react-dom'
+ import * as ReactDOMClient from 'react-dom/client'
+ import { createRoot } from 'react-dom/client'
+ import { TooltipProvider } from '@/components/shadcn/tooltip'
++import { ToastProvider } from '@/components/ui/Toast'
+ import { ConsoleDateTime } from '@/hooks/use-console-date-time'
+ import {
+   normalizeLegacyControlPlaneHash,
+@@ -148,7 +149,9 @@ createRoot(root).render(
+     <QueryClientProvider client={queryClient}>
+       <ConsoleDateTime />
+       <TooltipProvider>
+-        <Root injectableUiRuntime={injectableUiRuntime} />
++        <ToastProvider>
++          <Root injectableUiRuntime={injectableUiRuntime} />
++        </ToastProvider>
+         {DevAgentation ? (
+           <React.Suspense fallback={null}>
+             <DevAgentation />
+diff --git a/packages/traces-ui/src/lib/traceUtils.ts b/packages/traces-ui/src/lib/traceUtils.ts
+index 2873deb392f..04e2c12e9fb 100644
+--- a/packages/traces-ui/src/lib/traceUtils.ts
++++ b/packages/traces-ui/src/lib/traceUtils.ts
+@@ -1,4 +1,4 @@
+-import { formatDateTime } from '@iii-dev/console-ui/format'
++import { copyText, formatDateTime } from '@iii-dev/console-ui/format'
+ import { useCallback, useRef, useState } from 'react'
+ import type { VisualizationSpan } from './traceTransform'
+ 
+@@ -51,10 +51,14 @@ export function useCopyToClipboard(timeout = 2000) {
+ 
+   const copy = useCallback(
+     (key: string, text: string) => {
+-      navigator.clipboard.writeText(text).catch(() => {})
+-      setCopiedKey(key)
+-      if (timeoutRef.current) clearTimeout(timeoutRef.current)
+-      timeoutRef.current = setTimeout(() => setCopiedKey(null), timeout)
++      // The shared one also works over plain http, where the browser has no
++      // `navigator.clipboard`.
++      void copyText(text).then((ok) => {
++        if (!ok) return
++        setCopiedKey(key)
++        if (timeoutRef.current) clearTimeout(timeoutRef.current)
++        timeoutRef.current = setTimeout(() => setCopiedKey(null), timeout)
++      })
+     },
+     [timeout],
+   )
