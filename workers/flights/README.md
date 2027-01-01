@@ -50,7 +50,7 @@ In Compose the default configuration id is `default-flights` in the `default` na
 - `currency` overrides the setting for one search.
 - `limit` defaults to 10 and accepts 1 to 20.
 
-The answer gives `source`, `askedAt` in UTC, `offers` and Kiwi's `total`. Each offer has a price and currency, `outbound`, optional `inbound`, `bookingUrl` and a `ticketWarning` for mixed airlines. The times are local to each airport. Each direction lists its flight segments in order.
+The answer gives `source`, `askedAt` in UTC, `offers` and Kiwi's `total`. Each offer has a price and currency, `outbound`, optional `inbound`, `bookingUrl` and a `ticketWarning` for mixed airlines. The price is for all travelers together and often includes no cabin bag. The answer does not say which bags are included, so check the offer's page on Kiwi.com. The times are local to each airport. Each direction lists its flight segments in order.
 
 When `omitted` is true, `unreadable` counts offers that failed validation and `limited` counts readable offers beyond the limit. Read `notices` for details. Only a total of zero means Kiwi found no offers.
 

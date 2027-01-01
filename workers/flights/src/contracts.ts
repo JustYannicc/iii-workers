@@ -111,7 +111,10 @@ export const Direction = Schema.Struct({
 });
 
 export const Offer = Schema.Struct({
-  price: Schema.Finite.check(Schema.isGreaterThan(0)),
+  price: Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
+    description:
+      "For all travelers together. Often without a cabin bag, and this answer does not say which bags are included: check the offer's page on Kiwi.com.",
+  }),
   currency: Currency,
   outbound: Direction,
   inbound: Schema.optionalKey(Direction),
@@ -125,7 +128,7 @@ export const search = defineFunction({
   id: "flights::offers::search",
   title: "Find flights",
   description:
-    "Find one-way or return flights, cheapest first. Kiwi.com prices can differ from Google's or the airline's. Flights on different airlines may be separate tickets.",
+    "Find one-way or return flights, cheapest first. A low price often includes no cabin bag. Kiwi.com prices can differ from Google's or the airline's. Flights on different airlines may be separate tickets.",
   readOnly: true,
   input: Trip,
   error: FlightSearchFailed,

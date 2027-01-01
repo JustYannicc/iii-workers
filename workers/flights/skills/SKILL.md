@@ -17,6 +17,7 @@ Searches Kiwi.com through the approved `kiwi` server in mcp-client. It gives the
 
 - Resolve relative dates using the person's calendar before searching. Ask if the dates are ambiguous.
 - Give the source, currency and time checked. Prices can differ from Google's or the airline's. Flights on different airlines may be separate tickets.
+- Say that a cheap fare often includes no cabin bag and that this answer does not say which bags are included. Point to the offer's page on Kiwi.com.
 - Mention any offers left out. If all were unreadable, say so instead of claiming there are no flights.
 - Give the Google Flights link to the person to open. The undocumented format may leave the trip blank. Never fetch the link.
 - Search only. Do not book or pay.
