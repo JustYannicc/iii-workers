@@ -39,6 +39,7 @@ import {
   keySend,
 } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { AddServer, useAddServer } from "./add-server.tsx";
 import { inputAloud } from "./ahead-words.ts";
 import { useAnnouncement } from "./announcement.ts";
 import { useInstallations } from "./app-settings.ts";
@@ -104,6 +105,7 @@ import {
   renameHere,
   unnameHere,
   pastedOnce,
+  serverChanges,
   saveApp,
   removeApp,
   shown,
@@ -333,11 +335,10 @@ const useMcpInventory = () => {
   const refreshMcp = useAtomRefresh(mcpAccountRows);
   const notRead = AsyncResult.isFailure(mcp);
   const last = Option.getOrUndefined(AsyncResult.value(mcp));
-  const [servers, setServers] = useState(NO_SERVERS);
-  const now = last?.manual ?? NO_SERVERS;
-  const isListed = last === undefined || last.manual_status === "ready";
-  if (isListed && servers !== now) {
-    setServers(now);
+  const [inventory, setInventory] = useState<McpInventory>();
+  const servers = inventory?.manual ?? NO_SERVERS;
+  if (!notRead && last?.manual_status !== "cant_check" && inventory !== last) {
+    setInventory(last);
   }
   const mcpFailed = notRead || last?.manual_status === "cant_check";
   const manual = useMemo(
@@ -352,6 +353,24 @@ const useMcpInventory = () => {
     [mcpFailed, servers]
   );
   useReadWhenOver(manual, refreshMcp);
+  const setChanges = useAtomSet(serverChanges);
+  // Keep a link for a closed dialog only while its server is waiting.
+  useEffect(() => {
+    if (inventory?.manual_status === "ready") {
+      setChanges((before) => {
+        const after = new Map(before);
+        for (const [key, { added }] of before) {
+          if (
+            added !== undefined &&
+            !servers.some((row) => row.server === added.server && row.pending)
+          ) {
+            after.delete(key);
+          }
+        }
+        return after.size === before.size ? before : after;
+      });
+    }
+  }, [inventory, servers, setChanges]);
   const services = useMemo(
     () =>
       notRead
@@ -364,6 +383,9 @@ const useMcpInventory = () => {
     [last, notRead]
   );
   return {
+    hasInventory: inventory !== undefined || !mcpFailed,
+    canAdd: inventory?.can_add === true,
+    proposed: inventory?.proposed ?? [],
     checkingMcp: mcp.waiting || AsyncResult.isInitial(mcp),
     manual,
     mcpFailed,
@@ -374,8 +396,31 @@ const useMcpInventory = () => {
   };
 };
 
+const NoServices = ({
+  failed,
+  loading,
+}: {
+  failed: boolean;
+  loading: boolean;
+}) => {
+  if (failed) {
+    return null;
+  }
+  return loading ? (
+    <LoadingAccounts />
+  ) : (
+    <Card>
+      <BlockMessage
+        description="Install a service and it shows here."
+        icon={<Plug />}
+        title="Nothing to connect yet"
+      />
+    </Card>
+  );
+};
+
 const Body = ({
-  ui: { Confirmation, openTab },
+  ui: { Confirmation, consoleAddress, openTab },
   panelContext,
   data,
   error,
@@ -421,6 +466,9 @@ const Body = ({
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
   const {
+    canAdd,
+    hasInventory,
+    proposed,
     checkingMcp,
     manual,
     mcpFailed,
@@ -442,6 +490,8 @@ const Body = ({
   const live = useBroadcasting();
   const settled = useSettled();
   const locked = useAtomValue(listsAreOld);
+  const serverLocked = locked || mcpFailed;
+  const add = useAddServer(consoleAddress);
   const stepsLocked = useIsOld(stepRows);
   const appsOld = useIsOld(installed);
   const { rows } = useMemo(
@@ -508,19 +558,12 @@ const Body = ({
     return <LoadingAccounts />;
   }
   const hasRows = rows.length + mcpProblems.messages.size > 0;
-  if (!hasRows && !failed && !mcpFailed && steps.error === null) {
-    return mcpServices === undefined ? (
-      <LoadingAccounts />
-    ) : (
-      <Card>
-        <BlockMessage
-          description="Install a service and it shows here."
-          icon={<Plug />}
-          title="Nothing to connect yet"
-        />
-      </Card>
-    );
-  }
+  const empty = hasRows ? undefined : (
+    <NoServices
+      failed={failed || mcpFailed || steps.error !== null}
+      loading={mcpServices === undefined}
+    />
+  );
   /** One way into a service, with what the page knows of its last sign-in. */
   const entranceOf = (suite: SuiteRow): Entrance => {
     const wait = waiting.find((each) => each.suite === suite.id);
@@ -623,7 +666,7 @@ const Body = ({
           }
         />
       )}
-      {hasRows && (
+      {(hasRows || hasInventory) && (
         <AccountsAndApps
           give={give}
           locked={locked}
@@ -636,12 +679,33 @@ const Body = ({
               asking={
                 new Set(askingOf(ends).map(({ shown: { service } }) => service))
               }
+              empty={empty}
+              renderAfter={({ show }) => (
+                <AddServer
+                  add={add}
+                  canAdd={canAdd}
+                  locked={serverLocked}
+                  manual={manual}
+                  proposed={proposed}
+                  openTab={openTab}
+                  openingSettings={openingMcp}
+                  panels={panels}
+                  show={show}
+                />
+              )}
               renderNeeds={(reach) => (
                 <NeedsYou
                   all={ends}
                   give={give}
                   locked={(from) => (from === "step" ? stepsLocked : locked)}
                   problems={problems}
+                  proposals={{
+                    canAdd,
+                    connect: add.connect,
+                    locked: serverLocked,
+                    rows: proposed,
+                    show: reach.show,
+                  }}
                   reach={reach}
                   reading={reading}
                 />
@@ -673,6 +737,7 @@ const Body = ({
                 ) : (
                   <ManualFlow
                     account={service.manual}
+                    locked={serverLocked}
                     key={service.id}
                     logo={<RowLogo service="mcp-client" />}
                     now={now}

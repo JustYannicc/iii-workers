@@ -21,6 +21,12 @@ import { MOST_TITLE_LENGTH } from "./steps.ts";
 import type { ServiceEntry } from "./suites.ts";
 import type { McpWait } from "./waiting.ts";
 
+/**
+ * How long a client may take from the end of a sign-in until it connects with it: it fetches the
+ * token first. While it is connecting nothing is counted, since it gives that up by itself.
+ */
+export const CONNECTS_WITHIN_MS = 20_000;
+
 /** One MCP server's row as connect::mcp-accounts::list answers it. */
 export type McpRow =
   (typeof mcpAccountsList.output.Type)["services"][number] & {
@@ -28,6 +34,9 @@ export type McpRow =
     readonly unread?: true;
   };
 export type McpAccountRow = McpRow["accounts"][number];
+export type Proposal = NonNullable<
+  (typeof mcpAccountsList.output.Type)["proposed"]
+>[number];
 export type ManualAccount = NonNullable<
   (typeof mcpAccountsList.output.Type)["manual"]
 >[number];

@@ -62,6 +62,7 @@ export const searchServices = (
       row.mcp.some(
         (service) =>
           matches(service.name) ||
+          matches(service.manual?.host) ||
           [
             ...mcpTitles(service.name, service.row?.accounts ?? []).values(),
           ].some(matches)

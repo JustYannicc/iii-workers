@@ -23,6 +23,8 @@ const hasSeveralWays = (accounts: readonly Account[]): boolean =>
 
 export const ServiceRow = ({
   accounts,
+  beside,
+  single,
   busy = false,
   children,
   checkOf,
@@ -43,6 +45,8 @@ export const ServiceRow = ({
   readonly accounts: readonly Account[];
   /** Whether an account is being added already: no second one until the lists have it. */
   readonly busy?: boolean;
+  readonly single?: boolean;
+  readonly beside?: string | undefined;
   /** Under the row's name, such as a sign-in that waits beside the page. */
   readonly children?: ReactNode;
   /** What Check now asks for an account. */
@@ -70,7 +74,8 @@ export const ServiceRow = ({
 }) => {
   const called = heading ?? service.name;
   // One signed in through another service's app is added there, in the same press.
-  const adds = service.appElsewhere !== true && service.unread !== true;
+  const adds =
+    single !== true && service.appElsewhere !== true && service.unread !== true;
   const offersFirst = adds && without !== undefined && accounts.length === 0;
   const add = {
     label: `Add account for ${called}`,
@@ -134,6 +139,9 @@ export const ServiceRow = ({
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex min-h-9 flex-wrap items-center gap-2">
           <h3 className="font-medium">{called}</h3>
+          {beside !== undefined && (
+            <span className="text-muted-foreground text-xs">{beside}</span>
+          )}
           {adds && !offersFirst && (
             <Button
               aria-label={add.label}
