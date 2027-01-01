@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { waitFor } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
@@ -10,6 +10,7 @@ import { onReadFinished } from "../src/contracts.ts";
 import { readingId } from "../src/link.ts";
 import { html, makeWorld, mediaFailed, page, prose } from "./harness.ts";
 
+const readEvent = Schema.decodeUnknownSync(onReadFinished.input);
 const link = "https://example.org/private/recording?token=secret";
 const video = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 
@@ -38,13 +39,11 @@ const observe = () => {
     await Effect.runPromise(
       waitFor("the reader's event", () => received.length > 0)
     );
-    const [answer] = received;
-    assert.ok(answer && typeof answer === "object" && "at" in answer);
-    assert.ok(typeof answer.at === "string");
-    assert.equal(new Date(answer.at).toISOString(), answer.at);
+    const { at } = readEvent(received[0]);
+    assert.equal(new Date(at).toISOString(), at);
     const payload = {
       ...expected,
-      at: answer.at,
+      at,
       event_id: `reader:finished:${expected.id}`,
     };
     assert.deepEqual(sent, [{ dispatch: "remote", payload }]);
@@ -56,7 +55,7 @@ const observe = () => {
 test("two callers told working get one event after their text is ready", async (t) => {
   assert.equal(onReadFinished.private, true);
   const events = observe();
-  const held = Deferred.makeUnsafe<void>();
+  const held = Deferred.makeUnsafe<true>();
   const world = await makeWorld(t, {
     fetch: () => Deferred.await(held).pipe(Effect.as(page(html(prose(300))))),
     intercept: events.intercept,
@@ -72,7 +71,7 @@ test("two callers told working get one event after their text is ready", async (
   assert.ok(first.hint.includes(first.id));
   assert.ok(first.hint.includes(onReadFinished.id));
   assert.deepEqual(events.sent, []);
-  Effect.runSync(Deferred.succeed(held, undefined));
+  Effect.runSync(Deferred.succeed(held, true));
   await events.expectOne({
     id: first.id,
     kind: "page",
@@ -91,7 +90,7 @@ test("two callers told working get one event after their text is ready", async (
 
 test("a failed read announces only the reason, never the worker's words", async (t) => {
   const events = observe();
-  const held = Deferred.makeUnsafe<void>();
+  const held = Deferred.makeUnsafe<true>();
   const world = await makeWorld(t, {
     intercept: events.intercept,
     media: () =>
@@ -101,7 +100,7 @@ test("a failed read announces only the reason, never the worker's words", async 
   });
   const got = await world.ask({ link: video, wait_seconds: 0 });
   assert.ok(got._tag === "Success" && got.success.status === "working");
-  Effect.runSync(Deferred.succeed(held, undefined));
+  Effect.runSync(Deferred.succeed(held, true));
   await events.expectOne({
     id: got.success.id,
     kind: "video",
