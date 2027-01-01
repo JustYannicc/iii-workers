@@ -11,7 +11,7 @@ jobs:
   page:
     strategy:
       fail-fast: false
-      matrix: { run: [checks] }
+      matrix: { run: [checks, tests-1, tests-2, tests-3] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
