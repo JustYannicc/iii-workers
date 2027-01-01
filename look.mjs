@@ -5,8 +5,8 @@ import { chromium } from '@playwright/test'
 const E = 'ws://127.0.0.1:27630', U = 'http://127.0.0.1:27633/', OUT = process.argv[2], ENTRY = 'console-chat-message'
 mkdirSync(OUT, { recursive: true })
 const call = (f, d) => JSON.parse(execFileSync(process.env.III, ['call', '--engine', E, f, '--json', JSON.stringify(d)], { encoding: 'utf8', timeout: 30000 }) || 'null')
-// The released ADE worker doesn't have the entry yet: the same one as parts.rs.
-call('configuration::ensure', { id: ENTRY, name: 'Messages', description: 'Which look is drawn', initial_value: null, metadata: { iii_console: 'part' }, schema: { type: ['string', 'null'], pattern: '^(ade:|[^\\s/:]+/)[a-z][a-z0-9-]*$', maxLength: 200, default: null } })
+// The released ADE worker doesn't have the entries yet: the same ones as parts.rs makes of parts.json.
+for (const [id, name] of [[ENTRY, 'Messages'], ['console-chat-list', 'Chat list'], ['console-chat-layout', 'Chat layout']]) call('configuration::ensure', { id, name, description: 'Which look is drawn', initial_value: null, metadata: { iii_console: 'part' }, schema: { type: ['string', 'null'], pattern: '^(saved:[a-z0-9]|(ade:|[^\\s/:]+/)[a-z])[a-z0-9-]*$', maxLength: 200, default: null } })
 const start = () => spawn('node', ['worker.mjs'], { env: { ...process.env, III_URL: E }, stdio: 'ignore' })
 let worker = start(); process.on('exit', () => worker.kill('SIGINT'))
 const said = (role, text, at) => ({ role, timestamp: at, content: [{ type: 'text', text }], ...(role === 'assistant' ? { stop_reason: 'end', model: 'gpt-6.3-astra', provider: 'openai' } : {}) })
@@ -25,6 +25,30 @@ const gone = async (what, wait) => { try { await wait; is(what, true) } catch (e
 const browser = await chromium.launch()
 const WORDS = ['How many cranes does the harbour have', 'It has three cranes.', 'Write me the check that finds it.', 'This one looks at each crane once', 'Thanks', 'Gladly.']
 try {
+  for (const [name, viewport, phone] of [['phone', { width: 360, height: 740 }, true], ['desktop', { width: 1280, height: 900 }, false]]) {
+    call('configuration::set', { id: ENTRY, value: 'ade:bubble' })
+    const page = await (await browser.newContext({ viewport, colorScheme: phone ? 'dark' : 'light', deviceScaleFactor: 2, isMobile: phone, hasTouch: phone })).newPage(); page.setDefaultTimeout(20000)
+    page.on('pageerror', (e) => failed.push(`page error ${name}: ${e.message.slice(0, 160)}`))
+    await page.goto(U, { timeout: 180000, waitUntil: 'domcontentloaded' })
+    const row = page.getByRole('button', { name: new RegExp(`^open ${TITLE}`) }).first()
+    await row.waitFor({ timeout: phone ? 60000 : 180000 }).catch(() => page.getByRole('button', { name: /chats|back/i }).first().click().catch(() => {}))
+    await row.click(); await page.getByText('Gladly.').first().waitFor(); await page.waitForTimeout(1500)
+    if (phone) is('phone: the list is not on the page', await page.locator('.conversation-list-scroll').count() === 0)
+    const asks = page.getByText('Another device or program chose As cards'), note = page.locator('[role="status"]', { has: asks })
+    call('configuration::set', { id: ENTRY, value: 'look-try/cards' })
+    await gone(`${name}: with a chat open it asks`, asks.waitFor())
+    is(`${name}: and draws its own until then`, await page.locator('[data-card]').count() === 0 && await page.locator('.chat-user-bubble').count() === 3)
+    const at = await note.boundingBox(), box = await page.locator('[contenteditable="true"]').first().boundingBox()
+    is(`${name}: the note is whole on the screen`, at.x >= 0 && at.x + at.width <= viewport.width && at.y >= 0 && at.y + at.height <= viewport.height, JSON.stringify(at))
+    is(`${name}: and covers neither header nor message box`, at.y + at.height <= box.y && await page.evaluate(({ x, y }) => { const top = document.elementFromPoint(x, y); return !top?.closest('[role="status"]') }, { x: at.x + 20, y: 60 }))
+    await page.waitForTimeout(800); await page.screenshot({ path: `${OUT}/asks-${name}.png` })
+    await page.getByRole('button', { name: 'Use it' }).click()
+    await gone(`${name}: after "Use it" the look is drawn`, page.locator('[data-card]').nth(5).waitFor()); is(`${name}: the question is gone`, await asks.count() === 0)
+    await page.screenshot({ path: `${OUT}/used-${name}.png` })
+    // From one worker's look to another one: never the first one's under the second one's name.
+    call('configuration::set', { id: ENTRY, value: 'ade:letter' }); await gone(`${name}: a look of the console's own needs no question`, page.locator('.message-frame-look').nth(5).waitFor()); is(`${name}: none was asked`, await asks.count() === 0)
+    await page.context().close()
+  }
   for (const [name, viewport, theme, phone] of [['1280', { width: 1280, height: 900 }, 'dark', false], ['1280-light', { width: 1280, height: 900 }, 'light', false], ['700', { width: 700, height: 900 }, 'dark', false], ['360', { width: 360, height: 740 }, 'dark', true]]) {
     const page = await (await browser.newContext({ viewport, colorScheme: theme, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone })).newPage(); page.setDefaultTimeout(20000)
     page.on('pageerror', (e) => failed.push(`page error ${name}: ${e.message.slice(0, 160)}`))

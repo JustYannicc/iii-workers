@@ -1,49 +1,83 @@
-name: How messages are drawn, in three ways and a worker's
+name: Lists, layouts and messages on one list of parts
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false" }
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 1100e64ba556b11bd6a880f7802f2a079159aa7f
+  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
 jobs:
-  checks:
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+  console:
+    name: the console's checks
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git bcd55263e2e7dc1f860765a1fcae54a4aa267add && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:new-findings.mjs" > "$RUNNER_TEMP/new-findings.mjs"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Style of the changed files, against iii's main
+        if: always()
+        working-directory: ade/web
+        run: mapfile -t c < <(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '\.(ts|tsx|css|json)$'); node "$RUNNER_TEMP/new-findings.mjs" "$BASE" "${c[@]}"
+      - name: Design rules
+        if: always()
+        run: pnpm --filter chat-app lint:design
+      - name: Build, with the types
+        if: always()
+        run: pnpm --filter chat-app build
+  tests:
+    name: the console's tests, half ${{ matrix.half }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { half: [1, 2] } }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - run: pnpm --filter chat-app exec vitest run --shard=${{ matrix.half }}/2
+  rust:
+    name: ade, with an engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: types
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
-        working-directory: ade/web
-      - name: style of the changed files
-        if: always()
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          F=$(git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
-          # Two of these files have older lint findings on iii's main: only their format counts here.
-          pnpm exec biome check $(echo "$F" | grep -vE 'chat/ChatAside.tsx|shadcn/slider.tsx') && pnpm exec biome format src/components/chat/ChatAside.tsx src/components/shadcn/slider.tsx
-        working-directory: ade/web
-      - name: design rules
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - run: cargo fmt --check
+        working-directory: ade
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
         if: always()
-        run: pnpm lint:design
-        working-directory: ade/web
-      - name: words
+        working-directory: ade
+      - name: Tests, the one of the entries by name so that it can't be skipped in silence
         if: always()
-        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
-      - name: build
-        if: always()
-        run: pnpm run build
-        working-directory: ade/web
+        working-directory: ade
+        run: |
+          cargo test --locked --all-features -- --nocapture 2>&1 | tee "$RUNNER_TEMP/out.txt"; test "${PIPESTATUS[0]}" = 0
+          grep -E "the_chosen_chat_list_outlives.*ok" "$RUNNER_TEMP/out.txt"; ! grep -iE "^skip|skipping|skipped:" "$RUNNER_TEMP/out.txt"
   look:
-    name: Each look at three widths, and one from a worker
+    name: A phone with a chat open is asked, and what was there before
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Get the commit and the look
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bcd55263e2e7dc1f860765a1fcae54a4aa267add && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; git show "$GITHUB_SHA:worker.mjs" > ade/web/worker.mjs; git show "$GITHUB_SHA:model.mjs" > "$RUNNER_TEMP/model.mjs"; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
