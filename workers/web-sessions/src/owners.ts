@@ -19,6 +19,7 @@
 import { Context, Effect, Option, Schema } from "effect";
 import { callerName } from "iii-effect";
 
+import { actsRefusal } from "./act.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { putSite, siteEntry } from "./registry.ts";
@@ -172,6 +173,10 @@ export const registerAs = <E, R>(
         site.id,
         `${site.id} belongs to the worker ${owner}`
       );
+    }
+    const wrong = actsRefusal(site.acts, caller);
+    if (wrong !== undefined) {
+      return yield* refuse(site.id, wrong);
     }
     yield* check(before.pipe(Option.map((e) => e.value)));
     const accounts = Option.getOrUndefined(before)?.value.accounts;

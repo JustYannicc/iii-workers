@@ -121,13 +121,14 @@ export const defineSite = (site: Site) => ({
   /**
    * The intent of a write that goes ahead only if the page shows exactly the facts the person
    * approved: `shows`, by preview, rebuilt from the asking function's own arguments, with
-   * the same steps and words as the preview run. A spend needs one preview that names the total
+   * the same steps and words as the preview run. An act reads its button words from the
+   * site description instead of shows. A spend needs one preview that names the total
    * the person pays, carried in `shows`. web-sessions proves only that the page showed these
    * facts in this run: the handler calls `requirePersonApproval` first (person-approval), or the
    * write is not protected.
    */
   approvedWrite: (proof: PersonApproved<ApprovalSpec>, input: ApprovedWrite) =>
-    approvedWriteOf(site.id, proof, input),
+    approvedWriteOf(site, proof, input),
 
   /** Decode one result with the service worker's own schema; a mismatch is UnexpectedPage. */
   as:

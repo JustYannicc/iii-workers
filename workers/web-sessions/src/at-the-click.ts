@@ -3,7 +3,7 @@
 // can change it in between, or move the tab within the site. So at the commit the tab must still
 // be on the page that preview read, and that preview, read again, must read the same; otherwise
 // nothing is clicked.
-import { Effect } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import type { BrowserFailed, Tab } from "./browser.ts";
 import { NotAllowed, NotAsAgreed, PageChanged } from "./contracts.ts";
@@ -18,8 +18,20 @@ export interface ReadBefore {
   readonly step: Preview;
   readonly origin: string;
   readonly path: string;
-  readonly value: unknown;
+  readonly value: Schema.Json;
 }
+
+/** The exact spelling seen on the button, for the final look after spending the nonce. */
+export const buttonAt = (before: ReadBefore | undefined) => {
+  if (
+    before?.step.act === undefined ||
+    !Schema.is(Schema.JsonObject)(before.value)
+  ) {
+    return;
+  }
+  const button = before.value[before.step.act];
+  return Predicate.isString(button) ? button : undefined;
+};
 
 /** Fails, before the commit at `index` (0-based) acts, when the page is not as that preview read it. */
 export const sameAtTheClick = (
@@ -64,7 +76,7 @@ export const atTheClick = (
   index: number,
   before: ReadBefore | undefined,
   reached: Effect.Effect<void, PageChanged | BrowserFailed>,
-  spendOnce: Effect.Effect<boolean, SiteUnavailable> | undefined
+  spendOnce: Effect.Effect<boolean, SiteUnavailable | NotAllowed> | undefined
 ) =>
   Effect.gen(function* click() {
     const target = yield* Effect.result(reached);

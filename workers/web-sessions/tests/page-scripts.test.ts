@@ -584,7 +584,8 @@ interface BoxedPage {
 // page scrolls smoothly (scroll-behavior: smooth): only an instant scroll has moved it by now.
 const locatedOn = async (
   html: string,
-  target: Parameters<typeof locate>[0]
+  target: Parameters<typeof locate>[0],
+  button?: string
 ) => {
   const parsed = parseHTML(`<html><body>${html}</body></html>`);
   const { document }: { document: BoxedPage } = parsed;
@@ -624,7 +625,7 @@ const locatedOn = async (
   Object.defineProperty(document, "elementFromPoint", {
     value: (_x: number, y: number) => (y < 0 || y >= 100 ? null : painted(y)),
   });
-  return await runOn("", locate(target, false), {
+  return await runOn("", locate(target, false, button), {
     document,
     getComputedStyle: () => ({}),
   });
@@ -632,6 +633,16 @@ const locatedOn = async (
 
 const buy = { text: "Buy" };
 const middle = { x: 50, y: 50 };
+
+test("an act checks the visible button words at the point of the click", async () => {
+  const html = '<button data-box="500 20">Check   in</button>';
+  const target = { css: "button" };
+  assert.deepEqual(await locatedOn(html, target, "Check in"), middle);
+  assert.deepEqual(await locatedOn(html, target, "Check out"), {
+    ...middle,
+    blocked: "no longer the button that was previewed",
+  });
+});
 
 for (const [what, html, target] of [
   ["itself", '<button data-box="500 20">Buy</button>', buy],

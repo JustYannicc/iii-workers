@@ -126,7 +126,9 @@ export interface Tab {
   readonly leave: Run<void>;
   readonly locate: (
     target: Target,
-    select: boolean
+    select: boolean,
+    /** At an act's last look, the button must still read exactly this. */
+    button?: string
   ) => Run<Option.Option<Point>>;
   readonly click: (at: Point) => Run<void>;
   readonly type: (text: string) => Run<void>;

@@ -213,8 +213,8 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           provide
         ),
         id: session_id,
-        locate: (target, select) =>
-          exec(session_id, script.locate(target, select)).pipe(
+        locate: (target, select, button) =>
+          exec(session_id, script.locate(target, select, button)).pipe(
             Effect.map(pointOf)
           ),
         press: (key) =>
