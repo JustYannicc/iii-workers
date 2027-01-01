@@ -510,6 +510,7 @@ const ListedFunction = Schema.Struct({
       read_only: Schema.optionalKey(Schema.Boolean),
       on_behalf: Schema.optionalKey(Schema.String),
       called_by: Schema.optionalKey(Schema.String),
+      by_name_only: Schema.optionalKey(Schema.String),
     })
   ),
 });
@@ -835,6 +836,42 @@ test("on the worker: a deletion whose metadata says who calls it is refused, tho
   });
   assert.equal(refused.decision, "deny");
   assert.match(refused.reason ?? "", /its worker says who calls it/u);
+});
+
+test("on the worker: a reviewed worker's read that runs by name only is closed until the deployment names it", async () => {
+  const id = "todoist::tasks::view";
+  const asked = async (
+    metadata: NonNullable<Listed["metadata"]>,
+    named: readonly string[] = []
+  ) => {
+    const { gate, listed } = fresh();
+    const view: Listed = {
+      description: "Shows a task's picture.",
+      function_id: id,
+      metadata,
+      namespace: "default",
+      worker_name: "todoist",
+    };
+    const { decision } = await runWorker(
+      Ref.update(gate, (entry) => ({
+        ...entry,
+        always_ask: [...entry.always_ask, ...named],
+      })).pipe(
+        Effect.andThen(Ref.update(listed, (all) => [...all, view])),
+        Effect.andThen(call(refresh, {})),
+        Effect.andThen(asAgent(id))
+      ),
+      listed,
+      gate,
+      named
+    );
+    return decision;
+  };
+  // Marked as a plain read, it would be open without anybody naming it.
+  assert.equal(await asked({ read_only: true }), "continue");
+  const byNameOnly = { by_name_only: "It shows a person's pictures" };
+  assert.equal(await asked(byNameOnly), "deny");
+  assert.equal(await asked(byNameOnly, [id]), "continue");
 });
 
 test("on the worker: a function registered after start is refused until classified, then reads goes on", async () => {

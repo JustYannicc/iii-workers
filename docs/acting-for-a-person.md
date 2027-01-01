@@ -8,7 +8,7 @@ How a function that changes something is marked, and what a marked one must do. 
 
 ## Which mark
 
-Every function not marked as above that is not an event (`private`) is `readOnly: true` or carries `onBehalf`; `internal` and `visibility: ["app"]` hide a function, they let any caller in, so they exempt nothing: `"nobody_else"` when it changes only the person's own things or the worker's own state, and nothing the person cannot get back, or something shared in a way that can be taken back, costs nothing, reaches nobody and shows nobody anything new; `"sends"` when it cannot tell whom it reaches, and `"deletes_for_good"` when it cannot tell whether what it takes comes back.
+Every function not marked as above that is not an event (`private`) is `readOnly: true`, says `byNameOnly` in its place ([below](#a-read-that-runs-by-name-only)) or carries `onBehalf`; `internal` and `visibility: ["app"]` hide a function, they let any caller in, so they exempt nothing: `"nobody_else"` when it changes only the person's own things or the worker's own state, and nothing the person cannot get back, or something shared in a way that can be taken back, costs nothing, reaches nobody and shows nobody anything new; `"sends"` when it cannot tell whom it reaches, and `"deletes_for_good"` when it cannot tell whether what it takes comes back.
 
 Which mark: `"nobody_else"` is the person's own data and settings (their tasks, playlists, notes), a change to something they share that others may notice and that can be taken back (renaming a shared list, adding or rewording an entry of a shared to-do list that is assigned to nobody by it, ticking a box, a checklist, a label, a due date, moving a card within its board, archiving), following a channel, a calendar, a show or an artist, and the worker's own state;
 
@@ -31,6 +31,10 @@ A write whose name sounds like a deletion (`delete`, `remove`, `clear`, `forget`
 `"spends"` is anything that charges the person. Model tokens a worker spends through iii's router are the operator's cost, not a purchase in the person's name, so `greeter::compose` is `"nobody_else"`.
 
 An admin action on another person's account (making them an admin, wiping their device, turning off their two-step verification) is never `"nobody_else"`: it changes someone else's things. It waits in the backlog until it gets a value of its own or a person's approval, and never takes `"nobody_else"` to shrink the list. A report about someone else to a platform (a phishing report, a reported video or file) is a send.
+
+## A read that runs by name only
+
+A read an agent may not make everywhere, such as one that shows a person's pictures, says `byNameOnly: "<why not>"` in place of `readOnly: true`. Agent-guard opens every function a reviewed worker marks `readOnly`, so such a read would be open from the moment it is installed. With `byNameOnly` the engine is told of no mark, and the guard refuses it in mode `default_deny` until the deployment names it in `reads`, `asks`, `personChats` or `personTurns`; its metadata says why as `by_name_only`. It keeps agents out, no worker: whoever reaches the engine can call it. A backend's function behind it says the same, since `internal` only hides.
 
 ## Signed answers
 

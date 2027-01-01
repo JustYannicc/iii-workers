@@ -52,6 +52,7 @@ export const namedContracts = async (dir: string): Promise<Named[]> => {
 /** A contract as the on-behalf rules read it. */
 export const actsFor = ({ exported, spec }: Named): ActsFor => ({
   approvedBy: spec.approvedBy,
+  byNameOnly: spec.byNameOnly !== undefined,
   calledBy: spec.calledBy,
   callers: spec.callers,
   describes: spec.approvalDescribe !== undefined,

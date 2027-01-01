@@ -680,6 +680,7 @@ test("a write without a mark is unmarked; reads and events are not, internal and
       fn({ id: "shop::a", onBehalf: undefined }),
       fn({ id: "shop::marked", onBehalf: "nobody_else" }),
       fn({ id: "shop::read", onBehalf: undefined, readOnly: true }),
+      fn({ id: "shop::view", byNameOnly: true, onBehalf: undefined }),
       fn({ id: "shop::event", onBehalf: undefined, event: true }),
     ]),
     ["shop::a", "shop::b"]

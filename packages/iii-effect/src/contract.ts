@@ -166,6 +166,8 @@ export interface FunctionSpec<I, O, E> {
    * called only by its hub after the person's approval there. See `defineFunction`.
    */
   readonly approvedBy?: string | undefined;
+  /** Why an agent may run this read only where a deployment names it. See `defineFunction`. */
+  readonly byNameOnly?: string | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
   readonly internal?: boolean | undefined;
   /** Its answer carries a credential: who it is for, never an agent. See `defineFunction`. */
@@ -390,6 +392,35 @@ const assertCalledBy = ({
   }
 };
 
+/** Throws when a read that runs by name only also carries a mark that opens it, or gives no reason. */
+const assertByNameOnly = ({
+  byNameOnly,
+  id,
+  onBehalf,
+  private: event,
+  readOnly,
+}: {
+  readonly byNameOnly?: string | undefined;
+  readonly id: string;
+  readonly onBehalf?: OnBehalf | undefined;
+  readonly private?: boolean | undefined;
+  readonly readOnly?: boolean | undefined;
+}) => {
+  if (byNameOnly === undefined) {
+    return;
+  }
+  if (onBehalf !== undefined || readOnly !== undefined || event === true) {
+    throw new Error(
+      `${id}: byNameOnly is for a read, and stands in place of readOnly: with that or onBehalf it would be open without being named`
+    );
+  }
+  if (byNameOnly.trim() === "") {
+    throw new Error(
+      `${id}: byNameOnly needs why an agent may not call it everywhere`
+    );
+  }
+};
+
 /** Throws when what a function says it does in a person's name does not hold together. */
 const assertMarks = (spec: {
   readonly id: string;
@@ -400,7 +431,10 @@ const assertMarks = (spec: {
   readonly calledBy?: string | undefined;
   readonly approvedBy?: string | undefined;
   readonly returnsCredential?: string | undefined;
+  readonly byNameOnly?: string | undefined;
+  readonly private?: boolean | undefined;
 }) => {
+  assertByNameOnly(spec);
   assertKeeps(spec);
   assertCalledBy(spec);
   if (
@@ -596,6 +630,14 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly approvedBy?: string | undefined;
   /**
+   * In place of `readOnly`, for a read an agent may not make everywhere, such as one that shows a
+   * person's pictures: why not, in a few words. The engine is told of no mark that opens it, so
+   * agent-guard refuses it in mode `default_deny` until the deployment names it (`reads`, `asks`,
+   * `personChats` or `personTurns`). A list somebody forgot leaves it closed. Only agents are held
+   * to it: any worker may call it, as any other function.
+   */
+  readonly byNameOnly?: string | undefined;
+  /**
    * Plumbing: the target of an observer or a route, or a hook such as `<worker>::on-config-change`.
    * The engine's default listings (`engine::functions::list`) leave it out, as iii's own workers
    * mark theirs; it can still be called.
@@ -695,7 +737,11 @@ export const defineFunction = <I, O, E = never>(spec: {
   // Only a deletion no agent can call says who does.
   const called =
     spec.calledBy === undefined ? kept : { ...kept, calledBy: spec.calledBy };
-  return whoCalls(spec, called);
+  const named =
+    spec.byNameOnly === undefined
+      ? called
+      : { ...called, byNameOnly: spec.byNameOnly };
+  return whoCalls(spec, named);
 };
 
 /** What the engine shows for a function: its description, both formats, and any metadata. */

@@ -73,6 +73,58 @@ test("settings with Schema.Number are refused the same way", () => {
   );
 });
 
+const shownBy = (fields: {
+  readonly byNameOnly?: string;
+  readonly onBehalf?: OnBehalf;
+  readonly private?: boolean;
+  readonly readOnly?: boolean;
+}) =>
+  defineFunction({
+    description: "x",
+    id: "test::view",
+    input: Ok,
+    output: Ok,
+    ...fields,
+  });
+
+// Prevents: a list somebody forgot opening a person's pictures to every agent.
+test("a byNameOnly read tells the engine why, and no mark that opens it", () => {
+  const spec = shownBy({ byNameOnly: "It shows a person's pictures" });
+  // Also when somebody adds the marks past defineFunction.
+  const added = { ...spec, onBehalf: "nobody_else", readOnly: true } as const;
+  for (const each of [spec, added]) {
+    const metadata = viewMetadata(each, "test");
+    assert.equal(metadata?.by_name_only, "It shows a person's pictures");
+    for (const opens of ["read_only", "on_behalf"]) {
+      assert.ok(!Object.hasOwn(metadata, opens), opens);
+    }
+  }
+  assert.equal(
+    viewMetadata(shownBy({ readOnly: true }), "test")?.by_name_only,
+    undefined
+  );
+});
+
+test("byNameOnly beside a mark that opens it, on an event, or without a reason, is refused", () => {
+  const byNameOnly = "It shows a person's pictures";
+  for (const other of [
+    { readOnly: true },
+    { readOnly: false },
+    { onBehalf: "nobody_else" },
+    { onBehalf: "sends" },
+    { private: true },
+  ] as const) {
+    assert.throws(
+      () => shownBy({ byNameOnly, ...other }),
+      /test::view: byNameOnly is for a read, and stands in place of readOnly/u
+    );
+  }
+  assert.throws(
+    () => shownBy({ byNameOnly: "  " }),
+    /test::view: byNameOnly needs why/u
+  );
+});
+
 const marked = (fields: {
   readonly onBehalf?: OnBehalf;
   readonly refuses?: string;
