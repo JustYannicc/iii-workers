@@ -23,6 +23,7 @@ import {
 import { AgentsPage } from "./agents-page.tsx";
 import { AccountsPage } from "./page.tsx";
 import type { OpenTab } from "./sign-in-tab.ts";
+import { signInsUnderWay } from "./state.ts";
 
 export type ConsoleUi = Pick<
   typeof Ui,
@@ -62,10 +63,17 @@ const CHANGED_ELSEWHERE = [
   stepsWorkersChanged,
 ].map(({ id }) => id);
 
-/** What the tab keeps of each page for the next visit: of the coding agents' nothing. */
+/**
+ * What the tab keeps of each page for the next visit: of the coding agents' nothing. Connections can
+ * be open in two panes at once, and a sign-in begun in one is never begun again in the other, nor
+ * when the page is opened again before it ended.
+ */
 const KEEPS = {
   agents: { remember: false },
-  connections: { outdateOn: CHANGED_ELSEWHERE },
+  connections: {
+    outdateOn: CHANGED_ELSEWHERE,
+    together: { staysWhile: signInsUnderWay },
+  },
 } as const;
 
 export const ConnectPage = ({

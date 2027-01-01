@@ -385,11 +385,15 @@ export const Services = ({
             }}
             value={tab}
           >
-            <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
+            <TabsList className="max-w-full [scrollbar-width:none] justify-start overflow-x-auto">
               {TABS.map((each) => {
                 const count = counts[each.value];
                 return (
-                  <TabsTrigger key={each.value} value={each.value}>
+                  <TabsTrigger
+                    className="flex-none"
+                    key={each.value}
+                    value={each.value}
+                  >
                     {each.label}
                     {each.value !== "all" && count > 0 && (
                       <Tag
