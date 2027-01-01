@@ -1,4 +1,4 @@
-name: Proof of public commits of acp-client
+name: Proof of a public commit of acp-client and ade
 on:
   push:
     branches: ["proof/**"]
@@ -9,33 +9,47 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   SKIP_UI_BUILD: "1"
+  COMMIT: 1388764a805fe3b27baf8ef98912c54bdde34dd8
 jobs:
   worker:
-    name: ${{ matrix.what }}, tests and Clippy
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - { what: "2989, repairs", worker: acp-client, commit: 515085c73dca7de5434a9b9184bc51ea1e979d35 }
+    name: 2691, acp-client, tests and Clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's pages
         run: |
-          [ -d ${{ matrix.worker }}/ui ] || [ ${{ matrix.worker }} = approval-gate ] || exit 0
+          [ -d acp-client/ui ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
-      - name: Build the harness's page for the gate
-        if: matrix.worker == 'approval-gate'
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+          pnpm --dir acp-client/ui build
       - name: Tests, format and Clippy
-        working-directory: ${{ matrix.worker }}
+        working-directory: acp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
           f=0; cargo fmt --check || f=1
-          t=0; cargo test --locked --all-features --no-fail-fast ${{ matrix.only }} || t=1
+          t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
+  console:
+    name: 2691, the console's picker, tests, types, style and design
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Tests, types, style and design
+        working-directory: ade/web
+        run: |
+          changed="src/components/chat/ChatSettingsSheet.tsx src/components/chat/Composer.tsx src/components/permissions/PermissionModePicker.test.tsx src/components/permissions/PermissionModePicker.tsx src/lib/backend/acp-options.test.ts src/lib/backend/acp-options.ts"
+          t=0; pnpm exec vitest run src/components/chat/agent-options src/components/chat/ChatView.agent-options.test.tsx src/components/permissions src/lib/backend/acp-options.test.ts src/lib/icon-size-conformance.test.ts || t=1
+          y=0; pnpm exec tsc -b --noEmit || y=1
+          b=0; pnpm exec biome check $changed || b=1
+          e=0; pnpm exec eslint $changed || e=1
+          echo "tests $t types $y style $b design $e"; [ "$t$y$b$e" = 0000 ]
