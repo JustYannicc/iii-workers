@@ -1,3 +1,4 @@
+# The template for proof-runs.md. Change COMMIT, FOLDER and the lines under "run".
 name: Proof of a public commit
 on:
   push:
@@ -8,58 +9,61 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 5
       matrix:
-        include:
-          - { name: "own look 3 tests 1", commit: 98091ebeaf9a56c78731791b751d821dd39cdd43, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "own look 3 tests 2", commit: 98091ebeaf9a56c78731791b751d821dd39cdd43, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "own look 3 types and style", commit: 98091ebeaf9a56c78731791b751d821dd39cdd43, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db" }
-    name: ${{ matrix.name }}
+        run:
+          - test -z "$(gofmt -l .)" && go vet ./... && go test ./... && go test -race -count=5 -run 'Told|Config|Observer' .
+          - go test -v -race -run 'TestCloudEnvironmentEngine|TestEngineSmoke' . | tee out.txt; ! grep -E "^ *--- (SKIP|FAIL)|^FAIL" out.txt && grep -c "^--- PASS" out.txt | grep -qx 2
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_ENGINE_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
+      REPOSITORY: JustYannicc/workers
+      COMMIT: d74413f917d9959a8390460da02d4fd0f9b8e46e
+      FOLDER: whatsapp
+      ALSO: "database"
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with: { path: proof, persist-credentials: false }
       - name: Get the commit
         run: |
-          mkdir w && cd w && git init -q . && git remote add origin https://github.com/JustYannicc/workers.git && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Install
-        working-directory: w
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with: { go-version-file: whatsapp/go.mod, cache: false }
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Run it
-        working-directory: w
+        working-directory: ${{ env.FOLDER }}
         shell: bash
         run: |
-          both() { bash -c "$1" & local a=$!; eval "$2"; local r=$?; wait $a && return $r; }
-          pictures() {
-            cp ../proof/pictures/* ade/web/e2e/ && mv ade/web/e2e/shoot.mjs ade/web/ && cd ade/web || return 1
-            node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 shoot.mjs e2e/$2.fixture.tsx "$GITHUB_WORKSPACE/pictures-$2-$1"; local r=$?; cd ../..; return $r
-          }
-          workers() { (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); cp ../proof/pictures/workers.mjs ade/web/ && (cd ade/web && node workers.mjs "$GITHUB_WORKSPACE/pictures-workers-$1"); }
-          weigh() { node ade/web/scripts/generate-vendor-shims.mjs; pnpm --dir ade/web exec vite build --outDir /tmp/dist --emptyOutDir >/tmp/build.log 2>&1 || { tail -40 /tmp/build.log; return 1; }; node ../proof/pictures/weigh.mjs /tmp/dist; }
-          touched() { git fetch -q --depth 1 origin $1; local bad=0; for p in $(git diff --name-only $1 HEAD | grep -oE "^[a-z0-9-]+/ui/" | sort -u); do page ${p%/} || bad=1; done; return $bad; }
-          changed() { git fetch -q --depth 1 origin $1; (cd ade/web && git diff --name-only --diff-filter=d --relative $1 HEAD -- src | grep -E "[.](ts|tsx|css)$" | xargs pnpm exec biome check --linter-enabled=false); }
-          stories() {
-            git fetch -q --depth 1 origin $1; local after=$(git rev-parse HEAD)
-            (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null; NODE_OPTIONS=--max-old-space-size=6000 pnpm exec storybook build -o /tmp/after --disable-telemetry >/tmp/sa.log 2>&1 || { tail -30 /tmp/sa.log; exit 1; }) || return 1
-            git checkout -q $1
-            (cd ade/web && NODE_OPTIONS=--max-old-space-size=6000 pnpm exec storybook build -o /tmp/before --disable-telemetry >/tmp/sb.log 2>&1 || { tail -30 /tmp/sb.log; exit 1; }) || return 1
-            git checkout -q $after
-            (cd ade/web && STYLE=../../../proof/pictures/calm.css STYLED="ui-(list|dropdownmenu|select|settings|table|tabs|card|chip)" node ../../../proof/pictures/stories.mjs /tmp/before /tmp/after "$GITHUB_WORKSPACE/pictures-stories-$2" $2 $3) || return 1
-            echo MEASURED; STORE=$PWD/node_modules/.pnpm node ../proof/pictures/diffs.mjs "$GITHUB_WORKSPACE/pictures-stories-$2"
-          }
-          # Builds and tests every worker page whose number leaves $1 when divided by $2, three at a time.
-          page() { local p=$1; { pnpm --dir "$p" build && { ! node -e "process.exit(require('./$p/package.json').scripts?.test ? 0 : 1)" || pnpm --dir "$p" test; }; } >"/tmp/${p%/ui}.log" 2>&1 && echo "ok $p" || { echo "BROKEN $p"; tail -60 "/tmp/${p%/ui}.log"; return 1; }; }
-          export -f page
-          pages() { local r=$1 n=$2; shift 2; ls -d */ui/package.json | xargs -n1 dirname | awk -v r="$r" -v n="$n" 'NR % n == r' | grep -vxE "$(printf '%s/ui|' "$@")none" | xargs -P 3 -I{} bash -c 'page {}'; }
+          export GOWORK=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local
+          make build
+          export III_BINARY="$III_ENGINE_BIN" WHATSAPP_BINARY="$PWD/bin/whatsapp" DATABASE_BINARY="$(ls "$PWD"/../database/target/debug/database "$PWD"/../target/debug/database 2>/dev/null | head -1)"
+          ls -la "$III_BINARY" "$WHATSAPP_BINARY" "$DATABASE_BINARY"
           ${{ matrix.run }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always() && contains(matrix.name, 'pictures')
-        with: { name: "${{ matrix.name }}", path: "pictures-*" }
