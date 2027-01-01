@@ -1,0 +1,33 @@
+name: Voice #3142 clean-up (option 2)
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  voice:
+    name: voice fmt + clippy + cleanup test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git feb70d7c4de7cf4ed4c6dfd13462055e03dcb221 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the voice page (so ui_build.rs does not panic)
+        run: |
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" voice
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+      - name: fmt
+        run: cargo fmt -p voice -- --check
+      - name: clippy
+        if: always()
+        run: cargo clippy -p voice --locked --all-targets --all-features -- -D warnings
+      - name: the clean-up test (option 2)
+        if: always()
+        run: cargo test -p voice --locked --all-features --test cleanup
