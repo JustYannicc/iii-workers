@@ -1743,6 +1743,22 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
 
+  workers/flights:
+    dependencies:
+      effect:
+        specifier: 4.2.1
+        version: 4.2.1
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+
   workers/gateway:
     dependencies:
       '@effect/platform-node':
