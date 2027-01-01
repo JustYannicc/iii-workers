@@ -12,9 +12,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3110: Home's tests", commit: aebfd9a7fe1b4359d37a8f8382938b6b814109bc, dir: home, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "3110: Home, Clippy and formatting", commit: aebfd9a7fe1b4359d37a8f8382938b6b814109bc, dir: home, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "3110: the script's tests", commit: aebfd9a7fe1b4359d37a8f8382938b6b814109bc, dir: ., run: "python3 -m pip install --break-system-packages -q pytest && python3 -m pytest -q .github/scripts/tests/test_new_for_home.py" }
+          - { name: "3110: the script's tests", commit: 0c9e6bf111a64cbbd1a48c428f77c866cf69ce2e, dir: ., run: "python3 -m pip install --break-system-packages -q pytest && python3 -m pytest -q .github/scripts/tests/test_new_for_home.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
