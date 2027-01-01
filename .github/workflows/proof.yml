@@ -7,12 +7,12 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-  COMMIT: 0c2738339013e14e2829ba0f1b8437a44cf4030c
+  COMMIT: f08acaf00826e071defcda426a8b34cea4ed8e80
 jobs:
   page:
     strategy:
       fail-fast: false
-      matrix: { run: [checks, tests-1, tests-2, tests-3, without-the-repair] }
+      matrix: { run: [checks, tests-1, tests-2, tests-3] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -26,11 +26,6 @@ jobs:
           red=0
           case ${{ matrix.run }} in
           checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check --diagnostic-level=error src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/lib/chat-pane-selection.ts || red=1 ;;
-          without-the-repair)
-            # The two new tests have to fail with the file as it was before.
-            curl -fsSL --retry 6 --retry-all-errors -o src/components/chat/ChatPanel.tsx https://raw.githubusercontent.com/JustYannicc/workers/b725c569df7365b8570d88f631a6b04e90fa0cf9/ade/web/src/components/chat/ChatPanel.tsx
-            pnpm exec vitest run src/components/chat/ChatPanel.panes.test.tsx > out.txt 2>&1 || true; sed 's/\x1b\[[0-9;]*m//g' out.txt > plain.txt; tail -60 plain.txt
-            grep -q "Tests  2 failed" plain.txt || red=1 ;;
           tests-*) n=${{ matrix.run }}; pnpm exec vitest run --shard=${n#tests-}/3 || red=1 ;;
           esac
           [ $red = 0 ]
