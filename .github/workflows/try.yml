@@ -6,40 +6,9 @@ permissions:
   contents: read
   actions: read
 jobs:
-  rust:
-    name: "The browser, IDE and ADE workers with their new pages"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d010dcd77158840e127231610fd4525130802abc && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" browser ide ade
-      - run: rustup show active-toolchain || rustup toolchain install; export CARGO_TARGET_DIR=$PWD/target/all; for w in browser ide ade; do cargo build --locked --manifest-path $w/Cargo.toml || exit 1; done; mkdir -p out && cp target/all/debug/browser target/all/debug/ide target/all/debug/ade out/
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: new-browser, path: out, retention-days: 7 }
-  web:
-    name: "Console: types, lint and tests, ${{ matrix.what }}"
-    strategy: { fail-fast: false, matrix: { include: [{ what: words, commit: d010dcd77158840e127231610fd4525130802abc, base: 204d6902724eb262671fcb0d7d2686f81ed5eedf }] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1 && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.base }}
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir browser/ui build && pnpm --dir browser/ui test
-      - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d ${{ matrix.base }} HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
   try:
-    needs: rust
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { include: [{ part: row, commit: d010dcd77158840e127231610fd4525130802abc }] } }
+    strategy: { fail-fast: false, matrix: { part: [row, rowide, rowphone], commit: [d010dcd77158840e127231610fd4525130802abc] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -51,7 +20,7 @@ jobs:
         with: { name: bin, run-id: 52897734800, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: new-browser, path: new }
+        with: { name: new-browser, run-id: 53125697440, github-token: "${{ github.token }}", path: new }
       - run: cp new/* bin/ && chmod +x bin/*
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.

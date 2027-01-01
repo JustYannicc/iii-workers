@@ -834,126 +834,144 @@ test("rows: a filtered list says what the person wrote", async ({ page, stack })
   expect(failed).toEqual([])
 })
 
-test("row: the browser's web pages stand in the panel's row", async ({ page, stack }) => {
+/** Three web pages of the chat, in its browser panel. The stack stops a minute
+ * after it has started, so each try is a short one of its own. */
+async function rowOf(page: Page, stack: Stack, name: string, pages: string[]) {
   const { ide, site, home, at } = await start(page, stack)
-  const { failed, step } = steps(page, 'row')
+  const { failed, step } = steps(page, name)
   const browser: ChildProcess = worker(stack, 'browser', home)
   const root = stack.ready.session.id
   const ready = (call: () => Promise<unknown>) =>
-    expect(async () => void (await call())).toPass({ timeout: 90_000, intervals: [1_000] })
-  // Each picture in both themes, the pointer where it is.
+    expect(async () => void (await call())).toPass({ timeout: 30_000, intervals: [500] })
   const shot = async (title: string) => {
     for (const colorScheme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme })
-      await page.waitForTimeout(500)
-      await page.screenshot({ path: `${PICS}/row-${title}-${colorScheme}.png` })
+      await page.waitForTimeout(350)
+      await page.screenshot({ path: `${PICS}/${name}-${title}-${colorScheme}.png` })
     }
   }
-  const tab = (name: string) => page.locator('[data-row-tab]:visible').filter({ hasText: name })
+  const all = page.locator('[data-row-tab]:visible')
+  const tab = (title: string) => all.filter({ has: page.getByText(title, { exact: true }) })
   const names = () =>
-    page.locator('[data-row-tab]:visible').evaluateAll((all) =>
-      all.map((one) => `${one.querySelector('bdi')?.textContent}${one.getAttribute('aria-selected') === 'true' ? '*' : ''}`),
+    all.evaluateAll((list) =>
+      list.map((one) => `${one.querySelector('bdi')?.textContent}${one.getAttribute('aria-selected') === 'true' ? '*' : ''}`),
     )
   const row = async (expected: string[]) => {
-    await expect.poll(names, { timeout: 20_000 }).toEqual(expected)
+    await expect.poll(names, { timeout: 8_000 }).toEqual(expected)
     console.log('TRY row', JSON.stringify(await names()))
   }
-  const long = 'A very long page name about harbour tours, tides and the weather on Sunday'
   await openSession(page, stack)
   await ready(() => stack.invoke('browser::sessions::list', {}))
   await ready(() => stack.invoke('shell::pty::sessions', {}))
-  for (const name of ['Harbour tours', 'Tide tables', long])
-    await stack.invoke('browser::sessions::start', { url: at(name), conversation_id: root, preview: false })
+  for (const title of pages)
+    await stack.invoke('browser::sessions::start', { url: at(title), conversation_id: root, preview: false })
   await stack.invoke('ade::workspace::open', { screen: 'ext:browser', conversation_id: root })
-  let order: string[] = []
+  await expect(all).toHaveCount(pages.length, { timeout: 15_000 })
+  const end = () => {
+    for (const process of [browser, ide]) process.kill('SIGTERM')
+    site.close()
+    console.log(`TRY failed steps ${name}`, JSON.stringify(failed))
+    expect(failed).toEqual([])
+  }
+  return { root, step, shot, all, tab, names, row, end }
+}
 
-  await step('1 one row, and no strip or header of the page below it', async () => {
-    await expect(page.locator('[data-row-tab]:visible')).toHaveCount(3, { timeout: 30_000 })
-    order = (await names()).map((name) => name.replace('*', ''))
-    console.log('TRY row', JSON.stringify(await names()))
-    expect([...order].sort()).toEqual([long, 'Harbour tours', 'Tide tables'].sort())
+test('row: one row, its keys, its menu and a new page', async ({ page, stack }) => {
+  const long = 'A very long page name about plums, jam and the weather on Sunday'
+  const { step, shot, tab, names, row, end } = await rowOf(page, stack, 'row', ['Pears', 'Quinces', long])
+  const order = (await names()).map((name) => name.replace('*', ''))
+  const on = (at: number) => order.map((name, index) => (index === at ? `${name}*` : name))
+  await step('1 no strip or header of the page below it', async () => {
+    expect([...order].sort()).toEqual([long, 'Pears', 'Quinces'].sort())
     await expect(page.locator('.br-ui-tab')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Close panel' })).toHaveCount(1)
-    await shot('1-one-row')
+    const panel = page.locator('[data-workspace-pane-id]').filter({ has: page.locator('.br-ui-browser') })
+    await expect(panel.getByRole('button', { name: 'Close panel', exact: true })).toHaveCount(1)
+    await expect(panel.getByText('Browser', { exact: true })).toHaveCount(0)
   })
   await step('2 a click shows the page, the arrow keys too', async () => {
     await tab(order[1]).click()
-    await row(order.map((name, at) => (at === 1 ? `${name}*` : name)))
-    await page.waitForTimeout(1_000)
-    await shot('2-another-page')
+    await row(on(1))
     await tab(order[1]).focus()
     await page.keyboard.press('ArrowRight')
-    await row(order.map((name, at) => (at === 2 ? `${name}*` : name)))
+    await row(on(2))
     expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('tab')
+    await page.keyboard.press('Home')
+    await row(on(0))
+    await shot('1-one-row')
   })
   await step('3 the right-click menu', async () => {
     await tab(order[0]).click({ button: 'right' })
     await expect(page.getByRole('menuitem')).toHaveText(['Copy address', 'Close', 'Close others', 'Close to the right'])
-    await shot('3-menu')
+    await shot('2-menu')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menuitem')).toHaveCount(0)
   })
   await step('4 a new page from the +', async () => {
-    await page.getByRole('button', { name: 'New page' }).click()
+    await page.getByRole('button', { name: 'New page', exact: true }).click()
     await row([...order, 'New tab*'])
-    await shot('4-new-page')
   })
-  await step('5 beside the IDE in the same panel', async () => {
-    await stack.invoke('ade::workspace::open', { screen: 'ext:ide', conversation_id: root })
-    await expect(tab('IDE')).toHaveCount(1, { timeout: 20_000 })
-    console.log('TRY row', JSON.stringify(await names()))
+  end()
+})
+
+test('rowide: beside the IDE, and closing', async ({ page, stack }) => {
+  const { root, step, shot, all, tab, end } = await rowOf(page, stack, 'rowide', ['Pears', 'Quinces'])
+  await stack.invoke('ade::workspace::open', { screen: 'ext:ide', conversation_id: root })
+  const quickOpen = page.locator('.shui-quick-open:visible')
+  await step('1 both in one row', async () => {
+    await expect(tab('IDE')).toHaveCount(1, { timeout: 15_000 })
+    await expect(all).toHaveCount(3)
+    await tab('Pears').click()
+    await expect(tab('Pears')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.br-ui-browser:visible')).toHaveCount(1)
+    await shot('1-beside-the-ide')
+  })
+  await step("2 the IDE's file search opens from the IDE's tab only", async () => {
+    await tab('Pears').focus()
+    await page.keyboard.press('Control+p')
+    await page.waitForTimeout(600)
+    await expect(quickOpen).toHaveCount(0)
     await tab('IDE').click()
     await expect(tab('IDE')).toHaveAttribute('aria-selected', 'true')
-    await page.waitForTimeout(1_500)
-    await shot('5-the-ide-in-front')
-    await tab(order[0]).click()
-    await expect(tab(order[0])).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('.br-ui-browser:visible')).toHaveCount(1)
-    await shot('5-back-to-a-page')
-  })
-  await step("5b the IDE's quick open answers on the IDE's tab only", async () => {
-    const quickOpen = page.locator('.shui-quick-open')
-    await tab(order[0]).focus()
-    await page.keyboard.press('Control+p')
-    await page.waitForTimeout(700)
-    await expect(quickOpen).toHaveCount(0)
-    await tab('IDE').click()
+    await page.waitForTimeout(500)
     await tab('IDE').focus()
     await page.keyboard.press('Control+p')
-    await expect(quickOpen).toBeVisible()
+    await expect(quickOpen).toHaveCount(1, { timeout: 4_000 })
     await page.keyboard.press('Escape')
     await expect(quickOpen).toHaveCount(0)
-    await tab(order[0]).click()
   })
-  await step('6 at the width of a phone', async () => {
-    await page.setViewportSize({ width: 412, height: 860 })
-    await page.waitForTimeout(1_500)
-    await shot('6-phone')
-    console.log('TRY row', JSON.stringify(await names()))
+  await step('3 an agent closes a page: the row follows, the panel stays', async () => {
+    const { sessions } = (await stack.invoke('browser::sessions::list', {})) as { sessions: { session_id: string; title?: string }[] }
+    const quinces = sessions.find(({ title }) => title === 'Quinces')
+    await stack.invoke('browser::sessions::stop', { session_id: quinces?.session_id })
+    await expect(tab('Quinces')).toHaveCount(0, { timeout: 8_000 })
+    await expect(all).toHaveCount(2)
   })
-  await page.setViewportSize({ width: 1600, height: 900 })
-  await page.waitForTimeout(1_000)
-  await step('7 after a reload', async () => {
-    await page.reload()
-    await expect(tab(order[0])).toHaveCount(1, { timeout: 40_000 })
-    await expect(page.locator('.br-ui-tab')).toHaveCount(0)
-    console.log('TRY row', JSON.stringify(await names()))
-    await shot('7-after-a-reload')
-  })
-  await step('8 the x closes a page, the last one its page of the panel', async () => {
-    const web = page.locator('[data-row-tab]:visible').filter({ hasNotText: 'IDE' })
-    for (let left = await web.count(); left > 0; left--) {
-      await web.first().hover()
-      await web.first().getByRole('button', { name: /^Close / }).click()
-      await expect(web).toHaveCount(left - 1, { timeout: 15_000 })
-    }
-    await expect(page.locator('.br-ui-browser')).toHaveCount(0)
+  await step('4 the person closes the last one: its page goes, the IDE stays', async () => {
+    await tab('Pears').hover()
+    await tab('Pears').getByRole('button', { name: /^Close / }).click()
+    await expect(page.locator('.br-ui-browser')).toHaveCount(0, { timeout: 8_000 })
     const { chat_panels } = (await stack.invoke('ade::workspace::list', { conversation_id: root })) as { chat_panels: unknown }
     console.log('TRY open', JSON.stringify(chat_panels))
-    await shot('8-all-closed')
+    expect(JSON.stringify(chat_panels)).not.toContain('ext:browser')
+    expect(JSON.stringify(chat_panels)).toContain('ext:ide')
   })
-  for (const process of [browser, ide]) process.kill('SIGTERM')
-  site.close()
-  console.log('TRY failed steps row', JSON.stringify(failed))
-  expect(failed).toEqual([])
+  end()
+})
+
+test('rowphone: at the width of a phone, and after a reload', async ({ page, stack }) => {
+  const { step, shot, all, end } = await rowOf(page, stack, 'rowphone', ['Pears', 'Quinces'])
+  await step('1 after a reload', async () => {
+    await page.reload()
+    await expect(all).toHaveCount(2, { timeout: 20_000 })
+    await expect(page.locator('.br-ui-tab')).toHaveCount(0)
+  })
+  await step('2 on a phone', async () => {
+    await page.setViewportSize({ width: 412, height: 860 })
+    await page.waitForTimeout(800)
+    await page.evaluate(() => document.querySelector('[data-workspace-panel="1"]')?.scrollIntoView({ inline: 'start' }))
+    await page.waitForTimeout(800)
+    await expect(all).toHaveCount(2)
+    await shot('1-phone')
+  })
+  end()
 })
