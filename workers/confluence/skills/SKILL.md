@@ -15,9 +15,9 @@ It needs `connect` running on the same engine and an Atlassian account with Conf
 ## When to Use
 
 - A person asks what the documentation says about something: `confluence::content::search` with CQL such as `text ~ "on-call" AND type = page ORDER BY lastmodified DESC`, then `confluence::pages::get` on the best result and read its `text`.
-- A person gives a page link: the number after `/pages/` is its id for `confluence::pages::get`.
+- A person gives a page link: the number after `/pages/` is its id for `confluence::pages::get`, with `body: "text"` to read it.
 - A person wants a page written: `confluence::spaces::list` for the space key, then `confluence::pages::create` with `text`, or `storage` for headings, tables, links and mentions.
-- A person wants a page changed: `confluence::pages::get`, change its `storage`, then `confluence::pages::update` with that storage, its `holds` as `names.holds`, its `formatting` as `names.formatting` and the `version` you read, so a change someone made meanwhile is not overwritten.
+- A person wants a page changed: `confluence::pages::get` with `body: "storage"`, change its `storage`, then `confluence::pages::update` with that storage, its `holds` as `names.holds`, its `formatting` as `names.formatting` and the `version` you read, so a change someone made meanwhile is not overwritten.
 - A person wants news posted to a space: `confluence::blogposts::create`.
 - A person wants someone mentioned: an `ac:link` to their account id in a storage body (`confluence::pages::update`, or `confluence::api::create-footer-comment` for a comment); the hand-written comment functions take plain text.
 - A person wants to comment on a passage: `confluence::inline-comments::create` with the passage's words as `selection`, copied from the page's `text`. Resolve one with `confluence::inline-comments::resolve`.
@@ -49,9 +49,9 @@ It needs `connect` running on the same engine and an Atlassian account with Conf
 - `confluence::content::search` — pages, blog posts and more matching CQL, with title, space, excerpt and link.
 - `confluence::spaces::list` — the spaces the account can see.
 - `confluence::pages::list` — a space's pages, or the one with a given title.
-- `confluence::pages::get` — one page: title, space, version, body as text and as storage.
+- `confluence::pages::get` — one page: title, space, version, body as text and as storage, or one of the two with `body`, which a long page needs.
 - `confluence::pages::create`, `confluence::pages::update`, `confluence::pages::delete` — write a page, change it as its next version, move it to the trash.
-- `confluence::blogposts::list`, `confluence::blogposts::get` — a space's blog posts, and one as text and storage.
+- `confluence::blogposts::list`, `confluence::blogposts::get` — a space's blog posts, and one as text and storage, or one of the two with `body`.
 - `confluence::blogposts::create`, `confluence::blogposts::update`, `confluence::blogposts::rename` — publish a blog post, change it as its next version, give it another title.
 - `confluence::comments::list`, `confluence::comments::create` — a page's footer comments as text with the replies in each thread (`replies_complete: false`: there may be more), and adding one.
 - `confluence::inline-comments::list`, `confluence::inline-comments::create`, `confluence::inline-comments::resolve` — comments on passages of a page with their replies, adding one by the passage's words, resolving or reopening one.

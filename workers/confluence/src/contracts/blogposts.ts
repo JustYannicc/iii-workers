@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
+  body,
   bodyOutput,
   ContentId,
   cursor,
@@ -65,10 +66,10 @@ export const listBlogPosts = defineFunction({
 
 export const getBlogPost = defineFunction({
   description:
-    "Reads one Confluence blog post: its title, space, status, version, and its body as text and in storage format. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
+    "Reads one Confluence blog post: its title, space, status, version, and its body as text and in storage format, or one of the two. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
   error: Failure,
   id: "confluence::blogposts::get",
-  input: Schema.Struct({ account, id: BlogPostId, site }),
+  input: Schema.Struct({ account, body, id: BlogPostId, site }),
   output: BlogPost,
   readOnly: true,
 });

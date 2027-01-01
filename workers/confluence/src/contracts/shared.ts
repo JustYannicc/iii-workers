@@ -120,20 +120,33 @@ export const Formatting = Schema.NullOr(Schema.Array(Schema.String)).annotate({
     "What the body has beside plain paragraphs: how many of a kind (3 tables, 4 mentions), each picture and attached file by name (picture plan.png) and each inline comment by the words it is on (comment 1f2e on the roof). Unless it is empty, change the body as storage: plain text would drop it, and is refused. Pass it as names.formatting when changing the body; null when the body cannot be read that way, and then only a person can change it, in Confluence.",
 });
 
-/** The body of a page or blog post, read both ways. */
+/** Which way a page's or post's body is answered: both hold the same words, so one is enough to read. */
+export const body = Schema.optionalKey(
+  Schema.Literals(["text", "storage"]).annotate({
+    description:
+      "Answer the body this way alone: text to read it, storage to change it. Left out, it comes both ways, which is more than twice as long.",
+  })
+);
+
+/** The body of a page or blog post, read both ways, or the one way asked for. */
 export const bodyOutput = {
   formatting: Formatting,
   holds: Schema.NullOr(Schema.Array(Schema.String)).annotate({
     description:
       "The macros, elements and hidden words of the body that the line a person approves cannot show. Pass it as names.holds when changing the body; null when the body cannot be read that way.",
   }),
-  storage: Schema.String.annotate({
-    description:
-      "The body in Confluence's storage format, as kept: write it back changed to keep its formatting.",
-  }),
-  text: Schema.String.annotate({
-    description: "The body as plain text, for reading.",
-  }),
+  storage: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The body in Confluence's storage format, as kept: write it back changed to keep its formatting. Absent when only text was asked for.",
+    })
+  ),
+  text: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The body as plain text, for reading. Absent when only storage was asked for.",
+    })
+  ),
 };
 
 export const Title = Schema.String.check(

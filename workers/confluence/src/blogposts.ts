@@ -60,7 +60,8 @@ export const listBlogPostsLive = implement(listBlogPosts, (input) =>
 export const getBlogPostLive = implement(getBlogPost, (input) =>
   Effect.gen(function* getBlogPostHandler() {
     const at = yield* siteOf(input, { blogpost: input.id });
-    return detailOf(at, yield* readContent(at, "blogposts", input.id));
+    const post = yield* readContent(at, "blogposts", input.id);
+    return detailOf(at, post, input.body);
   })
 );
 

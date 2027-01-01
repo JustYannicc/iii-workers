@@ -165,12 +165,12 @@ A body is written as plain text (blank lines part paragraphs) or as Confluence's
 | `confluence::content::search` | Pages, blog posts and more by CQL, with an excerpt |  |
 | `confluence::spaces::list` | Spaces, or those with given keys or ids |  |
 | `confluence::pages::list` | A space's current pages, or the one with a title |  |
-| `confluence::pages::get` | One page, its body as text and in storage format; a draft, or one in the trash, by its `status` |  |
+| `confluence::pages::get` | One page, its body as text and in storage format, or only the one `body` names, which is less than half as long; a draft, or one in the trash, by its `status` |  |
 | `confluence::pages::create` | Create a page in a space, under a parent or at the top of its page tree | asks |
 | `confluence::pages::update` | Replace the title or body of a published page, as its next version | asks |
 | `confluence::pages::delete` | Move a page to the space's trash | asks |
 | `confluence::blogposts::list` | A space's current blog posts, newest first |  |
-| `confluence::blogposts::get` | One blog post, its body as text and in storage format; a draft, or one in the trash, by its `status` |  |
+| `confluence::blogposts::get` | One blog post, its body as text and in storage format, or only the one `body` names; a draft, or one in the trash, by its `status` |  |
 | `confluence::blogposts::create` | Publish a blog post in a space | asks |
 | `confluence::blogposts::rename` | Give a published blog post another title, keeping its text; refuses the title it already has | asks |
 | `confluence::blogposts::update` | Replace the title or body of a published blog post, as its next version | asks |
