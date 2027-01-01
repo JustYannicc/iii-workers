@@ -442,6 +442,14 @@ const makeTab = (tabId: string): Tab => {
       Effect.sync(() => keys.every((k) => k.origin === origin())),
     setStorage: () => Effect.succeed(true),
     storage: () => Effect.succeed({}),
+    // LinkedIn's description has no step that opens a view behind a #.
+    view: () =>
+      Effect.fail(
+        new BrowserFailed({ reason: "no step here opens a view behind a #" })
+      ),
+    leave: Effect.fail(
+      new BrowserFailed({ reason: "no step here opens a view behind a #" })
+    ),
     // LinkedIn's pages trade no code for a token.
     trade: () =>
       Effect.fail(new BrowserFailed({ reason: "no page here trades a code" })),
