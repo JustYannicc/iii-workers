@@ -1,7 +1,7 @@
-name: The account checks on a real engine
+name: How a project looks
 on:
   push:
-    branches: ["proof/account-engine-test"]
+    branches: ["proof/**"]
 permissions:
   contents: read
   actions: read
@@ -9,11 +9,15 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 5
       matrix:
         include:
-          - { name: "engine 0.28.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && cargo test --locked --all-features --no-fail-fast && for n in 1 2 3 4 5; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
-          - { name: "engine 0.27.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.27.0", run: "export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && for n in 1 2 3; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
+          - { name: "home", folder: home, commit: 14a141df739843121ce854c5c5a2db28f4e1bb4a, also: "", engine: "0.28.2", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ide: lint", folder: ide, commit: 14a141df739843121ce854c5c5a2db28f4e1bb4a, also: "", engine: "0.28.2", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ide: tests", folder: ide, commit: 14a141df739843121ce854c5c5a2db28f4e1bb4a, also: "", engine: "0.28.2", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness: lint", folder: harness, commit: 14a141df739843121ce854c5c5a2db28f4e1bb4a, also: "", engine: "0.28.2", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness: tests", folder: harness, commit: 14a141df739843121ce854c5c5a2db28f4e1bb4a, also: "", engine: "0.28.2", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "permissions and words", folder: approval-gate, commit: 14a141df739843121ce854c5c5a2db28f4e1bb4a, also: "", engine: "0.28.2", run: "cd .. && scripts/check-terminology.sh && curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -27,6 +31,9 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: sudo apt-get install -y ripgrep
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
@@ -59,7 +66,42 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Run it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  clone-windows:
+    name: "ide compiles on Windows"
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: |
+          git config --global core.longpaths true
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14a141df739843121ce854c5c5a2db28f4e1bb4a && git checkout -q FETCH_HEAD
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+          rustup show active-toolchain || rustup toolchain install
+          cd ide && cargo check --locked
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: style of the changed files, run: "pnpm exec biome check --diagnostic-level=error src/components/chat/AutocompactDialog.test.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/ChatView.tsx src/components/chat/ClaudeAccountsDialog.tsx src/components/chat/ConversationDetailsDialog.tsx src/components/chat/use-file-drop.ts src/components/projects/ProjectDialog.file.test.tsx src/components/projects/ProjectDialog.icon.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectFileNote.tsx src/components/projects/ProjectIcon.test.tsx src/components/projects/ProjectIcon.tsx src/components/projects/ProjectIconPickerDialog.tsx src/components/projects/ProjectIconSection.tsx src/components/projects/ProjectLettersPane.tsx src/components/projects/ProjectMonogram.tsx src/components/projects/ProjectPicturePane.test.tsx src/components/projects/ProjectPicturePane.tsx src/components/projects/use-project-file.ts src/components/sidebar/ConversationGroupHeader.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/FolderHoverCard.tsx src/hooks/use-chat-projects.ts src/hooks/use-lazy-attachment.ts src/index.css src/lib/backend/ask-again.ts src/lib/backend/project-file.test.ts src/lib/backend/project-file.ts src/lib/backend/project-found-icon.test.ts src/lib/backend/project-found-icon.ts src/lib/backend/project-icon.test.ts src/lib/backend/project-icon.ts src/lib/backend/projects.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/logos/logo-conformance.test.tsx src/lib/picture-ground.test.ts src/lib/picture-ground.ts src/lib/project-icon-color-scheme.test.ts src/lib/project-icon-color-scheme.ts src/lib/project-icon-options.test.ts src/lib/project-icon-options.ts src/lib/project-icon-picture.test.ts src/lib/project-icon-picture.ts src/lib/project-monogram.test.ts src/lib/project-monogram.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
+    name: ${{ matrix.part.name }}
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14a141df739843121ce854c5c5a2db28f4e1bb4a && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
