@@ -1,11 +1,11 @@
-name: "#2739 with #2742 and main"
+name: "#2742, the chat rows, with main fb931819dc"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: bfb42b04fa19df20c0a9dcf404c8c301cdc952bd
+  COMMIT: 6de5c758ce56d65925f28486a296b7c6affe62ad
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
@@ -14,10 +14,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "all tests, part 1 of 3", run: "pnpm exec vitest run --shard=1/3" }
+          - { what: "all tests, part 2 of 3", run: "pnpm exec vitest run --shard=2/3" }
+          - { what: "all tests, part 3 of 3", run: "pnpm exec vitest run --shard=3/3" }
           - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style", run: "pnpm exec biome check src/components/chat/ChatPanel.tsx" }
+          - { what: "style", run: "pnpm exec biome check src/components/sidebar src/hooks/use-conversations.ts src/hooks/use-conversations.new-draft.test.tsx src/components/chat/ConversationDetailsDialog.tsx" }
     name: "web: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -28,34 +29,4 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - working-directory: ade/web
-        run: ${{ matrix.run }}
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "harness: all library tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --lib" }
-          - { what: "harness: all other tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --tests" }
-          - { what: "harness: clippy", page: "harness", run: "cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "ide: tests and clippy", page: ide, run: "cd ide && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
-          - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
-          - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
-    name: "rust: ${{ matrix.what }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bfb42b04fa19df20c0a9dcf404c8c301cdc952bd && git checkout -qf FETCH_HEAD && git log --oneline -1
-          rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
-      - name: The worker's page
-        if: matrix.page != ''
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.page }}
-      - name: Run it
         run: ${{ matrix.run }}
