@@ -12,12 +12,12 @@ import {
   importBookLive,
   mintTokenLive,
   revokeTokenLive,
-  listBooksLive,
   NEW_BOOKS_OBSERVER,
   onNewBookLive,
   removeBookLive,
 } from "./books.ts";
 import { onNewBook } from "./contracts.ts";
+import { getBookLive, listBooksLive } from "./listed.ts";
 import { routes } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { SCOPE } from "./store.ts";
@@ -34,6 +34,7 @@ const worker = layer({
 
 const functions = serve(
   listBooksLive,
+  getBookLive,
   mintTokenLive,
   revokeTokenLive,
   addBookLive,

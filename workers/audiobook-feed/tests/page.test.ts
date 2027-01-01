@@ -11,9 +11,10 @@ import { configChangeId } from "iii-effect/client";
 import { onTestFinished, test } from "vitest";
 
 import { hashOf } from "../src/access.ts";
-import { listBooksLive, mintTokenLive, revokeTokenLive } from "../src/books.ts";
+import { mintTokenLive, revokeTokenLive } from "../src/books.ts";
 import { listBooks, mintToken, revokeToken } from "../src/contracts.ts";
 import type { ListedEntry } from "../src/contracts.ts";
+import { listBooksLive } from "../src/listed.ts";
 import { settings } from "../src/settings.ts";
 import { change, SCOPE } from "../src/store.ts";
 import { arranged, detailsOf } from "../ui/src/books.ts";
@@ -38,24 +39,16 @@ const book = (
   asin: string,
   title: string,
   added_at: string,
-  more: Partial<NonNullable<ListedEntry["book"]>> = {}
+  more: Partial<ListedEntry> = {}
 ): ListedEntry => ({
+  added_at,
   asin,
-  book: {
-    added_at,
-    asin,
-    authors: ["Ada Author"],
-    chapters: [],
-    files: [
-      { bucket: "media", bytes: 10, content_type: "audio/mp4", key: "k" },
-    ],
-    narrators: [],
-    title,
-    ...more,
-  },
+  authors: ["Ada Author"],
+  chapters: 1,
   has_token: false,
   status: "ready",
   title,
+  ...more,
 });
 
 const HARBOUR = book(ASIN, FEED.title, "2026-01-01T00:00:00.000Z");
@@ -86,8 +79,11 @@ const worker = (privateAddress: string) =>
 test("the list says which feeds have an address, and never a token or its hash", async () => {
   const { afterAgain, answers, ids, minted } = await Effect.runPromise(
     Effect.gen(function* listing() {
-      const { has_token: _said, ...entry } = HARBOUR;
-      yield* change(ASIN, () => entry);
+      yield* change(ASIN, () => ({
+        asin: ASIN,
+        status: "ready",
+        title: FEED.title,
+      }));
       const before = yield* call(listBooks, {});
       const own = yield* call(mintToken, { asin: ASIN });
       const withOwn = yield* call(listBooks, {});
@@ -163,12 +159,6 @@ test("books are found by title or author without accents, newest first or by tit
   assert.deepEqual(titles("nobody", "newest"), []);
 });
 
-const chapter = (start_ms: number, length_ms: number) => ({
-  length_ms,
-  start_ms,
-  title: "One",
-});
-
 test("a book taken out comes last, whether or not what it was is kept with it", () => {
   const out: ListedEntry = { ...CAFE, status: "skipped" };
   const [first, last] = arranged([out, HARBOUR], "", "newest");
@@ -176,23 +166,14 @@ test("a book taken out comes last, whether or not what it was is kept with it", 
 });
 
 test("a book says its authors, chapters and length, and leaves out what is not known", () => {
-  const file = { bucket: "m", bytes: 1, content_type: "audio/mpeg", key: "k" };
-  const added = "2026-01-01T12:00:00.000Z";
-  const whole = book(ASIN, "Whole", added, {
-    chapters: [chapter(0, 3_600_000), chapter(3_600_000, 1_800_000)],
+  const long = book(ASIN, "Long", "2026-01-01T12:00:00.000Z", {
+    chapters: 2,
+    length_ms: 5_400_000,
   });
   assert.match(
-    detailsOf(whole),
+    detailsOf(long),
     /^Ada Author · 2 chapters · 1 h 30 min · Added /u
   );
-  const parts = book(ASIN, "Parts", added, {
-    files: [
-      { ...file, duration_ms: 1_200_000 },
-      { ...file, duration_ms: 1_200_000 },
-      { ...file, duration_ms: 1_200_000 },
-    ],
-  });
-  assert.match(detailsOf(parts), /3 chapters · 1 h · Added /u);
   assert.match(detailsOf(HARBOUR), /^Ada Author · 1 chapter · Added /u);
   assert.equal(
     detailsOf(book(ASIN, "Undated", "2026-13-01T00:00:00Z")),
@@ -206,10 +187,15 @@ test("a book says its authors, chapters and length, and leaves out what is not k
 
 /** A console whose worker keeps each feed's token, as the real one does. */
 const page = (
-  start: { readonly open?: string[]; readonly state?: string } = {}
+  start: {
+    readonly open?: string[];
+    readonly size?: number;
+    readonly state?: string;
+  } = {}
 ) => {
   const open = new Map((start.open ?? []).map((feed) => [feed, "t0"]));
   const input = Schema.decodeUnknownSync(mintToken.input);
+  const asked = Schema.decodeUnknownSync(listBooks.input);
   let made = 0;
   let answers = true;
   let lists = true;
@@ -230,15 +216,21 @@ const page = (
         if (!lists) {
           throw new Error("the list was not read");
         }
+        const { cursor = "" } = asked(payload);
+        const left = [HARBOUR, CAFE].filter(({ asin }) => asin > cursor);
+        const some = left.slice(0, start.size ?? 100);
         return {
-          books: [HARBOUR, CAFE].map((each) => ({
+          books: some.map((each) => ({
             ...each,
             feed: placeOf(each.asin),
             ...tokenOf(each.asin),
           })),
           library_feed: placeOf("library"),
           library_token: tokenOf("library"),
+          next_cursor:
+            some.length < left.length ? (some.at(-1)?.asin ?? null) : null,
           reach: "private_network",
+          total: 2,
         };
       }
       const { asin: feed = "library", replace } = input(payload);
@@ -319,6 +311,22 @@ const page = (
     },
   };
 };
+
+test("the page reads on until it has every book, when the list answers only some at a time", async () => {
+  const at = page({ open: [OTHER.asin], size: 1 });
+  const all = await at.listed();
+  assert.deepEqual(
+    all.books.map(({ asin, has_token }) => [asin, has_token]),
+    [
+      [ASIN, false],
+      [OTHER.asin, true],
+    ]
+  );
+  assert.deepEqual(
+    at.asked(listBooks.id).map(({ payload }) => payload),
+    [{ limit: 100 }, { cursor: ASIN, limit: 100 }]
+  );
+});
 
 test("an address made for one book stays while another's is made, and each is the one with its key", async () => {
   const at = page();

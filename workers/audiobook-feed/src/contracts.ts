@@ -141,12 +141,38 @@ export const FeedToken = Schema.Struct({
   token_id: Schema.optionalKey(TokenId),
 });
 
-/** A book as `audiobook-feed::books::list` answers it, with its own feed's token. */
+const { book: _book, kept: _kept, ...shortFields } = Entry.fields;
+
+/**
+ * A book as `audiobook-feed::books::list` answers it, with its own feed's token: without its files
+ * and chapters, which make the answer for a whole library larger than an agent is given.
+ */
 export const ListedEntry = Schema.Struct({
-  ...Entry.fields,
+  ...shortFields,
   ...FeedToken.fields,
+  added_at: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "When it joined the feeds, ISO 8601, once a copy was ready.",
+    })
+  ),
+  authors: Schema.optionalKey(Schema.Array(Schema.String)),
+  chapters: Schema.optionalKey(
+    Schema.Int.annotate({
+      description:
+        "How many chapters a one-file book has inside, or how many parts one in parts.",
+    })
+  ),
+  length_ms: Schema.optionalKey(
+    Schema.Int.annotate({ description: "How long it plays, when known." })
+  ),
 });
 export type ListedEntry = typeof ListedEntry.Type;
+
+const { feed: _feed, ...wholeFields } = Entry.fields;
+
+/** A book as `audiobook-feed::books::get` answers it: its whole record, no address and no token. */
+export const WholeEntry = Schema.Struct(wholeFields);
+export type WholeEntry = typeof WholeEntry.Type;
 
 /** From where the feeds' addresses open, by the privateAddress setting. */
 export const Reach = Schema.Literals([
@@ -236,9 +262,20 @@ export class WrongFile extends Schema.TaggedError<WrongFile>()("WrongFile", {
 
 export const listBooks = defineFunction({
   description:
-    "Lists the books in the audiobook feeds and those being copied or failed, with each ready book's feed address.",
+    "Lists the books in the audiobook feeds and those being copied, failed or taken out, in the order of their ASINs, with each ready book's feed address. Answers 50 at a time unless limit is given: while next_cursor is not null there are more. audiobook-feed::books::get has one book's files, chapters, narrators and summary.",
   id: "audiobook-feed::books::list",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    cursor: Schema.optionalKey(
+      Asin.annotate({
+        description: "next_cursor of the last answer, for the books after it.",
+      })
+    ),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        { description: "Most books to return, 50 unless given." }
+      )
+    ),
+  }),
   output: Schema.Struct({
     books: Schema.Array(ListedEntry),
     library_feed: Schema.String.annotate({
@@ -246,8 +283,24 @@ export const listBooks = defineFunction({
         "The feed with every ready book. A podcast app adds it with the library feed's token (audiobook-feed::feeds::mint).",
     }),
     library_token: FeedToken,
+    next_cursor: Schema.NullOr(Asin).annotate({
+      description: "Pass it as cursor for the next books; null on the last.",
+    }),
     reach: Reach,
+    total: Schema.Int.annotate({
+      description: "How many books there are in all, on every page together.",
+    }),
   }),
+  readOnly: true,
+});
+
+export const getBook = defineFunction({
+  description:
+    "Reads one book of the feeds whole: its files, the chapters inside, its cover, narrators and summary, and the book kept beside a copy under way or failed. Its feed's address is in audiobook-feed::books::list.",
+  error: NotInFeed,
+  id: "audiobook-feed::books::get",
+  input: Schema.Struct({ asin: Asin }),
+  output: WholeEntry,
   readOnly: true,
 });
 

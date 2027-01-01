@@ -17,8 +17,8 @@ const plain = (text: string) =>
     .toLowerCase();
 
 /** When a book joined; a copy not there yet counts from its last try, one taken out comes last. */
-const joined = ({ book, status, tried_at }: Listed) =>
-  status === "skipped" ? "" : (book?.added_at ?? tried_at ?? "");
+const joined = ({ added_at, status, tried_at }: Listed) =>
+  status === "skipped" ? "" : (added_at ?? tried_at ?? "");
 
 /** The books whose title or authors hold every word of `search`, in `order`. */
 export const arranged = (
@@ -29,7 +29,7 @@ export const arranged = (
   const words = plain(search).split(/\s+/u).filter(Boolean);
   return all
     .filter((each) => {
-      const text = plain([each.title, ...(each.book?.authors ?? [])].join(" "));
+      const text = plain([each.title, ...(each.authors ?? [])].join(" "));
       return words.every((word) => text.includes(word));
     })
     .toSorted(
@@ -37,22 +37,6 @@ export const arranged = (
         (order === "newest" ? joined(b).localeCompare(joined(a)) : 0) ||
         a.title.localeCompare(b.title)
     );
-};
-
-/** A book's length: its files' together, else where its last chapter ends; undefined if unknown. */
-export const lengthOf = ({ book }: Listed): number | undefined => {
-  if (book === undefined) {
-    return undefined;
-  }
-  let total = 0;
-  for (const { duration_ms } of book.files) {
-    if (duration_ms === undefined) {
-      const last = book.chapters.at(-1);
-      return last === undefined ? undefined : last.start_ms + last.length_ms;
-    }
-    total += duration_ms;
-  }
-  return total;
 };
 
 const MINUTE = 60_000;
@@ -66,10 +50,6 @@ const lengthText = (ms: number) => {
     .join(" ");
 };
 
-/** Chapters inside a book in one file; a book in parts has a file for each. */
-const chaptersOf = ({ book }: Listed) =>
-  book === undefined ? 0 : book.chapters.length || book.files.length;
-
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 /** When a book joined, in words; nothing for a date that cannot be read, which would throw. */
@@ -79,20 +59,22 @@ const addedText = (added: string) => {
 };
 
 /** What is known of a book besides its title, in one line. */
-export const detailsOf = (each: Listed): string => {
-  const chapters = chaptersOf(each);
-  const length = lengthOf(each);
-  return [
-    each.book?.authors.join(", "),
+export const detailsOf = ({
+  added_at,
+  authors,
+  chapters = 0,
+  length_ms,
+}: Listed): string =>
+  [
+    authors?.join(", "),
     chapters === 0
       ? ""
       : `${chapters} ${chapters === 1 ? "chapter" : "chapters"}`,
-    length === undefined ? "" : lengthText(length),
-    each.book === undefined ? "" : addedText(each.book.added_at),
+    length_ms === undefined ? "" : lengthText(length_ms),
+    added_at === undefined ? "" : addedText(added_at),
   ]
     .filter(Boolean)
     .join(" · ");
-};
 
 /** How each state is said, and in which tone. */
 export const STATUS = {

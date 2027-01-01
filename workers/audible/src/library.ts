@@ -140,9 +140,13 @@ export const listLibraryLive = implement(
         marketplaces: marketplaces.join(","),
       });
       const missing = [...leftOut, ...read.leftOut];
-      return missing.length === 0
-        ? { items }
-        : { items, left_out: missing.map(saidOf) };
+      // Audible does not say how many there are: a full page is the sign of more.
+      const isMore = read.found.some(({ value }) => value.length >= size);
+      return {
+        items,
+        ...(missing.length === 0 ? {} : { left_out: missing.map(saidOf) }),
+        ...(isMore ? { next_page: wanted + 1 } : {}),
+      };
     })
 );
 

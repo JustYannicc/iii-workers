@@ -1,6 +1,6 @@
-// The functions: what is in the feeds, adding and taking out a book, bringing in files already in
-// storage, and the observer that copies a book the moment Audible says it is new. The sync is in
-// src/sync.ts.
+// The functions that change what is in the feeds: adding and taking out a book, bringing in files
+// already in storage, and the observer that copies a book the moment Audible says it is new. Reading
+// is in src/listed.ts, the sync in src/sync.ts.
 
 import { randomUUID } from "node:crypto";
 
@@ -25,7 +25,6 @@ import {
   CopyFailed,
   FeedHasToken,
   importBook,
-  listBooks,
   MissingFile,
   mintToken,
   revokeToken,
@@ -40,50 +39,11 @@ import type { Entry, Kept, StoredFile } from "./contracts.ts";
 import { copy, copyAsked, now, withFeed } from "./copy.ts";
 import type { Asked } from "./copy.ts";
 import { hadOf, haveSame, keeping } from "./kept.ts";
-import { reachOf } from "./reach.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { isInStorage } from "./storage.ts";
-import {
-  change,
-  entries,
-  entry,
-  feedsWithToken,
-  forgetToken,
-  keepToken,
-} from "./store.ts";
+import { change, entry, forgetToken, keepToken } from "./store.ts";
 import { accountOf, isFor, startedFor } from "./whose.ts";
-
-/** Whether a feed has a token, and which one by its id; never the token or its hash. */
-const tokenOf = (
-  open: ReadonlyMap<string, string | undefined>,
-  feed: string
-) => {
-  const has_token = open.has(feed);
-  const token_id = open.get(feed);
-  return token_id === undefined ? { has_token } : { has_token, token_id };
-};
-
-export const listBooksLive = implement(listBooks, () =>
-  Effect.gen(function* listing() {
-    const { privateAddress } = yield* settings.get;
-    const open = yield* feedsWithToken;
-    const books = (yield* entries)
-      .map((each) => ({
-        ...withFeed(each, privateAddress),
-        ...tokenOf(open, each.asin),
-      }))
-      .toSorted((a, b) => a.title.localeCompare(b.title));
-    const log = yield* EvlogLogger;
-    log.set({ feed: { books: books.length } });
-    return {
-      books,
-      library_feed: libraryFeedUrl(privateAddress),
-      library_token: tokenOf(open, LIBRARY),
-      reach: reachOf(privateAddress),
-    };
-  })
-);
 
 const FILES_AWAY =
   "it was imported, and storage does not have its files now; name an account to copy it from Audible instead";

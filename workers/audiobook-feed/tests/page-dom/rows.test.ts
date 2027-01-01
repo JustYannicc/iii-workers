@@ -95,7 +95,9 @@ const draw = (open: readonly string[] = []) => {
         }),
         library_feed: "https://localhost:8443/audiobooks/feed",
         library_token: { has_token: false },
+        next_cursor: null,
         reach: isPublic ? "nowhere" : "private_network",
+        total: 2,
       };
     }
     const { asin: feed = "library" } = input(payload);
