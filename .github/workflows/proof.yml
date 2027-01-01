@@ -1,4 +1,4 @@
-name: "#2742, #2856 and #2861 with iii's newest main"
+name: "#2742 and #2856 with iii's newest main"
 on:
   push:
     branches: ["proof/**"]
@@ -13,15 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: "#2742", at: acf5fafab002737bfa65d9a68522fb1638e9e68c, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2742", at: acf5fafab002737bfa65d9a68522fb1638e9e68c, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2742", at: acf5fafab002737bfa65d9a68522fb1638e9e68c, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2742", at: 56b957d6dd15c65f9b2280d13ed0dc2b3c61e814, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2742", at: 56b957d6dd15c65f9b2280d13ed0dc2b3c61e814, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2742", at: 56b957d6dd15c65f9b2280d13ed0dc2b3c61e814, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
           - { pr: "#2856", at: 76b04dd0140c9eef35704400694a3a0b93cf3479, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
           - { pr: "#2856", at: 76b04dd0140c9eef35704400694a3a0b93cf3479, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
           - { pr: "#2856", at: 76b04dd0140c9eef35704400694a3a0b93cf3479, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: "#2861", at: 10834a34b18f260aabd5d7798b7a5de3070f3d54, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2861", at: 10834a34b18f260aabd5d7798b7a5de3070f3d54, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2861", at: 10834a34b18f260aabd5d7798b7a5de3070f3d54, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
