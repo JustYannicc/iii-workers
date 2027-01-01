@@ -1,12 +1,12 @@
-name: "What you attach, with iii's main of 31 December"
+name: "What you attach, with iii's main of 1 January"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 72760a3d519b99fbbaaf1641bca3f7a5bd8a4571
-  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+  COMMIT: a166ed2dbfbad7728490f0866f198a392c704fe7
+  BASE: a605c78bebdf6432896310fa1e680d635099e8bf
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
