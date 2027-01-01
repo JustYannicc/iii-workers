@@ -1,83 +1,80 @@
-name: Chat keys, the rest
+name: Three topics, joined
 on:
   push:
-    branches: ["proof/own-keys-2-1229"]
+    branches: ["proof/**"]
 permissions:
   contents: read
   actions: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: own, run: checks, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
-          - { part: own, run: tests-1, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
-          - { part: own, run: tests-2, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
-          - { part: own, run: one, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
+          - { part: away, run: types, commit: 02eca7f5f8d01ec0c519cf0a52c950597833af89 }
+          - { part: away, run: rest, commit: 02eca7f5f8d01ec0c519cf0a52c950597833af89 }
+          - { part: away, run: tests-1, commit: 02eca7f5f8d01ec0c519cf0a52c950597833af89 }
+          - { part: away, run: tests-2, commit: 02eca7f5f8d01ec0c519cf0a52c950597833af89 }
+          - { part: devices, run: types, commit: 6d072979fc287907e1893f5c962b02fa780f3df1 }
+          - { part: devices, run: rest, commit: 6d072979fc287907e1893f5c962b02fa780f3df1 }
+          - { part: devices, run: tests-1, commit: 6d072979fc287907e1893f5c962b02fa780f3df1 }
+          - { part: devices, run: tests-2, commit: 6d072979fc287907e1893f5c962b02fa780f3df1 }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:files-${{ matrix.part }}.txt > "$RUNNER_TEMP/files.txt"
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - if: matrix.run == 'checks'
+      - if: matrix.run == 'rest'
         run: sudo apt-get install -y -q ripgrep > /dev/null
       - shell: bash
         run: |
           red=""
-          step() { echo "::group::$1"; shift; "$@" || red="$red $1:$2:$3"; echo "::endgroup::"; }
+          step() { local n=$1; echo "::group::$n"; shift; "$@" || red="$red $n"; echo "::endgroup::"; }
           case ${{ matrix.run }} in
-          checks)
+          types) cd ade/web; step types pnpm typecheck; step types-e2e pnpm typecheck:e2e ;;
+          rest)
             step words scripts/check-terminology.sh
             cd ade/web
-            step types pnpm typecheck
-            step types-e2e pnpm typecheck:e2e
             step design pnpm lint:design
-            step style pnpm exec biome check ${{ matrix.files }}
+            step style pnpm exec biome check $(cat "$RUNNER_TEMP/files.txt")
             # What it would write, to be taken over.
-            pnpm exec biome check --write ${{ matrix.files }} > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
-          one) cd ade/web; step tests pnpm exec vitest run src/components/ShortcutsDialog.test.tsx src/lib/keybindings src/lib/theme-hover-conformance.test.ts src/lib/page-commands.test.ts src/hooks/use-keybindings.test.ts src/components/ui ;;
-          tests-1) cd ade/web; step tests pnpm exec vitest run --shard=1/2 ;;
-          tests-2) cd ade/web; step tests pnpm exec vitest run --shard=2/2 ;;
+            pnpm exec biome check --write $(cat "$RUNNER_TEMP/files.txt") > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
+          tests-*) n=${{ matrix.run }}; cd ade/web; step tests pnpm exec vitest run --shard=${n#tests-}/2 ;;
           *) exit 1 ;;
           esac
           [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
-  worker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - working-directory: ade
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked configuration
   try:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: own, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba }
+          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: 02eca7f5f8d01ec0c519cf0a52c950597833af89 }
+          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: 6d072979fc287907e1893f5c962b02fa780f3df1 }
+    name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      SKIP_UI_BUILD: "1"
     steps:
-      - name: Get the commits and the script
+      - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for s in keys rest pins reads; do git show FETCH_HEAD:try-$s.spec.ts > "$RUNNER_TEMP/try-$s.spec.ts"; done
+      - name: iii's engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+        with: { pattern: "bin-*", merge-multiple: true, path: got, run-id: 52905033198, github-token: "${{ github.token }}" }
+      - run: mkdir -p bin && for f in got/*.tar.zst; do tar --zstd -C bin -xf "$f"; done && cp -L "$III_ENGINE_BIN" bin/iii && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: The browser
         timeout-minutes: 20
@@ -94,8 +91,20 @@ jobs:
         run: |
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B WHAT=${{ matrix.what }} TRY_PICS=$GITHUB_WORKSPACE/pics
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics
+          mkdir -p "$TRY_PICS"
+          red=""
+          for w in ${{ matrix.whats }}; do
+            cp "$RUNNER_TEMP/try-${w##*:}.spec.ts" e2e/zz-try.spec.ts; echo "=== ${w%%:*}"
+            WHAT=${w%%:*} CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e/${w%%:*} pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 2>&1 | tee "$RUNNER_TEMP/try.log"
+            [ "${PIPESTATUS[0]}" = 0 ] && grep -qE "[1-9][0-9]* passed" "$RUNNER_TEMP/try.log" || red="$red ${w%%:*}"
+          done
+          rm -f e2e/zz-try.spec.ts
+          if [ -f e2e/own-shortcuts.spec.ts ]; then
+            echo "=== the branch's own spec"
+            CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e/spec pnpm exec playwright test e2e/own-shortcuts.spec.ts --reporter=line --workers=1 || red="$red spec"
+          fi
+          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.what }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.part }}", path: "pics/\ntarget/console-e2e/", retention-days: 5, if-no-files-found: ignore }
