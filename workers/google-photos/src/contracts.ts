@@ -197,7 +197,11 @@ export {
   updateMyAlbum,
   updateSettings,
 } from "./planned-contracts.ts";
-export { downloadMedia, MediaUnavailable } from "./media-contract.ts";
+export {
+  downloadMedia,
+  MediaUnavailable,
+  viewMedia,
+} from "./media-contract.ts";
 export { listExports, readExport } from "./export-contracts.ts";
 export { UnreadableArchive } from "./unreadable-archive.ts";
 
@@ -214,4 +218,5 @@ export const {
   removeFromAlbum: libraryRemoveFromAlbum,
   search: librarySearch,
   version: libraryVersion,
+  view: libraryView,
 } = asLibrary;

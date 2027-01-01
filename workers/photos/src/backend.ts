@@ -39,6 +39,7 @@ import {
   Moment,
   NotAsApproved,
   Partial,
+  Shown,
 } from "./shapes.ts";
 
 /** The contract a backend serves, and the version of it this layer speaks. */
@@ -57,6 +58,14 @@ const read = {
   guard: { facts: () => ({ effect: "read" as const }) },
   internal: true,
   readOnly: true,
+} as const;
+// Showing a picture changes nothing either, but no mark opens it to agents: a deployment names the
+// worker's function, or nobody's agent sees a photo.
+const show = {
+  byNameOnly:
+    "It shows a person's photo; agents go through photos::view, where the deployment allows it.",
+  guard: read.guard,
+  internal: true,
 } as const;
 // Adding a photo and making an album change the person's own library: they name nobody. What the
 // person's own settings at the service share by themselves still applies.
@@ -204,6 +213,14 @@ export const backend = (worker: string) => {
         type: Schema.optional(Schema.Literals(["PHOTO", "VIDEO"])),
       }),
       output: PhotoPage,
+    }),
+    view: defineFunction({
+      ...show,
+      description: `Answers one photo of the ${worker} library as a small picture, made with photos/picture. A video is refused. Called by photos::view.`,
+      error: LibraryFailure,
+      id: id("view"),
+      input: Schema.Struct({ account, id: BackendId }),
+      output: Shown,
     }),
     version: defineFunction({
       ...read,

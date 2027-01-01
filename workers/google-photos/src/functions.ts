@@ -24,6 +24,7 @@ import {
   updateLibraryItemLive,
 } from "./library-items.ts";
 import { downloadMediaLive } from "./media-download.ts";
+import { viewMediaLive } from "./media-view.ts";
 import {
   createSessionLive,
   deleteSessionLive,
@@ -38,6 +39,7 @@ export const functions = serve(
   deleteSessionLive,
   listMediaLive,
   downloadMediaLive,
+  viewMediaLive,
   createAlbumLive,
   getAlbumLive,
   listAlbumsLive,

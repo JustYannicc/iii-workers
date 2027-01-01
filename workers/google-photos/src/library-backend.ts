@@ -9,7 +9,14 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { CONTRACT } from "photos/backend";
 import { fromLayer } from "photos/layer-only";
-import { BackendFailed, NotAsApproved, NotOffered } from "photos/shapes";
+import { shown } from "photos/picture";
+import {
+  BackendFailed,
+  LibraryRefused,
+  NotAsApproved,
+  NotOffered,
+  PICTURE_SIDE,
+} from "photos/shapes";
 
 import { asApproved } from "./albums.ts";
 import { libraryAddToAlbum, libraryRemoveFromAlbum } from "./contracts.ts";
@@ -25,6 +32,7 @@ import {
   itemOf,
   ItemPage,
 } from "./library-shapes.ts";
+import { mediaFile } from "./media-download.ts";
 import { WEB_SESSION } from "./planned.ts";
 import { library } from "./service.ts";
 
@@ -129,6 +137,34 @@ export const getLive = implement(contracts.get, ({ account, id }) =>
     Effect.map(photoOf),
     asLibrary("photo", { id })
   )
+);
+
+export const viewLive = implement(contracts.view, ({ account, id }) =>
+  Effect.gen(function* viewed() {
+    yield* note({ photo: id });
+    const asked = {
+      height: PICTURE_SIDE,
+      id,
+      source: "library",
+      type: "PHOTO",
+      width: PICTURE_SIDE,
+    } as const;
+    const file = yield* mediaFile(
+      account === undefined ? asked : { ...asked, account }
+    ).pipe(
+      Effect.catchTag("MediaUnavailable", () =>
+        Effect.succeed(
+          new LibraryRefused({
+            reason: "only a photo can be shown, and this is a video",
+          })
+        )
+      ),
+      asLibrary("photo", { id })
+    );
+    return file instanceof LibraryRefused
+      ? yield* file
+      : yield* shown(file.body);
+  })
 );
 
 export const listLive = implement(contracts.list, (input) =>
@@ -335,6 +371,7 @@ export const libraryBackend = [
   versionLive,
   addLive,
   getLive,
+  viewLive,
   listLive,
   searchLive,
   listAlbumsLive,

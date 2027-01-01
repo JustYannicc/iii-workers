@@ -15,12 +15,14 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 - Save a photo or video to the person's library: `photos::add` with the file as base64 (up to 10 MiB) or an object in iii's `storage` (`{bucket, key}`), optionally `taken_at`, `location`, `description`.
 - Show recent photos, or an album's: `photos::list`, up to `limit` (100) a page; pass `next_cursor` back as `cursor` to read on. Every list pages so.
 - Find photos by kind or the days taken: `photos::search` with `type`, `from`, `to`; by words with `text` where the library offers it.
+- Look at one photo: `photos::view` with its id answers it as a picture you can see, small and without the place or time in its file. The picture goes to the company whose model you run on and stays in this chat, so look only at photos the person's request is about, one a call. A video is refused.
 - Keep albums: `photos::albums::list`, `::create`, `::add`, `::remove`. The last two take the album's title and each photo's file name as they are now (empty where there is none), since the person reads them.
 - React to photos added through `photos::add` without polling: observe `photos::on-added`.
 
 ## Boundaries
 
 - A library may show only part of itself: `partial` on a list or a search says what is left out and how the rest will be reached. Google's API, for one, sees only what this app added.
+- A refusal of `photos::view` by the deployment's rules (it is open only where they name it, often only in turns the person started) is final: say so, and do not fetch the photo another way.
 - What a library cannot do yet fails with `NotOffered`, naming the route planned (`why`: `not_in_api`, `needs_connect`); `photos::originals::get` (`not_in_contract`) names the library's own function that does it. Do not retry.
 - The trash, deleting, editing, favourites, places, people, memories, and renaming or sharing an album are not here: look at the library's own worker, such as `google-photos`.
 - `NeedsPerson` means a person signs in or connects the account first: give them `sign_in_url` when there is one.
@@ -34,6 +36,7 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 
 - `photos::add` — add a photo or video; raises `photos::on-added`.
 - `photos::get` — one photo: kind, file name, when taken, size, description, link.
+- `photos::view` — one photo as a picture you can see.
 - `photos::list` — photos, the most recently added first, or an album's.
 - `photos::search` — photos by words, kind and days taken.
 - `photos::albums::list` — the person's albums.

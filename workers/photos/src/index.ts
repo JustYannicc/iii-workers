@@ -13,6 +13,7 @@ import {
   listLive,
   onAddedLive,
   searchLive,
+  viewLive,
 } from "./handlers.ts";
 import { membersLive } from "./members.ts";
 import { settings } from "./settings.ts";
@@ -28,6 +29,7 @@ const worker = layer({
 export const functions = serve(
   addLive,
   getLive,
+  viewLive,
   getOriginalLive,
   listLive,
   searchLive,

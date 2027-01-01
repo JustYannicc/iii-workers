@@ -22,12 +22,14 @@ import {
   MixedLibraries,
   onAdded,
   search,
+  view,
 } from "./contracts.ts";
 import type { Added } from "./contracts.ts";
 import { albumIn, cursorOf, photoIn, readCursor, routeOf } from "./ids.ts";
+import { answerOf, isShowable } from "./picture.ts";
 import { ask, routeTo } from "./route.ts";
 import { settings } from "./settings.ts";
-import { LibraryUnavailable, NotOffered } from "./shapes.ts";
+import { BackendFailed, LibraryUnavailable, NotOffered } from "./shapes.ts";
 
 // How many a page holds when the caller names no limit; a backend is always told.
 const PAGE = 50;
@@ -129,6 +131,28 @@ export const getLive = implement(get, ({ id }) =>
       account: route.account,
       id: own,
     }).pipe(Effect.map(photoIn(route)));
+  })
+);
+
+export const viewLive = implement(view, ({ id }) =>
+  Effect.gen(function* viewed() {
+    const { own, route } = yield* routeOf(id);
+    const picture = yield* ask(route, route.functions.view, {
+      account: route.account,
+      id: own,
+    });
+    // Whatever library answered: nothing but one small, plain picture goes on from here.
+    const bytes = Buffer.from(picture.content[0].data, "base64");
+    if (!isShowable(bytes)) {
+      return yield* new BackendFailed({
+        code: "not_a_plain_picture",
+        reason: `${route.worker} answered something else than one small JPEG without further data, so it was not passed on`,
+      });
+    }
+    const log = yield* EvlogLogger;
+    log.set({ photos: { photo: id, picture_bytes: bytes.length } });
+    // Written anew from the bytes looked at, never the library's own text.
+    return answerOf(bytes);
   })
 );
 

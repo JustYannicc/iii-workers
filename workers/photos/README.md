@@ -56,10 +56,11 @@ Two Google accounts are two entries with the same backend:
 
 ## Functions
 
-| Through the layer (9) | Through another route (1) | Not possible (0) |
+| Through the layer (10) | Through another route (1) | Not possible (0) |
 | --- | --- | --- |
 | `photos::add`: adds a photo or video (base64, or an object in iii's `storage`), with when and where it was taken and a description; raises `photos::on-added` |  |  |
 | `photos::get`: one photo: kind, file name, when taken, size, description, link |  |  |
+| `photos::view`: one photo as a picture a model sees, at most 1024 pixels a side, without the place, time or camera in its file; a video is refused |  |  |
 | `photos::list`: photos, the most recently added first, or those of one album |  |  |
 | `photos::search`: photos by words, kind and days taken |  |  |
 | `photos::albums::list`: albums |  |  |
@@ -70,6 +71,8 @@ Two Google accounts are two entries with the same backend:
 |  | `photos::originals::get`: a photo's original file; refuses, naming a library's own (`google-photos::media::download`) |  |
 
 The layer offers what its backend contract carries. For the rest (the trash, deleting, editing, favourites, places, people, memories, renaming or sharing an album) use the library's own worker: `google-photos::albums::update` renames an album and `google-photos::library-items::update` describes a photo, each taking the last part of the layer's id as `id` and its third part as `account`, unless that is `-` (without `account` the call goes to the default account), and [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-photos#functions) says what else Google allows. `photos::originals::get` refuses with `NotOffered` (`not_in_contract`), naming the library's function that does it. **Events:** `photos::on-added`, raised when `photos::add` has added a photo (see [Events](#events)).
+
+**Looking at a photo.** `photos::view` answers `{ "content": [ { "type": "image", "mime": "image/jpeg", "data": "…" } ] }`, which iii's harness shows its model as a picture. iii's `image-resize` writes it anew each time, so nothing else in the photo's file comes along, and the layer passes on only one plain JPEG of at most 88,000 bytes. Nothing is stored here; the picture goes to the company whose model the agent runs on and stays in the chat. It needs `image-resize` running. **No agent can call it until a deployment names it** (`byNameOnly`, see [Permissions](#permissions)).
 
 **Ids** are `<library>:<backend>:<account>:<the backend's own id>`, the account `-` for the backend's default, such as `google-photos:google-photos:-:AF1Qip…`. Pass them back to any `photos::*` function and the call goes to the library they came from. Two libraries, two accounts or two backends never give the same id, and an id is refused with `ForeignId` once its library has another backend or account than the one that gave it out: give a library a new name rather than change its backend or account under the same one. A call that takes no id goes to the library it names (`library`), else the default.
 
@@ -128,7 +131,7 @@ An observer that fails does not undo the add.
 
 A backend's write refuses a call with a field it does not take, by the field's name. So install photos and the libraries behind it together: an older library refuses a call with a field only a newer photos knows, and says which.
 
-A library is a worker that serves nine functions under `<worker>::photos::`, built with `backend("<worker>")` from `photos/backend` and implemented over its service, the way a `judge-<x>` worker serves `judge-<x>::evaluate`. The `photos::` part under a library worker's name is kept for this contract alone, so its own functions never collide with it. The layer calls `<worker>::photos::<verb>` for the library its settings route a call to; nothing registers with the layer, and a library that is not running is `LibraryUnavailable` until it is. Each function is marked `internal`, so the engine's default listings show callers `photos::*`; `internal` only hides them, so a backend's own permissions decide who else may call them.
+A library is a worker that serves ten functions under `<worker>::photos::`, built with `backend("<worker>")` from `photos/backend` and implemented over its service, the way a `judge-<x>` worker serves `judge-<x>::evaluate`. The `photos::` part under a library worker's name is kept for this contract alone, so its own functions never collide with it. The layer calls `<worker>::photos::<verb>` for the library its settings route a call to; nothing registers with the layer, and a library that is not running is `LibraryUnavailable` until it is. Each function is marked `internal`, so the engine's default listings show callers `photos::*`; `internal` only hides them, so a backend's own permissions decide who else may call them.
 
 **Version.** The contract is `photos-backend/2`. A backend answers `<worker>::photos::version` with `{"contract": "photos-backend", "version": 2}`; the layer asks before it calls a backend (in a quarter of `callSeconds`, at most 2 seconds; a backend that speaks its version is not asked again for a minute, one that does not is asked on every call) and calls only one that speaks its own version. One that speaks another, or serves no version, is `ContractMismatch` and never called. An addition a backend may ignore (a new optional field, a new function) keeps the version; anything else raises it.
 
@@ -137,6 +140,7 @@ A library is a worker that serves nine functions under `<worker>::photos::`, bui
 | `<worker>::photos::version` | `{}` | `{ contract, version }` |
 | `<worker>::photos::add` | `account?`, `file` (`{base64, content_type}` or `{bucket, key}`), `filename`, `taken_at?`, `location?`, `description?` | a photo |
 | `<worker>::photos::get` | `account?`, `id` | a photo |
+| `<worker>::photos::view` | `account?`, `id` | the picture, as `photos::view` answers it |
 | `<worker>::photos::list` | `account?`, `album_id?`, `limit?`, `cursor?` | `{ photos, next_cursor, partial }` |
 | `<worker>::photos::search` | `account?`, `text?`, `type?`, `from?`, `to?`, `limit?`, `cursor?` | `{ photos, next_cursor, partial }` |
 | `<worker>::photos::albums::list` | `account?`, `limit?`, `cursor?` | `{ albums, next_cursor, partial }` |
@@ -145,6 +149,7 @@ A library is a worker that serves nine functions under `<worker>::photos::`, bui
 
 - **A photo** is `{ id, filename, mime_type, type (PHOTO, VIDEO, UNKNOWN), taken_at, width, height, description, link }`, every field but `id` and `type` nullable; **an album** is `{ id, title, item_count, link }`. Ids are the backend's own, letters, digits, `-` and `_`, up to 512; the layer adds the library, backend and account.
 - **`account`** is the one the library's entry in the settings names (lowercase letters, digits and `-`, up to 32); left out, the backend's default.
+- **A picture** is made with `shown` from `photos/picture`, given the photo's bytes: a library never answers a photo's own file. The layer looks at it again and refuses any other (`not_a_plain_picture`). A video is `LibraryRefused`. A library from before `view` answers as one that is not running.
 - **Lists** are the most recently added first, up to `limit` (1 to 100; the layer always sends it), paged by `cursor`: the backend's own `next_cursor` of the page before (up to 2048 printable ASCII characters with no space, quote or backslash; null on the last page), which the layer keeps inside its own and never shows. A cursor must keep its place, so a photo added or deleted while the pages are read neither repeats nor drops one.
 - **A change to an album** may be seen by whoever shares it, so the layer asks the person first and the backend asks nobody again. Its two handlers start with `yield* fromLayer()` (`photos/layer-only`), which refuses every caller but the `photos` worker, then compare `album_title` and each `filename` (empty where there is none) with what the library says now, and fail with `NotAsApproved`, changing nothing, when one differs.
 - **`taken_at`** is RFC 3339 with its offset; **`from` and `to`** are days in the library's own time zone; a search with nothing given answers like a list.
@@ -152,7 +157,7 @@ A library is a worker that serves nine functions under `<worker>::photos::`, bui
 - **The engine's codes** become these too: a backend that is not running is `LibraryUnavailable`; one refusing the layer's input (`invalid_input`, most likely another version) or a rule saying no is `LibraryRefused`; rules the engine could not read, or a read that timed out, `LibraryUnavailable`; for a change, every code but those that stop a call before it runs (not running, refused input, not allowed, rules unreadable) is `OutcomeUnknown`; any other code on a read is `BackendFailed` with that code.
 - **Bytes** come inline (base64, up to 10 MiB, the size an engine call carries comfortably) or as an object in iii's `storage`, which the backend reads with `storage::getObject`.
 
-**A backend in another language.** Any iii worker can be a library: register the nine functions above, each with `metadata: {"internal": true}`, take their inputs and answer successes as plain JSON in the shapes above, and answer `{"contract":"photos-backend","version":2}` from `version`. In those shapes:
+**A backend in another language.** Any iii worker can be a library: register the ten functions above, each with `metadata: {"internal": true}`, take their inputs and answer successes as plain JSON in the shapes above, and answer `{"contract":"photos-backend","version":2}` from `version`. In those shapes:
 
 - `partial` is `null`, or `{"reason": "…", "route": "…"}` when the answer covers part of the library;
 - `next_cursor` is a string, or `null` on the last page;
@@ -171,7 +176,7 @@ The request and response formats `src/backend.ts` declares say the same as JSON 
 
 ## Permissions
 
-Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as does adding a photo. `photos::albums::add` and `::remove` run only on the person's approval of exactly that call, once, since a library does not say whether an album is shared (`onBehalf: "sends"`): put them in the deployment's approval-gate `always_ask`. `photos::add` puts a photo into the library and names no album: it refuses `album_id`. What the person set up at the service itself still applies to it, as to any photo: Google Photos can have [an album that adds photos of chosen people by itself](https://support.google.com/photos/answer/6128849), or [share with a partner](https://support.google.com/photos/answer/7378858), and this worker sees neither setting. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and a chat may observe it. Every other write changes only the person's own library (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
+`photos::view` and each library's `view` carry no read mark: agent-guard refuses them in mode `default_deny` until the deployment names `photos::view`, best in `personTurns`, so that only a person's own turn can look. Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as does adding a photo. `photos::albums::add` and `::remove` run only on the person's approval of exactly that call, once, since a library does not say whether an album is shared (`onBehalf: "sends"`): put them in the deployment's approval-gate `always_ask`. `photos::add` puts a photo into the library and names no album: it refuses `album_id`. What the person set up at the service itself still applies to it, as to any photo: Google Photos can have [an album that adds photos of chosen people by itself](https://support.google.com/photos/answer/6128849), or [share with a partner](https://support.google.com/photos/answer/7378858), and this worker sees neither setting. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and a chat may observe it. Every other write changes only the person's own library (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
 
 ## Run
 

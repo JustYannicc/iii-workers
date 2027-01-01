@@ -29,6 +29,7 @@ import {
   Moment,
   NextCursor,
   Partial,
+  Shown,
   WorkerName,
 } from "./shapes.ts";
 
@@ -96,6 +97,18 @@ export const get = defineFunction({
   id: "photos::get",
   input: Schema.Struct({ id: PhotoId }),
   output: Photo,
+});
+
+export const view = defineFunction({
+  byNameOnly:
+    "It shows a person's own photo, so a deployment says in which chats an agent may look.",
+  description:
+    "Shows you one photo: answers it as a picture you can see, at most 1024 pixels on its longer side, without the place, time or camera in its file. The picture goes to the company whose model you run on and stays in this chat. One photo a call; a video is refused. Find its id with photos::list or photos::search.",
+  error: Failure,
+  guard: reads.guard,
+  id: "photos::view",
+  input: Schema.Struct({ id: PhotoId }),
+  output: Shown,
 });
 
 /** The one thing the layer names though its backend contract does not carry it: a library's own function does it. */

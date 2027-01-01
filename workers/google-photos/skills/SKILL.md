@@ -16,7 +16,7 @@ Each function acts in one Google account connected through `connect`; the worker
 
 - A person wants to share photos or videos: `google-photos::sessions::create`, then give them `picker_link`.
 - Waiting for them: `google-photos::sessions::get` every `poll_every_seconds` until `picked` is true; stop after `stop_polling_after_seconds`.
-- Reading what they picked: `google-photos::media::list` with the session's id, page by page. Download any requested items before ending access with `google-photos::sessions::delete`.
+- Reading what they picked: `google-photos::media::list` with the session's id, page by page. Look at one picked photo with `google-photos::media::view`: it answers a picture you can see, which goes to the company whose model you run on and stays in this chat. Download any requested items before ending access with `google-photos::sessions::delete`.
 - A person wants an album the agent keeps, with notes, places or a map of a trip: `google-photos::albums::create`, then `google-photos::albums::add-enrichment`.
 - Reading or describing media items this app uploaded: `google-photos::library-items::*`.
 - The person's whole library as an archive: `google-photos::exports::list` finds their scheduled Takeout exports in Drive (Google Drive must be on for the account); `google-photos::exports::read` lists inside one a page at a time, by folder (an album or a year, named in the account's language), and with `path` copies one file into storage. When a photo was taken is in the JSON beside it (a `METADATA` entry), copied the same way.
@@ -39,6 +39,7 @@ Each function acts in one Google account connected through `connect`; the worker
 - `google-photos::sessions::create` — start picking: the link to give the person and how often to check.
 - `google-photos::sessions::get` — whether the person has picked yet.
 - `google-photos::media::list` — the photos and videos picked in a session.
+- `google-photos::media::view` — one picked photo as a picture you can see.
 - `google-photos::media::download` — copy one picked or app-created photo or video into storage.
 - `google-photos::sessions::delete` — end a session and access to what was picked in it.
 - `google-photos::albums::create` / `google-photos::albums::get` / `google-photos::albums::list` — albums this app made.
