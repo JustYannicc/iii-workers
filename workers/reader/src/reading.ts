@@ -32,6 +32,8 @@ export type Reading = typeof Reading.Type;
 export const Kept = Schema.Struct({
   link: Schema.String,
   readAt: Schema.String,
+  /** Absent on copies kept before reads had their own ids. */
+  readId: Schema.optionalKey(Schema.String),
   reading: Reading,
   steps: Schema.Array(Step),
 });

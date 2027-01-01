@@ -199,6 +199,6 @@ export const subjectOf = (to: Route): string => {
   return to.way === "post" ? `post:${to.post}` : to.url.href;
 };
 
-/** The id of a read: short, stable for a subject, safe as a file name. */
+/** Internal lookup key, stable for a subject and safe as a file name. */
 export const readingId = (subject: string): string =>
   createHash("sha256").update(subject).digest("hex").slice(0, 20);

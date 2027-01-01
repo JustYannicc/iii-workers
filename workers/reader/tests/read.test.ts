@@ -9,6 +9,7 @@ import { MediaFailed } from "media/contracts";
 import { test } from "vitest";
 
 import { ReadFailed } from "../src/contracts.ts";
+import { readingId } from "../src/link.ts";
 import { onLogs } from "../src/redact.ts";
 import { overSize } from "../src/store.ts";
 import { Trouble } from "../src/trouble.ts";
@@ -113,11 +114,13 @@ test("a page comes back as text with its title and source", async (t) => {
 
 test("a finished read is kept: after a restart it is answered without reading again", async (t) => {
   const first = await makeWorld(t, { fetch: article });
-  done(await first.ask({ link: "https://example.org/a" }));
+  const original = done(await first.ask({ link: "https://example.org/a" }));
+  assert.notEqual(original.id, readingId(original.link));
   assert.equal(first.kept.size, 1);
   // A new world with the same disk: nothing in memory, nothing to fetch.
   const second = await makeWorld(t, { kept: first.kept });
   const answer = done(await second.ask({ link: "https://example.org/a#x" }));
+  assert.equal(answer.id, original.id);
   assert.equal(answer.cached, true);
   assert.deepEqual(second.calls.fetched, []);
   // Past its keep time it is read again.
@@ -126,10 +129,9 @@ test("a finished read is kept: after a restart it is answered without reading ag
     kept: first.kept,
     settings: { keepPageHours: 0 },
   });
-  assert.equal(
-    done(await third.ask({ link: "https://example.org/a" })).cached,
-    false
-  );
+  const next = done(await third.ask({ link: "https://example.org/a" }));
+  assert.equal(next.cached, false);
+  assert.notEqual(next.id, original.id);
 });
 
 test("the read's own wide event carries its steps; the call's carries what was asked", async (t) => {
@@ -798,6 +800,7 @@ test("a read that takes longer than the caller waits answers working, and is joi
   const text = done(
     await world.ask({ fresh: true, link: "https://example.org/slow" })
   );
+  assert.equal(text.id, first.id);
   assert.match(text.text, /word0/u);
   // Four calls, one read.
   assert.equal(world.calls.fetched.length, 1);

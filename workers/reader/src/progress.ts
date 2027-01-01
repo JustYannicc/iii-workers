@@ -5,6 +5,7 @@ import { Context, Effect } from "effect";
 import type { Kind } from "./contracts.ts";
 
 export interface ReadingProgress extends ProgressState {
+  readonly readId: string;
   kind: Kind | null;
 }
 
