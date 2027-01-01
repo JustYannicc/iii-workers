@@ -1,4 +1,4 @@
-name: A merge without the lines agents write about themselves
+name: Settings and writing help, with iii's main of 1 January
 on:
   push:
     branches: ["proof/**"]
@@ -6,34 +6,170 @@ permissions:
   contents: read
   actions: read
 jobs:
-  github:
-    name: github, all its tests
+  page:
+    name: page, ${{ matrix.half }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { half: settings, sha: 861fdf6231de1a359694ace8e5ac9bd4c3a20837 }
+          - { half: writing help, sha: 5d56f134f9762e6643f906dd87f9b3bc4893fe0c }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: types
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - name: style
+        if: always()
+        run: pnpm exec biome check $(ls -d src/pages/Items src/components/writing 2>/dev/null) src/lib/markdown.tsx src/components/chat/ChatContextPanel.tsx src/Standalone.tsx src/components/engine/EngineHost.tsx src/components/engine/EngineList.tsx src/pages/Configuration/index.tsx $(ls src/hooks/use-repository-settings.ts* src/hooks/use-repository-settings.test.tsx src/lib/repository-settings.ts src/lib/repository-settings.test.ts src/pages/Configuration/tabs/RepositoriesSection.tsx 2>/dev/null | sort -u) $(ls e2e/items-*.ts 2>/dev/null) && pnpm lint:design
+        working-directory: ade/web
+      - name: words
+        if: always()
+        run: sudo apt-get install -y -qq ripgrep > /dev/null; scripts/check-terminology.sh
+      - name: all tests of the console's page
+        if: always()
+        run: pnpm exec vitest run
+        working-directory: ade/web
+      - if: always()
+        run: echo "PAGES $(pnpm exec vitest list src/pages/Items | grep -c ' > ')"
+        working-directory: ade/web
+  harness:
+    name: harness, which settings count
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 28112552705d3921c6be2a93719654022f6d2c39 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 861fdf6231de1a359694ace8e5ac9bd4c3a20837 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" github cron queue
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
       - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
       - name: an engine for its tests
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: the two workers its engine test starts
-        run: |
-          for w in cron queue; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; echo "III_${w^^}_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"; done
       - run: cargo fmt --all -- --check
-        working-directory: github
+        working-directory: harness
       - if: ${{ !cancelled() }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
-        working-directory: github
+        working-directory: harness
       - if: ${{ !cancelled() }}
         run: cargo test --locked --all-features --no-fail-fast
-        working-directory: github
-      - name: what the schema files should say, where they differ
+        working-directory: harness
+  cockpit:
+    name: cockpit, the line of the new function
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 861fdf6231de1a359694ace8e5ac9bd4c3a20837 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" cockpit
+      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - run: cargo test --locked every_function_of_the_repository_has_its_line_written_down
+        working-directory: cockpit
+  rights:
+    name: what reads iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 861fdf6231de1a359694ace8e5ac9bd4c3a20837 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  cold:
+    name: first visit, ${{ matrix.half }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", STRESS_BASELINE: "${{ matrix.only }}" }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { half: writing help, sha: 5d56f134f9762e6643f906dd87f9b3bc4893fe0c, from: JustYannicc, only: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/${{ matrix.from }}/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - run: cargo build --locked --bin ade
+        working-directory: ade
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: ade/web
+      - name: Measure
+        working-directory: ade/web
+        env: { COLD_START_ADE_BIN: "${{ github.workspace }}/ade/target/debug/ade" }
+        run: pnpm test:cold-start
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import json
+          def walk(o):
+              if isinstance(o,dict):
+                  for k,v in o.items():
+                      if k in ('served','paths','names') : print(k,json.dumps(v)[:9000])
+                      walk(v)
+              elif isinstance(o,list):
+                  for v in o: walk(v)
+          d=json.load(open('target/console-stress/cold-start.json')); print(json.dumps(d)[:1500]); walk(d)
+          P
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "cold-${{ matrix.half }}", path: target/console-stress/cold-start.json, retention-days: 3, if-no-files-found: ignore }
+  try:
+    name: in a running console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5d56f134f9762e6643f906dd87f9b3bc4893fe0c && git checkout -q FETCH_HEAD
+      - name: iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      # As iii's own CI builds it, all of it from this commit.
+      - uses: ./.github/actions/harness-stack
+        with: { profile: ci, bin-dir: target/harness-stack-bin, compile-cache: "false" }
+      - run: ls target/harness-stack-bin; pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/target/harness-stack-bin
+          export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test $(ls e2e/items-*.spec.ts) --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
-        run: UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff -- tests/golden
-        working-directory: github
+        with: { name: pics, path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
+  router:
+    name: llm-router with its weekly cases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5d56f134f9762e6643f906dd87f9b3bc4893fe0c && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt && rustup default 1.97.1
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
+      - run: cd llm-router && cargo fmt -- --check && cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings
+  ade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5d56f134f9762e6643f906dd87f9b3bc4893fe0c && git checkout -q FETCH_HEAD
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          rustup show active-toolchain || rustup toolchain install
+          cd ade && cargo fmt -- --check && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
