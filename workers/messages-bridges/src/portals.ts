@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Schema } from "effect";
 import { displayName, titleOf } from "messages/backend";
 import type { Account, Chat, Message, Person } from "messages/backend";
 
@@ -14,6 +14,7 @@ import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import type { Joined, RoomEvent } from "./matrix.ts";
 import { networkOf } from "./networks/index.ts";
+import { settings } from "./settings.ts";
 import { ENDS } from "./sign-in-words.ts";
 
 /** The state events a portal's bridge info comes in: bridgev2's, and older bridges'. */
@@ -69,12 +70,21 @@ export const seenAt = (bridge: Bridge) =>
     )
   );
 
-/** Each bridge's logins; a bridge that does not answer is left out, and said in `unanswered`. */
+/**
+ * Each bridge's logins, each asked for at most foundSeconds: the hub gives this worker up after its
+ * own timeout, and one bridge that hangs would take every other network with it. A bridge that does
+ * not answer is left out, and said in `unanswered`.
+ */
 export const everyLogin = Effect.gen(function* listing() {
   const { bridges } = yield* Machine;
+  const { foundSeconds } = yield* settings.get;
   const read = yield* Effect.forEach(
     bridges,
-    (bridge) => seenAt(bridge).pipe(Effect.result),
+    (bridge) =>
+      seenAt(bridge).pipe(
+        Effect.timeout(Duration.seconds(foundSeconds)),
+        Effect.result
+      ),
     { concurrency: "unbounded" }
   );
   const answered: SeenLogins[] = [];

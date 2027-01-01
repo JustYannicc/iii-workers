@@ -379,6 +379,13 @@
               ],
               "additionalProperties": true
             }
+          },
+          "silent_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Networks the person has an account on that did not answer just now, as accounts name them: what is theirs is missing here. Left out when every one answered, and when an account or chat was named."
           }
         },
         "required": [
@@ -1407,6 +1414,13 @@
           "older": {
             "type": "string",
             "description": "Pass as cursor for what came before."
+          },
+          "silent_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Networks the person has an account on that did not answer just now, as accounts name them: what is theirs is missing here. Left out when every one answered, and when an account or chat was named."
           }
         },
         "required": [
@@ -3060,6 +3074,13 @@
           "older": {
             "type": "string",
             "description": "Pass as cursor for what came before."
+          },
+          "silent_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Networks the person has an account on that did not answer just now, as accounts name them: what is theirs is missing here. Left out when every one answered, and when an account or chat was named."
           }
         },
         "required": [

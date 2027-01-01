@@ -115,18 +115,23 @@ const accountsOf = (backend: string) =>
 
 /**
  * Each backend's accounts and their networks: those it lists now, and those it listed before. A
- * bridge that does not answer just now takes its account off the list, not its chats. A backend
+ * bridge that does not answer just now takes its account off the list, not its chats; its network
+ * is in `silent` when the backend says so. A backend
  * that cannot say is unanswered, in the words of a network that could not be checked.
  */
 export const accountsSeen = (backends: readonly string[]) =>
   gather(
     (backend) =>
       Effect.gen(function* listing() {
-        yield* accountsOf(backend);
+        const listed = yield* ask(backend, (b) => b.accounts, {});
+        yield* learnAccounts(listed.accounts.map(tag(backend).account));
         const { accounts } = yield* Known;
-        return [...accounts].flatMap(([id, network]) =>
-          id.startsWith(`${backend}:`) ? [{ backend, id, network }] : []
-        );
+        return {
+          accounts: [...accounts].flatMap(([id, network]) =>
+            id.startsWith(`${backend}:`) ? [{ backend, id, network }] : []
+          ),
+          silent: listed.silent_networks ?? [],
+        };
       }).pipe(
         Effect.mapError((failed) => ({
           message: uncheckedReason(kindOf(failed)),

@@ -46,8 +46,10 @@ import {
   loginsByNetwork,
   note,
   onePortal,
+  onePortalWith,
   portalOf,
   refuse,
+  silentNetworks,
   snapshot,
 } from "./shared.ts";
 import type { Portal } from "./shared.ts";
@@ -82,7 +84,7 @@ export const accountsLive = implement(accounts, () =>
   Effect.gen(function* listing() {
     yield* fromHub("bridges");
     // Only the logins an account here keeps: a found one is never offered to the hub.
-    const { all, answered, unanswered } = yield* everyKeptLogin;
+    const { all, answered, silent, unanswered } = yield* everyKeptLogin;
     // A status read: connect is told of each kept account whose login changed.
     yield* reportHealthOf(all);
     if (answered.length === 0 && unanswered.length > 0) {
@@ -96,6 +98,7 @@ export const accountsLive = implement(accounts, () =>
       accounts: answered.flatMap(({ bridge, logins }) =>
         logins.map((login) => accountOf(bridge.network, login))
       ),
+      ...silentNetworks(silent),
     };
   })
 );
@@ -147,6 +150,7 @@ export const chatsLive = implement(chats, (input) =>
     const answer: Building<Page> = {
       chats: page,
       has_more: more,
+      ...(input.account === undefined && silentNetworks(logins.silent)),
     };
     if (more) {
       answer.older = String(from + most);
@@ -308,6 +312,10 @@ export const searchLive = implement(search, (input) =>
     const roomIds = [...new Set(found.results.map(({ room }) => room))];
     const rooms = roomIds.length === 0 ? {} : yield* snapshot(roomIds);
     const logins = yield* loginsByNetwork;
+    if (input.chat !== undefined && logins.silent.size > 0) {
+      // Found or not: a chat of a silent network is said to be one, never to hold nothing.
+      yield* onePortalWith(input.chat, logins);
+    }
     const portals = new Map(
       roomIds.flatMap((id) => {
         const joined = rooms[id];
@@ -345,6 +353,9 @@ export const searchLive = implement(search, (input) =>
     const answer: Building<Found> = {
       has_more: found.next !== undefined,
       messages: shown,
+      ...(input.account === undefined &&
+        input.chat === undefined &&
+        silentNetworks(logins.silent)),
     };
     if (found.next !== undefined) {
       answer.older = found.next;
