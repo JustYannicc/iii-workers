@@ -704,6 +704,27 @@ test("a read longer than the caller's time is a timeout that says to call again,
   assert.equal(world.calls.fetched.length, 1);
 });
 
+test("web's still-reading message identifies the same read as a joining caller", async (t) => {
+  const world = await makeDoorWorld(t, { fetch: () => Effect.never });
+  // Allow the inner wait to answer working before the outer call hits its deadline.
+  const first = await world.askWeb({
+    timeout_ms: 3000,
+    url: "https://example.org/slow",
+  });
+  assert.ok(first._tag === "Success" && "error" in first.success);
+  assert.equal(first.success.error, "timeout");
+  const joined = await world.ask({
+    link: "https://example.org/slow",
+    wait_seconds: 0,
+  });
+  assert.ok(joined._tag === "Success" && joined.success.status === "working");
+  // web passes on only the first 256 characters of the message.
+  const message = first.success.message.slice(0, 256);
+  assert.ok(message.includes(joined.success.id));
+  assert.match(message, /reader::on-read-finished/u);
+  assert.match(message, /Call web::fetch again with the same url/u);
+});
+
 test("nothing the page says goes into the wide events, the call's own among them", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   envelope(await world.askWeb({ url: "https://example.org/a" }));

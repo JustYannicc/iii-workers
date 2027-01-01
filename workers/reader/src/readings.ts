@@ -11,6 +11,7 @@ import type { Option } from "effect";
 import { set } from "evlog/effect";
 
 import type { Kind, Reason, Step } from "./contracts.ts";
+import { makeNotifier } from "./finished.ts";
 import { Progress } from "./progress.ts";
 import type { ReadingProgress } from "./progress.ts";
 import type { Kept, Reading } from "./reading.ts";
@@ -20,6 +21,7 @@ import type { ReadingSessions } from "./session.ts";
 import { Trouble } from "./trouble.ts";
 
 export interface Failure {
+  readonly stopped: boolean;
   readonly reason: Reason;
   readonly message: string;
   readonly steps: readonly Step[];
@@ -59,6 +61,8 @@ export interface Started {
 export class Readings extends Context.Service<
   Readings,
   {
+    /** Announce the result once for all callers told working. */
+    readonly notify: (job: Running) => Effect.Effect<void>;
     /** The read under way, or just finished, for this id. */
     readonly find: (id: string) => Effect.Effect<Option.Option<Running>>;
     /**
@@ -84,6 +88,7 @@ export const readingsLive = Layer.effect(
   Readings,
   Effect.gen(function* makeReadings() {
     const registry = yield* makeJobs<Kept, Failure, ReadingProgress>();
+    const notify = yield* makeNotifier;
     const sessions = yield* Effect.context<ReadingSessions>();
     /** End the read's session with how the read ended. */
     const closeSession = (
@@ -163,6 +168,7 @@ export const readingsLive = Layer.effect(
               ? STOPPED
               : "The reader failed in a way it does not know."),
           reason: trouble?.reason ?? "failed",
+          stopped,
           steps: [...progress.steps],
         }),
         failed: (failure, seconds, stopped) =>
@@ -186,6 +192,6 @@ export const readingsLive = Layer.effect(
           failure && PASSING.has(failure.reason) ? LINGER_PASSING : LINGER,
       });
     };
-    return { find: registry.find, forget: registry.forget, start };
+    return { find: registry.find, forget: registry.forget, notify, start };
   })
 );

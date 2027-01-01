@@ -12,7 +12,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { TestLayerOptions } from "iii-effect";
 import { MediaFailed, transcript } from "media/contracts";
 import type { TranscriptDone, Working } from "media/contracts";
 import type { TestContext } from "vitest";
@@ -20,6 +20,7 @@ import type { TestContext } from "vitest";
 import { fetch } from "../src/contracts.ts";
 import type { read } from "../src/contracts.ts";
 import { fetchLive } from "../src/door.ts";
+import { onReadFinishedLive } from "../src/finished.ts";
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
 import { readLive } from "../src/read.ts";
 import type { Kept } from "../src/reading.ts";
@@ -203,10 +204,7 @@ export interface World {
     link: string
   ) => Effect.Effect<TranscriptDone | Working, MediaFailed>;
   /** Runs around every call the reader makes, as testLayer's `intercept`. */
-  readonly intercept?: (
-    call: { readonly functionId: string; readonly payload: unknown },
-    proceed: Effect.Effect<unknown, CallFailed>
-  ) => Effect.Effect<unknown, CallFailed>;
+  readonly intercept?: TestLayerOptions["intercept"];
   readonly settings?: Partial<ReaderSettings>;
   readonly host?: Partial<Host["Service"]>;
   /** The engine's name for the worker that hands requests to the door; `web` when absent. */
@@ -304,6 +302,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     // The reader's door, served on the test engine as web reaches it on a real one.
     serve(
       fetchLive,
+      onReadFinishedLive,
       implement(asWeb, (payload) => call(fromWeb, payload).pipe(Effect.orDie))
     )
   ).pipe(
@@ -353,17 +352,15 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     await Effect.runPromise(Scope.close(scope, Exit.void));
   };
   test.onTestFinished(stop);
-  const ask = async (input: typeof read.input.Type) =>
-    await Effect.runPromise(
-      Effect.result(
-        readLive
-          .handler(input)
-          .pipe(
-            Effect.provideService(EvlogLogger, createLogger()),
-            Effect.provide(context)
-          )
+  const askEffect = (input: typeof read.input.Type) =>
+    Effect.result(
+      readLive.handler(input).pipe(
+        Effect.provideService(EvlogLogger, createLogger()),
+        Effect.provide(context)
       )
     );
+  const ask = async (input: typeof read.input.Type) =>
+    await Effect.runPromise(askEffect(input));
   /**
    * What web gets back when it asks the reader: the payload as web sends it, through the engine,
    * so it is decoded, answered, encoded and logged as on a real one.
@@ -390,5 +387,5 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
           Effect.provide(context)
         )
     );
-  return { ask, askDoorUnnamed, askWeb, calls, kept, stop };
+  return { ask, askDoorUnnamed, askEffect, askWeb, calls, kept, stop };
 };

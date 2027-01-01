@@ -172,7 +172,7 @@ const Working = Schema.Struct({
   hint: Schema.String.annotate({ description: "What to do next." }),
   id: Schema.String.annotate({
     description:
-      "Random id shared by callers of this read. Reading the link anew gives a new id.",
+      "Random id shared by callers of this read. Match input.id on reader::on-read-finished.",
   }),
   kind: Schema.NullOr(Kind),
   link: Schema.String,
@@ -181,7 +181,7 @@ const Working = Schema.Struct({
   }),
   status: Schema.Literal("working").annotate({
     description:
-      "working: the read is still running. Call again with the same link.",
+      "working: wait for reader::on-read-finished with this id or call again with the same link.",
   }),
   steps: Schema.Array(Step),
 });
@@ -189,13 +189,37 @@ export type Working = typeof Working.Type;
 
 export const read = defineFunction({
   description:
-    "Read a link with web::fetch (format markdown, offset 0) first, and call this when an answer with text is not marked page_reader: true, carries no reader_error (which says why the reader could not read it), and is not a whole plain article: a video or audio page, a PDF or office file, a post on X, a thin or cut text, or a refusal (a sign-in, bot check or consent page, an HTTP 401, 403 or 429). Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (a short page it recognises as a sign-in page, a bot check or a consent wall, or an HTTP 4xx refusal; a short page it cannot place is read, and under minWords words carries a warning that it may need a sign-in or is likely not whole), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again, which a failure younger than the retryFailedSeconds setting (30 by default) ignores.",
+    "Read a link with web::fetch (format markdown, offset 0) first, and call this when an answer with text is not marked page_reader: true, carries no reader_error (which says why the reader could not read it), and is not a whole plain article: a video or audio page, a PDF or office file, a post on X, a thin or cut text, or a refusal (a sign-in, bot check or consent page, an HTTP 401, 403 or 429). Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds. If you can observe, observe reader::on-read-finished first, then ask once and match input.id to the working answer before calling again for the result. Otherwise call again with the same link as often as needed, each call joining the same read. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (a short page it recognises as a sign-in page, a bot check or a consent wall, or an HTTP 4xx refusal; a short page it cannot place is read, and under minWords words carries a warning that it may need a sign-in or is likely not whole), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again, which a failure younger than the retryFailedSeconds setting (30 by default) ignores.",
   error: ReadFailed,
   id: "reader::read",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
   onBehalf: "nobody_else",
   input: takesOnly(Input),
   output: Schema.Union([Done, Working]),
+});
+
+const ReadFinished = Schema.Struct({
+  at: Schema.String.annotate({ description: "When the read ended, ISO 8601." }),
+  event_id: Schema.String.annotate({
+    description: "Stable across deliveries of this read's one event.",
+  }),
+  id: Schema.String.annotate({
+    description: "The random id in the working answer.",
+  }),
+  kind: Schema.NullOr(Kind),
+  reason: Schema.NullOr(Reason).annotate({
+    description: "The failure's name, or null on success.",
+  }),
+  status: Schema.Literals(["done", "failed"]),
+});
+
+export const onReadFinished = defineFunction({
+  description:
+    "Raised once when a read that answered working ends, including failure or timeout. Nothing is replayed, so observe first, then ask once, then rely on the event matching the working answer's id. Call web::fetch or reader::read again with the same link without fresh for the result. If the worker stops mid-read no event comes, then read once more.",
+  id: "reader::on-read-finished",
+  input: ReadFinished,
+  output: ReadFinished,
+  private: true,
 });
 
 /**

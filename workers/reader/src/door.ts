@@ -390,7 +390,7 @@ export const stillReading = (working: Working): StillReading => {
       : `, about ${working.expected_seconds} s left`;
   return {
     error: "timeout",
-    message: `Still reading this ${working.kind ?? "link"} (${working.stage}${left}). ${CALL_AGAIN}`,
+    message: `Still reading this ${working.kind ?? "link"}. If observing reader::on-read-finished, wait for input.id = ${working.id}. Call web::fetch again with the same url, format and offset without fresh. Stage: ${working.stage}${left}.`,
     ok: false,
   };
 };
