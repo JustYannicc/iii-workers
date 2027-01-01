@@ -1,0 +1,79 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 96d903299d041653fe1e5babae2694f35ea2c081
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  rust:
+    name: ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [llm-router, provider-openai, provider-openai-codex]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      WORKER: ${{ matrix.worker }}
+    steps:
+      - &commit
+        name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          git log --oneline -1
+      - &node
+        uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages the workers embed
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" "$WORKER" state
+      - name: Engine and state worker for the engine-backed tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
+      - name: Format, Clippy and tests
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          failed=""
+          check() {
+            echo "::group::$WORKER: $*"
+            if "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$WORKER: $* failed"; failed=1; fi
+          }
+          cd "$GITHUB_WORKSPACE/$WORKER"
+          check cargo fmt --all -- --check
+          check cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          check cargo test --locked --workspace --all-features --no-fail-fast
+          [ -z "$failed" ]
+  pages:
+    name: page tests of the three
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *commit
+      - *node
+      - name: Packages and pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" llm-router provider-openai provider-openai-codex
+      - name: Page tests
+        run: |
+          failed=""
+          for w in llm-router provider-openai provider-openai-codex; do
+            (cd "$w/ui" && pnpm run test) || { echo "::error::$w/ui failed"; failed=1; }
+          done
+          [ -z "$failed" ]
