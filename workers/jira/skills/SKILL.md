@@ -52,7 +52,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::comments::list`, `jira::comments::create`, `jira::comments::update`, `jira::comments::delete` — an issue's comments as text.
 - `jira::worklogs::list`, `jira::worklogs::add` — work logged on an issue, its comment as text.
 - `jira::projects::list`, `jira::issue-types::list`, `jira::create-fields::list` — the projects the account can see, what one can create, and the fields each type needs.
-- `jira::users::search` — people by name or email, for their account id.
+- `jira::users::search` — people by name or email, for their account id. With `next_start_at` there may be more who match: give more of the name, or ask the person whom they mean.
 - `jira::api::<operation>` — each of the 595 operations of Jira's platform REST API v3, and `jira::agile::<operation>` each of the 105 of Jira Software, listed below by area.
 - `jira::items::sources`, `jira::items::list`, `jira::items::read`, `jira::items::choices` — for a page that shows issues over every site: which sites, one list, one issue whole with what can be done with it, names to choose from. For your own work take the functions above.
 - `jira::on-issue-changed`, `jira::items::on-change` — events: an issue the account reported, is assigned or watches changed; for a page, the ids of issues to read again.

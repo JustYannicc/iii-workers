@@ -238,9 +238,9 @@ A mention stays one when the new text has it as `[~accountid:<account id>]`; wri
 | `jira::worklogs::list` | Work logged on an issue, its comments as text |  |
 | `jira::worklogs::add` | Log time (`1h 30m`) with a plain-text comment | yes |
 | `jira::projects::list` | Projects the account can see |  |
-| `jira::issue-types::list` | The issue types a project can create |  |
-| `jira::create-fields::list` | The fields of a type when creating: required, kind, allowed values |  |
-| `jira::users::search` | People by name or email, for an account id to assign or mention |  |
+| `jira::issue-types::list` | The issue types a project can create; `more` when Jira has more than the 2,000 that are read |  |
+| `jira::create-fields::list` | The fields of a type when creating: required, kind, allowed values, and how many of those Jira gives no id for (`values_without_id`) |  |
+| `jira::users::search` | People by name or email, for an account id to assign or mention; `next_start_at` when there may be more who match |  |
 | `jira::attachments::download` | An attachment's file as base64, with its name, type and size |  |
 | `jira::issues::start-watching`, `jira::issues::stop-watching` | The person themselves watches an issue, or stops | runs |
 | `jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns` | Save a filter shared with nobody, change its name or description, set its columns | runs |
