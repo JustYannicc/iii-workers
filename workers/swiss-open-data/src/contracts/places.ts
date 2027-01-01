@@ -180,6 +180,10 @@ export const wasteCollections = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    next_from: Schema.NullOr(Day).annotate({
+      description:
+        "The first day not in this answer, because it would be too long: ask again with it as from. Null when every day asked for is here.",
+    }),
     collections: Schema.Array(
       Schema.Struct({
         date: Day,

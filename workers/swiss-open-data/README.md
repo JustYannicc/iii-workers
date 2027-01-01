@@ -67,7 +67,7 @@ The two sizes are in MiB (1,048,576 bytes). Checks run on the engine's cron ever
 | Find a federal geodata layer (noise, solar, hazards, zoning, …) | `swiss-open-data::geo::layers` | geo.admin.ch |
 | What those layers say at a point | `swiss-open-data::geo::identify` | geo.admin.ch |
 | Public or school holidays, nationwide or by canton | `swiss-open-data::holidays::list` | OpenHolidays API |
-| Collection days at a postcode, by kind | `swiss-open-data::waste::collections` | OpenERZ (about 240 municipalities) |
+| Collection days at a postcode, by kind; `next_from` says where to go on when they are too many for one answer | `swiss-open-data::waste::collections` | OpenERZ (about 240 municipalities) |
 | Told of a new warning for a place (event) | `swiss-open-data::on-warning`, with the postcodes it covers | MeteoSwiss, in CAP through MeteoAlarm |
 | Told of a new disruption on a line (event) | `swiss-open-data::on-disruption`, with the lines it names | SBB, data.sbb.ch |
 

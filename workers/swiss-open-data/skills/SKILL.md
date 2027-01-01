@@ -15,7 +15,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 - "Will it rain in Bern this weekend?", "Any weather warnings here?" — the weather functions, by postcode or point.
 - "Which building is at this address?", "How suitable is this roof for solar?", "Is this plot in a flood zone?" — `swiss-open-data::addresses::search`, then `swiss-open-data::geo::layers` and `swiss-open-data::geo::identify`.
 - "Is Monday a holiday in Bern?", "When are the school holidays?" — `swiss-open-data::holidays::list`.
-- "When is paper collected at 9000?" — `swiss-open-data::waste::collections`.
+- "When is paper collected at 9500?" — `swiss-open-data::waste::collections`.
 - Anything else the Swiss public sector publishes (statistics, environment, energy, city data): `swiss-open-data::datasets::search`, `swiss-open-data::datasets::get`, `swiss-open-data::datasets::fetch`.
 
 ## Boundaries
@@ -26,7 +26,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 - The forecast is daily, from the MeteoSwiss station that fits the place best by distance and height; the answer names it. When `caution` isn't `null`, say it along with the numbers.
 - `swiss-open-data::weather::warnings` without a place leaves out the long texts, and `left_out` counts what one answer doesn't hold: never say that these are all while it has entries.
 - `swiss-open-data::datasets::fetch` reads CSV, JSON and GeoJSON from the catalogue's own links, up to a size limit; other formats come back as their link to use elsewhere.
-- Waste calendars exist only where a municipality publishes one; elsewhere the call fails with `NotPublished`.
+- Waste calendars exist only where a municipality publishes one; elsewhere the call fails with `NotPublished`. When `next_from` isn't `null`, the days go on: ask again with it as `from`.
 - `swiss-open-data::transit::disruptions` reads SBB's open list, which can stand still for weeks. Then `unknown` says since when and `disruptions` is `null`: pass it on as "I don't know", never as "none". `swiss-open-data::transit::departures` shows cancellations and delays as they happen.
 - `SourceUnavailable` means a public service is busy or down: try again later rather than at once.
 

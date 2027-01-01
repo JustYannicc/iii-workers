@@ -205,3 +205,71 @@ test("waste collection by postcode, and NotPublished where nobody publishes it",
   );
   assert.equal(unknown.sent.length, 2);
 });
+
+/** A postcode with two areas and a collection in each, every day from 1 January 2027. */
+const calendar = (days: number) =>
+  Array.from({ length: days * 2 }, (_, index) => ({
+    area: index % 2 === 0 ? "north" : "south",
+    date: new Date(Date.UTC(2027, 0, 1 + Math.floor(index / 2)))
+      .toISOString()
+      .slice(0, 10),
+    description: "Household waste in the bags with the town's sticker",
+    waste_type: "waste",
+  }));
+
+test("bin days too many for one answer end at a whole day, and the next one is said", async () => {
+  const all = calendar(365);
+  /** Every collection from a day on, asked for again from each `next_from`, and the calls it took. */
+  const readOn = async (
+    from: string,
+    calls = 1
+  ): Promise<{ calls: number; seen: string[] }> => {
+    assert.ok(calls < 10, "asking again never ends");
+    const { result } = await run(
+      call(wasteCollections, { from, postcode: "9500", to: "2027-12-31" }),
+      ({ url }) => {
+        const rest = all.filter(
+          ({ date }) => date >= (url.searchParams.get("start") ?? "")
+        );
+        return {
+          json: { _metadata: { total_count: rest.length }, result: rest },
+        };
+      }
+    );
+    const answer = success(result);
+    assert.ok(JSON.stringify(answer).length < 70_000);
+    const seen = answer.collections.map(({ area, date }) => `${date} ${area}`);
+    if (answer.next_from === null) {
+      return { calls, seen };
+    }
+    const rest = await readOn(answer.next_from, calls + 1);
+    return { calls: rest.calls, seen: [...seen, ...rest.seen] };
+  };
+  const { calls, seen } = await readOn("2027-01-01");
+  assert.ok(calls > 1);
+  assert.deepEqual(
+    seen,
+    all.map(({ area, date }) => `${date} ${area}`)
+  );
+});
+
+test("bin days the service itself cut are said to go on", async () => {
+  const { result } = await run(
+    call(wasteCollections, { from: "2027-01-01", postcode: "9500" }),
+    () => ({
+      json: { _metadata: { total_count: 9 }, result: calendar(3).slice(0, 5) },
+    })
+  );
+  const answer = success(result);
+  assert.equal(answer.next_from, "2027-01-03");
+  assert.equal(answer.collections.length, 4);
+});
+
+test("bin days that fit say that nothing is missing", async () => {
+  const { result } = await run(
+    call(wasteCollections, { from: "2027-01-01", postcode: "9500" }),
+    () => ({ json: { _metadata: { total_count: 6 }, result: calendar(3) } })
+  );
+  assert.equal(success(result).next_from, null);
+  assert.equal(success(result).collections.length, 6);
+});
