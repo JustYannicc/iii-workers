@@ -1,4 +1,4 @@
-name: What a pull request waits for, and saved views
+name: The pull requests page, once more after its format
 on:
   push:
     branches: ["proof/**"]
@@ -6,31 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  ade:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9f15f95df3f63c6f36a662951d88dcf602832d5b && git checkout -q FETCH_HEAD
-      - run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          rustup show active-toolchain || rustup toolchain install
-          cd ade && cargo fmt -- --check && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
-  rights:
-    name: what reads iii-permissions.yaml
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9f15f95df3f63c6f36a662951d88dcf602832d5b && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
-      - env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
-      - if: ${{ !cancelled() }}
-        run: cargo fmt --all -- --check
-        working-directory: approval-gate
   page:
     name: page, ${{ matrix.half }}
     runs-on: ubuntu-24.04
@@ -39,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: reading, sha: 9f15f95df3f63c6f36a662951d88dcf602832d5b }
+          - { half: reading, sha: f321501808dd44648d75973258d3085b40a8e4e0 }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -60,90 +35,3 @@ jobs:
       - if: always()
         run: echo "PAGES $(pnpm exec vitest list src/pages/Items | grep -c ' > ')"
         working-directory: ade/web
-  github:
-    name: github, all its tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git f8886161aa8e37b0491d17fcb05e23afa90bc0c1 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" github cron queue
-      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
-      - name: an engine for its tests
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: the two workers its engine test starts
-        run: |
-          for w in cron queue; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; echo "III_${w^^}_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"; done
-      - run: cargo fmt --all -- --check
-        working-directory: github
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-        working-directory: github
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked --all-features --no-fail-fast
-        working-directory: github
-      - name: what the schema files should say, where they differ
-        if: failure()
-        run: UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff -- tests/golden
-        working-directory: github
-  ide:
-    name: ide, every remote of a folder
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 698ac7d9e8a20cd13c8511cca195f5fdccf65ac5 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
-      - run: cargo fmt --all -- --check
-        working-directory: ide
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-        working-directory: ide
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked --all-features --no-fail-fast
-        working-directory: ide
-  harness:
-    name: harness, which settings count
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af0a8cfb65995ec652be6d15ff2662e1caa72476 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
-      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
-      - name: an engine for its tests
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - run: cargo fmt --all -- --check
-        working-directory: harness
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-        working-directory: harness
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked --all-features --no-fail-fast
-        working-directory: harness
-  home:
-    name: home, the line of the new function
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af0a8cfb65995ec652be6d15ff2662e1caa72476 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
-      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
-      - run: cargo test --locked every_function_of_the_repository_has_its_line_written_down
-        working-directory: home
