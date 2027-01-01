@@ -36,6 +36,7 @@ import type { SuiteRow } from "../ui/src/suites.ts";
 
 const BASE = "https://engine.example.com:3111";
 const CHANGES = [
+  "connect::accounts::agents-way",
   "connect::accounts::check",
   "connect::accounts::on-changed",
   "connect::accounts::on-checks-finished",

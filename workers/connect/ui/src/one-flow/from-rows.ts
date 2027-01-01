@@ -521,6 +521,7 @@ const aboutOf = (
       : "Only the part of this server it belongs to can use it.",
     vaultLine(row),
     ...toolLines(row),
+    row.agentsWay?.agents_use === "tools" ? "Agent tools" : undefined,
     state === "needs_sign_in"
       ? (noteOf(suite, row) ?? declaredAccountLine(suite, row))
       : undefined,
