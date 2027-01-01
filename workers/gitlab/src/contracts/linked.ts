@@ -28,7 +28,11 @@ export type LinkedChecks = typeof Checks.Type;
 const Standing = {
   checks: optional(
     Checks,
-    "The jobs of a merge request's newest pipeline, without skipped ones and manual ones nobody started. Absent without a pipeline, and when it has more than 100 jobs or the account may not see them."
+    "The jobs of a merge request's newest pipeline, without skipped ones and manual ones nobody started. Absent without a pipeline, and when checks_unread."
+  ),
+  checks_unread: optional(
+    Schema.Literal(true),
+    "Its pipeline's jobs were not counted, so nothing is known of its checks: there are more than 100, the account may not see them, or this GitLab is from before 15.2 and does not even say whether there is a pipeline. gitlab::mr::view reads its pipeline."
   ),
   state: State,
   title: Schema.String.annotate({
@@ -109,6 +113,12 @@ export const findLinkedItems = defineFunction({
       description: "The project's full path; a fork by its own.",
     }),
   }),
-  output: Schema.Struct({ items: Schema.Array(FoundItem) }),
+  output: Schema.Struct({
+    items: Schema.Array(FoundItem),
+    more: optional(
+      Schema.Literal(true),
+      "There are, or may be, more of this branch than these: gitlab::mr::list with its source_branch lists them."
+    ),
+  }),
   readOnly: true,
 });

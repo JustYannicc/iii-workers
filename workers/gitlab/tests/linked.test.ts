@@ -337,27 +337,33 @@ test("jobs count as GitLab judges the pipeline by them", async () => {
   });
 });
 
-test("without all of its jobs a merge request has no counts", async () => {
+test("without all of its jobs a merge request has no counts, and says so where there is a pipeline", async () => {
   const some = jobs(["SUCCESS"]);
   const cases = [
-    { headPipeline: null },
-    { headPipeline: { jobs: null } },
+    [{ headPipeline: null }, false],
+    [{ headPipeline: { jobs: { count: 0, nodes: [] } } }, false],
+    [{ headPipeline: { jobs: null } }, true],
     // More than were read.
-    {
-      headPipeline: { jobs: { ...some.headPipeline.jobs, count: 101 } },
-    },
-    { headPipeline: { jobs: { count: 1, nodes: [null] } } },
-  ];
+    [
+      { headPipeline: { jobs: { ...some.headPipeline.jobs, count: 101 } } },
+      true,
+    ],
+    [{ headPipeline: { jobs: { count: 1, nodes: [null] } } }, true],
+  ] as const;
   const found = await Promise.all(
-    cases.map(async (over) => await readOne(mr(over)))
+    cases.map(async ([over]) => await readOne(mr(over)))
   );
-  for (const each of found) {
-    assert.deepEqual(each, {
-      id: "pull_request:12",
-      state: { category: "open" },
-      title: "Fix the till",
-    });
-  }
+  const plain = {
+    id: "pull_request:12",
+    state: { category: "open" },
+    title: "Fix the till",
+  };
+  assert.deepEqual(
+    found,
+    cases.map(([, unread]) =>
+      unread ? { ...plain, checks_unread: true } : plain
+    )
+  );
 });
 
 test("a long title is cut to one line of 300 characters", async () => {
@@ -457,6 +463,36 @@ test("a branch has its own merge requests, the open ones first and each once", a
     parent: "main/shop",
     project: "acme/shop",
   });
+});
+
+const many = (count: number) =>
+  Array.from({ length: count }, (_, place) =>
+    mr({ ...numbered(place + 1), state: "merged" })
+  );
+
+/** How many merge requests of the branch are answered, and whether there are more. */
+const find = async (own: Fields[], hasNextPage = false) => {
+  const at = { ...project, path_with_namespace: "acme/shop" };
+  const { ended, open } = listed(own);
+  const { run } = gitlabWith((sent) =>
+    sent.method === "GET"
+      ? ok(at)
+      : ok({
+          data: {
+            own: { ended: { ...ended, pageInfo: { hasNextPage } }, open },
+          },
+        })
+  );
+  const found = await run(call(findLinkedItems, branch));
+  assert.ok(found._tag === "Success");
+  return [found.success.items.length, found.success.more];
+};
+
+test("a branch with more merge requests than are answered says so", async () => {
+  assert.deepEqual(await find(many(5)), [5, undefined]);
+  assert.deepEqual(await find(many(6)), [5, true]);
+  // Those of other forks can fill GitLab's page, and one of this project stand on the next.
+  assert.deepEqual(await find(many(1), true), [1, true]);
 });
 
 test("the default branch, another host and no branch's name have none, unasked", async () => {
