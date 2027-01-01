@@ -126,17 +126,28 @@ const atItsPlace = (shown: Given, place: string | undefined): Given => {
     : { ...shown, address: `${place}${key}`, copy: "moved" };
 };
 
-/** Every book: the list answers some at a time, and the page searches and orders them all. */
+/**
+ * Every book: the list answers some at a time, and the page searches and orders them all. When the
+ * private address changes between two answers it starts over: an address shown here would otherwise
+ * move to the new place while the page still goes by where the old one opened.
+ */
 const readAll = Effect.gen(function* readingAll() {
-  const first = yield* call(listBooks, { limit: 100 });
-  const all = [...first.books];
-  let cursor = first.next_cursor;
-  while (cursor !== null) {
-    const next = yield* call(listBooks, { cursor, limit: 100 });
-    all.push(...next.books);
-    cursor = next.next_cursor;
+  let last = yield* call(listBooks, { limit: 100 });
+  let all = [...last.books];
+  while (last.next_cursor !== null) {
+    const next = yield* call(listBooks, {
+      cursor: last.next_cursor,
+      limit: 100,
+    });
+    if (next.library_feed === last.library_feed) {
+      all.push(...next.books);
+      last = next;
+    } else {
+      last = yield* call(listBooks, { limit: 100 });
+      all = [...last.books];
+    }
   }
-  return { ...first, books: all, next_cursor: null };
+  return { ...last, books: all };
 });
 
 /**
@@ -147,7 +158,7 @@ const readAll = Effect.gen(function* readingAll() {
 const readBooks = Effect.gen(function* readingBooks() {
   const registry = yield* AtomRegistry;
   const before = registry.get(given);
-  const library: Library = yield* readAll;
+  const library = yield* readAll;
   const now = registry.get(given);
   const held = [...now].flatMap(([feed, shown]): [string, Given][] => {
     const listed = listedOf(library, feed);

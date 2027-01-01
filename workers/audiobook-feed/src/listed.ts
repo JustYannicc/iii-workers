@@ -11,7 +11,7 @@ import { withFeed } from "./copy.ts";
 import { reachOf } from "./reach.ts";
 import { libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
-import { asins, entriesOf, entry, feedsWithToken } from "./store.ts";
+import { asins, entriesOf, entry, withToken } from "./store.ts";
 
 /** Books in an answer unless asked otherwise. */
 const PAGE = 50;
@@ -62,7 +62,7 @@ export const listBooksLive = implement(listBooks, ({ cursor, limit }) =>
     const left =
       cursor === undefined ? all : all.filter((asin) => asin > cursor);
     const wanted = left.slice(0, limit ?? PAGE);
-    const open = yield* feedsWithToken;
+    const open = yield* withToken([LIBRARY, ...wanted]);
     const books = (yield* entriesOf(wanted)).map((each) => ({
       ...shortOf(withFeed(each, privateAddress)),
       ...tokenOf(open, each.asin),

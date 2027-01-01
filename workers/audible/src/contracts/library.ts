@@ -60,7 +60,7 @@ export type LibraryItem = typeof LibraryItem.Type;
 
 export const listLibrary = defineFunction({
   description:
-    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each and the marketplace each is in. Without a marketplace it reads every marketplace the account reaches and merges them; page and limit then apply in each marketplace, so a page holds up to limit items from each. One page is rarely the whole library: while next_page is there, more books follow. Pre-orders are not in it until they are released: audible::orders::list has them.",
+    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each and the marketplace each is in. Without a marketplace it reads every marketplace the account reaches and merges them; page and limit then apply in each marketplace, so a page holds up to limit items from each. One page is rarely the whole library: next_page says that more books may follow, cut_off that some could not be reached. Pre-orders are not in it until they are released: audible::orders::list has them.",
   error: Failure,
   id: "audible::library::list",
   input: Schema.Struct({
@@ -91,10 +91,16 @@ export const listLibrary = defineFunction({
           "Marketplaces that refused this call, so their books, if there are any, are not in items: say so to the person. The next call asks them again. Not there when none did.",
       })
     ),
+    cut_off: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "True when the library goes on past what this call reads, and no further page has the rest: with a status, 2,500 books of a marketplace are looked at. Say that books can be missing; without status, or with a larger limit, more are reached.",
+      })
+    ),
     next_page: Schema.optionalKey(
       Schema.Int.annotate({
         description:
-          "There when a marketplace's page was full, so items are probably not all the books: ask for this page too, with the same limit, before saying what the person owns.",
+          "There when a marketplace's page was full, so more books may follow: ask for this page too, with the same limit, before saying what the person owns or does not. The last one can be empty.",
       })
     ),
     total: Schema.optionalKey(

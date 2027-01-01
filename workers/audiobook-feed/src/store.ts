@@ -106,19 +106,19 @@ const TOKEN_ID = "token-id/";
  */
 const oneAtATime = Semaphore.makeUnsafe(1);
 
-/** The feeds that have a token now, each with its token's id; one from before ids has none. */
-export const feedsWithToken = Effect.gen(function* readFeeds() {
-  const store = yield* KeyValueStore.KeyValueStore;
-  const feeds = (yield* store.keys).flatMap((key) =>
-    key.startsWith(TOKEN) ? [key.slice(TOKEN.length)] : []
-  );
-  const ids = yield* Effect.forEach(
-    feeds,
-    (feed) => store.get(`${TOKEN_ID}${feed}`),
-    { concurrency: 8 }
-  );
-  return new Map(feeds.map((feed, index) => [feed, ids[index]]));
-}).pipe(Effect.orDie);
+/** Of these feeds, those that have a token now, each with its token's id; one from before ids has none. */
+export const withToken = (wanted: readonly string[]) =>
+  Effect.gen(function* readFeeds() {
+    const store = yield* KeyValueStore.KeyValueStore;
+    const keys = new Set(yield* store.keys);
+    const feeds = wanted.filter((feed) => keys.has(`${TOKEN}${feed}`));
+    const ids = yield* Effect.forEach(
+      feeds,
+      (feed) => store.get(`${TOKEN_ID}${feed}`),
+      { concurrency: 8 }
+    );
+    return new Map(feeds.map((feed, index) => [feed, ids[index]]));
+  }).pipe(Effect.orDie);
 
 /**
  * Keep a feed's token hash and the token's id. Without `replace`, only where the feed has no token:
