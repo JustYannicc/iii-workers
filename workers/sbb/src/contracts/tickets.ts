@@ -52,6 +52,11 @@ export const Ticket = Schema.Struct({
   via: Schema.Array(Schema.String),
   valid_from: Schema.NullOr(When),
   valid_until: Schema.NullOr(When),
+  unnamed_passengers: optional(
+    Schema.Int.annotate({
+      description: "Passengers SBB did not name, for an order.",
+    })
+  ),
   travellers: Schema.Array(Schema.String).annotate({
     description: "Those SBB names.",
   }),
@@ -106,7 +111,7 @@ const RealDay = Day.check(
 
 export const listTickets = defineFunction({
   description:
-    "The tickets, passes and subscriptions the person bought, as SBB's website lists them, with journey, validity, price and state.",
+    "The tickets, passes and subscriptions the person bought, as SBB's website lists them, with journey, validity, price and state. searched_period gives the inclusive UTC bounds used, and unnamed_passengers counts missing names on each order.",
   error: ReadFailure,
   id: "sbb::tickets::list",
   input: Schema.Struct({
@@ -130,7 +135,10 @@ export const listTickets = defineFunction({
         : true
     )
   ),
-  output: Schema.Struct({ tickets: Schema.Array(Ticket) }),
+  output: Schema.Struct({
+    searched_period: Schema.Struct({ from: When, to: When }),
+    tickets: Schema.Array(Ticket),
+  }),
   readOnly: true,
 });
 

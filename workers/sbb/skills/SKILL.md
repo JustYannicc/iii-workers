@@ -17,6 +17,8 @@ The person signs in with SwissPass from the SBB row in Connections. The reads th
 
 ## Boundaries
 
+The ticket list returns `searched_period` with the inclusive UTC bounds of the Swiss days requested, including defaults. Each order counts passengers SBB did not name in `unnamed_passengers`.
+
 - Timetables, departures, delays, public fares and disruptions are `swiss-open-data::transit::*`.
 - A null or a missing detail means that SBB does not say it, such as whether a ticket was used. A failure never means there is nothing.
 - A read takes ten seconds or more, and needs the person's approval, since it is their private data.
