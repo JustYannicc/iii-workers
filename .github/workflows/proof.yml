@@ -31,7 +31,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7eaa01ac44055413583041c984c9368ce8ca8d2f && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2306f36aab8f1d18feffd6480b1637626a1b405 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7eaa01ac44055413583041c984c9368ce8ca8d2f && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2306f36aab8f1d18feffd6480b1637626a1b405 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - working-directory: ade/web
         run: ${{ matrix.run }}
