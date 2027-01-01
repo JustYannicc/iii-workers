@@ -16,9 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "3275: harness, all tests", at: 6da09ccd8f53d20483917360547b6b902ef08838, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "3275: which chat is calling, in full", at: 6da09ccd8f53d20483917360547b6b902ef08838, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo test --locked --all-features --test calling_chat_engine -- --nocapture --test-threads=1" }
-          - { name: "main: which chat is calling, in full", at: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo test --locked --all-features --test calling_chat_engine -- --nocapture --test-threads=1" }
+          - { name: "time zone: types and its tests", at: 9cf347fcebfabd375f4bc4c16e5b269a035c937a, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec biome check src/lib/time-zone.ts src/lib/time-zone.test.ts src/lib/kept-choice.ts src/lib/personal src/hooks/engine-choices.tsx src/hooks/engine-choices.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx && pnpm exec vitest run src/lib src/hooks/engine-choices.test.tsx src/components/PersonalNotices.test.tsx src/pages/Configuration)" }
+          - { name: "time zone: the list of settings in ade", at: 9cf347fcebfabd375f4bc4c16e5b269a035c937a, folder: "ade", run: "pnpm --dir web build && export SKIP_WEB_BUILD=1; rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && cargo test --locked --lib personal && cargo test --locked --lib settings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -51,34 +50,3 @@ jobs:
         run: |
           [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  sdk:
-    name: "the browser SDK's tests, types and a real engine"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_TELEMETRY_ENABLED: "false" }
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git e1bce51108b73c8ca4eb44ec29d353589873b03c && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...'
-      - name: Get the engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Types and unit tests
-        working-directory: sdk/packages/node/iii-browser
-        run: pnpm exec tsc --noEmit && pnpm exec vitest run
-      - name: On a real engine
-        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
-        run: |
-          cp "$III_BIN" ./iii && chmod +x ./iii
-          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199
-          cd sdk/packages/node/iii-browser && pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
