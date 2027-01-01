@@ -211,6 +211,7 @@ export const toolFailed = (
 interface ToolRefusedFields {
   by: RefusedBy;
   may_have_run?: true;
+  part_done?: true;
   renews_at?: string;
   service: string;
 }
@@ -220,9 +221,13 @@ export const toolRefused = (
   service: string,
   by: RefusedBy,
   mayHaveRun = false,
-  renewsAt?: string
+  renewsAt?: string,
+  partDone = false
 ) => {
   const fields: ToolRefusedFields = { by, service };
+  if (partDone) {
+    fields.part_done = true;
+  }
   if (mayHaveRun) {
     fields.may_have_run = true;
   }
@@ -260,7 +265,13 @@ export const readFailed = <E extends { readonly _tag: string }>(
     );
   }
   return failure instanceof ToolRefused
-    ? toolRefused(failure.service, failure.by, false, failure.renews_at)
+    ? toolRefused(
+        failure.service,
+        failure.by,
+        false,
+        failure.renews_at,
+        failure.part_done
+      )
     : failure;
 };
 

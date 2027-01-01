@@ -69,6 +69,7 @@ Whoever runs the engine makes these choices in the worker's environment (the com
 | `CONNECT_OWNER_READS` | none | The services whose own worker may read their key itself, or get the tokens connect mints from their client (`auth.read_by: "owner"`), by service id, separated by spaces or commas. A service declaring it that is not listed is refused at registration |
 | `CONNECT_SENDERS` | a service's own worker alone sends as its accounts | JSON: for each service id, the workers besides its own that may send requests as its accounts, such as `{"gmail": ["newsletter"]}`. **What it may do** on the account names them, and the account's line names the command-line tools they run as it ([Command-line tools on an account](#command-line-tools-on-an-account)). It opens neither key material (`connect::request-secret`) nor a service only its own worker reads. A value that is not such JSON opens nothing, and connect logs that. See [Who may send as an account](#functions) |
 | `CONNECT_AGENT_SIGN_IN` | unset | `1` lets an account be signed in once more for agents, where a service's own tools take only a client marked for them, as Google's do. Unset, nothing of it is offered and no account has such a sign-in |
+| `CONNECT_TOOL_QUESTIONS` | unset | `1` where a gate on this engine can ask a person the question a service asks before it runs a tool, and signs what they chose ([Questions](#questions-a-service-asks)). It needs the deployment's receipt key too (`approval-receipt.pub`, or `APPROVAL_RECEIPT_KEY_FILE`). Without both no service is told that it can ask, and it refuses such a call |
 | `CONNECT_SIGN_IN_HERE_LOOPBACK` | unset | `1` lets a sign-in open in iii's browser with `public_url` an http address on this machine (`127.0.0.1`, `localhost`), for a scratch engine. Unset, only a configured https `public_url` does |
 | `CONNECT_AMAZON_API_URL` | Amazon's own, `https://api.<domain>` | For a proof against a stand-in of Amazon's device API on the engine's own machine: its address, taken only as plain HTTP to `127.0.0.1` or `localhost`, and anything else ignored. Only while it is set may an `amazon_device` description list stores on this machine; otherwise its stores are HTTPS host names |
 | `CONNECT_WEB_SESSION_KEEPERS` | `web-sessions` | The workers that keep web accounts' sessions: they may ask where one is kept, and connect reads their list of accounts. Separated by spaces or commas |
@@ -1521,6 +1522,7 @@ api: {
     scopes: ["notes.read", "notes.send"],
     day: { time_zone: "America/Los_Angeles", most: 5000, counts: { search: 10 } },
     errors: { … },
+    questions: { refuses: ["DENY"] },
   },
 },
 ```
@@ -1542,7 +1544,8 @@ tools.callTool("send", { account, arguments: { id } }, Sent); // the answer's da
 | What happened | Failure | `may_have_run` |
 | --- | --- | --- |
 | No sign-in for tools, or it ended | `SignInRequired` |  |
-| The service wants to ask the person first | `ToolRefused`, `by: "question"`: connect tells the service that it can show no form, so the service refuses. Once questions can be shown it is `QuestionOpen` with the question's number |  |
+| The service asks the person first, and the question waits for them | `QuestionOpen`, with the question's number |  |
+| The service wants to ask the person first, and the question cannot be shown to them | `ToolRefused`, `by: "question"` |  |
 | The person said no, or an administrator blocks it | `ToolRefused`, `by: "person"` or `"administrator"` |  |
 | The server no longer lists the tool | `ToolRefused`, `by: "gone"` |  |
 | `names`, as connect has the description now, does not hold the tool: before the worker's new one is registered after an update | `ToolNotListed`: worth asking again a little later |  |
@@ -1571,6 +1574,17 @@ A tool that only `reads` changes nothing, so the kit leaves `may_have_run` off i
 **A function may run twice.** A service can ask the person in the middle of a function, and the function then runs again from its start. So each tool is marked by what doing it again means: `reads`, `repeatable` (a second time changes nothing more, such as setting a label) or `once` (sending, creating). Within one invocation nothing is sent after a `once` tool went out, unless its failure says that nothing was done, and a `once` tool never runs beside another call. Anything else is a fault of the worker: it is said in its log and dies before it is sent. A step of a durable workflow runs in no invocation of its own: wrap it in `asRun(step)` from `connect/tools`, and let the workflow's own journal say, before a `once` tool goes out, that it may have.
 
 **Testing it.** `toolStandIn({ tools, published, answer })` from `connect/testing` serves `connect::call-tool` with connect's own code against a stand-in of the server, which holds every call to the service's published schemas and its headers; assert that `faults` is empty. `toolReply` has its answers: a result, an event stream, a question, a refusal, a broken connection. `await askedAtEveryStep(contract, input, { answer, published, tools, world })` runs the function once for each of its tool calls with the service asking before that call, and runs it again. It throws when a `once` tool is done twice, when the function does not fail with the question itself, when the second run does not make the call that was agreed to, and when the function asks the service's API at all, a read included. `calling` says how to call a function that waits for the person's approval. `refuses` is for one that refuses every call on this way for now: it is held to failing so before any tool is called, so the day it goes further its test fails. A workflow's steps are not run by it: test them on their own. `pnpm check:worker` wants a test that runs it for every function whose handler reaches `callTool` by name. Neither sees everything: not an id put together from parts, not a module loaded by a dynamic import, and not a call that the test's input does not lead to. What a function does twice past its tools, such as telling the person with `notify::send`, is not seen either. The schemas are a snapshot of what the server lists without a sign-in: `pnpm tool-schemas` writes it, `pnpm tool-schemas --check` says where the live list differs. `workers/gmail/tests/tools.test.ts` shows all of it.
+
+### Questions a service asks
+
+A service can pause a tool call to ask you a question (MCP form elicitation). Check the account, the proposed action and the choices before you answer. Your choice applies to this call only.
+
+- **While you decide**, the worker returns `QuestionOpen` with the question number. Earlier steps may already be done. Check their results before trying again.
+- **To continue**, run the same function with the same input after allowing the call. Some clients do this for you. Connect checks that the signed choice still matches the question, service, account, sign-in, tool and arguments. An expired answer cannot continue the call.
+- **To stop**, choose the refusal. A question always has a way to stop. Connect accepts one required choice with distinct labels and spells out hidden characters so you can read them.
+- **Setup.** Set `CONNECT_TOOL_QUESTIONS=1` with a receipt key and a gate that supports service questions. In `api.tools.questions`, list the values for one call in `allows` and those that stop it in `refuses`. Connect leaves out other choices. A question without a one-call choice, or one that cannot be shown, ends in `ToolRefused` with `by: "question"`. Directly scheduled calls, event handlers and workflow steps run unattended.
+- **Several steps.** Connect can reuse an earlier result when you allow a later step. If a change may already have happened and its result is unavailable, `may_have_run: true` tells you to check before trying again. A read marked `fresh: true`, such as checking a draft before sending it, runs again. The kit allows one such read per run and requires it to finish before any change.
+- **Retention.** Connect keeps questions and results in memory. It keeps up to 256 KiB per result and 8 MiB in total, dropping the oldest results first. Removing the account or ending its agent sign-in clears its pending questions. After a restart you may be asked again.
 
 ## A person's secret in a request, and an answer's secret kept
 

@@ -361,7 +361,7 @@ test.each(ROWS)("$name", async ({ is, maybe, reply, unlisted, withdrawn }) => {
     maybe ? /may have (?:been done|taken effect)/u : /./u
   );
   if (failure._tag === "ToolRefused" && !maybe) {
-    assert.match(failure.message, /Nothing was done/u);
+    assert.match(failure.message, /This was not done/u);
   }
   // Never sent again, and never a word of the service's or the person's.
   assert.equal(server.seen.length, 1);
@@ -641,7 +641,7 @@ test("a renewal after a 401 that comes too late leaves nothing done", async () =
   );
   const failure = failureOf(exit);
   assert.ok(failure._tag === "ServiceUnavailable");
-  assert.match(failure.message, /too long, and nothing was done/u);
+  assert.match(failure.message, /too long, and this was not done/u);
   assert.equal(failure.may_have_run, undefined);
   assert.equal(made.server.seen.length, 1);
 });
@@ -665,7 +665,7 @@ test("a call that is held up before it has its service ends in time too, with no
   );
   const failure = failureOf(exit);
   assert.ok(failure._tag === "ServiceUnavailable");
-  assert.match(failure.message, /too long, and nothing was done/u);
+  assert.match(failure.message, /too long, and this was not done/u);
   assert.equal(failure.may_have_run, undefined);
   assert.deepEqual(made.server.seen, []);
 });

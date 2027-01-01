@@ -524,6 +524,7 @@ const makeLayer = (
       ownerReads: changed.owner_reads ?? [],
       senders: changed.senders ?? {},
       signInHereLoopback: changed.sign_in_here_loopback ?? false,
+      toolQuestions: false,
       webKeepers: changed.web_keepers ?? ["web-sessions"],
     }),
     callerByName,

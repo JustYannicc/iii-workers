@@ -87,6 +87,8 @@ test("the draft is looked at without its words, then sent as it is, once", async
     {
       account: "work",
       arguments: { draftId: "r1", messageFormat: "METADATA_ONLY" },
+      // Never what an earlier run saw: the draft may have been edited since.
+      fresh: true,
       tool: "get_draft",
     },
     { account: "work", arguments: { draftId: "r1" }, tool: "send_message" },

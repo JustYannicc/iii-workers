@@ -6871,11 +6871,29 @@ export const callTool = defineFunction({
     arguments: Schema.Record(Schema.String, Schema.Unknown).annotate({
       description: "The tool's arguments, as its input schema has them.",
     }),
+    fresh: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "What it says has to be so now, as a look right before a send: never answered with what an earlier run of the function got.",
+      })
+    ),
+    reads: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "The tool changes nothing, so asking it again does nothing twice. Said by the kit, from how the worker marks the tool.",
+      })
+    ),
     service: ServiceId,
     tool: Schema.String.annotate({
       description:
         "One of the names the service's api.tools lists. Any other is ToolNotListed, before anything is sent.",
     }),
+    unattended: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Nobody's call waits for this one, as in what a timer runs: where the service would ask the person first, it is refused.",
+      })
+    ),
   }),
   observable: false,
   output: Schema.Struct({

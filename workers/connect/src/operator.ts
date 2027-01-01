@@ -33,6 +33,10 @@
 // CONNECT_AGENT_SIGN_IN 1 lets an account be signed in once more for agents, where a service's own
 //                      tools take only an app marked for them (Google). Unset: nothing of it is
 //                      offered, and nothing is asked for.
+// CONNECT_TOOL_QUESTIONS 1 where a gate on this engine can show a person the question a service asks
+//                      before it runs a tool, and signs what they chose (tool-questions.ts).
+//                      Unset, or without the deployment's receipt key (approval-receipt.pub): no
+//                      service is told that it can ask, and it refuses such a call.
 // CONNECT_DESCRIPTIONS_FILE A JSON file, relative to connect's working directory or absolute, of
 //                      services no worker registers: { "services": [ { "owner", "version"?,
 //                      "description", "store_as"?: { "secret", "readers": [] | [owner] },
@@ -80,6 +84,8 @@ export interface OperatorChoices {
   readonly senders: Readonly<Record<string, readonly string[]>>;
   /** Whether an http public_url on this machine may carry a sign-in in iii's browser. */
   readonly signInHereLoopback: boolean;
+  /** Whether a gate here can show a person a service's question. */
+  readonly toolQuestions: boolean;
 }
 
 const HTTP_ADDRESS = "http://127.0.0.1:3111";
@@ -228,6 +234,7 @@ export const operatorFromEnv = (
     senders: Option.getOrElse(sendersIn(env.CONNECT_SENDERS), () => ({})),
     signInHereLoopback:
       (env.CONNECT_SIGN_IN_HERE_LOOPBACK ?? "").trim() === "1",
+    toolQuestions: (env.CONNECT_TOOL_QUESTIONS ?? "").trim() === "1",
     webKeepers: keepers.length === 0 ? ["web-sessions"] : keepers,
   };
 };

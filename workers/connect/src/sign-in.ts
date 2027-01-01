@@ -97,6 +97,7 @@ import type { Origin } from "./sign-in-origin.ts";
 import { reviewTab, signInPlan } from "./sign-in-plan.ts";
 import { mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
+import { ToolWaiting } from "./tool-waiting.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
 const namesOf = (named: readonly Service[]): Said => {
@@ -1473,6 +1474,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           },
           record
         );
+        // What a question left waiting belongs to the sign-in for agents this one took the place of.
+        yield* (yield* ToolWaiting).forget(record.with_account);
         yield* savedAfterwards(
           settledFor(
             beside,

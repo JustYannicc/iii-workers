@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { RECEIPT_KEY_ENV, RECEIPT_KEY_FILE } from "approval-receipt";
 import { Context, Effect, Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -40,7 +41,6 @@ import {
   shown,
   takesOnly,
 } from "../src/line.ts";
-import { RECEIPT_KEY_ENV, RECEIPT_KEY_FILE } from "../src/receipt-key.ts";
 import { engineInfo, GateStandIn, unshownFields } from "../src/testing.ts";
 
 const Commit = Schema.Struct({

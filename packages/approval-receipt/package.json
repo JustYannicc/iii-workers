@@ -1,0 +1,24 @@
+{
+  "name": "approval-receipt",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/receipt-key.ts",
+    "./canonical": "./src/canonical.ts",
+    "./visible": "./src/visible.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.1",
+    "iii-effect": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "7.1.2"
+  }
+}

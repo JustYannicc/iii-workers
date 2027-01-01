@@ -529,3 +529,101 @@ test("a function goes one way or the other, the API unless told, and a refusal s
   assert.ok(Result.isFailure(refused));
   assert.deepEqual(asked, ["api", "tools"]);
 });
+
+test("connect is told which call only reads, which has to be fresh, and which nobody waits for", async () => {
+  const told: unknown[] = [];
+  const contract = spec("made");
+  const functions = serve(
+    implement(contract, () =>
+      tools
+        .callTool(
+          "search",
+          { arguments: { query: "a" }, fresh: true },
+          Schema.Struct({ found: Schema.Array(Schema.String) })
+        )
+        .pipe(
+          Effect.andThen(asRun(search("b"))),
+          Effect.andThen(send("d1")),
+          Effect.as({})
+        )
+    )
+  );
+  const stand = toolStandIn({ answer, published, tools });
+  await worldOf(functions)(stand.door, undefined, (asked, proceed) => {
+    if (asked.functionId === callTool.id) {
+      told.push(asked.payload);
+    }
+    return proceed;
+  }).run(call(contract, {}));
+  assert.deepEqual(told, [
+    {
+      arguments: { query: "a" },
+      fresh: true,
+      reads: true,
+      service: "notes",
+      tool: "search",
+    },
+    {
+      arguments: { query: "b" },
+      reads: true,
+      service: "notes",
+      tool: "search",
+      unattended: true,
+    },
+    { arguments: { id: "d1" }, service: "notes", tool: "send" },
+  ]);
+});
+
+test("a look that has to be fresh comes before anything is changed", async () => {
+  const looks = tools.callTool(
+    "search",
+    { arguments: { query: "a" }, fresh: true },
+    Schema.Struct({ found: Schema.Array(Schema.String) })
+  );
+  const after = await once(() => send("d1").pipe(Effect.andThen(looks)));
+  assert.deepEqual(after.sent, ["send"]);
+  const before = await once(() => looks.pipe(Effect.andThen(send("d1"))));
+  assert.deepEqual(before.sent, ["search", "send"]);
+});
+
+test("a function can ask for one fresh read, even when its reads run together", async () => {
+  const read = tools.callTool(
+    "search",
+    { arguments: { query: "a" }, fresh: true },
+    Found
+  );
+  const again = await once(() => read.pipe(Effect.andThen(read)));
+  assert.match(again.why, /only one read/u);
+  assert.deepEqual(again.sent, ["search"]);
+  const together = await once(() =>
+    Effect.all([read, read], { concurrency: 2 })
+  );
+  assert.match(together.why, /only one read/u);
+  assert.ok(together.sent.length <= 1);
+});
+
+test("a repeatable change also waits for the fresh read to finish", async () => {
+  const repeatable = defineTools(notes, {
+    search: "reads",
+    send: "repeatable",
+  });
+  const read = tools.callTool(
+    "search",
+    { arguments: { query: "a" }, fresh: true },
+    Found
+  );
+  const change = repeatable.callTool("send", { arguments: { id: "d1" } }, Sent);
+  const together = await once(() =>
+    Effect.all([read, change], { concurrency: 2 })
+  );
+  assert.match(together.why, /fresh read must finish/u);
+  assert.ok(!together.sent.includes("send"));
+  const after = await once(() => change.pipe(Effect.andThen(read)));
+  assert.deepEqual(after.sent, ["send"]);
+  assert.match(after.why, /something was changed/u);
+  const marked = await once(() =>
+    repeatable.callTool("send", { arguments: { id: "d1" }, fresh: true }, Sent)
+  );
+  assert.deepEqual(marked.sent, []);
+  assert.match(marked.why, /only one read/u);
+});

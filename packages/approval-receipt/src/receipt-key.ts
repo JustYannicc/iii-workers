@@ -1,6 +1,4 @@
-// The deployment's receipt key: the public half of the Ed25519 key approval-gate signs its
-// receipt answers with, so a worker that answers `approval::receipt::consume` in the gate's place
-// cannot approve anything. Nothing of the key is ever logged.
+// Workers use this Ed25519 public key to check the signature on an approval.
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -22,10 +20,8 @@ const NONCE_BYTES = 16;
 const KEY_ID_CHARS = 16;
 
 /**
- * `none`: no `approval-receipt.pub` in the working directory and no `APPROVAL_RECEIPT_KEY_FILE`, so
- * answers are taken unsigned, as before signed receipts. `unusable`: a file that is not an Ed25519
- * public key in SPKI PEM, cannot be read, or is named by `APPROVAL_RECEIPT_KEY_FILE` and missing, so
- * nothing is approved.
+ * `none` means no key was configured. `unusable` means the configured file is missing,
+ * unreadable or does not contain an Ed25519 public key in SPKI PEM format.
  */
 export type ReceiptKey =
   | { readonly _tag: "none" }
@@ -119,13 +115,10 @@ export const signedText = (signed: Signed): string => {
   );
 };
 
-/**
- * Whether `signature` (standard base64 of 64 bytes) is the key's Ed25519 signature over the text
- * rebuilt from `signed`. Anything malformed is false.
- */
-export const verifies = (
+/** Whether `signature` (standard base64 of 64 bytes) is the key's Ed25519 one over `text`. */
+export const signs = (
   key: KeyObject,
-  signed: Signed,
+  text: string,
   signature: string
 ): Effect.Effect<boolean> => {
   const bytes = Buffer.from(signature, "base64");
@@ -136,9 +129,20 @@ export const verifies = (
     return Effect.succeed(false);
   }
   return Effect.try(() =>
-    verify(null, Buffer.from(signedText(signed), "utf-8"), key, bytes)
+    verify(null, Buffer.from(text, "utf-8"), key, bytes)
   ).pipe(Effect.orElseSucceed(() => false));
 };
+
+/** Whether `signature` is the key's over the text rebuilt from `signed`. Anything malformed is false. */
+export const verifies = (
+  key: KeyObject,
+  signed: Signed,
+  signature: string
+): Effect.Effect<boolean> =>
+  Effect.try(() => signedText(signed)).pipe(
+    Effect.flatMap((text) => signs(key, text, signature)),
+    Effect.orElseSucceed(() => false)
+  );
 
 const FACT: Record<ReceiptKey["_tag"], string> = {
   key: "signed",

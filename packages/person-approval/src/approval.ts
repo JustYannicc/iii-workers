@@ -1,3 +1,4 @@
+import { freshNonce, receiptKey, verifies } from "approval-receipt";
 // The check itself: a person's allow of exactly this call, spent once. See index.ts.
 import { Duration, Effect, Option, Schema } from "effect";
 import {
@@ -22,7 +23,6 @@ import {
   withoutCaller,
 } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
-import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 import { refusalSaid } from "./refused-said.ts";
 import { GATE_WAY, wayOf } from "./ways.ts";

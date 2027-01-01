@@ -17,6 +17,7 @@ import { oneInApp } from "./app-lock.ts";
 import { Credentials } from "./credentials.ts";
 import { forgetTold } from "./notices.ts";
 import { rereadPages } from "./pages-reread.ts";
+import { ToolWaiting } from "./tool-waiting.ts";
 
 /** Whether a sign-in for agents belongs to an account: made with it, and still the same person's. */
 export const belongsTo = (
@@ -56,6 +57,7 @@ export const accountOfAgents = Effect.fnUntraced(function* accountOfAgents(
 export const dropAgents = Effect.fnUntraced(function* dropAgents(
   agents: AccountRecord
 ) {
+  yield* (yield* ToolWaiting).forget(agents.with_account);
   yield* updateAccount(agents, ({ tools_for: _covered, ...current }) => ({
     ...current,
     on: {},

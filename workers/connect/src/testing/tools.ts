@@ -26,6 +26,7 @@ import { callAs } from "../tool-call.ts";
 import { ToolCounts } from "../tool-counts.ts";
 import { QuestionOpen, ToolNotListed } from "../tool-failures.ts";
 import type { Tools } from "../tool-kit.ts";
+import { NO_QUESTIONS, Questions } from "../tool-questions.ts";
 import { ToolSignIns } from "../tool-sign-in.ts";
 import type { ToolSignIn } from "../tool-sign-in.ts";
 import type { PublishedTools } from "./tool-schemas.ts";
@@ -38,6 +39,8 @@ export interface ToolSent extends Pick<
   "arguments" | "tool"
 > {
   readonly account: string | undefined;
+  /** Whether what it says had to be so then (the kit's `fresh`). */
+  fresh?: true;
 }
 
 export interface ToolStandInOptions {
@@ -58,7 +61,7 @@ const TOKEN = "a-stand-in-token-of-tools";
 const IIIS_ADDRESS = "https://iii.example.com";
 
 const COUNTS_NOTHING = ToolCounts.of({
-  add: () => Effect.void,
+  add: () => Effect.succeed(undefined),
   today: () =>
     Effect.succeed({
       accounts: {},
@@ -120,6 +123,9 @@ export const toolStandIn = ({
         arguments: input.arguments,
         tool: input.tool,
       };
+      if (input.fresh === true) {
+        one.fresh = true;
+      }
       if (asks(one)) {
         return yield* new QuestionOpen({
           number: QUESTION,
@@ -159,6 +165,7 @@ export const toolStandIn = ({
         get: Effect.succeed(IIIS_ADDRESS),
         tailnet: Effect.succeed(IIIS_ADDRESS),
       }),
+      Effect.provideService(Questions, NO_QUESTIONS),
       Effect.provideService(ToolCounts, COUNTS_NOTHING)
     );
   return { door: serve(implement(callTool, handler)), faults, sent };

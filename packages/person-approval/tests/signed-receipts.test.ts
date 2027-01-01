@@ -5,6 +5,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  keyId,
+  RECEIPT_KEY_ENV,
+  RECEIPT_KEY_FILE,
+  signedText,
+  verifies,
+} from "approval-receipt";
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
   call,
@@ -18,13 +25,6 @@ import { onTestFinished, test } from "vitest";
 
 import { NeedsPersonApproval, requirePersonApproval } from "../src/index.ts";
 import type { Reason } from "../src/index.ts";
-import {
-  keyId,
-  RECEIPT_KEY_ENV,
-  RECEIPT_KEY_FILE,
-  signedText,
-  verifies,
-} from "../src/receipt-key.ts";
 import {
   argumentsDigest,
   canonicalJson,
