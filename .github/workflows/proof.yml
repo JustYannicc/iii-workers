@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6fde8604729eeed114b621546ee89a9cf61d5428 && git checkout -q 6fde8604729eeed114b621546ee89a9cf61d5428
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f998c06ead08fc111831c39969250d6bb29d55a5 && git checkout -q f998c06ead08fc111831c39969250d6bb29d55a5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -37,3 +37,31 @@ jobs:
           (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/replaced.ts e2e/settings-changed-elsewhere.spec.ts src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
           sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh || f=1
           exit $f
+  old:
+    name: the new tests are red on the old code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f998c06ead08fc111831c39969250d6bb29d55a5 6fde8604729eeed114b621546ee89a9cf61d5428 && git checkout -q f998c06ead08fc111831c39969250d6bb29d55a5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          (cd "$(git rev-parse --show-toplevel)/ade/web" && git checkout -q 6fde8604729eeed114b621546ee89a9cf61d5428 -- src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/lib/schema/secret.ts)
+          pnpm exec vitest run src/components/chat/ProviderConfigurationPanel.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/lib/schema/secret.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/old.json || true
+          cat > /tmp/look.mjs <<'JS'
+          import { readFileSync } from 'node:fs'
+          const names = ['says what a save and storing a key alone replaced, one beside the other', 'hides what only its then calls a secret', 'hides what only its else calls a secret', 'hides a secret beside a reference, and one behind it']
+          const all = JSON.parse(readFileSync('/tmp/old.json', 'utf8')).testResults.flatMap((f) => f.assertionResults)
+          let bad = 0
+          for (const name of names) {
+            const found = all.filter((t) => t.title === name)
+            const red = found.length > 0 && found.every((t) => t.status === 'failed')
+            console.log(red ? 'red as it should be' : 'NOT RED', '|', found.length, '|', name)
+            if (!red) bad = 1
+          }
+          console.log('also red:', all.filter((t) => t.status === 'failed' && !names.includes(t.title)).map((t) => t.title))
+          process.exit(bad)
+          JS
+          node /tmp/look.mjs
