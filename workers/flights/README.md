@@ -42,7 +42,7 @@ In Compose the default configuration id is `default-flights` in the `default` na
 
 ## Functions
 
-`flights::offers::search` takes `from` and `to` as IATA codes, cities or airport names. Give `departs` and optional `returns` as YYYY-MM-DD. Today is determined in UTC. Return on the same day or later.
+`flights::offers::search` takes `from` and `to` as IATA codes, cities or airport names, with letters, spaces, hyphens, dots and apostrophes only. Give `departs` and optional `returns` as YYYY-MM-DD. Today is determined in UTC. Return on the same day or later.
 
 - `adults` defaults to 1 and goes up to 9.
 - `cabin` takes `economy` (default), `premium economy`, `business` or `first`.

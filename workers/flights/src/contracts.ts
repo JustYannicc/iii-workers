@@ -34,11 +34,14 @@ export class FlightSearchFailed extends Schema.TaggedError<FlightSearchFailed>()
 
 export const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u));
 export const Airport = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u));
-const Place = Schema.NonEmptyString.check(
+// A search goes out without asking anybody, so a place takes what a name needs and no other text.
+const Place = Schema.String.check(
+  Schema.isPattern(/^\p{L}[\p{L}\p{M} .'’-]*$/u),
   Schema.isTrimmed(),
-  Schema.isMaxLength(120)
+  Schema.isMaxLength(60)
 ).annotate({
-  description: "IATA code, city or airport name.",
+  description:
+    "IATA code, city or airport name: letters, spaces, hyphens, dots and apostrophes, at most 60 characters.",
 });
 const Cabin = Schema.Literals([
   "economy",

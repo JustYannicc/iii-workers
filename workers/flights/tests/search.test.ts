@@ -247,6 +247,23 @@ test("connection airports and flight numbers survive, nonstop excludes them", as
   assert.equal(nonstop.result.success.unreadable, 1);
 });
 
+test("names of places around the world reach Kiwi as they are", async () => {
+  const places = [
+    "São Paulo",
+    "St. John's",
+    "Xi’an",
+    "Genève-Cointrin",
+    "東京",
+  ];
+  await Promise.all(
+    places.map(async (from) => {
+      const { result, sent } = await run(envelope([]), { ...trip, from });
+      assert.equal(result._tag, "Success");
+      assert.partialDeepStrictEqual(sent, [{ flyFrom: from }]);
+    })
+  );
+});
+
 test("the default limit is ten and invalid bounds never reach Kiwi", async () => {
   const { result } = await run(
     envelope(
@@ -268,6 +285,13 @@ test("the default limit is ten and invalid bounds never reach Kiwi", async () =>
     { maxStops: -1 },
     { adults: 1.5 },
     { currency: "EU" },
+    { from: "" },
+    { from: " Paris" },
+    { from: "Paris\nhidden" },
+    { to: "https://example.com/hidden" },
+    { to: "someone@example.com" },
+    { to: "card 4242" },
+    { to: "a".repeat(61) },
   ];
   await Promise.all(
     cases.map(async (invalid) => {
