@@ -1,4 +1,4 @@
-name: Voice #3142 clean-up (option 2)
+name: Voice #3142 clean-up (clippy + option-2 test)
 on:
   push:
     branches: ["proof/**"]
@@ -11,25 +11,26 @@ jobs:
     timeout-minutes: 75
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git feb70d7c4de7cf4ed4c6dfd13462055e03dcb221 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ce72a2b1d5210d18034717c7cec97f119463800a && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
+      - name: Voice native build deps (whisper.cpp vulkan + sherpa), as iii's CI
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: Build the voice page (so ui_build.rs does not panic)
         run: |
           npm install -g pnpm@11.13.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" voice
-      - name: voice native build deps (whisper.cpp vulkan + sherpa), as iii's CI does
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1"
-          components: rustfmt
+          components: rustfmt, clippy
       # iii-hq/workers has no root Cargo.toml; voice is its own crate.
       - name: fmt
         run: cd voice && cargo fmt -- --check
-      # The behaviour gate for this change: the clean-up test (clippy runs in
-      # iii's own CI on merge). Compiles whisper.cpp + sherpa, so it is slow.
+      - name: clippy (Anderson's gate — the unused import)
+        if: always()
+        run: cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: the clean-up test (option 2)
         if: always()
-        run: cd voice && cargo test --test cleanup
+        run: cd voice && cargo test --locked --all-features --test cleanup
