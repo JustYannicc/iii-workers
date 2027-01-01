@@ -9,25 +9,27 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  page:
-    name: ade/web with the / menu and /usage-limits on iii's newest main, tests ${{ matrix.part }} of 4
+  rust:
+    name: ${{ matrix.worker }}, all tests, Clippy, formatting
+    strategy: { fail-fast: false, matrix: { worker: [harness, harness/tests/integration] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 11189da37837f22db7623be0bf5c36cb8bb4933e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 229e3b758dec5ab68a018cb823fa8077dfa41b18 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $(echo "${{ matrix.worker }}" | cut -d/ -f1)
+      - name: The engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run --shard=${{ matrix.part }}/4
-      - name: iii's design lint, types, and the style of the changed files
-        if: always() && matrix.part == 1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - working-directory: ${{ matrix.worker }}
         shell: bash {0}
         run: |
-          pnpm --filter chat-app lint:design; a=$?
-          (cd ade/web && pnpm typecheck); b=$?
-          (cd ade/web && pnpm exec biome check src/hooks/use-usage-limits.ts src/lib/account-limits.ts src/components/chat/UsageLimitsPanel.tsx src/components/chat/UsageLimitsPanel.test.tsx src/components/chat/UsageLimitsPanel.stories.tsx); c=$?
-          echo "types $b, design $a, style $c"; exit $((a + b + c))
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'harness/tests/integration' && '--lib --bins' || '' }}; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
