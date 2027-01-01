@@ -1,4 +1,4 @@
-name: Proof of a public commit
+name: App pictures with the browser worker
 on:
   push:
     branches: ["proof/**"]
@@ -6,72 +6,88 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: dfdf7b09724f5c727f8ad1e3ac01093fdd05e884
+  COMMIT: d8b2625995c358751f59e789d7448fce08a38c95
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: ${{ matrix.worker }} ${{ matrix.what }}
-    strategy:
-      fail-fast: false
-      matrix:
-        worker: [harness, mcp-client]
-        what: [tests, clippy]
+  harness:
+    name: Harness Clippy and app pictures
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       SKIP_UI_BUILD: "1"
     steps:
       - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's page
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker == 'harness' && 'harness mcp-client' || matrix.worker }}
-      - name: Get the engine some tests start
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - name: Build the pages
         run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness mcp-client browser
+      - name: Check the harness
+        working-directory: harness
+        run: |
+          rustfmt --edition 2024 --check ../mcp-client/tests/fixtures/fake_mcp_stdio.rs
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Get the engine
+        run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          curl -fsSL --retry 3 -o engine.tar.gz "$at.tar.gz"
+          curl -fsSL --retry 3 -o sum "$at.sha256"
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build mcp-client and its stdio server for the harness's tests
-        if: matrix.worker == 'harness' && matrix.what == 'tests'
+          tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f -print -quit)
+          chmod +x "$bin"
+          "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Build the workers and stdio server
+        working-directory: harness
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --manifest-path mcp-client/Cargo.toml --target-dir "$PWD/harness/target" --features test-fixtures --bins
-          echo "III_MCP_CLIENT_BIN=$PWD/harness/target/debug/mcp-client" >> "$GITHUB_ENV"
-      - name: Run it
-        working-directory: ${{ matrix.worker }}
+          cargo build --locked --manifest-path ../mcp-client/Cargo.toml --target-dir "$PWD/target" --features test-fixtures --bins
+          cargo build --locked --manifest-path ../browser/Cargo.toml --target-dir "$PWD/target" --bin browser
+          echo "III_MCP_CLIENT_BIN=$PWD/target/debug/mcp-client" >> "$GITHUB_ENV"
+          echo "III_BROWSER_BIN=$PWD/target/debug/browser" >> "$GITHUB_ENV"
+      - name: Let Chromium have its sandbox
         run: |
-          set -o pipefail
-          rustup show active-toolchain || rustup toolchain install
-          if [ "${{ matrix.what }}" = clippy ]; then
-            cargo fmt --all -- --check
-            cargo clippy --locked --all-targets --all-features -- -D warnings
-          else
-            cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'harness' && '--test app_picture_engine' || '' }} 2>&1 | tee "$RUNNER_TEMP/tests.log"
-          fi
-      - name: The three with the real client ran
-        if: matrix.worker == 'harness' && matrix.what == 'tests'
+          google-chrome --version
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run the app picture tests
+        working-directory: harness
         run: |
-          test "$(grep -cE '^test real_client::.* ok$' "$RUNNER_TEMP/tests.log")" = 3
-          ! grep -q 'skipped:' "$RUNNER_TEMP/tests.log"
-      - name: The tests of the stdio programs ran
-        if: matrix.worker == 'mcp-client' && matrix.what == 'tests'
-        run: grep -A1 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" && grep -A2 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" | grep -E 'running [1-9][0-9]* tests'
+          set -euo pipefail
+          cargo test --locked --all-features --test app_picture_engine 2>&1 | tee "$RUNNER_TEMP/pictures.log"
+          grep -F 'real_browser::the_saved_picture_shows_what_the_app_painted ... ok' "$RUNNER_TEMP/pictures.log"
+          grep -F 'real_browser::the_new_garden_is_drawn_only_after_a_yes ... ok' "$RUNNER_TEMP/pictures.log"
   scripts:
-    name: iii's rule for which tests run
+    name: Worker discovery, pass cache and Rust workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Its own tests
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Run the script tests
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git branch -f main && git log --oneline -1
-          sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
+          git branch -f main HEAD
           pip install --quiet pytest pytest-xdist pyyaml
-          pytest -n auto .github/scripts/tests/test_discover_changed_workers.py
+          pytest -n auto .github/scripts/tests/test_{discover_changed_workers,ci_cache,rust_ci_workflows}.py
