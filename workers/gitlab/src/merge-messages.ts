@@ -33,26 +33,31 @@ interface Messages {
 const defaultsOf = ({ account, iid, project, sha }: Messages) =>
   Effect.gen(function* readDefaults() {
     const path = project.path_with_namespace;
-    if (!path) {
+    if (path === undefined || path === null || path === "") {
       return yield* new UnexpectedAnswer({
         reason: "the project has no path to read its commit messages",
         service: "GitLab",
       });
     }
-    const answer = yield* service.sendWithHeaders({
-      account,
-      body: {
-        query: `query($path: ID!, $iid: String!) {
+    const answer = yield* service
+      .sendWithHeaders({
+        account,
+        body: {
+          query: `query($path: ID!, $iid: String!) {
           project(fullPath: $path) { mergeRequest(iid: $iid) {
             diffHeadSha defaultMergeCommitMessage defaultSquashCommitMessage
           } }
         }`,
-        variables: { iid: String(iid), path },
-      },
-      method: "POST",
-      path: "/api/graphql",
-      reads: true,
-    }).pipe(Effect.map(({ body }) => body), service.as(Defaults));
+          variables: { iid: String(iid), path },
+        },
+        method: "POST",
+        path: "/api/graphql",
+        reads: true,
+      })
+      .pipe(
+        Effect.map(({ body }) => body),
+        service.as(Defaults)
+      );
     const mr = answer.data.project.mergeRequest;
     yield* heldTo("merge request", mr.diffHeadSha === sha);
     return mr;
@@ -63,19 +68,23 @@ export const cleanMessages = (input: Messages) =>
   Effect.gen(function* clean() {
     const { merge, project, squash, title } = input;
     const hasMerge = project.merge_method !== "ff";
-    const defaults = squash || (hasMerge && merge === undefined)
-      ? yield* defaultsOf(input)
-      : undefined;
+    const defaults =
+      squash || (hasMerge && merge === undefined)
+        ? yield* defaultsOf(input)
+        : undefined;
     const original = merge ?? defaults?.defaultMergeCommitMessage;
     const squashed = defaults?.defaultSquashCommitMessage;
-    if ((hasMerge && !original) || (squash && !squashed)) {
+    if (
+      (hasMerge && (original ?? "") === "") ||
+      (squash && (squashed ?? "") === "")
+    ) {
       return yield* new UnexpectedAnswer({
         reason: "GitLab did not give the default commit message to clean",
         service: "GitLab",
       });
     }
     const changed = (message: string | null | undefined) => {
-      if (!message) {
+      if (message === undefined || message === null || message === "") {
         return;
       }
       const cleanText = removeAgentCredits(message);

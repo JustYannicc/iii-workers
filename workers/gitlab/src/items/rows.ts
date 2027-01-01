@@ -369,7 +369,10 @@ export const mrRow = (who: Who, mr: MrNode): Item => {
     review: reviewIn(mr, who.me),
     state: { category, ...(mr.state === "locked" && { name: "Merging" }) },
   };
-  return { ...row, waits_for: waitsFor(row, row.merge?.name === "need_rebase") };
+  return {
+    ...row,
+    waits_for: waitsFor(row, row.merge?.name === "need_rebase"),
+  };
 };
 
 /** The project of an issue, which GraphQL names only in its address. */

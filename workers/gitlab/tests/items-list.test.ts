@@ -134,7 +134,11 @@ test("while GitLab still works it out it is unknown, never a conflict", async ()
   const there = world(() =>
     mine(
       states.map(([detailedMergeStatus], index) =>
-        mrNode(index + 1, { conflicts: detailedMergeStatus === "CHECKING", detailedMergeStatus, updatedAt: at(30 - index) })
+        mrNode(index + 1, {
+          conflicts: detailedMergeStatus === "CHECKING",
+          detailedMergeStatus,
+          updatedAt: at(30 - index),
+        })
       )
     )
   );

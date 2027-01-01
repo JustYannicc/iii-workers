@@ -482,7 +482,12 @@ export const {
           say(checksSaid(checks, when_pipeline_succeeds)),
           may_rebase === true && say(MAY_REBASE),
           say(squashed(squash)),
-          without_agent_credits === true && "without agent credit lines in commit messages",
+          without_agent_credits === true &&
+            say({
+              brief: "without agent credits",
+              full: "without agents' credit lines",
+              spare: "no agent credits",
+            }),
           merge_commit_message !== undefined &&
             `with the message ${quoted(merge_commit_message, most, quotedText)}`
         )}${ending(say, closing, followsMerge(merges, most, room), tells)}`,

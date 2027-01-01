@@ -59,6 +59,7 @@ const attempt = async (
   );
   const input = {
     checks: "none",
+    deploys_to: [],
     iid: 12,
     into: "main",
     merge_commit_message: message,
@@ -101,19 +102,19 @@ for (const [name, answer, removed] of [
   });
 }
 
-test("either explicit choice skips the harness", async () => {
-  for (const choice of [true, false]) {
+for (const choice of [true, false]) {
+  test(`either explicit choice skips the harness: ${choice}`, async () => {
     const { asked, output } = await attempt(
       Effect.succeed(preference(!choice)),
       choice
     );
     assert.deepEqual(asked, []);
     assert.equal(Object.hasOwn(output, "agent_credits_removed"), choice);
-  }
-});
+  });
+}
 
-test("no new message means no settings lookup", async () => {
-  for (const kind of ["ff", "merged"] as const) {
+for (const kind of ["ff", "merged"] as const) {
+  test(`no new message means no settings lookup: ${kind}`, async () => {
     const { asked, output } = await attempt(
       Effect.succeed(preference(true)),
       undefined,
@@ -121,53 +122,57 @@ test("no new message means no settings lookup", async () => {
     );
     assert.deepEqual(asked, []);
     assert.equal(Object.hasOwn(output, "agent_credits_removed"), false);
-  }
-});
+  });
+}
 
-it.effect("the harness gets the item host with port and the full project path", () =>
-  Effect.gen(function* addresses() {
-    for (const port of [8443, 443]) {
-      const host = `gitlab.example.com:${port}`;
-      const repository = "Team/Subgroup/Engine";
-      const asked: unknown[] = [];
-      yield* removesCredits(
-        `https://${host}/gitlab/${repository}/-/merge_requests/12`,
-        repository
-      ).pipe(
-        Effect.provide(
-          testLayer({
-            intercept: ({ functionId, payload }, proceed) => {
-              if (functionId !== repositorySettings.id) {
-                return proceed;
-              }
-              asked.push(payload);
-              return Effect.succeed(preference(false));
-            },
-          })
-        )
-      );
-      assert.deepEqual(asked, [{ host, repository }]);
-    }
-  })
+it.effect(
+  "the harness gets the item host with port and the full project path",
+  () =>
+    Effect.gen(function* addresses() {
+      for (const port of [8443, 443]) {
+        const host = `gitlab.example.com:${port}`;
+        const repository = "Team/Subgroup/Engine";
+        const asked: unknown[] = [];
+        yield* removesCredits(
+          `https://${host}/gitlab/${repository}/-/merge_requests/12`,
+          repository
+        ).pipe(
+          Effect.provide(
+            testLayer({
+              intercept: ({ functionId, payload }, proceed) => {
+                if (functionId !== repositorySettings.id) {
+                  return proceed;
+                }
+                asked.push(payload);
+                return Effect.succeed(preference(false));
+              },
+            })
+          )
+        );
+        assert.deepEqual(asked, [{ host, repository }]);
+      }
+    })
 );
 
-it.effect("after five seconds a late preference cannot change the message", () =>
-  Effect.gen(function* late() {
-    const pending = yield* Effect.forkChild(
-      removesCredits(mergeRequest.web_url, project.path_with_namespace)
-    );
-    yield* TestClock.adjust("4 seconds");
-    assert.equal(pending.pollUnsafe(), undefined);
-    yield* TestClock.adjust("1 second");
-    assert.equal(yield* Fiber.join(pending), false);
-  }).pipe(
-    Effect.provide(
-      testLayer({
-        intercept: ({ functionId }, proceed) =>
-          functionId === repositorySettings.id
-            ? Effect.succeed(preference(true)).pipe(Effect.delay("6 seconds"))
-            : proceed,
-      })
+it.effect(
+  "after five seconds a late preference cannot change the message",
+  () =>
+    Effect.gen(function* late() {
+      const pending = yield* Effect.forkChild(
+        removesCredits(mergeRequest.web_url, project.path_with_namespace)
+      );
+      yield* TestClock.adjust("4 seconds");
+      assert.equal(pending.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* Fiber.join(pending), false);
+    }).pipe(
+      Effect.provide(
+        testLayer({
+          intercept: ({ functionId }, proceed) =>
+            functionId === repositorySettings.id
+              ? Effect.succeed(preference(true)).pipe(Effect.delay("6 seconds"))
+              : proceed,
+        })
+      )
     )
-  )
 );

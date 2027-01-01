@@ -146,8 +146,18 @@ export const Item = Schema.Struct({
   url: Schema.String,
   waits_for: Schema.NullOr(
     Schema.Literals([
-      "conflict", "failed_checks", "changes_requested", "draft", "my_review",
-      "running_checks", "review", "behind", "queue", "checks", "ready", "blocked",
+      "conflict",
+      "failed_checks",
+      "changes_requested",
+      "draft",
+      "my_review",
+      "running_checks",
+      "review",
+      "behind",
+      "queue",
+      "checks",
+      "ready",
+      "blocked",
     ])
   ).annotate({
     description:
@@ -159,13 +169,23 @@ export type Item = typeof Item.Type;
 type Standing = Pick<Item, "kind" | "state" | "checks" | "review" | "merge">;
 
 /** The first reason to show, even when other parts of the row are still being read. */
-export const waitsFor = (
-  { kind, state, checks, review, merge }: Standing,
-  behind = false
-): Item["waits_for"] => {
-  if (kind !== "pull_request" || (state.category !== "open" && state.category !== "draft")) {
+export const waitsFor = (row: Standing, behind = false): Item["waits_for"] => {
+  const { kind, state } = row;
+  if (
+    kind !== "pull_request" ||
+    (state.category !== "open" && state.category !== "draft")
+  ) {
     return null;
   }
+  return reviewWait(row) ?? mergeWait(row, behind);
+};
+
+const reviewWait = ({
+  checks,
+  merge,
+  review,
+  state,
+}: Standing): Item["waits_for"] => {
   if (merge?.state === "conflict") {
     return "conflict";
   }
@@ -187,6 +207,13 @@ export const waitsFor = (
   if (review?.state === "waiting") {
     return "review";
   }
+  return null;
+};
+
+const mergeWait = (
+  { merge, review, checks }: Standing,
+  behind: boolean
+): Item["waits_for"] => {
   if (behind) {
     return "behind";
   }
@@ -196,10 +223,16 @@ export const waitsFor = (
   if (merge?.state === "waiting") {
     return "checks";
   }
-  if (merge === undefined && review?.state === "approved" && (checks?.passed ?? 0) > 0) {
+  if (
+    merge === undefined &&
+    review?.state === "approved" &&
+    (checks?.passed ?? 0) > 0
+  ) {
     return "ready";
   }
-  return merge?.state === "ready" || merge?.state === "blocked" ? merge.state : null;
+  return merge?.state === "ready" || merge?.state === "blocked"
+    ? merge.state
+    : null;
 };
 
 export const ProblemCode = Schema.Literals([
