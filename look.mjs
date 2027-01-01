@@ -41,22 +41,32 @@ const tell = async (page, when) => {
   const now = await page.evaluate(() => ({ kept: Object.fromEntries(Object.entries(localStorage).filter(([k]) => /iii-part|starting/.test(k))), busy: document.querySelectorAll('[aria-busy=true]').length, areas: [...document.querySelectorAll('[data-empty-chat]')].map((a) => a.outerHTML.slice(0, 400)), status: [...document.querySelectorAll('[role=status]')].map((n) => n.textContent).filter(Boolean), at: Date.now() }))
   console.log(`--- ${when}\n${JSON.stringify(now, null, 1)}\n${said.splice(0).join('\n')}`)
 }
+// Does the released ADE worker serve the files again, whatever the page does?
+const served = async () => Object.fromEntries(await Promise.all(['page.js', 'harbour.js'].map(async (f) => [f, await fetch(`http://127.0.0.1:27631/ui/look-try/${f}`).then((r) => r.status, String)])))
 try {
-  for (const [name, wait] of [['at once', 0], ['after a while', 6000]]) {
-    const page = await open(SIZES[0])
-    page.on('console', (m) => said.push(`${m.type()}: ${m.text().slice(0, 300)}`))
-    await pick(page, /^Harbour/)
-    await page.locator('[data-harbour]').waitFor()
-    await page.waitForTimeout(wait)
-    await tell(page, `${name}: drawn`)
-    worker.kill('SIGINT')
-    await gone(`${name}: the worker that leaves is missed`, page.getByText(/isn't running\./).last().waitFor({ timeout: 30000 }))
-    await page.waitForTimeout(2000); await tell(page, `${name}: gone`)
+  const page = await open(SIZES[0])
+  page.on('console', (m) => { if (!/vite|DevTools/.test(m.text())) said.push(`${m.type()}: ${m.text().slice(0, 300)}`) })
+  await pick(page, /^Broken/); await page.getByText('Broken stopped working.').last().waitFor()
+  await pick(page, /^Harbour/)
+  const area = page.locator('[data-harbour]')
+  await area.waitFor()
+  for (const [n, wait] of [0, 0, 50, 100, 200, 300, 500, 800, 1200, 2000, 0, 0].entries()) {
+    const old = worker, over = new Promise((done) => old.once('exit', done))
+    old.kill('SIGINT')
+    await page.getByText(/isn't running\./).last().waitFor({ timeout: 30000 })
+    const still = old.exitCode === null && old.signalCode === null
+    await page.waitForTimeout(wait); said.length = 0
     worker = start()
-    await gone(`${name}: and its look comes back with it`, page.locator('[data-harbour]').waitFor({ timeout: 30000 }))
-    await tell(page, `${name}: back, or not`); await page.screenshot({ path: `${OUT}/back-${name.replaceAll(' ', '-')}.png` })
-    await page.reload(); await page.waitForTimeout(5000); await tell(page, `${name}: after a reload`)
-    await page.context().close()
+    const back = await area.waitFor({ timeout: 12000 }).then(() => true, () => false)
+    is(`round ${n}, ${wait} ms later: its look is back`, back, `old one still there at the restart: ${still}; served: ${JSON.stringify(await served())}`)
+    if (!back) {
+      await tell(page, `round ${n}`); await page.screenshot({ path: `${OUT}/round-${n}.png` })
+      await over; await page.reload(); await page.waitForTimeout(5000)
+      console.log(`after a reload: ${await area.count()} areas, served: ${JSON.stringify(await served())}`)
+      worker.kill('SIGINT'); await page.waitForTimeout(3000); worker = start(); await page.waitForTimeout(5000)
+      console.log(`after another restart: ${await area.count()} areas, served: ${JSON.stringify(await served())}`)
+      if (!await area.count()) break
+    }
   }
 } catch (e) { failed.push(e.message); console.log(e) }
 await browser.close()
