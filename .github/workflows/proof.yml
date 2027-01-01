@@ -1,0 +1,73 @@
+name: Agent text sizes
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.folder }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - folder: harness
+            test: turn_loop::stack_tests::what_every_agent_is_sent_does_not_grow_unseen
+          - folder: provider-claude-code
+            test: cli::turns::tests::the_iii_note_stays_short
+          - folder: acp-client
+            test: the_note_stays_short
+          - folder: mcp-server
+            test: gateway::tests::what_every_client_is_sent_does_not_grow_unseen
+          - folder: iii-directory
+            test: bundled::tests::the_default_profile_does_not_grow_unseen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FOLDER: ${{ matrix.folder }}
+      TEST_NAME: ${{ matrix.test }}
+      III_TELEMETRY_ENABLED: "false"
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 27416cdd0c7a5e647260a9f971a49b6e23ce985b
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build pages for the worker and its dependencies
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" "$FOLDER"
+      - name: Install the engine for harness and Claude Code
+        if: matrix.folder == 'harness' || matrix.folder == 'provider-claude-code'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh
+          sh "$RUNNER_TEMP/iii.sh"
+          bin="$HOME/.local/bin/iii"
+          if [[ ! -x "$bin" ]]; then bin="$HOME/.iii/bin/iii"; fi
+          test -x "$bin"
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Check formatting, Clippy and the named size test
+        working-directory: ${{ matrix.folder }}
+        shell: bash
+        run: |
+          set -eo pipefail
+          rustup show active-toolchain || rustup toolchain install
+          red=0
+          cargo fmt --all -- --check || red=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
+          target=(--lib)
+          if [[ "$FOLDER" == acp-client ]]; then target=(--features test-fixtures --test turn); fi
+          cargo test --locked "${target[@]}" "$TEST_NAME" -- --exact --format pretty | tee "$RUNNER_TEMP/result.txt"
+          grep -Fx "test $TEST_NAME ... ok" "$RUNNER_TEMP/result.txt"
+          exit "$red"
