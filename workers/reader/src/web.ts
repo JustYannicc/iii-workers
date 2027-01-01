@@ -233,6 +233,13 @@ const fromPage = (first: Candidate) =>
     };
   });
 
+/**
+ * What a page with enough words of its own says beside a video or audio: its text is whole, so it
+ * is complete and kept, but nobody listened to the recording.
+ */
+const RECORDING_UNREAD =
+  "The page says it has a video or audio. This is only the page's text: what is said in the recording was not read. To know it, read the recording's own link.";
+
 /** What reading a web link gave: the reading, or word that the page is a video or audio. */
 export type WebResult =
   | { readonly _tag: "Reading"; readonly reading: Reading }
@@ -343,7 +350,14 @@ export const readWeb = (url: URL) =>
     if (Result.isFailure(page)) {
       return yield* page.failure;
     }
-    const { reading } = page.success;
+    // The browser may have found the recording where the plain request did not.
+    const recording = found.media || page.success.found.media;
+    const reading = recording
+      ? {
+          ...page.success.reading,
+          warnings: [...page.success.reading.warnings, RECORDING_UNREAD],
+        }
+      : page.success.reading;
     return done(
       fetched.truncated
         ? {
