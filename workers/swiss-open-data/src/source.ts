@@ -46,10 +46,11 @@ export interface SourceRequest {
   readonly body?: { readonly json: Schema.Json };
 }
 
-// What this worker reads for itself may be this large (MeteoAlarm's feed is about 9 MB); a file a
+// What this worker reads for itself may be this large (MeteoAlarm's feed is about 9 MB, and was 18 MB
+// on a stormy New Year's Day, when it matters most that it is read); a file a
 // caller asks for is held to the most_download_megabytes setting instead. web::fetch's own
 // max_response_bytes caps both.
-const MOST_FOR_ITSELF = 16 * 1_048_576;
+const MOST_FOR_ITSELF = 40 * 1_048_576;
 const MEGABYTE = 1_048_576;
 const PATIENCE_MS = 30_000;
 
@@ -416,5 +417,5 @@ const limitOf = (cutByWeb: boolean, download: boolean): string => {
   }
   return download
     ? "most_download_megabytes"
-    : "this worker's own limit of 16 MB";
+    : "this worker's own limit of 40 MiB";
 };

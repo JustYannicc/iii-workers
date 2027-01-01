@@ -40,9 +40,9 @@ Entry `default-swiss-open-data` in the default Compose namespace (`swiss-open-da
 | `most_rows` | `500` | The most rows `swiss-open-data::datasets::fetch` returns in one call |
 | `most_download_megabytes` | `20` | The largest file `swiss-open-data::datasets::fetch` downloads |
 | `watch_disruptions_minutes` | `5` | How often SBB's disruptions are checked for `swiss-open-data::on-disruption` while something observes it; `0` stops it |
-| `watch_warnings_minutes` | `30` | How often MeteoSwiss's warnings are checked for `swiss-open-data::on-warning` while something observes it; `0` stops it. Each check downloads the whole Swiss feed, about 9 MB. An engine that ran the worker while `0` was the default keeps that `0`, until somebody changes it |
+| `watch_warnings_minutes` | `30` | How often MeteoSwiss's warnings are checked for `swiss-open-data::on-warning` while something observes it; `0` stops it. Each check downloads the whole Swiss feed, 9 to 18 MB seen. An engine that ran the worker while `0` was the default keeps that `0`, until somebody changes it |
 
-The two sizes are in MiB (1,048,576 bytes). Checks run on the engine's cron every five minutes, so a watch interval is rounded up to the next multiple of five; calling the watch by hand checks every watch that is on. Every answer comes through `web::fetch`, which cuts a body at its `max_response_bytes`: 5 MiB as shipped. The warnings feed is about 9 MB, so `swiss-open-data::weather::warnings` and its event need that setting of the `web` entry raised to at least 10 MB (`configuration::set` with `{"id":"web","value":{"max_response_bytes":16777216}}`); until then they fail with `UnexpectedAnswer` naming that limit. The same limit caps `swiss-open-data::datasets::fetch` below `most_download_megabytes`, and its `TooLarge` says which limit stopped it.
+The two sizes are in MiB (1,048,576 bytes). Checks run on the engine's cron every five minutes, so a watch interval is rounded up to the next multiple of five; calling the watch by hand checks every watch that is on. Every answer comes through `web::fetch`, which cuts a body at its `max_response_bytes`: 5 MiB as shipped. The warnings feed is about 9 MB, and was 18 MB on the stormy 1 January 2027, so `swiss-open-data::weather::warnings` and its event need that setting of the `web` entry raised to 40 MiB, the most this worker reads (`configuration::set` with `{"id":"web","value":{"max_response_bytes":41943040}}`); below the feed's size they fail with `UnexpectedAnswer` naming that limit. The same limit caps `swiss-open-data::datasets::fetch` below `most_download_megabytes`, and its `TooLarge` says which limit stopped it.
 
 ## What it covers
 
@@ -115,7 +115,7 @@ What each service publishes about its limits, and how the worker stays inside th
 | transport.opendata.ch | No fixed quota; "an application that asks the same question every few seconds will be throttled". `/fare` has a small quota per minute and per day and answers 503 when it is used up | Answers reused for 30 seconds, fares for an hour; a 503 is `SourceUnavailable`, never retried at once |
 | data.sbb.ch (Opendatasoft) | 6,000 anonymous requests a day (its `X-RateLimit-*` headers) | Watching disruptions every 5 minutes is 288 a day; answers reused for 2 minutes |
 | opendata.swiss, geo.admin.ch, data.geo.admin.ch, OpenHolidays, OpenERZ | None announced in their answers or docs checked | Answers reused for an hour to a day |
-| feeds.meteoalarm.org | None announced; each request is the whole Swiss feed, about 9 MB, with no compression or conditional requests | Reused for 5 minutes; watching every 30 minutes is 48 a day, and none while nothing observes the event |
+| feeds.meteoalarm.org | None announced; each request is the whole Swiss feed, 9 to 18 MB seen, with no compression or conditional requests | Reused for 5 minutes; watching every 30 minutes is 48 a day, and none while nothing observes the event |
 
 transport.opendata.ch asks callers to credit "Timetable data: opentransportdata.swiss"; MeteoSwiss data is CC BY 4.0; MeteoAlarm's terms ask for the source to be named. Anything built on this worker that shows the data should do that.
 
