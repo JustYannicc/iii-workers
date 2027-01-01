@@ -88,3 +88,59 @@ jobs:
         if: failure()
         run: UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff -- tests/golden
         working-directory: github
+  ide:
+    name: ide, every remote of a folder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9d52658ba757b012cd08ae7c5747fccb2cd93052 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
+      - run: cargo fmt --all -- --check
+        working-directory: ide
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: ide
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast
+        working-directory: ide
+  harness:
+    name: harness, which settings count
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af0a8cfb65995ec652be6d15ff2662e1caa72476 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
+      - name: an engine for its tests
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: cargo fmt --all -- --check
+        working-directory: harness
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: harness
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast
+        working-directory: harness
+  home:
+    name: home, the line of the new function
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af0a8cfb65995ec652be6d15ff2662e1caa72476 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - run: cargo test --locked every_function_of_the_repository_has_its_line_written_down
+        working-directory: home
