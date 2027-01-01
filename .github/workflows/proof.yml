@@ -7,11 +7,11 @@ permissions:
 # iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
-  L0: 0118d0929807d85cb07ee7b64b9c3ad09a8fa290
-  L11: ce9be37904b135b6c122d06035449d35aa494d9d
-  L12: ac67861ae7af6bb9f3659fa8cd7675aa170b4544
-  L13: 5b9fb1590ca485ad49c3a4891231fcb43bd8eee7
-  L14: 96d0c6c634eb00ae21200f296a11cd8349b2089c
+  L0: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
+  L11: 69f8a265ae62bb04979a7d096b063fd03f3be49e
+  L12: e7cb04c197c179cefdea8e561b08bde50f6b26f0
+  L13: 08af7f924faa1a90aab9ef402ac8f8142eae278d
+  L14: 21e1cf5157752e2bf378e29eb5d6a9ed9838a507
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -20,7 +20,7 @@ env:
   L6: d0070bd98405529462bc01cd1ef8aa9f1f41e239
   L7: d2fd073add93bb98fb88357b8e1c0a1e468e0e98
   L8: 70b4ff555d7de1d3f8e3fac70f77852be26a8df5
-  L9: 0ada7fcb7c3e814fb22dd83a265413de561734c4
+  L9: 13ecc3cd1e1a0b613f753c36e577201fe45bb9b5
   L10: adf2fc09a1e54d7be947d5e753d30f2fd862320c
   # Each stands alone on main.
 
@@ -35,13 +35,12 @@ jobs:
           - { name: claude-code-acp-2732, layers: "9", kind: merged, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: claude-code-acp-2972, layers: "11", kind: merged, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: acp-client-2926, layers: "13", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: harness-2686, layers: "5", kind: harness, pages: harness, engine: true }
           - { name: harness-2732, layers: "9", kind: harness, pages: harness, engine: true }
           - { name: harness-2926, layers: "13", kind: harness, pages: harness, engine: true }
           - { name: harness-3076, layers: "14", kind: harness, pages: harness, engine: true }
           - { name: terminal-telegram-codex, layers: "12", kind: client, crates: "harness-tui telegram-bot codex" }
           - { name: eval, layers: "12", kind: client, crates: eval, pages: "harness eval" }
-          - { name: checks, layers: "5 9 11 12 13 14", kind: checks }
+          - { name: checks, layers: "9 11 12 13 14", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
