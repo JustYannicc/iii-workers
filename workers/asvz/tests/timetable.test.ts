@@ -183,13 +183,24 @@ const weekOn = async (starting: readonly Starting[]) => {
     }
     const id = Number(request.path.split("/")[2]);
     const found = starting.find((one) => one.id === id);
-    return ok(
-      lesson({
-        eventId: found?.class_id ?? 700_001,
-        id,
-        title: found?.title ?? "Training",
-      })
-    );
+    if (found === undefined) {
+      return ok(lesson({ id, title: "Training" }));
+    }
+    const { data } = lesson({
+      ends: "2026-12-22T08:55:00+01:00",
+      eventId: found.class_id,
+      id,
+      starts: "2026-12-22T08:00:00+01:00",
+      title: found.title ?? "Training",
+    });
+    const name = found.hall ?? "Sport Centre East";
+    return ok({
+      data: {
+        ...data,
+        facilities: [{ facilityId: 301, name }],
+        sportName: found.sport,
+      },
+    });
   });
   const result = await run(call(nextLessons, { count: 1, lesson_id: 800_001 }));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -228,13 +239,21 @@ test("every lesson of the class's sport is looked at, the one of its name and ha
   assert.deepEqual(read, [820_002, 820_001, 820_003, 800_002]);
 });
 
-test("a class whose sport has another name now is still found by its own, after three reads at most", async () => {
+test("a class whose sport has another name now is still found by its title, beside others of its old sport", async () => {
   const renamed = { class_id: 700_001, id: 800_002, sport: "Strength New" };
-  const named = others.map((one) => ({ ...one, title: "Course" }));
-  assert.deepEqual(await weekOn([...named, renamed]), {
+  const old = [1, 2, 3].map((n) => ({
+    class_id: 700_200 + n,
+    id: 820_000 + n,
+    sport: "Strength",
+    title: `Course ${n}`,
+  }));
+  assert.deepEqual(await weekOn([...old, renamed]), {
     found: [renamed.id],
-    read: [renamed.id],
+    read: [820_001, 820_002, 820_003, renamed.id],
   });
+});
+
+test("a week without the class reads three lessons of other sports at most", async () => {
   const { found, read } = await weekOn(others);
   assert.deepEqual([found, read.length], [[], 3]);
 });

@@ -160,9 +160,9 @@ export const getLessonLive = implement(getLesson, ({ lesson_id }) =>
   })
 );
 
-// Rows looked at per week, whatever their sport, should ASVZ have renamed the class's: more would be
-// a search, not a person's look. Rows of its own sport are few at one time, and all are looked at.
-const MOST_CANDIDATES = 3;
+// Rows looked at per week by their title, should the class's sport have another name now: more would
+// be a search, not a person's look. Rows of its own sport are few at one time.
+const MOST_BY_TITLE = 3;
 
 /**
  * How much a row looks like the class. The sport says most: a dozen lessons at one time can be
@@ -183,7 +183,7 @@ export const sameClassIn = (seed: Lesson, weeks: number) =>
     const day = addDays(seed.starts.slice(0, 10), 7 * weeks);
     const time = seed.starts.slice(11, 16);
     const answer = yield* search({ date: day, limit: 60, time });
-    const candidates = answer.results
+    const starting = answer.results
       .map(hitOf)
       .filter(
         (hit) =>
@@ -191,11 +191,18 @@ export const sameClassIn = (seed: Lesson, weeks: number) =>
           hit.id !== seed.id &&
           !hit.cancelled &&
           hit.starts.slice(0, 16) === `${day}T${time}`
-      )
-      .toSorted((a, b) => likeness(b, seed) - likeness(a, seed))
-      .filter(
-        (hit, place) => place < MOST_CANDIDATES || hit.sport === seed.sport.name
       );
+    const byTitle = new Set(
+      starting
+        .toSorted(
+          (a, b) =>
+            Number(b.title === seed.title) - Number(a.title === seed.title)
+        )
+        .slice(0, MOST_BY_TITLE)
+    );
+    const candidates = starting
+      .filter((hit) => hit.sport === seed.sport.name || byTitle.has(hit))
+      .toSorted((a, b) => likeness(b, seed) - likeness(a, seed));
     for (const candidate of candidates) {
       if (candidate.id === null) {
         continue;
