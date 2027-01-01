@@ -55,6 +55,8 @@ HTTP 401 on a call raises `SignInRequired` and marks that account `needs_sign_in
 
 ## Functions
 
+A search sets `more` when more matches may exist. In searches and stored pages, `text_possibly_cut_off` marks text that reached the character limit.
+
 Every function takes `account`, the name of a connected Exa key, and uses the default one without it. None changes anything at Exa, but each spends the team's credits; each answer carries `cost_dollars`, Exa's own estimate.
 
 | Function | Does |

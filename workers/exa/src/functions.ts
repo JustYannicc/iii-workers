@@ -69,7 +69,15 @@ const some = <K extends string, V>(
     : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a computed key widens to string; it is K
       ({ [key]: value } as Partial<Record<K, V>>);
 
-const pageOf = (found: ExaPage): Page => ({
+const pageOf = (found: ExaPage, budget: number | undefined): Page => ({
+  ...some(
+    "text_possibly_cut_off",
+    budget !== undefined &&
+      found.text !== undefined &&
+      found.text.length >= budget
+      ? (true as const)
+      : undefined
+  ),
   ...some("author", found.author),
   ...some("highlights", found.highlights),
   ...some("published", found.publishedDate),
@@ -115,6 +123,7 @@ export const searchLive = implement(search, (input) =>
     const current = yield* settings.get;
     const type = input.type ?? current.searchType;
     const contents = input.contents ?? current.searchContents;
+    const budget = input.max_characters ?? current.searchTextCharacters;
     const results = yield* atMost(
       input.results ?? Math.min(current.results, current.pagesMost),
       current.pagesMost
@@ -124,10 +133,7 @@ export const searchLive = implement(search, (input) =>
         account: input.account,
         body: given({
           category: input.category,
-          contents: contentsOf(
-            contents,
-            input.max_characters ?? current.searchTextCharacters
-          ),
+          contents: contentsOf(contents, budget),
           endPublishedDate: momentOf(input.published_before),
           excludeDomains: input.exclude_domains,
           includeDomains: input.include_domains,
@@ -155,7 +161,10 @@ export const searchLive = implement(search, (input) =>
     });
     return {
       ...some("cost_dollars", cost),
-      results: found.results.map(pageOf),
+      more: found.results.length >= results,
+      results: found.results.map((page) =>
+        pageOf(page, contents === "text" ? budget : undefined)
+      ),
       ...some(
         "synthesis",
         typeof synthesis === "string" ? synthesis : undefined
@@ -213,6 +222,7 @@ export const readPagesLive = implement(readPages, (input) =>
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
     yield* atMost(input.urls.length, current.pagesMost);
+    const maxCharacters = input.max_characters ?? current.pageCharacters;
     const found = yield* exa
       .send({
         account: input.account,
@@ -220,7 +230,7 @@ export const readPagesLive = implement(readPages, (input) =>
           // -1: Exa's stored copy only. Fetching a page as it is now is reader::read's job.
           maxAgeHours: -1,
           text: {
-            maxCharacters: input.max_characters ?? current.pageCharacters,
+            maxCharacters,
           },
           urls: input.urls,
         },
@@ -233,7 +243,9 @@ export const readPagesLive = implement(readPages, (input) =>
     const missed = statuses
       .filter(({ status }) => status !== "success")
       .map(({ error, id }) => ({ reason: reasonOf(error), url: id }));
-    const pages = (found.results ?? []).map(pageOf);
+    const pages = (found.results ?? []).map((page) =>
+      pageOf(page, maxCharacters)
+    );
     const cost = found.costDollars?.total;
     log.set({
       pages: {
