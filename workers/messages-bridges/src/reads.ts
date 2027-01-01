@@ -43,6 +43,7 @@ import { settings } from "./settings.ts";
 import {
   everyKeptLogin,
   keptAccount,
+  keptAccountIn,
   loginsByNetwork,
   note,
   onePortal,
@@ -87,12 +88,6 @@ export const accountsLive = implement(accounts, () =>
     const { all, answered, silent, unanswered } = yield* everyKeptLogin;
     // A status read: connect is told of each kept account whose login changed.
     yield* reportHealthOf(all);
-    if (answered.length === 0 && unanswered.length > 0) {
-      return yield* new Refused({
-        backend: BACKEND,
-        reason: `no bridge answered: ${unanswered.join(", ")}`,
-      });
-    }
     yield* note({ unanswered });
     return {
       accounts: answered.flatMap(({ bridge, logins }) =>
@@ -117,16 +112,16 @@ export const chatsLive = implement(chats, (input) =>
   Effect.gen(function* listing() {
     yield* fromHub("bridges");
     const { user } = yield* Machine;
+    const logins = yield* loginsByNetwork;
     // An account named must be one kept here: a found login's is refused as never given out.
     if (input.account !== undefined) {
-      yield* keptAccount(input.account);
+      yield* keptAccountIn(input.account, logins);
     }
     // Matrix keeps no archive or low-priority inbox for these chats: those inboxes are empty.
     if (input.inbox === "archive" || input.inbox === "low_priority") {
       return { chats: [], has_more: false };
     }
     const rooms = yield* snapshot();
-    const logins = yield* loginsByNetwork;
     const every = Object.entries(rooms).flatMap(([id, joined]) => {
       const portal = portalOf(id, joined, logins, user);
       return portal === undefined ? [] : [chatOfPortal(portal)];
@@ -298,9 +293,10 @@ export const searchLive = implement(search, (input) =>
         "messages::list pages through a chat's history; the homeserver's search takes words only"
       );
     }
+    const logins = yield* loginsByNetwork;
     // An account named must be one kept here: a found login's is refused as never given out.
     if (input.account !== undefined) {
-      yield* keptAccount(input.account);
+      yield* keptAccountIn(input.account, logins);
     }
     const { user } = yield* Machine;
     const found = yield* searchRooms({
@@ -311,7 +307,6 @@ export const searchLive = implement(search, (input) =>
     });
     const roomIds = [...new Set(found.results.map(({ room }) => room))];
     const rooms = roomIds.length === 0 ? {} : yield* snapshot(roomIds);
-    const logins = yield* loginsByNetwork;
     if (input.chat !== undefined && logins.silent.size > 0) {
       // Found or not: a chat of a silent network is said to be one, never to hold nothing.
       yield* onePortalWith(input.chat, logins);

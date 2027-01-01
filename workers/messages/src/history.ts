@@ -350,9 +350,8 @@ export const searchStore = (input: typeof c.search.input.Type) =>
     );
     const place =
       input.cursor === undefined ? undefined : yield* placeOf(input.cursor);
-    if (input.chat !== undefined) {
-      yield* readOnce(input.chat);
-    }
+    const first =
+      input.chat === undefined ? undefined : yield* readOnce(input.chat);
     const after =
       input.after === undefined ? undefined : yield* timeOr(input.after);
     const before =
@@ -408,6 +407,10 @@ export const searchStore = (input: typeof c.search.input.Type) =>
         );
       })
     );
+    // Its history was never read, and cannot be now: no match would say there is none.
+    if (first?.failed !== undefined && rows.length === 0) {
+      return yield* Effect.fail(first.failed);
+    }
     const page = rows.slice(0, limit);
     const messages: Message[] = yield* stored(bodies(page));
     const oldest = page.at(-1);

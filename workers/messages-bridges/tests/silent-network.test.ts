@@ -7,7 +7,7 @@ import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
 import { LOGIN, PHONE } from "./bridge.ts";
-import { ROOM } from "./homeserver.ts";
+import { ALICE, ROOM } from "./homeserver.ts";
 import { world } from "./world.ts";
 import type { World } from "./world.ts";
 
@@ -120,4 +120,46 @@ test("a chat whose bridge does not answer is unreachable, never gone, and is the
   w.wa.whoamiFails.now = false;
   const again = await w.run(call(c.chat, { chat: ROOM }));
   assert.equal(again._tag, "Success", JSON.stringify(again));
+});
+
+test("when no bridge answers, the one signed in to is named and the other is not", async () => {
+  const w = await beside(true, false);
+  w.wa.whoamiFails.now = true;
+  const { accounts, chats } = await listings(w);
+  assert.deepEqual(accounts, { accounts: [], silent_networks: ["WhatsApp"] });
+  assert.deepEqual(chats.chats, []);
+  assert.deepEqual(chats.silent_networks, ["WhatsApp"]);
+});
+
+test("a listing that names an account goes by one answer of its bridge, so it is never empty for a second that did not come", async () => {
+  const w = await beside(true);
+  w.hs.arrive(ROOM, ALICE, { body: "the climbing plan", msgtype: "m.text" });
+  let asked = 0;
+  Object.defineProperty(w.wa.whoamiFails, "now", {
+    get: () => {
+      asked += 1;
+      return asked > 1;
+    },
+  });
+  const account = `whatsapp:${LOGIN}`;
+  const chats = await w.run(call(c.chats, { account }));
+  assert.ok(chats._tag === "Success", JSON.stringify(chats));
+  assert.ok(chats.success.chats.some(({ id }) => id === ROOM));
+  asked = 0;
+  const found = await w.run(call(c.search, { account, query: "climbing" }));
+  assert.ok(found._tag === "Success", JSON.stringify(found));
+  assert.equal(found.success.messages.length, 1);
+});
+
+test("a room that names no account is not said to be there when two logins could hold it", async () => {
+  const w = await beside(true);
+  await w.keep("second", "41790000008");
+  w.wa.whoamiFails.now = true;
+  const asked = await w.run(call(c.chat, { chat: ROOM }));
+  assert.ok(
+    asked._tag === "Failure" &&
+      asked.failure._tag === "Refused" &&
+      asked.failure.status === 404,
+    JSON.stringify(asked)
+  );
 });

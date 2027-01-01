@@ -13,7 +13,8 @@
 // which the backfill reads again once the store is back; a gap that cannot be kept, and a store
 // that refuses the row itself, fail the delivery as not raised (`not_stored`, landed no), so the
 // backend hands it over again. A backend that answers its own message as not there or not
-// supported has it raised unstored, since asking again would answer the same.
+// supported has it raised unstored, since asking again would answer the same. One that cannot reach
+// the message's network just now leaves a gap too: the event does not wait for that network.
 import { Clock, Effect } from "effect";
 import { implement, knownCaller, raise } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
@@ -28,7 +29,13 @@ import {
   whenUsable,
 } from "./history-state.ts";
 import { tag } from "./ids.ts";
-import { BACKEND_NAME, NotRaised, NotSupported, Refused } from "./model.ts";
+import {
+  BACKEND_NAME,
+  BackendUnavailable,
+  NotRaised,
+  NotSupported,
+  Refused,
+} from "./model.ts";
 import type { MessageEvent } from "./model.ts";
 import { learnChat } from "./networks.ts";
 import { note } from "./route.ts";
@@ -88,8 +95,8 @@ const notStored = (eventId: string, reason: string) =>
 type Kept = "stored" | "unstored" | "gap" | "history_off";
 
 /**
- * Keeps what an event says changed. Answers whether the store has it now; fails when asking again
- * may go better.
+ * Keeps what an event says changed. Answers whether the store has it now, or must read it again
+ * once its network answers (`unreached`); fails when asking again may go better.
  */
 const store = (
   backend: string,
@@ -112,6 +119,9 @@ const store = (
       if (failure instanceof NotSupported || failure instanceof Refused) {
         return "unstored" as const;
       }
+      if (failure instanceof BackendUnavailable) {
+        return "unreached" as const;
+      }
       return yield* notStored(event.event_id, failure.message);
     }
     yield* stored(
@@ -127,26 +137,35 @@ const gapFrom = (sentAt: string) =>
     return Number.isNaN(parsed) ? yield* Clock.currentTimeMillis : parsed;
   });
 
-/** Keeps the change, or a gap for its chat while the history is away. */
+/** Leaves a gap for the event's chat, which the backfill reads again. */
+const leaveGap = (event: MessageEvent, why: string) =>
+  Effect.gen(function* gapping() {
+    const from = yield* gapFrom(event.sent_at);
+    yield* recordGap(
+      event.chat,
+      from,
+      event.kind === "deleted" ? event.message_id : undefined
+    ).pipe(
+      Effect.mapError((failed) =>
+        notStored(
+          event.event_id,
+          `${why} and the gap could not be kept: ${failed.reason}`
+        )
+      )
+    );
+    return "gap" satisfies Kept;
+  });
+
+/** Keeps the change, or a gap for its chat while the history is away or its network is silent. */
 const keep = (backend: string, native: { chat: string }, event: MessageEvent) =>
   store(backend, native, event).pipe(
+    Effect.flatMap((kept) =>
+      kept === "unreached"
+        ? leaveGap(event, "the message could not be fetched")
+        : Effect.succeed(kept)
+    ),
     Effect.catchIf(isHistoryAway, () =>
-      Effect.gen(function* gapping() {
-        const from = yield* gapFrom(event.sent_at);
-        yield* recordGap(
-          event.chat,
-          from,
-          event.kind === "deleted" ? event.message_id : undefined
-        ).pipe(
-          Effect.mapError((failed) =>
-            notStored(
-              event.event_id,
-              `the history is unavailable and the gap could not be kept: ${failed.reason}`
-            )
-          )
-        );
-        return "gap" satisfies Kept;
-      })
+      leaveGap(event, "the history is unavailable")
     ),
     Effect.mapError((failed) =>
       failed instanceof NotRaised

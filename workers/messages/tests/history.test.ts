@@ -85,6 +85,18 @@ const setup = (
   chats: Record<string, Message[]>,
   options: { readonly settings?: Partial<Settings> } = {}
 ) => {
+  /** Whether the network's bridge answers its backend: nothing of a chat can be read while not. */
+  const network = { silent: false };
+  const answering = Effect.suspend(() =>
+    network.silent
+      ? Effect.fail(
+          new BackendUnavailable({
+            backend: "alpha",
+            reason: "WhatsApp did not answer just now",
+          })
+        )
+      : Effect.void
+  );
   /** What the backend was asked, by function, with the cursor a page was asked from. */
   const asked: { cursor: string | undefined; id: string }[] = [];
   const events: WideEvent[] = [];
@@ -130,10 +142,12 @@ const setup = (
       const from = input.cursor === undefined ? 0 : Number(input.cursor);
       const page = all.slice(from, from + 3);
       const more = from + 3 < all.length;
-      return Effect.succeed(
-        more
-          ? { has_more: true, messages: page, older: String(from + 3) }
-          : { has_more: false, messages: page }
+      return answering.pipe(
+        Effect.as(
+          more
+            ? { has_more: true, messages: page, older: String(from + 3) }
+            : { has_more: false, messages: page }
+        )
       );
     }),
     implement(b.get, (input) => {
@@ -143,7 +157,7 @@ const setup = (
       );
       return found === undefined
         ? Effect.die("no such message")
-        : Effect.succeed({ message: found });
+        : answering.pipe(Effect.as({ message: found }));
     }),
     implement(b.search, (input) => {
       seen(b.search.id, input);
@@ -215,7 +229,17 @@ const setup = (
     const held = await rows(chat);
     return held.length;
   };
-  return { askedFor, asked, attempt, database, events, rows, run, stored };
+  return {
+    askedFor,
+    asked,
+    attempt,
+    database,
+    events,
+    network,
+    rows,
+    run,
+    stored,
+  };
 };
 
 const handed = (kind: "new" | "edited" | "deleted", message: string) => ({
@@ -776,6 +800,39 @@ test("a transaction that loses to another is run again whole", async () => {
   assert.deepEqual(await rows("alpha:room"), [
     { deleted: false, id: "m1", text: "the parcel came" },
   ]);
+});
+
+test("a message whose network does not answer is raised all the same, and read once it does", async () => {
+  const room = [said("room", "m1", 5, "the parcel came")];
+  const { events, network, rows, run } = setup({ room });
+  await run(
+    Effect.gen(function* silence() {
+      network.silent = true;
+      yield* call(deliver, handed("new", "m1"));
+      assert.equal(
+        events.filter((event) => event.action === "messages::on-message")
+          .length,
+        1
+      );
+      assert.deepEqual(
+        yield* Effect.promise(async () => await rows("alpha:room")),
+        []
+      );
+      // Nothing of the chat was ever read: a search in it says so, never that nothing matches.
+      const unread = yield* Effect.flip(
+        call(search, { chat: "alpha:room", query: "parcel" })
+      );
+      assert.ok(unread instanceof BackendUnavailable, JSON.stringify(unread));
+      assert.equal(unread.reason, "WhatsApp did not answer just now");
+      network.silent = false;
+      yield* fire(backfill);
+      const held = yield* Effect.promise(async () => await rows("alpha:room"));
+      assert.deepEqual(
+        held.map(({ id }) => id),
+        ["m1"]
+      );
+    })
+  );
 });
 
 test("a store failure says what failed without the row PostgreSQL quotes", async () => {
