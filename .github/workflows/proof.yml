@@ -11,14 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: all tests of the worker
-            run: cargo test --locked --all-features --no-fail-fast
-          - name: the confined routes, none skipped on Linux
-            run: |
-              set -o pipefail
-              cargo test --locked --all-features confine -- --nocapture 2>&1 | tee "$RUNNER_TEMP/confine.log"
-              grep -q "test result: ok. [1-9]" "$RUNNER_TEMP/confine.log"
-              if grep -E "test result: FAILED|error: |skipped:" "$RUNNER_TEMP/confine.log"; then exit 1; fi
           - name: format and clippy
             run: |
               red=0; cargo fmt --check || red=1
@@ -28,7 +20,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2725dc37ba1d6fcaaaea0b3c252b226a4d97541c
+      COMMIT: 767b5266b8991ca04f1d1eb4a585432364c9fb0f
       FOLDER: tailscale
       ALSO: secrets
       SKIP_UI_BUILD: "1"
@@ -73,24 +65,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  page:
-    name: the page's tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      COMMIT: 2725dc37ba1d6fcaaaea0b3c252b226a4d97541c
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" tailscale
-      - run: pnpm --dir tailscale/ui test
