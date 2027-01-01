@@ -15,7 +15,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
   <PageShell>
     <PageHeader
       title="Captures"
-      description="Recent originals saved on this engine"
+      description="Originals saved on this engine"
       icon={<Inbox size={16} />}
       onClose={onRequestClose}
     />

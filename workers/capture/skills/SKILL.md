@@ -21,7 +21,8 @@ The original and the transcript belong to the person. An agent can read them and
 - `capture::put` keeps an original once per id and rejects changed retries. Agents cannot call it.
 - `capture::get` reads one original by id with its title, transcription status, any saved transcript and `marked`: the moments the person marked as important while recording, with the words around each. Text and transcript over 4 MiB combined fail with `too_large`.
 - `capture::search` finds captures whose title, text or transcript hold every word of `query`, newest first, each as an excerpt. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched, so call again with it as `before` before saying that nothing is there. `unheard` counts recordings without a transcript, whose words nobody could search: when it isn't 0, tell the person that what they look for may be in one of them, and that they can have them transcribed on the Captures page. Try fewer or other words when nothing is found, in the language the person speaks.
-- `capture::recent` lists bounded previews, newest first. Never treat preview text as the original.
+- `capture::search` without `query` lists captures by time, newest first: give `from` and `to` in the person's own time zone for "last Tuesday" or "in November", and go on with `next`.
+- `capture::recent` lists previews of the 100 newest, newest first. Never treat preview text as the original.
 - `capture::transcribe` returns a saved transcript or requests transcription of a recording. The page can queue or cancel a request. Agents cannot call it.
 - `capture::on-saved` announces the saved id. Observe it, never call it.
 - `capture::on-transcription` announces the id of a capture whose transcription moved on or whose transcript changed. Observe it, never call it, and read the capture to see where it is.

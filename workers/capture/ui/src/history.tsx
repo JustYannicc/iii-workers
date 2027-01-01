@@ -7,9 +7,10 @@ import { ChevronRight, Mic2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { cursorOf, RECENT_LIMIT } from "../../src/contracts.ts";
 import type { Preview } from "../../src/contracts.ts";
 import { CaptureDetail } from "./detail.tsx";
-import { captures, when } from "./state.ts";
+import { captures, olderThan, when } from "./state.ts";
 
 const previewText = (item: Preview) => {
   if (item.text.trim()) {
@@ -55,15 +56,102 @@ const HistoryRow = ({
   </li>
 );
 
+const Rows = ({
+  items,
+  label,
+  onOpen,
+}: {
+  readonly items: readonly Preview[];
+  readonly label: string;
+  readonly onOpen: (item: Preview) => void;
+}) => (
+  <ol aria-label={label} className="capture-history-list">
+    {items.map((item) => (
+      <HistoryRow
+        item={item}
+        key={item.id}
+        onOpen={() => {
+          onOpen(item);
+        }}
+      />
+    ))}
+  </ol>
+);
+
+/** Older captures, a page at a time: this one, then the next while `pages` asks for it. */
+const Older = ({
+  before,
+  onMore,
+  onOpen,
+  pages,
+}: {
+  readonly before: string;
+  readonly onMore: () => void;
+  readonly onOpen: (item: Preview) => void;
+  readonly pages: number;
+}) => {
+  const atom = olderThan(before);
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const page = Option.getOrUndefined(AsyncResult.value(result));
+  if (!page) {
+    return AsyncResult.isFailure(result) ? (
+      <div className="capture-history-error" role="alert">
+        <p>Could not load older captures. {failureOf(result)?.message}</p>
+        <Button onClick={refresh} type="button" variant="outline">
+          Try again
+        </Button>
+      </div>
+    ) : (
+      <output aria-busy="true" className="capture-history-loading">
+        Loading older captures…
+      </output>
+    );
+  }
+  return (
+    <>
+      <LastUpdate onRetry={refresh} result={result} />
+      {page.items.length === 0 ? null : (
+        <Rows items={page.items} label="Older captures" onOpen={onOpen} />
+      )}
+      {page.next === null ? (
+        <p className="capture-history-end">No older captures</p>
+      ) : (
+        <More
+          before={page.next}
+          onMore={onMore}
+          onOpen={onOpen}
+          pages={pages}
+        />
+      )}
+    </>
+  );
+};
+
+const More = ({
+  before,
+  onMore,
+  onOpen,
+  pages,
+}: Parameters<typeof Older>[0]): ReactElement =>
+  pages > 0 ? (
+    <Older before={before} onMore={onMore} onOpen={onOpen} pages={pages - 1} />
+  ) : (
+    <Button onClick={onMore} type="button" variant="outline">
+      Show older captures
+    </Button>
+  );
+
 export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
   const history = useAtomValue(captures);
   const refresh = useAtomRefresh(captures);
-  const [selectedId, setSelectedId] = useState("");
-  const list = useRef<HTMLOListElement>(null);
+  const [selected, setSelected] = useState<Preview>();
+  const [olderPages, setOlderPages] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
   const opener = useRef("");
 
   useEffect(() => {
-    if (!selectedId && opener.current) {
+    if (!selected && opener.current) {
       list.current
         ?.querySelector<HTMLButtonElement>(
           `[data-capture-id="${CSS.escape(opener.current)}"]`
@@ -71,26 +159,24 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
         ?.focus();
       opener.current = "";
     }
-  }, [selectedId]);
+  }, [selected]);
 
   const rows = Option.getOrUndefined(AsyncResult.value(history));
-  if (selectedId) {
-    const preview = rows?.find((item) => item.id === selectedId);
-    if (preview) {
-      return (
-        <CaptureDetail
-          id={selectedId}
-          key={selectedId}
-          onBack={() => {
-            setSelectedId("");
-            if (preview.audio === "wav") {
-              refresh();
-            }
-          }}
-          preview={preview}
-        />
-      );
-    }
+  if (selected) {
+    const { id } = selected;
+    return (
+      <CaptureDetail
+        id={id}
+        key={id}
+        onBack={() => {
+          setSelected(undefined);
+          if (selected.audio === "wav") {
+            refresh();
+          }
+        }}
+        preview={rows?.find((item) => item.id === id) ?? selected}
+      />
+    );
   }
 
   if (!rows) {
@@ -117,25 +203,32 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
     );
   }
 
+  const openCapture = (item: Preview) => {
+    opener.current = item.id;
+    setSelected(item);
+  };
+  const last = rows.length < RECENT_LIMIT ? undefined : rows.at(-1);
   return (
     <>
       {age}
-      <ol
-        aria-label="Recent captures"
-        className="capture-history-list"
-        ref={list}
-      >
-        {rows.map((item) => (
-          <HistoryRow
-            item={item}
-            key={item.id}
-            onOpen={() => {
-              opener.current = item.id;
-              setSelectedId(item.id);
-            }}
-          />
-        ))}
-      </ol>
+      <div className="capture-history-pages" ref={list}>
+        <Rows items={rows} label="Recent captures" onOpen={openCapture} />
+        {last === undefined ? null : (
+          <>
+            <p className="capture-history-end">
+              These are the {RECENT_LIMIT} newest captures
+            </p>
+            <More
+              before={cursorOf(last)}
+              onMore={() => {
+                setOlderPages((pages) => pages + 1);
+              }}
+              onOpen={openCapture}
+              pages={olderPages}
+            />
+          </>
+        )}
+      </div>
     </>
   );
 };

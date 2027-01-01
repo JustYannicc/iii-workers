@@ -90,12 +90,18 @@ const searching = Semaphore.makeUnsafe(2);
 
 export const searchLive = implement(
   searchContract,
-  ({ before = "", limit = 20, query }) =>
-    before === "" || isCursor(before)
+  ({ before = "", from, limit = 20, query = "", to }) => {
+    const start = from === undefined ? undefined : Date.parse(from);
+    const end = to === undefined ? undefined : Date.parse(to);
+    const words = wordsOf(query);
+    return (before === "" || isCursor(before)) &&
+      !Number.isNaN(start) &&
+      !Number.isNaN(end)
       ? searching
-          .withPermit(walk({ before, limit, words: wordsOf(query) }))
+          .withPermit(walk({ before, from: start, limit, to: end, words }))
           .pipe(Effect.mapError(storageFailure))
-      : Effect.fail(invalid())
+      : Effect.fail(invalid());
+  }
 );
 
 export const statusLive = implement(status, () =>

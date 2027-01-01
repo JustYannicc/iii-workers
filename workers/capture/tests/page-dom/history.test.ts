@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
@@ -9,8 +10,11 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import {
+  cursorOf,
   get,
   list,
+  RECENT_LIMIT,
+  search,
   transcribe,
   transcriptionMoved,
 } from "../../src/contracts.ts";
@@ -71,6 +75,10 @@ const open = async (
     }
     return status ? { ...item, transcription: status } : item;
   });
+  return { container: await mount(host), host };
+};
+
+const mount = async (host: ReturnType<typeof fakeConsole>) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -89,7 +97,7 @@ const open = async (
     );
     await Promise.resolve();
   });
-  return { container, host };
+  return container;
 };
 
 const pane = async (...options: Parameters<typeof open>) => {
@@ -212,4 +220,79 @@ test("a recording opened again is read anew: nothing acts on what was seen of it
   await click(opener(page));
   assert.match(page.textContent, /Loading full capture/u);
   assert.equal(page.querySelector(".capture-detail-transcribe button"), null);
+});
+
+const numbered = (number: number): Preview => ({
+  ...note,
+  createdAt: note.createdAt - number,
+  id: `id-${number}`,
+  title: `Note ${number}`,
+});
+
+test("more than the newest captures: the page says so, loads older ones and comes back to them", async () => {
+  const all = Array.from({ length: RECENT_LIMIT + 70 }, (_, index) =>
+    numbered(index)
+  );
+  let offline = false;
+  const host = fakeConsole(async (id, input) => {
+    await Promise.resolve();
+    if (id === list.id) {
+      return all.slice(0, RECENT_LIMIT);
+    }
+    if (id === get.id) {
+      const wanted = Schema.decodeUnknownSync(get.input)(input).id;
+      return all.find((item) => item.id === wanted);
+    }
+    assert.equal(id, search.id);
+    if (offline) {
+      throw new Error("away");
+    }
+    const { before, limit = 0 } = Schema.decodeUnknownSync(search.input)(input);
+    const start = all.findIndex((item) => cursorOf(item) === before) + 1;
+    assert.ok(start > 0);
+    const items = all.slice(start, start + limit);
+    const last = items.at(-1);
+    return {
+      items,
+      next: last && start + limit < all.length ? cursorOf(last) : null,
+      unheard: { count: 0, newest: [] },
+    };
+  });
+  const page = await mount(host);
+  const rows = () =>
+    [...page.querySelectorAll<HTMLElement>("[data-capture-id]")].map(
+      (row) => row.dataset.captureId
+    );
+  const button = (text: string) =>
+    [...page.querySelectorAll("button")].find(
+      (found) => found.textContent === text
+    ) ?? null;
+  assert.equal(rows().length, RECENT_LIMIT);
+  assert.match(page.textContent, /These are the 100 newest captures/u);
+
+  offline = true;
+  await click(button("Show older captures"));
+  assert.match(page.textContent, /Could not load older captures/u);
+  offline = false;
+  await click(button("Try again"));
+  assert.equal(rows().length, RECENT_LIMIT + 50);
+  await click(button("Show older captures"));
+  assert.deepEqual(
+    rows(),
+    all.map(({ id }) => id)
+  );
+  assert.match(page.textContent, /No older captures/u);
+  assert.equal(button("Show older captures"), null);
+
+  const oldest = `[data-capture-id="id-${all.length - 1}"]`;
+  await click(page.querySelector(oldest));
+  assert.ok(button("Back to captures"));
+  await click(button("Back to captures"));
+  assert.equal(rows().length, all.length);
+  assert.ok(document.activeElement === page.querySelector(oldest));
+});
+
+test("a page that shows every capture offers no older ones", async () => {
+  const page = await pane();
+  assert.doesNotMatch(page.textContent, /newest captures|older/u);
 });
