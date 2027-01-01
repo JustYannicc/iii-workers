@@ -1,0 +1,30 @@
+name: "ide page: where a chat works right now"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: "ide page: types, build, style, all tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git a77105f32a55a9f70182e2062263de9b41a79efe && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: Style of the changed files
+        run: npx --yes @biomejs/biome@2.4.10 check ide/ui/src/page/working-chats.ts ide/ui/test/working-chats.test.ts
+      - name: Types, build and all tests
+        if: always()
+        working-directory: ide/ui
+        run: pnpm run build && pnpm exec vitest run
+      - name: The new test is red without the change
+        if: always()
+        working-directory: ide/ui
+        run: |
+          curl -fsSL -o src/page/working-chats.ts https://raw.githubusercontent.com/JustYannicc/workers/0e7caf9730d24b47b5e482750540767bfa86833e/ide/ui/src/page/working-chats.ts
+          ! pnpm exec vitest run test/working-chats.test.ts > out.txt 2>&1; r=$?; tail -40 out.txt; grep -q "is where its running turn works" out.txt && exit $r
