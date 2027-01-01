@@ -264,13 +264,15 @@ test("each book heard is one play that stands where listening stopped, and one w
       const first = yield* call(watchingHistory, { limit: 1 });
       let cursor = first.next_cursor;
       const paged = [...first.plays];
+      let skipped = first.skipped ?? 0;
       while (cursor !== null) {
         const page = yield* call(watchingHistory, { cursor, limit: 1 });
         assert.ok(page.plays.length <= 1);
         paged.push(...page.plays);
+        skipped += page.skipped ?? 0;
         cursor = page.next_cursor;
       }
-      return { all, paged, since };
+      return { all, paged, since, skipped };
     })
   );
   assert.equal(value.all.next_cursor, null);
@@ -308,10 +310,42 @@ test("each book heard is one play that stands where listening stopped, and one w
   );
   assert.ok(value.all.plays.every(({ viewer }) => viewer === ACCOUNT));
   assert.deepEqual(value.paged, value.all.plays);
+  assert.equal(value.all.skipped, 1);
+  assert.equal(value.skipped, 1);
+  assert.equal(value.all.incomplete, undefined);
   assert.deepEqual(
     value.since.plays.map(({ item }) => item.id),
     [`de/${GERMAN}`]
   );
+});
+
+test("a store that refuses for a reason of its own is named as missing from every answer", async () => {
+  const { run } = standIn((asked) =>
+    asked.site === "api.audible.de" ? { body: {}, status: 400 } : store(asked)
+  );
+  const result = await run(
+    Effect.all([
+      call(watchingLists, {}),
+      call(watchingListItems, { list: "begun" }),
+      call(watchingHistory, {}),
+      call(watchingSubscriptions, {}),
+    ])
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const [lists, begun, history] = result.success;
+  assert.deepEqual(
+    lists.lists.map(({ id }) => id),
+    ["wishlist/us", "begun"]
+  );
+  assert.deepEqual(
+    begun.entries.map(({ item }) => item.id),
+    [`us/${HEARD}`]
+  );
+  assert.equal(history.plays.length, 2);
+  for (const { incomplete } of result.success) {
+    assert.equal(incomplete?.code, "refused");
+    assert.match(incomplete.reason, /: de \(400\)$/u);
+  }
 });
 
 test("a membership that runs is a subscription, and what Audible does not give refuses with why", async () => {
@@ -332,10 +366,166 @@ test("a membership that runs is a subscription, and what Audible does not give r
   }
   const bad = await refusal(call(watchingHistory, { cursor: "nonsense" }));
   assert.equal(bad.failure._tag, "ServiceFailed");
+  // A wishlist goes on with its own cursors only.
+  const other = await refusal(
+    call(watchingListItems, { cursor: "de:1::de", list: "wishlist/us" })
+  );
+  assert.equal(other.failure._tag, "ServiceFailed");
+});
+
+/**
+ * Two books heard in Germany and two in the US, read in two calls with a change in between:
+ * `changed` answers in Audible's place where it gives an answer.
+ */
+const acrossAChange = async (
+  limit: number,
+  changed: (asked: Sent, isLater: boolean) => Answer | undefined
+) => {
+  const german = [book(GERMAN, 10), book(DONE, 100)];
+  let isLater = false;
+  const { run } = standIn(
+    (asked) => {
+      const instead = changed(asked, isLater);
+      if (instead !== undefined) {
+        return instead;
+      }
+      return asked.path === "/1.0/library" && asked.site === "api.audible.de"
+        ? {
+            body: {
+              items: german.slice(0, Number(asked.query?.num_results)),
+            },
+            status: 200,
+          }
+        : store(asked);
+    },
+    undefined,
+    // Nothing is remembered of which stores are reached, so each call asks again.
+    { reachHours: 0 }
+  );
+  const first = await run(call(watchingHistory, { limit }));
+  assert.ok(first._tag === "Success", JSON.stringify(first));
+  isLater = true;
+  const cursor = first.success.next_cursor ?? "";
+  const second = await run(call(watchingHistory, { cursor }));
+  return {
+    first: first.success,
+    get rest() {
+      assert.ok(second._tag === "Success", JSON.stringify(second));
+      return second.success;
+    },
+    second,
+  };
+};
+const idsOf = ({ plays }: typeof watchingHistory.output.Type) =>
+  plays.map(({ item }) => item.id);
+
+test("a store that answers again while reading goes on is named, never passed over in silence", async () => {
+  const { first, rest } = await acrossAChange(1, ({ site }, isLater) =>
+    site === "api.audible.de" || isLater ? undefined : { body: {}, status: 400 }
+  );
+  assert.deepEqual(idsOf(first), [`de/${GERMAN}`]);
+  assert.match(first.incomplete?.reason ?? "", /refused.*us \(400\)/u);
+  assert.deepEqual(idsOf(rest), [`de/${DONE}`]);
+  assert.equal(rest.next_cursor, null);
+  assert.match(rest.incomplete?.reason ?? "", /from the start.*: us$/u);
+});
+
+test("a book that loses its time while reading goes on takes no other book with it", async () => {
+  const { first, rest } = await acrossAChange(1, (asked, isLater) => {
+    if (asked.site !== "api.audible.de") {
+      return { body: {}, status: 403 };
+    }
+    return isLater && asked.path === "/1.0/annotations/lastpositions"
+      ? {
+          body: {
+            asin_last_position_heard_annots: POSITIONS.filter(
+              ({ asin: of }) => of === DONE
+            ),
+          },
+          status: 200,
+        }
+      : undefined;
+  });
+  assert.deepEqual(idsOf(first), [`de/${GERMAN}`]);
+  assert.deepEqual(idsOf(rest), [`de/${DONE}`]);
+  assert.equal(rest.next_cursor, null);
 });
 
 const asin = (prefix: string, n: number) =>
   `${prefix}${String(n).padStart(9, "0")}`;
+/** Germany alone, with these books before the change and those after it, each heard at one time. */
+const germany =
+  (before: readonly string[], after: readonly string[], begun = before) =>
+  ({ path, query = {}, site }: Sent, isLater: boolean): Answer => {
+    if (site !== "api.audible.de") {
+      return { body: {}, status: 403 };
+    }
+    if (path !== "/1.0/library") {
+      return {
+        body: {
+          asin_last_position_heard_annots: String(query.asins)
+            .split(",")
+            .map((of) => position(of, 1000, "2026-12-07 05:06:00.000")),
+        },
+        status: 200,
+      };
+    }
+    const size = Number(query.num_results);
+    const from = (Number(query.page ?? 1) - 1) * size;
+    return {
+      body: {
+        items: (isLater ? after : before)
+          .slice(from, from + size)
+          .map((of) => book(of, begun.includes(of) ? 30 : 0)),
+      },
+      status: 200,
+    };
+  };
+const ofGermany = (n: number) => asin("D", n);
+const germanBooks = (count: number) =>
+  Array.from({ length: count }, (_, n) => ofGermany(n));
+
+test("a book taken out of a page that was read takes none of the next page with it", async () => {
+  const books = germanBooks(27);
+  const { first, rest } = await acrossAChange(
+    25,
+    germany(books, books.slice(1))
+  );
+  assert.equal(first.plays.length, 25);
+  assert.deepEqual(idsOf(rest), [`de/${ofGermany(25)}`, `de/${ofGermany(26)}`]);
+  assert.equal(rest.next_cursor, null);
+});
+
+test("when the last book that was read is gone, reading on is refused and never looks done", async () => {
+  const [heard = "", unheard = "", next = ""] = germanBooks(3);
+  const { first, second } = await acrossAChange(
+    1,
+    germany([heard, unheard, next], [heard, next], [heard, next])
+  );
+  assert.deepEqual(idsOf(first), [`de/${heard}`]);
+  assert.ok(
+    second._tag === "Failure" && second.failure._tag === "ServiceFailed"
+  );
+  assert.match(second.failure.reason, /start again/u);
+});
+
+test("a store no longer found while reading goes on is read to its end, and no other again", async () => {
+  const { first, rest } = await acrossAChange(
+    3,
+    ({ path, query, site }, isLater) =>
+      isLater &&
+      site === "api.audible.de" &&
+      path === "/1.0/library" &&
+      Number(query?.num_results) === 1
+        ? { body: {}, status: 403 }
+        : undefined
+  );
+  assert.deepEqual(idsOf(first), [`us/${HEARD}`, `us/${DONE}`, `de/${GERMAN}`]);
+  assert.deepEqual(idsOf(rest), [`de/${DONE}`]);
+  assert.equal(rest.next_cursor, null);
+  assert.equal(rest.incomplete, undefined);
+});
+
 const readAll = (limit: number) =>
   Effect.gen(function* reading() {
     const ids: string[] = [];

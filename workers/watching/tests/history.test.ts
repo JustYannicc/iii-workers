@@ -199,17 +199,136 @@ test("importing a service's history pages through it once, and leaves forgotten 
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success.once, {
     forgotten: 0,
+    next_cursor: null,
+    problems: [],
     read: 5,
     recorded: 5,
     updated: 0,
   });
   assert.deepEqual(result.success.twice, {
     forgotten: 1,
+    next_cursor: null,
+    problems: [],
     read: 5,
     recorded: 0,
     updated: 0,
   });
   assert.equal(pages.length, 6);
+});
+
+test("an import that stops before the oldest play says so, and goes on from there", async () => {
+  const plays: Play[] = Array.from({ length: 5 }, (_, index) => ({
+    at: `2026-12-0${9 - index}T21:00:00Z`,
+    finished: true,
+    item: { ...film, id: `${400 + index}` },
+    key: `h${index}`,
+  }));
+  const asked: (string | undefined)[] = [];
+  const history = implement(
+    providerContracts("plex").history,
+    ({ cursor, limit = 50, since }) =>
+      Effect.sync(() => {
+        asked.push(since);
+        const from = Number(cursor ?? 0);
+        const end = from + Math.min(limit, 2);
+        return {
+          account: "default",
+          next_cursor: end < plays.length ? String(end) : null,
+          plays: plays.slice(from, end),
+        };
+      })
+  );
+  const { run } = withGate([history, versionLive("plex")]);
+  const since = "2026-12-01T00:00:00Z";
+  const result = await run(
+    Effect.gen(function* inParts() {
+      const first = yield* call(importHistory, {
+        most: 3,
+        service: "plex",
+        since,
+      });
+      const rest = yield* call(importHistory, {
+        cursor: first.next_cursor ?? "",
+        most: 3,
+        service: "plex",
+        since,
+      });
+      const { events } = yield* call(listHistory, { service: "plex" });
+      return { first, kept: events.map(({ item }) => item.id), rest };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { first, kept, rest } = result.success;
+  assert.deepEqual([first.read, first.recorded], [3, 3]);
+  assert.equal(first.next_cursor, "3");
+  // Only the older two: nothing is read twice, and nothing is left behind.
+  assert.deepEqual([rest.read, rest.recorded, rest.updated], [2, 2, 0]);
+  assert.equal(rest.next_cursor, null);
+  assert.deepEqual(kept, ["400", "401", "402", "403", "404"]);
+  assert.deepEqual(asked, [since, since, since]);
+});
+
+test("a service that names the same place twice fails the import, and never has it read on or look done", async () => {
+  let pages = 0;
+  const stuck = implement(providerContracts("plex").history, () =>
+    Effect.sync(() => {
+      pages += 1;
+      return { account: "default", next_cursor: "a", plays: [] };
+    })
+  );
+  const { run } = withGate([stuck, versionLive("plex")]);
+  // From the start the second page shows it; read on from there, the first one does.
+  const results = await Promise.all([
+    run(call(importHistory, { service: "plex" })),
+    run(call(importHistory, { cursor: "a", service: "plex" })),
+  ]);
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure._tag === "ServiceFailed"
+    );
+    assert.equal(result.failure.code, "unexpected");
+  }
+  // Two pages from the start and one from there: the place given is known as one already named.
+  assert.equal(pages, 3);
+});
+
+test("an import says once what the service could not give, and how many plays have no time", async () => {
+  const history = implement(providerContracts("plex").history, ({ cursor }) =>
+    Effect.succeed({
+      account: "default",
+      incomplete: { code: "refused", reason: "one store is missing" },
+      next_cursor: cursor === undefined ? "2" : null,
+      plays: [
+        {
+          at: "2026-12-11T21:00:00Z",
+          finished: true,
+          item: { ...film, id: cursor ?? "1" },
+        },
+      ],
+      skipped: cursor === undefined ? 1 : 2,
+    })
+  );
+  const { run } = withGate([history, versionLive("plex")]);
+  const result = await run(
+    call(importHistory, { account: "home", service: "plex" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.recorded, 2);
+  assert.deepEqual(result.success.problems, [
+    {
+      account: "home",
+      code: "refused",
+      message: "plex (refused): one store is missing",
+      service: "plex",
+    },
+    {
+      account: "home",
+      code: "skipped",
+      message:
+        "plex gives too little to keep these plays, such as no time, so they were left out: 3",
+      service: "plex",
+    },
+  ]);
 });
 
 test("importing from a service no worker serves names the function that is missing", async () => {

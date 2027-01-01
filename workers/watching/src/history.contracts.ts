@@ -35,6 +35,7 @@ import {
   NotPossible,
   optional,
   Play,
+  Problem,
   Seconds,
   ServiceFailed,
   ServiceId,
@@ -263,7 +264,7 @@ export const describeForget = describeContract({
 
 export const importHistory = defineFunction({
   description:
-    "Reads a service's own history of the person's plays and keeps each in the watch history, without doubling plays already kept or bringing back forgotten ones.",
+    "Reads a service's own history of the person's plays, in the service's order, and keeps each in the watch history, without doubling plays already kept or bringing back forgotten ones. Everything was read when next_cursor is null, but for what problems names.",
   error: Schema.Union([
     NotOffered,
     NotPossible,
@@ -275,9 +276,13 @@ export const importHistory = defineFunction({
   input: takesOnly(
     Schema.Struct({
       account,
+      cursor: optional(
+        Schema.String,
+        "next_cursor of the last import, to read on where it stopped, with the same service, account and since."
+      ),
       most: optional(
         Schema.Int.check(Schema.isBetween({ maximum: 100_000, minimum: 1 })),
-        "Stop after this many plays, 1000 unless given; call again with since for more."
+        "Stop after this many plays, 1000 unless given; next_cursor then says where to read on."
       ),
       service: ServiceId,
       since: optional(
@@ -290,6 +295,14 @@ export const importHistory = defineFunction({
   output: Schema.Struct({
     forgotten: Schema.Int.annotate({
       description: "Plays left out because they were forgotten.",
+    }),
+    next_cursor: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Where this import stopped while the service has more plays: pass it back as cursor to bring those in too. Null when nothing is left to read.",
+    }),
+    problems: Schema.Array(Problem).annotate({
+      description:
+        "What the service could not give of its history, and why; the plays counted here are kept.",
     }),
     read: Schema.Int,
     recorded: Schema.Int.annotate({

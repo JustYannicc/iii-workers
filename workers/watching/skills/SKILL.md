@@ -29,7 +29,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - An audiobook or an article they finished elsewhere: `watching::history::record` with an item of kind `audiobook` or `article`.
 - Moving from another tracker: `watching::archives::import` takes its plays, ratings and lists under an archive's name; `dry_run` first, and compare the counts. The same call again adds nothing.
 - An import was a mistake: `watching::archives::remove` is closed to agents, so tell the person to run `node --env-file=../../.env archives/bring.ts undo-dry-run` in the worker's folder, then the same with `undo`. It takes out only what the import brought.
-- A service was just connected: `watching::history::import` with its `service` to bring in its own history once.
+- A service was just connected: `watching::history::import` with its `service` to bring in its own history once. It stops after 1000 plays: while `next_cursor` is not null, call again with it as `cursor` and the same `service`, `account` and `since`, and say it is done only when it is null. Tell the person what `problems` names as missing.
 - A `problems` entry or a failure carries `sign_in_url`: hand it to the person; only they can sign in.
 
 ## Boundaries

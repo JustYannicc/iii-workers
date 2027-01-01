@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { List } from "watching/backend";
 
@@ -73,7 +74,7 @@ export const itemsLive = implement(
       const viewer = yield* resolve(account);
       // The storefront sends the cards with the page, and a viewer with nothing in a list gets
       // its grid bare.
-      const { items, next_cursor } = yield* throughCards(
+      const { items, next_cursor, omitted } = yield* throughCards(
         (page) =>
           Effect.gen(function* listPage() {
             const { also, empty, more } = yield* readCollection(
@@ -90,10 +91,17 @@ export const itemsLive = implement(
           }),
         { from, limit, list }
       );
-      return {
+      const answer: Types.Mutable<typeof watchingListItems.output.Type> = {
         account: viewer.account,
         entries: items.map((item) => ({ item })),
         next_cursor,
       };
+      if (omitted > 0) {
+        answer.incomplete = {
+          code: "unavailable",
+          reason: `cards whose link or title web-sessions withheld are missing, and Dropout itself shows them: ${omitted}`,
+        };
+      }
+      return answer;
     })
 );

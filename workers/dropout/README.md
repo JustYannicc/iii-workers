@@ -70,7 +70,7 @@ A page without its heading, its one grid, its footer, its one season menu or the
 
 ### An account's lists
 
-Both lists are read-only. Entries follow the page order and carry the account, an opaque item id, a title, the kind when known and a link to Dropout. Use `limit` to cap a response and pass `next_cursor` as `cursor` on the same list and account until it is null. Cards whose links or titles web-sessions withholds are omitted, even when a numeric id is visible. The remaining items keep their order and their own links. The cursor follows source positions, so omitted cards do not count towards `limit`. Changes to the list between calls can shift items.
+Both lists are read-only. Entries follow the page order and carry the account, an opaque item id, a title, the kind when known and a link to Dropout. Use `limit` to cap a response and pass `next_cursor` as `cursor` on the same list and account until it is null. Cards whose links or titles web-sessions withholds are omitted, even when a numeric id is visible, and `problems` in the `watching` layer's answer says how many this read passed over. The remaining items keep their order and their own links. The cursor follows source positions, so omitted cards do not count towards `limit`. Changes to the list between calls can shift items.
 
 A read advances past fully withheld pages, up to three pages per call. If every remaining card on those pages was withheld, the read returns `unavailable`. List discovery still names the collections. No item gets a substitute id or a link to its collection.
 

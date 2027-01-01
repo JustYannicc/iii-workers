@@ -146,7 +146,13 @@ const servicesLists = ({ accounts, services }: Narrowed) =>
           });
           continue;
         }
-        const { entries, next_cursor: next } = answer.success;
+        const { entries, incomplete, next_cursor: next } = answer.success;
+        for (const problem of incompleteProblems(source, incomplete)) {
+          said.push({
+            ...problem,
+            message: `${list.name}: ${problem.message}`,
+          });
+        }
         if (next !== null) {
           cut(`on ${list.name}`);
         }

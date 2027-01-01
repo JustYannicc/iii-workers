@@ -171,6 +171,12 @@ const problems = Schema.Array(Problem).annotate({
     "Services that could not answer, and why; the rest of the answer is still good.",
 });
 
+/** In an answer from one service, which fails as a whole when it gives nothing. */
+const leftOut = Schema.Array(Problem).annotate({
+  description:
+    "What the service could not give of this, and why; the rest of the answer is still good.",
+});
+
 /** What the service says once it was asked to change something. */
 export const WriteCheck = Schema.Struct({
   holds: Schema.Literals(["yes", "no", "unknown"]).annotate({
@@ -236,6 +242,7 @@ export const listListItems = defineFunction({
     }),
     entries: Schema.Array(Entry),
     next_cursor: NextCursor,
+    problems: leftOut,
   }),
   readOnly: true,
 });

@@ -13,6 +13,7 @@ import {
   listLater,
   listListItems,
   listLists,
+  listSubscriptions,
   playNext,
   providerContracts,
   record,
@@ -490,6 +491,62 @@ const services = [
         })
   ),
 ];
+
+test("a list read only in part, and subscriptions, give what they could and say what is missing", async () => {
+  const incomplete = { code: "unavailable", reason: "two links are missing" };
+  const [items, waits, follows] = await answer(
+    withWatching([
+      versionLive("plex"),
+      implement(plex.lists, () =>
+        Effect.succeed({
+          account: "home",
+          lists: [list("plex", "watchlist", "watch_later")],
+          next_cursor: null,
+        })
+      ),
+      implement(plex.listItems, () =>
+        Effect.succeed({
+          account: "home",
+          entries: [{ item: film("plex", "7") }],
+          incomplete,
+          next_cursor: null,
+        })
+      ),
+      implement(plex.subscriptions, () =>
+        Effect.succeed({
+          account: "home",
+          incomplete,
+          next_cursor: null,
+          subscriptions: [],
+        })
+      ),
+    ]),
+    Effect.all([
+      call(listListItems, { list: "watchlist", service: "plex" }),
+      call(listLater, {}),
+      call(listSubscriptions, {}),
+    ])
+  );
+  const problem = {
+    code: "unavailable",
+    message: "plex (unavailable): two links are missing",
+    service: "plex",
+  };
+  assert.deepEqual(
+    items.entries.map(({ item }) => item.id),
+    ["7"]
+  );
+  assert.deepEqual(items.problems, [problem]);
+  assert.deepEqual(follows.problems, [problem]);
+  assert.deepEqual(
+    waits.waiting.map(({ item }) => item.id),
+    ["7"]
+  );
+  const { name } = list("plex", "watchlist", "watch_later");
+  assert.deepEqual(waits.problems, [
+    { ...problem, message: `${name}: ${problem.message}` },
+  ]);
+});
 
 test("a service read only in part gives what it could, and says why the rest is missing", async () => {
   const seen = await answer(

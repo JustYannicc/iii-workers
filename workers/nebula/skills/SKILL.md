@@ -16,7 +16,7 @@ The person connects Nebula by hand through Connections and finishes sign-in in i
 
 ## Boundaries
 
-- Report only loaded cards with direct links. Some links may be withheld. If all are withheld, the read returns `unavailable`. Direct the person to the Library in Nebula. A null cursor can still leave more items on a long list that requires scrolling. Keep the same account and list when paging.
+- Report only loaded cards with direct links. Some links may be withheld, and `problems` then says how many of the whole loaded list, on each page again. If all are withheld, the read returns `unavailable`. Direct the person to the Library in Nebula. A null cursor can still leave more items on a long list that requires scrolling. Keep the same account and list when paging.
 - Check `problems` on multi-service reads. For `sign_in_required`, give the person the `sign_in_url` from Connect. A changed page is an error. Never report a failed read as an empty Library.
 - With `include_podcasts` off, the worker omits podcasts. All changes, releases, history, progress and the direct functions below refuse with `NotOffered`. Point the person to Nebula for those actions.
 - A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
