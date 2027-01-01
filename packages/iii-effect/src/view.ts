@@ -126,10 +126,14 @@ export const viewMetadata = (
     spec.callers === undefined
       ? metadata
       : { ...metadata, callers: spec.callers };
+  const way =
+    spec.notificationWay === undefined
+      ? called
+      : { ...called, notification_way: spec.notificationWay };
   const marked =
     spec.returnsCredential === undefined
-      ? called
-      : { ...called, returns_credential: spec.returnsCredential };
+      ? way
+      : { ...way, returns_credential: spec.returnsCredential };
   // A backend's write names the hub function that asks the person for it, so a listing of the
   // engine's functions tells a write asked at its hub from one that skips the person.
   const approved =

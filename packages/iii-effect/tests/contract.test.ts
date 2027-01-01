@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { Effect, Schema } from "effect";
 import { test } from "vitest";
 
+import { registration } from "../src/contract.ts";
 import { defineFunction, defineSettings } from "../src/index.ts";
 import type { OnBehalf } from "../src/index.ts";
 import { viewMetadata } from "../src/view.ts";
@@ -324,6 +325,24 @@ test("a flow's declaration goes on the registration", () => {
     readOnly: true,
   });
   assert.deepEqual(viewMetadata(spec, "test"), { flow, read_only: true });
+});
+
+test("a notification way names itself and never admits observers", () => {
+  const way = defineFunction({
+    callerBound: true,
+    description: "Tell the person.",
+    id: "test::tell",
+    input: Ok,
+    notificationWay: { name: "Phone", titles: false },
+    output: Ok,
+  });
+  const offered = registration(way, viewMetadata(way, "test"));
+  assert.ok("observable" in offered);
+  assert.equal(offered.observable, false);
+  assert.deepEqual(offered.metadata, {
+    caller_bound: true,
+    notification_way: { name: "Phone", titles: false },
+  });
 });
 
 /** The metadata the engine lists for a contract with these fields. */

@@ -110,6 +110,13 @@ export interface FunctionSpec<I, O, E> {
   /** `false`: nobody may observe it, for a function whose input or output carries a credential. */
   readonly observable?: false | undefined;
   /**
+   * Offered to iii's notifications worker under this name. A way never admits observers. `titles: false`:
+   * it shows words of its own, whatever it is given.
+   */
+  readonly notificationWay?:
+    | { readonly name: string; readonly titles?: false }
+    | undefined;
+  /**
    * Facts for the rules, or why the function is not guarded: its `guard` declaration as kept.
    * Absent on a contract built without `defineFunction`: guarded, no facts.
    */
@@ -547,6 +554,13 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly observable?: false | undefined;
   /**
+   * Offered to iii's notifications worker under this name. A way never admits observers. `titles: false`:
+   * it shows words of its own, whatever it is given.
+   */
+  readonly notificationWay?:
+    | { readonly name: string; readonly titles?: false }
+    | undefined;
+  /**
    * Show the result in a view: `views/<name>.html` in the worker's folder, served to MCP hosts as
    * an MCP App. A name, or a name with MCP Apps' resource fields (`csp`, `permissions`,
    * `prefersBorder`, `domain`).
@@ -697,7 +711,9 @@ export const defineFunction = <I, O, E = never>(spec: {
     },
     output: spec.output,
     private: spec.private ?? false,
-    observable: spec.observable === false ? false : undefined,
+    ...(spec.notificationWay === undefined
+      ? { observable: spec.observable }
+      : { notificationWay: spec.notificationWay, observable: false as const }),
     args: spec.args,
     ...(spec.view === undefined
       ? {}
