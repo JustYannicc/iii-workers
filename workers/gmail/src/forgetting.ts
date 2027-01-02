@@ -28,6 +28,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import type { Snoozed } from "./snooze-contracts.ts";
 import * as snoozed from "./snooze.ts";
+import { threadWatching } from "./thread-watch.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -382,6 +383,7 @@ const forgetsAccounts = forgetsRemoved<
       deleteSnooze
     ),
     ...watchesKept,
+    threadWatching.kept,
   ],
   service: service.service,
 });

@@ -33,6 +33,9 @@ rules:
   # The events' polls ask Gmail on the worker's own clock.
   - "!gmail::on-message-received::poll"
   - "!gmail::on-message-changed::poll"
+  # Only the worker checks conversations. Status carries ids and times alone.
+  - "!gmail::thread::watch-look"
+  - gmail::thread::watch-status
   # The durable-workflow sweep (iii-effect-workflow): the cron tick and the worker's own clocks
   # call it, never an agent.
   - "!gmail::workflow::sweep"

@@ -44,6 +44,8 @@ export const WITHOUT_TOOL = [
   "gmail::settings::vacation::get",
   "gmail::settings::vacation::turn-off",
   "gmail::settings::vacation::update",
+  "gmail::thread::watch",
+  "gmail::thread::watch-look",
   "gmail::watch::start",
   "gmail::watch::stop",
 ] as const;

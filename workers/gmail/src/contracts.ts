@@ -228,3 +228,10 @@ export {
   searchMessages,
 } from "./message-contracts.ts";
 export { AccountChanged } from "./whose.ts";
+export {
+  lookAtThreads,
+  threadEvent,
+  threadWatchStatus,
+  unwatchThread,
+  watchThread,
+} from "./thread-watch-contracts.ts";
