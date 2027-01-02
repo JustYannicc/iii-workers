@@ -16,13 +16,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "a chat switch before and after the edge rules: all our open pull requests together", at: 3b10da3d52dd0823dabfa6192b4dfad4e2b1eff5, folder: ".", run: "bash \"$RUNNER_TEMP/switch/job.sh\" \"$RUNNER_TEMP/switch\" --edge" }
+          - { name: "the console rests: the first visit's size", cold: true, at: c7459ad8ebc954a4da7d732bae8f6202605ca008, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find ../.. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median,'worker files',r.workerFiles.median,'worker kB',r.workerKilobytes.median);if(r.visit==='first')for(const f of r.served.filter(f=>!/demo-/.test(f.name)))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
+          - { name: "the console rests: types and style", at: c7459ad8ebc954a4da7d732bae8f6202605ca008, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/App.notices.test.ts src/App.tsx src/components/shadcn/dialog.test.tsx src/components/shadcn/dialog.tsx src/components/sidebar/ConversationSidebar.redraw.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/DotMatrix.test.tsx src/components/ui/DotMatrix.tsx src/components/ui/dot-frames.ts src/components/ui/dot-matrix.css src/components/ui/endless-motion.test.ts src/index.css src/lib/logos/logo-conformance.test.tsx src/pages/Workers/components/WorkerSidebar.tsx src/styles/ui-recipes.css && pnpm lint:design) && bash ../scripts/check-terminology.sh" }
+          - { name: "the console rests: page tests 1", at: c7459ad8ebc954a4da7d732bae8f6202605ca008, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=1/3)" }
+          - { name: "the console rests: page tests 2", at: c7459ad8ebc954a4da7d732bae8f6202605ca008, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=2/3)" }
+          - { name: "the console rests: page tests 3", at: c7459ad8ebc954a4da7d732bae8f6202605ca008, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=3/3)" }
+          - { name: "the console rests: the traces package", at: c7459ad8ebc954a4da7d732bae8f6202605ca008, folder: "packages/traces-ui", run: "pnpm exec tsc --noEmit && pnpm exec vitest run" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Get the commit
         run: |
-          at="${{ matrix.at }}"; if [ "${at#*+}" = "$at" ]; then git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $at && git checkout -q FETCH_HEAD; else git clone -q --filter=blob:none --no-checkout https://github.com/iii-hq/workers.git . && git checkout -q "${at%+*}" && git fetch -q --filter=blob:none https://github.com/JustYannicc/workers.git "${at#*+}" && git -c user.name=proof -c user.email=proof@example.invalid merge -q --no-edit FETCH_HEAD; fi
+          at="${{ matrix.at }}"; if [ "${at#*+}" = "$at" ]; then git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $at && git checkout -q FETCH_HEAD; else git clone -q --filter=blob:none --no-checkout https://github.com/JustYannicc/workers.git . && git checkout -q "${at%+*}" && git fetch -q --filter=blob:none https://github.com/JustYannicc/workers.git "${at#*+}" && git -c user.name=proof -c user.email=proof@example.invalid merge -q --no-edit FETCH_HEAD; fi
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
@@ -45,16 +50,8 @@ jobs:
           echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
           cargo build --locked --manifest-path ../session-manager/Cargo.toml
           echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
-      - name: Get the measuring script of this run
-        run: |
-          mkdir -p "$RUNNER_TEMP/switch" && cd "$RUNNER_TEMP/switch"
-          for f in job.sh switch-profile.mjs switch-profile.test.mjs edge.mjs edge.py; do curl -fsSL --retry 6 --retry-all-errors -O "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/switch/$f"; done
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
           [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Keep the result
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "switch-${{ strategy.job-index }}", path: "results", if-no-files-found: ignore, retention-days: 7 }
