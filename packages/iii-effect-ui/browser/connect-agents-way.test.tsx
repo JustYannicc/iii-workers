@@ -107,6 +107,10 @@ test("a narrow switch-back notice wraps, opens by keyboard and blocks both press
     root.render(
       <AgentsWayLine
         locked={false}
+        name="Google"
+        onUses={() => {
+          throw new Error("unexpected dialog");
+        }}
         onPress={async (again) => {
           saved.push(again);
           await pending.promise;
