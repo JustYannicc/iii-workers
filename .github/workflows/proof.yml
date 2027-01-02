@@ -10,12 +10,12 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   page:
-    name: ade/web with the menu, tests ${{ matrix.part }} of 4
+    name: ade/web with /clear on the newest queue, tests ${{ matrix.part }} of 4
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 48a39c1ad62d6b44b6ae496f5430275f5000f9ab && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d90e0a66d6a2fa9614732d0e374414214507fc5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -30,29 +30,33 @@ jobs:
           pnpm --filter chat-app lint:design; a=$?
           (cd ade/web && pnpm typecheck); b=$?
           echo "types $b, design $a"; exit $((a + b))
-  without:
-    name: the new test is red without the repair
+  scenarios:
+    name: the tests of the scenarios, Clippy, formatting
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 80
+    env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 48a39c1ad62d6b44b6ae496f5430275f5000f9ab && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d90e0a66d6a2fa9614732d0e374414214507fc5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: The engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          node scripts/generate-vendor-shims.mjs
-          T=src/components/chat/lexical/SlashCommandsPlugin.dom.test.tsx
-          pnpm exec vitest run $T
-          echo 'export const $typedWord = <T,>(known: T, _: unknown) => known' > src/components/chat/lexical/typed-word.ts
-          if pnpm exec vitest run $T -t 'takes the whole word' > out.txt 2>&1; then cat out.txt; echo "green without the repair"; exit 1; fi
-          tail -30 out.txt; grep -q '3 failed' out.txt
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - run: |
+          cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration
+          cargo clippy --locked --all-targets --manifest-path harness/Cargo.toml -p harness-integration -- -D warnings
+          cargo fmt --manifest-path harness/Cargo.toml -p harness-integration -- --check
+          make -C harness integration-validate
   console:
-    name: the menu in a real console, on the real workers, eight times
+    name: /clear and the menu in a real console, on the real workers
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 48a39c1ad62d6b44b6ae496f5430275f5000f9ab && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d90e0a66d6a2fa9614732d0e374414214507fc5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
@@ -82,8 +86,7 @@ jobs:
           cd ade/web
           pnpm exec playwright install --with-deps chromium >/dev/null
           pnpm typecheck:e2e
-          pnpm test:e2e e2e/worker-commands.spec.ts
-          pnpm test:e2e e2e/slash-menu.spec.ts --repeat-each 8
+          pnpm test:e2e e2e/fresh-session.spec.ts e2e/slash-menu.spec.ts e2e/worker-commands.spec.ts --repeat-each 3
       - name: Keep what the console's tests left
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
