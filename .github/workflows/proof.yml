@@ -1,0 +1,66 @@
+name: A gateway's models in Goose
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 4faaff9db422abcea690b232f0804c14e2a47d09
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }} ${{ matrix.try }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: lint }
+          - { test: rust }
+          - { test: agents, version: pinned, try: 1 }
+          - { test: agents, version: latest, try: 1 }
+          - { test: agents, version: pinned, try: 2 }
+          - { test: agents, version: latest, try: 2 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Rust
+        if: matrix.test == 'lint' || matrix.test == 'rust'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Real OpenCode with a local model
+        if: matrix.test == 'opencode-server'
+        working-directory: acp-client
+        run: bash tests/real-opencode-server.sh ${{ matrix.version }}
+      - name: Real pi without its adapter, and both agents over ACP, with a local model
+        if: matrix.test == 'agents'
+        working-directory: acp-client
+        run: bash tests/real-agents.sh ${{ matrix.version }}
