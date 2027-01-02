@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { ReadText, kiwiToolsLive, toolsJob } from "./kiwi-tools.ts";
 import { searchLive } from "./search.ts";
 import { settings } from "./settings.ts";
 
@@ -15,5 +16,9 @@ const worker = layer({
 });
 
 runMain(
-  serve(searchLive).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+  Layer.mergeAll(serve(searchLive, kiwiToolsLive), toolsJob.layer).pipe(
+    Layer.provide(ReadText.environment),
+    Layer.provide(settings.layer),
+    Layer.provide(worker)
+  )
 );

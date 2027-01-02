@@ -3,4 +3,5 @@ version: 1
 
 rules:
   - "!flights::on-config-change"
+  - "!flights::kiwi::*"
   - flights::offers::search

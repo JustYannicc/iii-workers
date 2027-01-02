@@ -5,6 +5,7 @@ import { CallFailed, call, serve, testLayer } from "iii-effect";
 
 import { search } from "../src/contracts.ts";
 import type { SearchInput } from "../src/contracts.ts";
+import { ReadText } from "../src/kiwi-tools.ts";
 import { searchLive } from "../src/search.ts";
 import { settings } from "../src/settings.ts";
 
@@ -79,6 +80,9 @@ export const run = async (
   const events: unknown[] = [];
   const worker = serve(searchLive).pipe(
     Layer.provide(settings.of({ currency, country: "CH", language: "en" })),
+    Layer.provide(
+      Layer.succeed(ReadText, { ownMetadata: [], sha256: undefined })
+    ),
     Layer.provideMerge(
       testLayer({
         name: "flights",

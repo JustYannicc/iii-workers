@@ -26,3 +26,4 @@ Searches Kiwi.com through the approved `kiwi` server in mcp-client. It gives the
 ## Functions
 
 - `flights::offers::search` — compare Kiwi.com flight offers and give the person a Google Flights link for the trip.
+- `flights::kiwi::tools` — for the operator: whether Kiwi.com's tools are still the ones that were read.

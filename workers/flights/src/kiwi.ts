@@ -7,6 +7,7 @@ import type { CallFailed } from "iii-effect/contract";
 import { Currency, FlightSearchFailed } from "./contracts.ts";
 import type { CabinClass, SearchInput } from "./contracts.ts";
 import { kiwiDate } from "./dates.ts";
+import { onlyAsRead } from "./kiwi-tools.ts";
 
 const kiwi = defineFunction({
   id: "mcp::kiwi::search-flight",
@@ -100,8 +101,12 @@ export const findOffers = (trip: SearchInput, currency: string) => {
   if (trip.maxStops !== undefined) {
     request.max_sector_stopovers = trip.maxStops;
   }
-  return call(kiwi, request, { timeout: "120 seconds" }).pipe(
-    Effect.mapError(failure),
+  return onlyAsRead.pipe(
+    Effect.andThen(
+      call(kiwi, request, { timeout: "120 seconds" }).pipe(
+        Effect.mapError(failure)
+      )
+    ),
     Effect.flatMap(answer)
   );
 };
