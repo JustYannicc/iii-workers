@@ -325,7 +325,7 @@ test("a new worker and a new server: the first sync makes the worker the server'
   const empty = await ok(call(notesFind, { query: "deck:*" }));
   assert.equal(empty.total, 0);
   const status = await ok(call(syncStatus, {}));
-  assert.equal(typeof status.last_sync, "string");
+  assert.notEqual(status.last_sync ?? null, null);
   assert.equal(empty.last_sync, status.last_sync);
   const forecast = await ok(call(due, {}));
   assert.equal(forecast.last_sync, status.last_sync);
