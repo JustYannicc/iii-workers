@@ -12,23 +12,16 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a7f3ebacf6505928be2f11ce942a1a0f0ac9d9d && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Write the schemas and the format
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fe7aca548d3be487ab6f827adfac4a485418afd1 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: The schemas are what the types write, then test, lint and format
         working-directory: code/crates/device-contract
         run: |
           rustup toolchain install 1.97.1 --profile minimal -c clippy,rustfmt && rustup default 1.97.1
-          cargo fmt --all
-          UPDATE_SCHEMAS=1 cargo test --locked || true
-          git add -A -n . ; git diff --stat; git diff --binary > "$RUNNER_TEMP/written.patch"
-      - uses: actions/upload-artifact@v4
-        with: { name: written, path: "${{ runner.temp }}/written.patch", if-no-files-found: error }
-      - name: Test, lint and format, with what was written
-        working-directory: code/crates/device-contract
-        run: |
           t=0; cargo test --locked || t=$?
+          w=0; UPDATE_SCHEMAS=1 cargo test --locked && git diff --exit-code || w=$?
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=$?
           f=0; cargo fmt --all -- --check || f=$?
-          echo "tests $t clippy $c fmt $f"; [ "$t$c$f" = 000 ]
+          echo "tests $t write $w clippy $c fmt $f"; [ "$t$w$c$f" = 0000 ]
       - name: The same cases against the schemas, as an app that isn't written in Rust would
         if: always()
         working-directory: code/crates/device-contract
@@ -61,7 +54,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a7f3ebacf6505928be2f11ce942a1a0f0ac9d9d && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fe7aca548d3be487ab6f827adfac4a485418afd1 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Install iii 0.28.2
