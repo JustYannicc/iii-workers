@@ -1,0 +1,60 @@
+name: VoiceInk component measurements
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: ["mini notify", "notch learn", "capture stream"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Beingpax/VoiceInk
+          ref: 403eebfea847f1f4382c85d29434897fc2384047
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: c331e9ca30b539cb5104150cabd654b6d6cd011c
+          path: whisper.cpp
+          persist-credentials: false
+      - name: Prepare the macOS slice of the local build dependency
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          mkdir -p "$HOME/VoiceInk-Dependencies"
+          mv whisper.cpp "$HOME/VoiceInk-Dependencies/"
+          cd "$HOME/VoiceInk-Dependencies/whisper.cpp"
+          # Keep the upstream functions and macOS steps. Skip six unrelated SDKs.
+          sed -n '1,425p;456,467p;527p;537p' build-xcframework.sh > mac.sh
+          bash mac.sh
+          xcodebuild -create-xcframework \
+            -framework "$PWD/build-macos/framework/whisper.framework" \
+            -output "$PWD/build-apple/whisper.xcframework"
+      - name: Build the instrumented app
+        run: |
+          python3 prepare.py app
+          cd app
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.get-task-allow bool true' VoiceInk/VoiceInk.local.entitlements
+          printf '\nONLY_ACTIVE_ARCH = YES\n' >> LocalBuild.xcconfig
+          mkdir -p "$HOME/Downloads"
+          make local LOCAL_CODESIGN_IDENTITY=- > "$RUNNER_TEMP/build.log" 2>&1 || {
+            grep -m 30 'error:' "$RUNNER_TEMP/build.log" || true
+            tail -40 "$RUNNER_TEMP/build.log"
+            exit 1
+          }
+      - name: Measure two fresh processes in sequence
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: python3 -u measure.py "$HOME/Downloads/VoiceInk.app/Contents/MacOS/VoiceInk" $PARTS
