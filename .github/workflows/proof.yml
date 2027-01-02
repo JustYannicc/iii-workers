@@ -8,7 +8,7 @@ env:
   # Only the program for a try: built faster, not smaller.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  COMMIT: fd065ff6b21bf1a345896d5607ab06e03ee4f0d1
+  COMMIT: 940818656af01e3122c317d6d7db9f3ccdf3c356
 jobs:
   voice:
     name: ${{ matrix.what }}
