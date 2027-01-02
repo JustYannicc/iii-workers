@@ -3,15 +3,12 @@ on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
 jobs:
   put-back:
-    name: the message that waited, ${{ matrix.what }}
+    name: the message that waited, ${{ matrix.what }}, ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { what: "chat moves, old test", commit: 5a916b098a05f807ac03fbc3262ffea09fc483be, tests: d7b7142f9e3ddf6492175302ffabd255eaba4d56 }
-          - { what: "chat moves, new test", commit: 5a916b098a05f807ac03fbc3262ffea09fc483be }
-          - { what: "queue, old test", commit: 2d0ed8221672a72a2f56e1a679a55d7231c880c0, tests: 36554c3feebeb010b19df2e2f4bfa58f1500d57f }
-          - { what: "iii's main", repo: iii-hq, commit: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33 }
+        what: [as it is, reset]
+        part: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -20,12 +17,7 @@ jobs:
       TEST: a_message_that_waited_is_not_typed_behind_their_words
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ matrix.repo || 'JustYannicc' }}/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - name: The old test
-        if: ${{ matrix.tests }}
-        run: |
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.tests }}
-          git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/put_back/tests.rs && git diff --cached --stat
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 66d4b985663358af461e8f70361ed3ea0f20d702 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -35,16 +27,17 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
       - name: Compile
         run: cd provider-claude-code && cargo test --locked --all-features --lib --no-run
-      - name: Fifty times alone
+      - name: Thirty times alone
         run: |
           cd provider-claude-code; red=0; ran=0
-          for i in $(seq 50); do
+          if [ "${{ matrix.what }}" = reset ]; then export PUT_BACK_RESET=1; fi
+          for i in $(seq 30); do
             L="$RUNNER_TEMP/$i.log"
             cargo test --locked --all-features --lib "$TEST" > "$L" 2>&1 || true
             if grep -q "$TEST \.\.\. ok" "$L"; then ran=$((ran+1))
             elif grep -q "$TEST \.\.\. FAILED" "$L"; then
-              ran=$((ran+1)); red=$((red+1)); grep -A3 "panicked at" "$L" | cut -c1-300 | sed "s/^/try $i: /"
+              ran=$((ran+1)); red=$((red+1)); grep -E "^WHY |panicked at" "$L" | cut -c1-700 | sed "s/^/try $i: /"
             fi
           done
           echo "RESULT ${{ matrix.what }}: $red red of $ran" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$ran" = 50 ]
+          [ "$ran" = 30 ]
