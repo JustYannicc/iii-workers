@@ -23,4 +23,5 @@ toolchain() { rustup show active-toolchain || rustup toolchain install; }
 (cd session-manager && toolchain && cargo build --locked --bin session-manager)
 export COLD_START_ADE_BIN="$CARGO_TARGET_DIR/debug/ade"
 export COLD_START_SESSION_MANAGER_BIN="$CARGO_TARGET_DIR/debug/session-manager"
-node "$scripts/switch-profile.mjs" --route-websocket
+node --test "$scripts/switch-profile.test.mjs"
+node "$scripts/switch-profile.mjs" "${2:---route-websocket}"

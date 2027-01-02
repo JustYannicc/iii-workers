@@ -27,6 +27,10 @@ const browser = { UpdateLayoutTree:'style', RecalculateStyles:'style', Layout:'l
   Layerize:'compositing', Commit:'compositing', UpdateLayerTree:'compositing',
   ParseHTML:'parsing', ParseAuthorStyleSheet:'parsing', 'v8.parseOnBackground':'parsing',
   'v8.compile':'parsing', 'V8.CompileCode':'parsing' }
+// --why: what made the browser work out styles and layout again.
+const why = process.argv.includes('--why')
+const causes = ['StyleRecalcInvalidationTracking','StyleInvalidatorInvalidationTracking',
+  'ScheduleStyleInvalidationTracking','LayoutInvalidationTracking']
 export const parts = [...rules.map(([p])=>p), ...new Set(Object.values(browser)),
   'program remainder','garbage collection','idle',measuring,'not assigned']
 
@@ -343,11 +347,16 @@ async function measure(page,cdp,id,net,map) {
   const send=(name,args)=>cdp.send(name,args)
   const events=[]
   const record=({value})=>{
-    for(const {name,ts,dur,pid,tid,cat,ph} of value)
-      if(name.startsWith('switch-')||Object.hasOwn(browser,name)) events.push({name,ts,dur,pid,tid,cat,ph})
+    for(const {name,ts,dur,pid,tid,cat,ph,args} of value)
+      if(name.startsWith('switch-')||Object.hasOwn(browser,name)||causes.includes(name))
+        events.push({name,ts,dur,pid,tid,cat,ph,...(why&&{args})})
   }
   cdp.on('Tracing.dataCollected',record)
-  await send('Tracing.start',{categories:'devtools.timeline,blink.user_timing',transferMode:'ReportEvents'})
+  const categories=['devtools.timeline','blink.user_timing']
+  await send('Tracing.start',{transferMode:'ReportEvents',...(why
+    ?{traceConfig:{recordMode:'recordAsMuchAsPossible',includedCategories:[...categories,
+      'disabled-by-default-devtools.timeline.invalidationTracking','disabled-by-default-devtools.timeline.stack']}}
+    :{categories:categories.join()})})
   const metrics=async()=>Object.fromEntries((await send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]))
   await send('Profiler.start')
   const before=await metrics()
@@ -377,6 +386,35 @@ async function measure(page,cdp,id,net,map) {
   const durations={script:delta('ScriptDuration'),style:delta('RecalcStyleDuration'),layout:delta('LayoutDuration'),
     paint:delta('PaintDuration')??paint/1000,task:delta('TaskDuration')}
   return {...result,id,durations,cpu,profile,timeline:timeline.sort((a,b)=>a.ts-b.ts)}
+}
+
+/** Each long style or layout pass until the chat is shown, and what asked for it. */
+export function explain(timeline,shown,map) {
+  const t0=timeline.find(e=>e.name==='switch-start').ts
+  const lines=[]
+  let since=[]
+  for(const e of timeline) {
+    if(e.ts>t0+shown*1000) break
+    if(causes.includes(e.name)) { since.push(e); continue }
+    if(e.name!=='UpdateLayoutTree' && e.name!=='Layout') continue
+    if(e.dur>=3000) {
+      lines.push('  '+e.name+' at '+Math.round((e.ts-t0)/1000)+' ms took '+(e.dur/1000).toFixed(1)+' ms, elements '+
+        (e.args?.elementCount ?? e.args?.beginData?.dirtyObjects ?? '?'))
+      if(e.name==='UpdateLayoutTree') {
+        const counts=new Map()
+        for(const {name,args} of since) {
+          const d=args?.data ?? {}
+          const at=(d.stackTrace ?? []).slice(0,6).map(f=>map({...f,lineNumber:f.lineNumber-1,columnNumber:f.columnNumber-1}).fn)
+          const key=[name.replace('InvalidationTracking',''),d.reason,d.extraData,d.nodeName,d.changedClass,d.changedAttribute,
+            d.changedId,d.changedPseudo,d.selectorPart,at.length&&'by '+at.join(' < ')+' ['+d.stackTrace[0].url.split('/').pop()+':'+d.stackTrace[0].lineNumber+':'+d.stackTrace[0].columnNumber+']'].filter(Boolean).join(' | ')
+          counts.set(key,(counts.get(key) ?? 0)+1)
+        }
+        for(const [key,n] of [...counts].sort((a,b)=>b[1]-a[1]).slice(0,25)) lines.push('      '+n+'x '+key.slice(0,900))
+      }
+    }
+    if(e.name==='UpdateLayoutTree') since=[]
+  }
+  return lines
 }
 
 function table(result) {
@@ -422,18 +460,19 @@ async function run(browser,stack,expected,map,result,rate,routed) {
     const open=id=>page.evaluate(switchProbe,id)
     for(const id of routed?[ids[1],ids[0]]:[ids[1],ids[2],ids[3],ids[0]]) await open(id)
     const cases=[['small-small',0,1],['long-long',2,3],['small-long',0,2]]
-    for(const [name,a,b] of routed?cases.slice(0,1):cases) {
+    for(const [name,a,b] of why?cases.slice(1,2):routed?cases.slice(0,1):cases) {
       if(a!==0 || name==='small-long') await open(ids[a])
       const label=routed?'the same, listened in':rate+'× '+name
       console.log(label)
       const before=loadavg(), rows=[]
-      for(let i=0;i<6;i++) {
+      for(let i=0;i<(why?2:6);i++) {
         const {timeline,...row}=await measure(page,cdp,ids[i%2?a:b],net,map)
         row.traceOffset=result.traceEvents.length
         row.traceCount=timeline.length
         for(const event of timeline) result.traceEvents.push(event)
         rows.push(row)
         console.log('  shown '+Math.round(row.shown)+' end '+Math.round(row.quiet)+(row.isQuiet?' quiet':' STILL CHANGING: '+row.changed)+' long tasks '+Math.round(row.longTaskMs)+' commits '+row.commits)
+        if(why) console.log(explain(timeline,row.shown,map).join('\n'))
         await sleep(3000)
       }
       if(!rows.some(r=>r.cpu.mappedMs)) throw Error('No source-mapped samples in '+label)
@@ -464,7 +503,7 @@ async function main() {
       writeFileSync('switch-profile.txt',table(result))
       writeFileSync('switch-profile.json',JSON.stringify(result))
     }
-    for(const rate of [1,4]) { await run(browser,stack,started.expected,maps,result,rate,false); save() }
+    for(const rate of why?[4]:[1,4]) { await run(browser,stack,started.expected,maps,result,rate,false); save() }
     if(process.argv.includes('--route-websocket')) { await run(browser,stack,started.expected,maps,result,1,true); save() }
     console.log(table(result))
   } finally {
