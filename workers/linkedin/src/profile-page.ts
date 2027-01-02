@@ -32,10 +32,10 @@ export const Grouped = Schema.Array(
   Schema.Struct({ edit: Shown, second: Shown, third: Shown, title: Shown })
 );
 
-/** A line with a year in it, in any script's digits: dates always have one, a place does not. */
-const YEAR = /\p{Nd}{4}/u;
+/** Dates: a line that ends with a year, or has one before a dash. A place with a postcode has neither. */
+const DATES = /(?:19|20)\d{2}(?:$|\D*(?:\s[-–—]\s|[–—]\d))/u;
 export const datesIn = (...lines: readonly (string | null)[]) =>
-  lines.find((line) => line !== null && YEAR.test(line)) ?? null;
+  lines.find((line) => line !== null && DATES.test(line)) ?? null;
 
 export interface Row {
   readonly id: string | null;
