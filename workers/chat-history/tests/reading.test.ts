@@ -189,6 +189,80 @@ test("reads a conversation in pages, or from a hit's message with its question",
   assert.equal(otherSource._tag, "NotFound");
 });
 
+test("read weighs JSON, keeps whole messages together and continues inside a long one", async () => {
+  const folder = dataDir();
+  const [chat] = chats();
+  assert.ok(chat);
+  const texts = [
+    "🌱".repeat(12_000),
+    '"'.repeat(25_000),
+    '🌱"'.repeat(40_000),
+    "last",
+  ];
+  const messages = texts.map((text, index) => ({
+    createdAt: null,
+    id: `part-${index}`,
+    role: "assistant" as const,
+    text,
+  }));
+  offer([{ ...chat, messages }]);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const page = async (offset: number, textOffset = 0) =>
+    await value(call(read, { conversationId: chat.id, offset, textOffset }), {
+      folder,
+    });
+  const first = await page(0);
+  assert.equal(first.nextOffset, 1);
+  assert.equal(first.nextTextOffset, undefined);
+  assert.deepEqual(first.messages, messages.slice(0, 1));
+  const second = await page(1);
+  assert.equal(second.nextOffset, 2);
+  assert.deepEqual(second.messages, messages.slice(1, 2));
+  type Part = Awaited<ReturnType<typeof page>>;
+  const whole = async (
+    part: Part,
+    before = ""
+  ): Promise<{ readonly last: Part; readonly text: string }> => {
+    assert.ok(Buffer.byteLength(JSON.stringify(part)) <= 80_000);
+    assert.equal(part.messages.length, 1);
+    assert.equal(part.messages[0]?.id, "part-2");
+    const piece = part.messages[0]?.text ?? "";
+    assert.ok(piece !== "" && piece.isWellFormed());
+    const text = before + piece;
+    if (part.nextTextOffset === undefined) {
+      return { last: part, text };
+    }
+    assert.equal(part.nextTextOffset, text.length);
+    return await whole(await page(part.offset, part.nextTextOffset), text);
+  };
+  const third = await page(2);
+  assert.ok(third.nextTextOffset !== undefined);
+  const { last, text } = await whole(third);
+  assert.equal(text, texts[2]);
+  assert.equal(last.nextOffset, 3);
+  const end = await page(3);
+  assert.deepEqual(end.messages, messages.slice(3));
+});
+
+test("a message id larger than the page fails without returning an oversized answer", async () => {
+  const folder = dataDir();
+  const [chat] = chats();
+  assert.ok(chat);
+  offer([
+    {
+      ...chat,
+      messages: [
+        { createdAt: null, id: "x".repeat(81_000), role: "user", text: "ok" },
+      ],
+    },
+  ]);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const problem = await failure(call(read, { conversationId: chat.id }), {
+    folder,
+  });
+  assert.equal(problem._tag, "PageTooLarge");
+});
+
 test("no wide event holds a title, a message or a query", async () => {
   const folder = dataDir();
   offer(chats());

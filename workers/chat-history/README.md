@@ -50,7 +50,7 @@ Where the index lives is the host's business, read once at start: `CHAT_HISTORY_
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `chat-history::search` | Conversations by words in titles and messages, and by meaning when on; source and dates narrow it | `InvalidDate`, `NoWords`, `MeaningUnavailable` |
-| `chat-history::read` | One conversation's messages, a page at a time, or from a hit's message | `NotFound` |
+| `chat-history::read` | One conversation's messages, a page at a time, or from a hit's message | `NotFound`, `PageTooLarge` |
 | `chat-history::list` | Conversations, most recently active first | `InvalidDate` |
 | `chat-history::status` | Per source: running or not, how it is connected, the exports it holds; what the index holds and how fresh, and what the last import left out and left standing |  |
 | `chat-history::import` | Has a source bring in its conversations, from an export uploaded no earlier than the one last imported | `NoSource`, `ImportFailed`, `OlderExport` |
@@ -68,6 +68,10 @@ Where the index lives is the host's business, read once at start: `CHAT_HISTORY_
 | `chat-history::archive-all` | Archives every conversation of the account, in the assistant | `NeedsAnotherRoute` |
 | `chat-history::delete-all` | Deletes every conversation of the account, in the assistant | `NeedsAnotherRoute` |
 | `chat-history::on-conversations-changed` | Raised when an import adds, changes or removes conversations: the source, counts and ids |  |
+
+A read fits in 80,000 bytes of JSON. If `nextTextOffset` is present, pass it as `textOffset` with the returned `offset` and omit `fromMessage` to continue the same message. Once complete, pass `nextOffset` as `offset` for the following messages. `PageTooLarge` means the conversation details or a message id alone leave too little room.
+
+When search by meaning skips passages still being prepared, `unpreparedPassages` counts them within the requested source and dates.
 
 Search ranks titles and messages that hold every word (titles first); when no single title or message holds them all, it returns those holding some, saying so in `note`. With meaning on, the words and the meaning are ranked together by reciprocal rank fusion. Each answer's `asOf` is when the newest import ran, and `nextOffset` where the next page starts (pass it as `offset`), up to the first 500 hits.
 

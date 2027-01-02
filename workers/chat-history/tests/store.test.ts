@@ -88,7 +88,7 @@ test("a copy that could not be read whole goes in where there is none, and never
   );
   const kept = store.conversation("chatgpt", "a");
   assert.ok(kept !== null);
-  assert.equal(store.messages(kept.key, 0, 10)[0]?.text, "whole");
+  assert.equal([...store.messages(kept.key, 0, 10)][0]?.text, "whole");
   store.close();
 });
 
@@ -157,6 +157,6 @@ test("an older copy never replaces a newer one, as long as it is", () => {
   );
   const kept = store.conversation("chatgpt", "a");
   assert.ok(kept !== null);
-  assert.equal(store.messages(kept.key, 0, 10)[0]?.text, "new");
+  assert.equal([...store.messages(kept.key, 0, 10)][0]?.text, "new");
   store.close();
 });

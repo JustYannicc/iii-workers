@@ -214,23 +214,22 @@ export const openStore = (location: string) => {
       return { rows: rows.map(stored), total: num(total, "n") };
     },
 
-    /** Messages of one conversation, oldest first. */
-    messages: (
-      key: number,
-      offset: number,
-      limit: number
-    ): readonly Message[] =>
-      db
+    // Messages of one conversation, oldest first, one at a time so a caller can stop early.
+    *messages(key: number, offset: number, limit: number): Generator<Message> {
+      const rows = db
         .prepare(
           "SELECT id, role, created_at, text FROM messages WHERE conversation = ? ORDER BY seq LIMIT ? OFFSET ?"
         )
-        .all(key, limit, offset)
-        .map((row) => ({
+        .iterate(key, limit, offset);
+      for (const row of rows) {
+        yield {
           createdAt: numOrNull(row, "created_at"),
           id: text(row, "id"),
           role: asRole(text(row, "role")),
           text: text(row, "text"),
-        })),
+        };
+      }
+    },
 
     /** Where a message sits in its conversation, or null. */
     position: (key: number, messageId: string): number | null => {

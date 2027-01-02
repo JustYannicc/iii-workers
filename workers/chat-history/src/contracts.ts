@@ -52,6 +52,7 @@ export {
   NotFound,
   NoWords,
   OlderExport,
+  PageTooLarge,
 } from "./contracts/failures.ts";
 export { list, read, search, status } from "./contracts/reading.ts";
 export {
