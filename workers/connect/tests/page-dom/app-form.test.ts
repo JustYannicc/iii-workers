@@ -362,12 +362,39 @@ test("a Client ID for agents that went with the switch is asked for again, not l
     ...app,
     agents: { how: "Mark it for agents.", secretSet: false },
   });
-  const folded = container.querySelector("details");
+  const folded = field("Client ID for agents").closest("details");
   assert.ok(folded);
   folded.open = true;
   type(field("Client ID for agents"), "ada@exam");
   await broadcast();
   assert.equal(heldNow().includes("ada@exam"), false);
-  save();
+  folded.open = false;
+  assert.equal(save(), "Give the Client ID for agents too.");
+  assert.equal(folded.open, true);
+  assert.equal(container.querySelector("details")?.open, false);
   assert.deepEqual(saved, []);
+});
+
+test("a missing client ID opens For agents on Save unless removal is ticked", () => {
+  const { field, container, save, saved } = draw(FOR_AGENTS);
+  const part = field("Client ID for agents").closest("details");
+  assert.ok(part);
+  part.open = true;
+  type(field("Client ID for agents"), "");
+  part.open = false;
+  assert.equal(
+    save(),
+    "Give the Client ID for agents, or tick Remove this client."
+  );
+  assert.equal(part.open, true);
+  assert.equal(saved.length, 0);
+  act(() => {
+    container
+      .querySelector<HTMLInputElement>('[name="remove-agents"]')
+      ?.click();
+  });
+  part.open = false;
+  assert.equal(save(), undefined);
+  assert.equal(part.open, false);
+  assert.equal(saved[0]?.agents, "remove");
 });
