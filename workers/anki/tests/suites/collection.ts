@@ -49,6 +49,7 @@ import {
   decksDelete,
   decksDeletePreview,
   decksStudy,
+  due,
   DuplicateNote,
   exportDeck,
   fsrsOptimizePreview,
@@ -79,6 +80,7 @@ import {
   reviewNext,
   reviewsList,
   reviewUndo,
+  stats,
   sync,
   syncStatus,
   tagsAdd,
@@ -275,6 +277,21 @@ const ok = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>): Promise<A> => {
 
 let computer: Awaited<ReturnType<typeof device>>;
 
+test("before first sync collection reads cannot report an empty collection", async () => {
+  const answers = await Promise.all([
+    run(call(due, {})),
+    run(call(stats, {})),
+    run(call(notesFind, { query: "deck:*" })),
+    run(call(reviewNext, {})),
+    run(call(exportDeck, {})),
+  ]);
+  for (const answer of answers) {
+    assert.ok(
+      answer._tag === "Failure" && answer.failure._tag === "NotSyncedYet"
+    );
+  }
+});
+
 test("before its first sync the worker writes nothing", async () => {
   const result = await run(
     call(notesAdd, {
@@ -307,6 +324,12 @@ test("a new worker and a new server: the first sync makes the worker the server'
   );
   const empty = await ok(call(notesFind, { query: "deck:*" }));
   assert.equal(empty.total, 0);
+  const status = await ok(call(syncStatus, {}));
+  assert.equal(typeof status.last_sync, "string");
+  assert.equal(empty.last_sync, status.last_sync);
+  const forecast = await ok(call(due, {}));
+  assert.equal(forecast.last_sync, status.last_sync);
+  assert.equal(forecast.sync_configured, true);
 });
 
 test("the sync server says it listens on loopback at the account's port, nowhere else", async () => {

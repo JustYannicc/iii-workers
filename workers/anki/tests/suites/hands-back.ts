@@ -15,6 +15,7 @@ import { afterAll, test } from "vitest";
 import { activityLive } from "../../src/activity.ts";
 import { bridgeLive } from "../../src/bridge.ts";
 import {
+  due,
   notesAdd,
   notesGet,
   notesUpdate,
@@ -48,6 +49,12 @@ const runtime = ManagedRuntime.make(
 );
 const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
   await runtime.runPromise(effect);
+
+test("a local collection says it does not sync", async () => {
+  const answer = await run(call(due, {}));
+  assert.equal(answer.sync_configured, false);
+  assert.equal(answer.last_sync, null);
+});
 
 test("a note's old fields and tags come back, and handing them back undoes the change", async () => {
   const added = await run(

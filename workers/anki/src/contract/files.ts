@@ -15,6 +15,7 @@ import {
 import { AnkiFailure } from "./failures.ts";
 import {
   APPROVED,
+  CollectionStatus,
   DeckName,
   DryRun,
   forGood,
@@ -43,6 +44,7 @@ export const mediaAdd = defineFunction({
     filename: Schema.String,
     renamed: Schema.Boolean,
   }),
+  title: "Add a media file",
 });
 
 export const mediaGet = defineFunction({
@@ -51,11 +53,13 @@ export const mediaGet = defineFunction({
   id: "anki::media::get",
   input: Schema.Struct({ filename: Filename }),
   output: Schema.Struct({
+    ...CollectionStatus,
     bytes: Schema.Int,
     data: Base64,
     filename: Schema.String,
   }),
   readOnly: true,
+  title: "Read a media file",
 });
 
 export const mediaList = defineFunction({
@@ -68,12 +72,14 @@ export const mediaList = defineFunction({
     pattern: Schema.optionalKey(Schema.String),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     files: Schema.Array(
       Schema.Struct({ bytes: Schema.Int, filename: Schema.String })
     ),
     total: Schema.Int,
   }),
   readOnly: true,
+  title: "List media files",
 });
 
 const DELETE_MEDIA = "anki::media::delete";
@@ -102,6 +108,7 @@ export const mediaDeletePreview = defineFunction({
         "A fingerprint of what is in each file and which of them are used",
     }),
   }),
+  title: "Preview deleting media files",
 });
 
 const DeleteMediaInput = Schema.Struct({
@@ -141,6 +148,7 @@ export const mediaDelete = defineFunction({
   description: `Deletes media files on every device after the next sync. They go to the media trash of the Anki that runs here, which this worker cannot bring back from. ${APPROVED}`,
   input: mediaDeletion.input,
   output: Schema.Struct(FilesGone),
+  title: "Delete media files",
 });
 
 export const describeMediaDelete = describeContract({
@@ -163,6 +171,7 @@ export const mediaCheck = defineFunction({
     unused: Schema.Array(Schema.String),
     unused_count: Schema.Int,
   }),
+  title: "Check for missing or unused media",
 });
 
 const Format = Schema.Literals(["apkg", "csv"]);
@@ -186,12 +195,14 @@ export const exportDeck = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     bytes: Schema.Int,
     data: Base64,
     format: Format,
     notes: Schema.Int,
   }),
   readOnly: true,
+  title: "Export a deck or notes",
 });
 
 export const importDeck = defineFunction({
@@ -234,4 +245,5 @@ export const importDeck = defineFunction({
     new_note_ids: Schema.Array(Schema.Int),
     updated: Schema.Int,
   }),
+  title: "Import a deck or notes",
 });

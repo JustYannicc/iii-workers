@@ -37,7 +37,7 @@ from anki.errors import (  # noqa: E402
 from anki.buildinfo import version as anki_version  # noqa: E402
 
 from . import cards, decks, fsrs, media, notes, notetypes, review, sync, transfer  # noqa: E402
-from .core import Fail, plain  # noqa: E402
+from .core import Fail, iso, plain  # noqa: E402
 from .store import STORE  # noqa: E402
 
 
@@ -155,6 +155,26 @@ OPS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "export": transfer.export,
 }
 
+# Sync, recovery and backups must still work before the first sync.
+COLLECTION_READS = {
+    "cards.find",
+    "cards.get",
+    "decks.list",
+    "decks.options.get",
+    "due",
+    "export",
+    "media.get",
+    "media.list",
+    "note-types.get",
+    "note-types.list",
+    "notes.find",
+    "notes.get",
+    "review.next",
+    "reviews.list",
+    "stats",
+    "tags.list",
+}
+
 # What a person decides about while a full sync is owed.
 WHILE_OWED = {"sync.full-download.preview"}
 
@@ -179,7 +199,13 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     try:
         if request["op"].endswith(".preview") and request["op"] not in WHILE_OWED:
             STORE.may_write()
+        reading = request["op"] in COLLECTION_READS
+        # media.get checks size first. The due watch must not take an empty placeholder as its baseline.
+        last = STORE.may_read() if reading or request["op"] in {"media.size", "watch"} else None
         result = op(request.get("args") or {})
+        if reading:
+            result["last_sync"] = iso(last / 1000) if last else None
+            result["sync_configured"] = STORE.sync_configured
         return {"id": rid, "ok": True, "result": result, "wrote": changed_at() != before}
     except Fail as failure:
         return {"id": rid, "ok": False, "failure": {"_tag": failure.tag, **failure.fields}, "wrote": changed_at() != before}

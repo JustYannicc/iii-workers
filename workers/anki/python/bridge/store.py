@@ -125,14 +125,20 @@ class Store:
         # An error here must not read as "nothing pending": that count authorises a download.
         return {table: int(col.db.scalar(f"select count() from {table} where usn = -1") or 0) for table in PENDING_TABLES}  # noqa: S608
 
+    def may_read(self) -> int:
+        """A collection that syncs is a placeholder until its first sync."""
+        last = self.last_sync()
+        if self.sync_configured and not last:
+            raise Fail("NotSyncedYet")
+        return last
+
     # Writes
 
     def may_write(self) -> None:
         """Refuses what no write can do now: before the first sync, and while a full sync is owed. A
         preview is refused the same, or a person would be asked about a change that then is."""
         col = self.need()
-        if self.sync_configured and self.last_sync() == 0:
-            raise Fail("NotSyncedYet")
+        self.may_read()
         owed = self.owed_direction
         if owed is not None or (self.sync_configured and col.schema_changed()):
             # A full sync is owed already: anything written now could reach the server only by

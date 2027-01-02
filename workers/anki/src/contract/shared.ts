@@ -11,6 +11,15 @@ export const Time = Schema.String.annotate({
   description: "An ISO 8601 time in UTC",
 });
 
+export const CollectionStatus = {
+  last_sync: Schema.NullOr(Time).annotate({
+    description: "When this copy last synced, or null if it never has.",
+  }),
+  sync_configured: Schema.Boolean.annotate({
+    description: "False for a local collection that does not sync.",
+  }),
+};
+
 export const Limit = Schema.Int.check(
   Schema.isBetween({ maximum: 1000, minimum: 1 })
 );

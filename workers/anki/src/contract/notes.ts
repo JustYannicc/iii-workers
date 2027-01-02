@@ -22,6 +22,7 @@ import {
   APPROVED,
   Bulk,
   Changed,
+  CollectionStatus,
   DeckName,
   DryRun,
   forGood,
@@ -65,8 +66,13 @@ export const notesFind = defineFunction({
   error: AnkiFailure,
   id: "anki::notes::find",
   input: Schema.Struct({ ...Paging, query: Query }),
-  output: Schema.Struct({ notes: Schema.Array(Note), total: Schema.Int }),
+  output: Schema.Struct({
+    ...CollectionStatus,
+    notes: Schema.Array(Note),
+    total: Schema.Int,
+  }),
   readOnly: true,
+  title: "Find notes",
 });
 
 export const notesGet = defineFunction({
@@ -78,8 +84,9 @@ export const notesGet = defineFunction({
       .check(Schema.isMinLength(1), Schema.isMaxLength(100))
       .annotate({ description: "At most 100" }),
   }),
-  output: Schema.Struct({ notes: Schema.Array(Note) }),
+  output: Schema.Struct({ ...CollectionStatus, notes: Schema.Array(Note) }),
   readOnly: true,
+  title: "Read notes",
 });
 
 export const notesAdd = defineFunction({
@@ -92,6 +99,7 @@ export const notesAdd = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: Note,
+  title: "Add a note",
 });
 
 export const notesAddMany = defineFunction({
@@ -123,6 +131,7 @@ export const notesAddMany = defineFunction({
     ),
     would_add: Schema.Int,
   }),
+  title: "Add several notes",
 });
 
 export const notesUpdate = defineFunction({
@@ -161,6 +170,7 @@ export const notesUpdate = defineFunction({
         "What this call replaced, as it was just before: hand its fields and tags to anki::notes::update to undo it. A card the change made stays, empty: one for a new cloze, or for a field that switches a card on, such as Add Reverse.",
     }),
   }),
+  title: "Edit a note",
 });
 
 const DELETE_NOTES = "anki::notes::delete";
@@ -171,6 +181,7 @@ export const notesDeletePreview = defineFunction({
     "Which notes anki::notes::delete would delete, and how many cards with them. It changes nothing; hand its seen and cards to that function.",
   input: Schema.Struct(selection("notes")),
   output: Schema.Struct({ ...Previewed, cards: Schema.Int }),
+  title: "Preview deleting notes",
 });
 
 const DeleteNotesInput = Schema.Struct({
@@ -195,6 +206,7 @@ export const notesDelete = defineFunction({
   description: `Deletes notes and their cards; their reviews stay in the history, but no longer belong to any card. ${APPROVED}`,
   input: notesDeletion.input,
   output: Schema.Struct({ ...Changed, cards: Schema.Int }),
+  title: "Delete notes",
 });
 
 export const describeNotesDelete = describeContract({
@@ -222,6 +234,7 @@ export const notesChangeTypePreview = defineFunction({
         "Where each field goes: to one of the same name, else to what is left, in order",
     }),
   }),
+  title: "Preview a note type change",
 });
 
 const ChangeTypeInput = Schema.Struct({
@@ -309,6 +322,7 @@ export const notesChangeType = defineFunction({
   description: `Moves notes of one type to another note type. Fields go to those of the same name, then to what is left in order; what has no place is lost, and the cards of templates that have none go, whose reviews no longer belong to any card. Notes of several types are refused (BadInput): move one type at a time. Anki makes this a full-sync change, so while the collection syncs it and its preview are refused (WouldForceFullSync): do it in Anki on a computer. ${APPROVED}`,
   input: typeChange.input,
   output: Schema.Struct(Changed),
+  title: "Change the type of notes",
 });
 
 export const describeNotesChangeType = describeContract({
@@ -343,6 +357,7 @@ export const notesFindReplacePreview = defineFunction({
     "How many notes anki::notes::find-replace would change, counted by Anki on a copy of the collection. It changes nothing here; hand its seen and would_change to that function.",
   input: Schema.Struct(findReplace),
   output: Schema.Struct({ ...Previewed, would_change: Schema.Int }),
+  title: "Preview find and replace",
 });
 
 const FindReplaceInput = Schema.Struct({
@@ -375,6 +390,7 @@ export const notesFindReplace = defineFunction({
   description: `Anki's Find and Replace over notes' fields; the text it replaces is not kept. Refused when search and replacement are too long for the person to read whole: change such notes with anki::notes::update. ${APPROVED}`,
   input: replacing.input,
   output: Schema.Struct(Changed),
+  title: "Find and replace text in notes",
 });
 
 export const describeNotesFindReplace = describeContract({
@@ -388,8 +404,12 @@ export const tagsList = defineFunction({
   error: AnkiFailure,
   id: "anki::tags::list",
   input: Schema.Struct({ prefix: Schema.optionalKey(Schema.String) }),
-  output: Schema.Struct({ tags: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    ...CollectionStatus,
+    tags: Schema.Array(Schema.String),
+  }),
   readOnly: true,
+  title: "List tags",
 });
 
 export const tagsAdd = defineFunction({
@@ -402,6 +422,7 @@ export const tagsAdd = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: Bulk,
+  title: "Add tags",
 });
 
 const REMOVE_TAGS = "anki::tags::remove";
@@ -423,6 +444,7 @@ export const tagsRemovePreview = defineFunction({
     ...Previewed,
     tags_going: Schema.Array(Schema.String),
   }),
+  title: "Preview removing tags",
 });
 
 const RemoveTagsInput = Schema.Struct({
@@ -453,6 +475,7 @@ export const tagsRemove = defineFunction({
   description: `Removes tags and those below them from notes; nothing says afterwards which of them had the tags. Refused when more go than the person can read in one line: take off fewer at once. ${APPROVED}`,
   input: untagging.input,
   output: Schema.Struct(Changed),
+  title: "Remove tags",
 });
 
 export const describeTagsRemove = describeContract({
@@ -474,4 +497,5 @@ export const tagsRename = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: Bulk,
+  title: "Rename a tag",
 });
