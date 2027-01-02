@@ -1,0 +1,243 @@
+# A throwaway run for one change: how often a request waits for its database.
+name: Database round trips
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  BEFORE: 4015441d09f392bc7f59eee257a88dab1b8dedf9
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pnpm typecheck
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pnpm check
+      - if: ${{ !cancelled() }}
+        run: pnpm check:runners
+      - if: ${{ !cancelled() }}
+        run: pnpm check:effect
+      - if: ${{ !cancelled() }}
+        run: pnpm check:imports
+  numbers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: The change, one request and one key check
+        run: |
+          failed=0
+          (cd workers/gateway && ../../node_modules/.bin/vitest run --config vitest.gateway.config.ts tests/team-database-trips.test.ts) > gateway.txt 2>&1 || failed=1
+          (cd workers/access && ../../node_modules/.bin/vitest run --config ../../vitest.config.ts tests/key-check-trips.test.ts) > access.txt 2>&1 || failed=1
+          cat gateway.txt access.txt
+          echo "NUMBERS AFTER"
+          grep -hE "one request:|a check of a" gateway.txt access.txt
+          exit "$failed"
+      - name: The sources before it, where the same tests have to fail
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --name-only --diff-filter=M "$BEFORE" HEAD -- 'packages/*/src/*' 'workers/*/src/*' > sources.txt
+          test "$(wc -l < sources.txt)" -ge 20
+          xargs git checkout -q "$BEFORE" -- < sources.txt
+          red=0
+          (cd workers/gateway && ../../node_modules/.bin/vitest run --config vitest.gateway.config.ts tests/team-database-trips.test.ts) > gateway.txt 2>&1 || red=$((red + 1))
+          (cd workers/access && ../../node_modules/.bin/vitest run --config ../../vitest.config.ts tests/key-check-trips.test.ts) > access.txt 2>&1 || red=$((red + 1))
+          cat gateway.txt access.txt
+          echo "NUMBERS BEFORE"
+          grep -hE "one request:|a check of a" gateway.txt access.txt
+          # Red for the count, not for anything else.
+          test "$red" = 2
+          grep -qE "round trips, at most" gateway.txt
+          grep -qE "AssertionError.*round trips" access.txt
+  lease-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: The lease and fencing tests, as they were
+        run: |
+          words='fenced|acquire\(|withConfirmation|takeOver|LeaseLost'
+          git grep -lE "$words" "$BEFORE" -- 'packages/*/tests/*.test.ts' 'workers/*/tests/*.test.ts' | sed 's/^[^:]*://' > files.txt
+          test "$(wc -l < files.txt)" -ge 60
+          xargs git diff --exit-code "$BEFORE" HEAD -- < files.txt
+          failed=0
+          for folder in $(cut -d/ -f1,2 files.txt | sort -u); do
+            grep -q iii-effect-adapters "$folder/package.json" || continue
+            config=../../vitest.config.ts
+            test "$folder" != workers/gateway || config=vitest.gateway.config.ts
+            echo "== $folder"
+            (cd "$folder" && grep "^$folder/" ../../files.txt | sed "s#^$folder/##" | xargs ../../node_modules/.bin/vitest run --config "$config") || failed=1
+          done
+          exit "$failed"
+  new-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: ../../node_modules/.bin/vitest run --config vitest.gateway.config.ts tests/lease-packets.test.ts tests/team-exclusions-asked.test.ts tests/vault-lost-journal.test.ts
+        working-directory: workers/gateway
+  gateway:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pnpm --filter gateway --fail-if-no-match run test --shard=${{ matrix.shard }}/5
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          [access, watch, ledger, pools, pool-restore, iii-effect-adapters]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pnpm --filter ${{ matrix.package }} --fail-if-no-match run test
+  two-sessions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Packets between two sessions on a real PostgreSQL
+        working-directory: workers/gateway
+        run: |
+          set -euo pipefail
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD
+          pg=trips
+          trap 'docker rm -fv "$pg" >/dev/null' EXIT
+          docker run -d --name "$pg" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD \
+            postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+          address=$(docker port "$pg" 5432/tcp)
+          timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$pg"
+          export OUTBOX_TEST_PORT="${address##*:}" OUTBOX_TEST_PASSWORD="$POSTGRES_PASSWORD"
+          cat > packets-alone.ts <<'RUN'
+          import "iii-effect/private";
+          import { Redacted } from "effect";
+          import { provePackets } from "./tests/live-packets.ts";
+          await provePackets({
+            host: "127.0.0.1",
+            password: Redacted.make(process.env.OUTBOX_TEST_PASSWORD),
+            port: Number(process.env.OUTBOX_TEST_PORT),
+            username: "postgres",
+          });
+          RUN
+          node packets-alone.ts | tee packets.txt
+          test "$(grep -c '^PASS' packets.txt)" = 5
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [live-usage, live-routing-usage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: The PostgreSQL checks that CI runs
+        working-directory: workers/gateway
+        run: |
+          set -euo pipefail
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD
+          pg=trips
+          trap 'docker rm -fv "$pg" >/dev/null' EXIT
+          docker run -d --name "$pg" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD \
+            postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+          address=$(docker port "$pg" 5432/tcp)
+          timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$pg"
+          export OUTBOX_TEST_PORT="${address##*:}" OUTBOX_TEST_PASSWORD="$POSTGRES_PASSWORD"
+          node tests/${{ matrix.script }}.ts
