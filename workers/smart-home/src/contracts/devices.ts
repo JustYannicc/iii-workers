@@ -10,6 +10,7 @@ import {
   Sensitive,
   Unavailable,
 } from "./errors.ts";
+import { problems } from "./read.ts";
 import { HomeId, NextCursor, optional, paging } from "./shapes.ts";
 
 const write = { facts: () => ({ effect: "write" as const }) };
@@ -40,9 +41,11 @@ export const listVacuums = defineFunction({
     "Lists the vacuums and mowers with their state, battery, fan speeds, map and whether they clean by area.",
   error: Unavailable,
   id: "smart-home::vacuums::list",
+  title: "List vacuums and mowers",
   input: Schema.Struct({ ...paging }),
   output: Schema.Struct({
     next_cursor: NextCursor,
+    problems,
     vacuums: Schema.Array(Vacuum),
   }),
   readOnly: true,
@@ -60,6 +63,7 @@ export const clean = defineFunction({
   ]),
   guard: write,
   id: "smart-home::vacuums::clean",
+  title: "Start cleaning",
   input: takesOnly(
     Schema.Struct({
       areas: optional(
@@ -88,6 +92,7 @@ export const commandVacuum = defineFunction({
   ]),
   guard: write,
   id: "smart-home::vacuums::command",
+  title: "Control a vacuum or mower",
   input: takesOnly(
     Schema.Struct({
       command: Schema.Literals(["dock", "pause", "stop", "locate"]),
@@ -122,9 +127,11 @@ export const appliances = defineFunction({
     "Lists appliances that run programmes (washer, dryer, dishwasher, oven, steamer) with status, programme, phase, minutes left and when they finish.",
   error: Unavailable,
   id: "smart-home::appliances::list",
+  title: "Check appliance programs",
   input: Schema.Struct({ ...paging }),
   output: Schema.Struct({
     appliances: Schema.Array(Appliance),
+    problems,
     next_cursor: NextCursor,
   }),
   readOnly: true,

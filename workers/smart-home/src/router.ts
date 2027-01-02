@@ -54,10 +54,8 @@ export const offered = call(listFunctions, { include_internal: true }).pipe(
     return byBackend;
   }),
   Effect.mapError(
-    (failed) =>
-      new Unavailable({
-        reason: `cannot list the engine's functions: ${failed.message}`,
-      })
+    () =>
+      new Unavailable({ reason: "The engine could not list home backends." })
   )
 );
 
@@ -267,6 +265,39 @@ export const join = (backend: string, local: string) => `${backend}:${local}`;
 const joinOrNull = (backend: string, local: string | null) =>
   local === null ? null : join(backend, local);
 
+/** Configured workers absent from discovery cannot answer any part of a list. */
+export const missingBackends = (all: readonly BackendInfo[]) =>
+  Effect.gen(function* missingBackendsRun() {
+    const { backends: named } = yield* HomeMachine;
+    return [...new Set(named)].flatMap((backend) =>
+      all.some((info) => info.backend === backend)
+        ? []
+        : [{ backend, reason: "The backend worker is not running." }]
+    );
+  });
+
+export const missingTarget = (
+  backend: string,
+  id: string,
+  kind: NotFound["kind"]
+) =>
+  Effect.gen(function* missingTargetRun() {
+    const { backends: named } = yield* HomeMachine;
+    if (named.includes(backend)) {
+      const info = (yield* backends).find((row) => row.backend === backend);
+      if (
+        info === undefined ||
+        info.contract === null ||
+        (info.contract === CONTRACT && !info.connected)
+      ) {
+        return yield* new Unavailable({
+          reason: `${backend} is not connected. Check smart-home::backends::list.`,
+        });
+      }
+    }
+    return yield* new NotFound({ id, kind });
+  });
+
 /** The backend that holds a layer id, refused when no usable backend does. */
 export const backendOf = (
   id: string,
@@ -278,7 +309,7 @@ export const backendOf = (
     // A caller resolving many ids passes the backends once; one id looks them up.
     const usableNow = known ?? (yield* usable);
     if (!usableNow.includes(backend)) {
-      return yield* new NotFound({ id, kind });
+      return yield* missingTarget(backend, id, kind);
     }
     return { backend, local };
   });
@@ -432,6 +463,7 @@ export const fanOut = <A, R>(
         backend: each.backend,
         reason: each.reason ?? "not usable",
       }));
+    problems.push(...(yield* missingBackends(all)));
     const outcomes = yield* Effect.forEach(
       all.filter((each) => each.usable).map((each) => each.backend),
       (backend) =>

@@ -11,7 +11,7 @@ import {
 import { NotFound, Refused } from "../contracts/errors.ts";
 import type { Device, State } from "../contracts/shapes.ts";
 import { matchesAny, numberOf, text, textsOf } from "../model.ts";
-import { pageOf, split } from "../router.ts";
+import { backendOf, pageOf, split } from "../router.ts";
 import { settings } from "../settings.ts";
 import type { Settings } from "../settings.ts";
 import {
@@ -22,6 +22,7 @@ import {
   guardSensitive,
   judgedAgain,
   runAction,
+  statesOf,
 } from "./home.ts";
 
 const CLEAN_AREA = 16_384;
@@ -69,15 +70,13 @@ const vacuumOf = (states: readonly State[], robot: State) => {
   };
 };
 
-const robots = Effect.gen(function* robots() {
-  const { states } = yield* everyState;
-  return { robots: states.filter((state) => ROBOTS.has(state.kind)), states };
-});
-
 const robot = (entity: string) =>
   Effect.gen(function* find() {
-    const { robots: all, states } = yield* robots;
-    const found = all.find((candidate) => candidate.entity === entity);
+    const { backend } = yield* backendOf(entity, "entity");
+    const states = yield* statesOf(backend);
+    const found = states.find(
+      (candidate) => candidate.entity === entity && ROBOTS.has(candidate.kind)
+    );
     if (found === undefined) {
       return yield* new NotFound({ id: entity, kind: "entity" });
     }
@@ -86,12 +85,14 @@ const robot = (entity: string) =>
 
 export const listVacuumsLive = implement(listVacuums, ({ cursor, limit }) =>
   Effect.gen(function* list() {
-    const { robots: all, states } = yield* robots;
+    const { problems, states } = yield* everyState;
+    const all = states.filter((state) => ROBOTS.has(state.kind));
     const log = yield* EvlogLogger;
     log.set({ home: { vacuums: all.length } });
     const { next_cursor, page } = pageOf(all, cursor, limit);
     return {
       next_cursor,
+      problems,
       vacuums: page.map((state) => vacuumOf(states, state)),
     };
   })
@@ -326,10 +327,12 @@ export const applianceOf = (
 
 export const appliancesLive = implement(appliances, ({ cursor, limit }) =>
   Effect.gen(function* list() {
-    const [{ states }, { devices: all }, current] = yield* Effect.all(
+    const [statePage, devicePage, current] = yield* Effect.all(
       [everyState, everyDevice, settings.get],
       { concurrency: "unbounded" }
     );
+    const { problems, states } = statePage;
+    const { devices: all, problems: deviceProblems } = devicePage;
     const devices = new Map(all.map((device) => [device.id, device]));
     const groups = new Map<string, State[]>();
     for (const state of states) {
@@ -349,6 +352,19 @@ export const appliancesLive = implement(appliances, ({ cursor, limit }) =>
     const log = yield* EvlogLogger;
     log.set({ home: { appliances: found.length } });
     const { next_cursor, page } = pageOf(found, cursor, limit);
-    return { appliances: page, next_cursor };
+    return {
+      appliances: page,
+      next_cursor,
+      problems: [
+        ...problems,
+        ...deviceProblems.filter(
+          (issue) =>
+            !problems.some(
+              (other) =>
+                other.backend === issue.backend && other.reason === issue.reason
+            )
+        ),
+      ],
+    };
   })
 );

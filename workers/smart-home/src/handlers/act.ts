@@ -205,7 +205,7 @@ const prefixOf = (id: string) => id.slice(0, id.indexOf(":") + 1);
 
 export const listScenesLive = implement(listScenes, ({ area, cursor, limit }) =>
   Effect.gen(function* scenes() {
-    const { states } = yield* everyState;
+    const { problems, states } = yield* everyState;
     const found = states
       .filter((state) => state.kind === "scene")
       .map((state) => ({
@@ -222,7 +222,7 @@ export const listScenesLive = implement(listScenes, ({ area, cursor, limit }) =>
     const log = yield* EvlogLogger;
     log.set({ home: { byArea: area !== undefined, scenes: found.length } });
     const { next_cursor, page } = pageOf(found, cursor, limit);
-    return { next_cursor, scenes: page };
+    return { next_cursor, problems, scenes: page };
   })
 );
 
@@ -267,7 +267,7 @@ export const listAutomationsLive = implement(
   listAutomations,
   ({ cursor, limit }) =>
     Effect.gen(function* automations() {
-      const { states } = yield* everyState;
+      const { problems, states } = yield* everyState;
       const found = states
         .filter(
           (state) => state.kind === "automation" || state.kind === "script"
@@ -294,7 +294,7 @@ export const listAutomationsLive = implement(
       const log = yield* EvlogLogger;
       log.set({ home: { automations: found.length } });
       const { next_cursor, page } = pageOf(found, cursor, limit);
-      return { automations: page, next_cursor };
+      return { automations: page, next_cursor, problems };
     })
 );
 

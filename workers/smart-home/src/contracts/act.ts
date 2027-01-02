@@ -17,6 +17,7 @@ import {
   Sensitive,
   Unavailable,
 } from "./errors.ts";
+import { problems } from "./read.ts";
 import {
   ActionId,
   BackendId,
@@ -72,6 +73,7 @@ export const callAction = defineFunction({
   ]),
   guard: write,
   id: "smart-home::actions::call",
+  title: "Run a home action",
   input: takesOnly(ActionInput),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through smart-home::actions::call-sensitive.
@@ -85,6 +87,7 @@ export const askAction = defineFunction({
   error: Schema.Union([Unavailable, NotFound, Refused, BackendFailed]),
   guard: { facts: () => ({ effect: "read" as const }) },
   id: "smart-home::actions::ask",
+  title: "Prepare a home action for approval",
   input: takesOnly(ActionInput),
   // Keeps a quote in the worker's own state and answers in words; it acts on nothing.
   onBehalf: "nobody_else",
@@ -141,6 +144,7 @@ export const callSensitive = defineFunction({
   ]),
   guard: write,
   id: CALL_SENSITIVE,
+  title: "Run an approved home action",
   input: quotedCall.input,
   onBehalf: "acts_physically",
   output: ActionOutput,
@@ -167,12 +171,14 @@ export const listScenes = defineFunction({
     "Lists the scenes the home holds, such as Movie night or Leaving.",
   error: Unavailable,
   id: "smart-home::scenes::list",
+  title: "List scenes",
   input: Schema.Struct({
     area: optional(HomeId, "Only this area."),
     ...paging,
   }),
   output: Schema.Struct({
     next_cursor: NextCursor,
+    problems,
     scenes: Schema.Array(Scene),
   }),
   readOnly: true,
@@ -190,6 +196,7 @@ export const activateScene = defineFunction({
   ]),
   guard: write,
   id: "smart-home::scenes::activate",
+  title: "Activate a scene",
   input: takesOnly(
     Schema.Struct({
       scene: HomeId.annotate({
@@ -222,9 +229,11 @@ export const listAutomations = defineFunction({
     "Lists the automations and scripts that live in the home's backend, whether each is on and when it last ran.",
   error: Unavailable,
   id: "smart-home::automations::list",
+  title: "List automations and scripts",
   input: Schema.Struct({ ...paging }),
   output: Schema.Struct({
     automations: Schema.Array(Automation),
+    problems,
     next_cursor: NextCursor,
   }),
   readOnly: true,
@@ -242,6 +251,7 @@ export const runAutomation = defineFunction({
   ]),
   guard: write,
   id: "smart-home::automations::run",
+  title: "Run an automation or script",
   input: takesOnly(
     Schema.Struct({
       automation: HomeId.annotate({
@@ -275,6 +285,7 @@ export const enableAutomation = defineFunction({
   ]),
   guard: write,
   id: "smart-home::automations::enable",
+  title: "Enable or disable an automation",
   input: takesOnly(
     Schema.Struct({
       automation: HomeId,

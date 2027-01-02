@@ -10,6 +10,7 @@ import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
+  appliances,
   callAction,
   getDevice,
   getState,
@@ -21,6 +22,10 @@ import {
   listBackends,
   listDevices,
   listStates,
+  listAutomations,
+  listScenes,
+  listVacuums,
+  players,
 } from "../src/contracts.ts";
 import { picturesSweep } from "../src/handlers/pictures-sweep.ts";
 import { PICTURE_RECORD_PREFIX } from "../src/storage.ts";
@@ -559,4 +564,49 @@ test("a failure's wide event names kinds only: no id, no data, whatever failed",
   ]) {
     assert.ok(!logged.includes(leak), leak);
   }
+});
+
+test("an offline home leaves problems on every list and cannot rule out a lamp", async () => {
+  const down = flatOf();
+  down.connected = false;
+  const { run } = withHome([
+    ...fakeBackend("up").live,
+    ...fakeBackend("away", down).live,
+  ]);
+  const state = await run(call(getState, { entity: "away:light.ceiling" }));
+  assert.ok(state._tag === "Failure" && state.failure._tag === "Unavailable");
+  const results = await run(
+    Effect.all([
+      call(listVacuums, {}),
+      call(appliances, {}),
+      call(players, {}),
+      call(listScenes, {}),
+      call(listAutomations, {}),
+    ])
+  );
+  assert.ok(results._tag === "Success");
+  assert.ok(results.success[0].vacuums.length > 0);
+  for (const page of results.success) {
+    assert.deepEqual(
+      page.problems.map((problem) => problem.backend),
+      ["away"]
+    );
+  }
+});
+
+test("a configured backend with no worker is unavailable", async () => {
+  const { run } = withHome([], { backends: ["away"] });
+  const state = await run(call(getState, { entity: "away:light.ceiling" }));
+  assert.ok(state._tag === "Failure" && state.failure._tag === "Unavailable");
+  const list = await run(call(listStates, {}));
+  assert.ok(list._tag === "Success");
+  assert.equal(list.success.problems[0]?.backend, "away");
+  const unknown = await run(call(getState, { entity: "other:light.ceiling" }));
+  assert.ok(unknown._tag === "Failure" && unknown.failure._tag === "NotFound");
+});
+
+test("failed discovery cannot look like a home with no backends", async () => {
+  const { run } = withHome([], { discoveryFails: true });
+  const result = await run(call(listBackends, {}));
+  assert.ok(result._tag === "Failure" && result.failure._tag === "Unavailable");
 });

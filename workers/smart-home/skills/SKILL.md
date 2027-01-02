@@ -24,7 +24,7 @@ Read without asking. Before changing anything at home, get one approval for the 
 - A person asks to see a camera picture: call `smart-home::image`, then `smart-home::image::link` with its key. The link opens one picture for `pictures.minutes` minutes; anyone holding it can open it until then.
 - A washer, dryer or oven: `smart-home::appliances::list` gives programme, phase, minutes left and when it ends.
 - A scene or an automation the person keeps in the backend: `smart-home::scenes::list` and `smart-home::scenes::activate`; `smart-home::automations::list`, `smart-home::automations::run`, `smart-home::automations::enable`.
-- Something does not answer: `smart-home::backends::list` says which backends are connected and why one is not.
+- On `Unavailable`, report that the home could not be checked. Look at `problems` before treating any empty list as complete. `smart-home::backends::list` says which backends are connected and why one is not.
 
 ## Boundaries
 
@@ -67,12 +67,23 @@ Read without asking. Before changing anything at home, get one approval for the 
 - `smart-home::vacuums::clean` — start a vacuum everywhere or in areas
 - `smart-home::vacuums::command` — dock, pause, stop or locate a vacuum
 - `smart-home::appliances::list` — appliances' programme, phase, minutes left and end time
-- `smart-home::devices::pair`, `smart-home::cameras::stream`, `smart-home::automations::edit`, `smart-home::media::confirm`, `smart-home::appliances::start`, `smart-home::dashboards::edit`, `smart-home::addons::install`, `smart-home::backups::restore`, `smart-home::users::manage` — each refuses with `NotPossible`: its `reason` says why and its `route` where a person does it instead (pairing, a live stream, writing automations, confirmed playback, an appliance not armed for remote start, dashboards, installing add-ons, restoring a backup, managing users)
 - `smart-home::on-change` — event: an entity's state changed (observe it, below)
+
+These functions always return `NotPossible`. Use the suggested `route` instead of retrying.
+
+- `smart-home::devices::pair` — where to pair a device
+- `smart-home::cameras::stream` — how to view a live stream
+- `smart-home::automations::edit` — where to edit an automation
+- `smart-home::media::confirm` — how to check whether playback started
+- `smart-home::appliances::start` — how to start an appliance
+- `smart-home::dashboards::edit` — where to change a dashboard
+- `smart-home::addons::install` — where to install an add-on
+- `smart-home::backups::restore` — where to restore a backup
+- `smart-home::users::manage` — where to manage home users
 
 ## Observing events
 
-`smart-home::on-change` is raised for each change of an entity's state: the washer's status went to `finished`, a door opened, the temperature moved. It is a signal of the moment and may be lost (a backend reconnecting reports nothing in its gap): `smart-home::states::list` and `smart-home::history` are the record. A change of attributes alone (a light dimmed, a new song) is raised only for the kinds of the `attributeChanges` setting. Observe it with a filter, never for every change: a home has hundreds of sensors.
+`smart-home::on-change` is raised only while observed. Deduplicate by `event_id`. For example, the washer's status went to `finished`, a door opened, the temperature moved. It is a signal of the moment and may be lost (a backend reconnecting reports nothing in its gap): `smart-home::states::list` and `smart-home::history` are the record. A change of attributes alone (a light dimmed, a new song) is raised only for the kinds of the `attributeChanges` setting. Observe it with a filter, never for every change: a home has hundreds of sensors.
 
 The event carries the entity's new state in the shape of `smart-home::states::get`, plus `previous` (the state before) and `attributesOnly`. Filter on `input.entity`, `input.kind`, `input.area`, `input.deviceClass` or `input.state`.
 

@@ -27,6 +27,7 @@ import {
   backends,
   fanOut,
   join,
+  missingBackends,
   pageOf,
   usable,
 } from "../router.ts";
@@ -53,12 +54,16 @@ import {
 
 export const listBackendsLive = implement(listBackends, () =>
   Effect.gen(function* list() {
-    const all = yield* backends.pipe(Effect.orElseSucceed(() => []));
+    const all = yield* backends;
     const log = yield* EvlogLogger;
     log.set({
       home: { backends: all.map((each) => `${each.backend}:${each.usable}`) },
     });
-    return { backends: all, contract: CONTRACT };
+    return {
+      backends: all,
+      contract: CONTRACT,
+      problems: yield* missingBackends(all),
+    };
   })
 );
 
