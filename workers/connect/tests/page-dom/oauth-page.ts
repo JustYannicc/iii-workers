@@ -8,6 +8,7 @@ import { onTestFinished } from "vitest";
 
 import { PublicUrl, services, suiteName } from "../../src/accounts.ts";
 import {
+  accountAttempt,
   addClient,
   canSignInHereFn,
   removeClient,
@@ -102,6 +103,10 @@ export const draw = async (
         return signInTabLive.handler(
           Schema.decodeUnknownSync(signInTab.input)(payload)
         );
+      }
+      // Nobody comes back from a provider here, so a sign-in the page asks about goes on.
+      case accountAttempt.id: {
+        return Effect.succeed({ service: service.id, state: "waiting" });
       }
       case "connect::accounts::list": {
         return listAccountsLive.handler({});
