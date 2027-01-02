@@ -121,19 +121,19 @@ export const listEnrolmentsLive = implement(
       }).pipe(Effect.flatMap(accepted(listAnswer(RawEnrolment))));
       const now = yield* Clock.currentTimeMillis;
       const wanted = when ?? "coming";
-      const enrolments = itemsOf(answer)
-        .flatMap((raw) =>
-          raw.lessonId === undefined || raw.lessonId === null
-            ? []
-            : [enrolmentOf(raw, raw.lessonId)]
-        )
-        .filter((enrolment) => {
-          const end = Date.parse(enrolment.ends ?? enrolment.starts ?? "");
-          const coming = Number.isNaN(end) || end >= now;
-          return wanted === "all" || (wanted === "coming") === coming;
-        });
+      const rows = itemsOf(answer);
+      const readable = rows.flatMap((raw) =>
+        raw.lessonId === undefined || raw.lessonId === null
+          ? []
+          : [enrolmentOf(raw, raw.lessonId)]
+      );
+      const enrolments = readable.filter((enrolment) => {
+        const end = Date.parse(enrolment.ends ?? enrolment.starts ?? "");
+        const coming = Number.isNaN(end) || end >= now;
+        return wanted === "all" || (wanted === "coming") === coming;
+      });
       log.set({ enrolments: { returned: enrolments.length, when: wanted } });
-      return { enrolments };
+      return { enrolments, left_out: rows.length - readable.length };
     })
 );
 

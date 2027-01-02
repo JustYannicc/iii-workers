@@ -69,7 +69,7 @@ Of the 19 things below, 15 go through the calls ASVZ's own site and member app m
 | See the sports, facilities and instructors to search by | `asvz::filters::list` |  |  |
 | See a lesson: times, places, instructors, free places, enrolment window, withdraw deadline | `asvz::lessons::get` |  |  |
 | Find the same class in coming weeks | `asvz::lessons::next` |  |  |
-| See one's enrolments, coming or past, or one lesson's | `asvz::enrolments::list`, `::get` |  |  |
+| See one's enrolments, coming or past, or one lesson's | `asvz::enrolments::list`, `::get`. On the list, `left_out` counts enrolments without a lesson id before filtering by date. |  |  |
 | Enrol in a lesson | `asvz::enrolments::create` |  |  |
 | Withdraw from a lesson | `asvz::enrolments::delete` |  |  |
 | Watch a lesson's live stream | `asvz::lessons::livestream` |  |  |

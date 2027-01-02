@@ -32,7 +32,7 @@ import {
 
 export const listEnrolments = defineFunction({
   description:
-    "The member's lesson enrolments, coming or past, with each one's state and place number.",
+    "The member's lesson enrolments, coming or past, with each one's state and place number. left_out counts enrolments without a lesson id before filtering by date.",
   error: SignedInFailure,
   id: "asvz::enrolments::list",
   input: Schema.Struct({
@@ -42,7 +42,13 @@ export const listEnrolments = defineFunction({
       "coming unless given."
     ),
   }),
-  output: Schema.Struct({ enrolments: Schema.Array(MyEnrolment) }),
+  output: Schema.Struct({
+    enrolments: Schema.Array(MyEnrolment),
+    left_out: Schema.Int.annotate({
+      description:
+        "Enrolments ASVZ sent without a lesson id, before filtering by date.",
+    }),
+  }),
   readOnly: true,
 });
 
