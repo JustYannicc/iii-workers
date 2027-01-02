@@ -1,11 +1,10 @@
-name: "#2856 with the merged rows"
+name: "#2862 and #2861: the half of the page tests that was red, on the corrected test"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: b5acb5bc9a2c427bf7f5edb419249a26d83de54d
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
@@ -14,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style", run: "pnpm exec biome check e2e/chat-address.spec.ts e2e/draft-files.spec.ts src/App.chat-window.test.tsx src/App.tsx src/components/PaletteHost.chat-window.test.tsx src/components/PaletteHost.tsx src/components/chat/AttachmentChip.test.tsx src/components/chat/AttachmentChip.tsx src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatInItsWindow.test.tsx src/components/chat/ChatInItsWindow.tsx src/components/chat/ChatPanel.own-window.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.draft-files.test.tsx src/components/chat/ChatView.held-answer.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.own-window.test.tsx src/components/chat/ChatView.refill.test.tsx src/components/chat/ChatView.sends.test.tsx src/components/chat/ChatView.tsx src/components/chat/ChatWindowNotice.tsx src/components/chat/ChatWindowStatus.test.tsx src/components/chat/ChatWindowStatus.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/decision/DecisionSideChat.test.tsx src/components/chat/decision/DecisionSideChat.tsx src/components/chat/decision/host.test.tsx src/components/chat/decision/host.ts src/components/chat/use-queued-edits.test.tsx src/components/chat/use-queued-edits.ts src/components/sidebar/ConversationRow.tsx src/components/workspace/WindowTitle.test.tsx src/components/workspace/WindowTitle.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/lib/draft-join.ts src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.draft-saves.test.tsx src/hooks/use-conversations.own-window.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/hooks/use-hash-route.test.ts src/hooks/use-hash-route.ts src/hooks/use-workspace-tabs.ts src/lib/app-shell.test.ts src/lib/app-shell.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/save-draft.ts src/lib/attachments/store.test.ts src/lib/attachments/store.ts src/lib/backend/real-harness.test.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/chat-main-windows.ts src/lib/chat-places.ts src/lib/chat-sends.ts src/lib/chat-window-browser.test.ts src/lib/chat-window-browser.ts src/lib/chat-window-hint.ts src/lib/chat-window-identity.test.ts src/lib/chat-window-identity.ts src/lib/chat-window-layout.ts src/lib/chat-window-leaving.test.tsx src/lib/chat-window-leaving.ts src/lib/chat-window-messages.ts src/lib/chat-window-target.test.ts src/lib/chat-window-target.ts src/lib/chat-window-times.ts src/lib/chat-windows-context.tsx src/lib/chat-windows.drafts.test.ts src/lib/chat-windows.test.ts src/lib/chat-windows.testkit.ts src/lib/chat-windows.ts src/lib/composer-refill.ts src/lib/conversations-context.tsx src/lib/sessions/api.ts src/lib/telemetry.test.ts src/lib/telemetry.ts src/lib/workspace-layout.test.ts src/lib/workspace-layout.ts src/lib/workspace-tabs.ts src/main.tsx src/types/chat.ts" }
+          - { what: "#2862, part 1 of 2", commit: 1b4e9fbd4f8af1e8421ecd54a400e9988f0f90df, run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "#2861, part 1 of 2", commit: 7faab137fa66f896d26c84551d3996819a71e119, run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "#2862, types and style of the test", commit: 1b4e9fbd4f8af1e8421ecd54a400e9988f0f90df, run: "pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/sidebar/ConversationSidebar.rows.test.tsx" }
+          - { what: "#2861, types and style of the test", commit: 7faab137fa66f896d26c84551d3996819a71e119, run: "pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/sidebar/ConversationSidebar.rows.test.tsx" }
     name: "web: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -25,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - working-directory: ade/web
         run: ${{ matrix.run }}
