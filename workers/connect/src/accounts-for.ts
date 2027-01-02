@@ -20,7 +20,11 @@ type Row = Effect.Success<ReturnType<typeof accountsIncludingSteps>>[number];
  * runs the engine lists it (CONNECT_SENDERS).
  */
 export const usedBesides = Effect.fnUntraced(function* usedBesides(
-  registered: readonly Service[]
+  registered: readonly Service[],
+  access?: {
+    readonly owners: ReadonlyMap<string, string>;
+    readonly beside: ReadonlyMap<string, readonly string[]>;
+  }
 ) {
   const users = new Map<string, readonly string[]>();
   const naming = registered.filter(
@@ -29,7 +33,8 @@ export const usedBesides = Effect.fnUntraced(function* usedBesides(
   if (naming.length === 0) {
     return users;
   }
-  const owners = yield* ownersOf(registered.map(({ id }) => id));
+  const owners =
+    access?.owners ?? (yield* ownersOf(registered.map(({ id }) => id)));
   for (const service of naming) {
     const worker = owners.get(service.id);
     const kept = registered.filter(
@@ -41,7 +46,10 @@ export const usedBesides = Effect.fnUntraced(function* usedBesides(
       const maySend =
         worker !== undefined &&
         (worker === owners.get(other.id) ||
-          (yield* sendersBeside(other)).includes(worker));
+          (access === undefined
+            ? yield* sendersBeside(other)
+            : (access.beside.get(other.id) ?? [])
+          ).includes(worker));
       if (maySend) {
         users.set(other.id, [...(users.get(other.id) ?? []), service.id]);
       }

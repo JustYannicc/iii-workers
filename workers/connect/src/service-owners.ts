@@ -27,6 +27,7 @@ import {
   implement,
 } from "iii-effect";
 
+import type { AccountRecord } from "./accounts.ts";
 import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
 import { CallingWorker } from "./calling-worker.ts";
@@ -123,14 +124,20 @@ export const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(
     : Option.some(pinned);
 });
 
+export const storedOwners = owners.list.pipe(
+  Effect.map(
+    (entries) =>
+      new Map(entries.map(({ service, worker }) => [service, worker]))
+  )
+);
+
 /** The same of many ids at once, those nobody owns left out: what is stored is read once for them all. */
 export const ownersOf = Effect.fn("connect.ownersOf")(function* ownersOf(
-  ids: readonly string[]
+  ids: readonly string[],
+  recorded?: ReadonlyMap<string, string>
 ) {
   const pinned = yield* PinnedOwners;
-  const stored = new Map(
-    (yield* owners.list).map(({ service, worker }) => [service, worker])
-  );
+  const stored = recorded ?? (yield* storedOwners);
   const found = new Map<string, string>();
   for (const id of ids) {
     const owner =
@@ -150,31 +157,17 @@ export const recordedOwnerOf = (id: string) =>
 // engine's own modules, which run in its process.
 export const RUNNING: ReadonlySet<string> = new Set(["connected", "available"]);
 
-/**
- * The names of the workers running now, or none when the engine cannot say (which is logged:
- * every owner then counts as running).
- */
-const runningNow = Effect.gen(function* runningNow() {
-  const listed = yield* call(workersList, {}).pipe(
-    Effect.tapCause((cause) =>
-      Effect.logWarning(
-        "engine::workers::list did not answer, assuming every worker runs",
-        cause
-      )
-    ),
-    Effect.option
-  );
-  return listed.pipe(
-    Option.map(
-      ({ workers }) =>
-        new Set(
-          workers
-            .filter((worker) => RUNNING.has(worker.status))
-            .flatMap((worker) => (worker.name === null ? [] : [worker.name]))
-        )
+/** Keep the full answer for declared owners, whose version matters too. */
+export const workersNow = call(workersList, {}).pipe(
+  Effect.tapCause((cause) =>
+    Effect.logWarning(
+      "engine::workers::list did not answer, assuming every worker runs",
+      cause
     )
-  );
-});
+  ),
+  Effect.map(({ workers }) => workers),
+  Effect.option
+);
 
 /**
  * Whether a worker is named for a service id: named exactly like it, or the id is the worker's
@@ -372,6 +365,31 @@ export const claim = Effect.fn("connect.claim")(function* claim(
   }
 });
 
+/** A refused declaration still has a row. When the file is unreadable, previous declarations do too. */
+const declaredIds = Effect.fnUntraced(function* declaredIds(
+  known: readonly Service[],
+  assumeRunning: boolean
+) {
+  const { entries, file } = yield* Declared;
+  const ids = new Set(entries.flatMap(({ id }) => (id === null ? [] : [id])));
+  if (file === "read") {
+    return ids;
+  }
+  if (assumeRunning) {
+    // Visibility needed no owner list in this case. Only check the ids actually displayed.
+    const closed = yield* Effect.filter(
+      known,
+      ({ id }) => closedToWorkers(id),
+      { concurrency: 8 }
+    );
+    return new Set(closed.map(({ id }) => id));
+  }
+  for (const each of yield* declaredOwners.list) {
+    ids.add(each.service);
+  }
+  return ids;
+});
+
 /**
  * The services to offer a person: one somebody owns while its owner runs; one nobody owns yet
  * while a worker named for it runs (namedFor: a service worker is named for its service, so one
@@ -380,28 +398,31 @@ export const claim = Effect.fn("connect.claim")(function* claim(
  * unless declared, pinned, owned by a running worker or used by an account.
  */
 export const listedServices = Effect.fn("connect.listedServices")(
-  function* listedServices(known: readonly Service[]) {
-    const running = Option.getOrUndefined(yield* runningNow);
-    const declarations = yield* Declared;
-    const retired = new Set(declarations.retired);
-    if (running === undefined && retired.size === 0) {
-      return { offered: known, unserved: [] };
+  function* listedServices(
+    known: readonly Service[],
+    {
+      records,
+      stored,
+      workers,
+    }: {
+      readonly records: readonly AccountRecord[];
+      readonly stored: ReadonlyMap<string, string>;
+      readonly workers: Effect.Success<typeof workersNow>;
     }
-    const [records, owned, pinned] = yield* Effect.all(
-      [accountsOf(), owners.list, PinnedOwners],
-      { concurrency: "unbounded" }
-    );
-    const stored = new Map(owned.map((each) => [each.service, each.worker]));
-    // A declared service is offered whether its owner runs or not: its row says which. So is one
-    // the file names but refused, and, while the file does not read, one declared before: its
-    // row says connect cannot keep it current.
-    const declared = new Set(
-      declarations.entries.flatMap(({ id }) => (id === null ? [] : [id]))
-    );
-    if (declarations.file !== "read") {
-      for (const each of yield* declaredOwners.list) {
-        declared.add(each.service);
-      }
+  ) {
+    const running = Option.isNone(workers)
+      ? undefined
+      : new Set(
+          workers.value
+            .filter((worker) => RUNNING.has(worker.status))
+            .flatMap((worker) => (worker.name === null ? [] : [worker.name]))
+        );
+    const retired = new Set((yield* Declared).retired);
+    const pinned = yield* PinnedOwners;
+    const assumeRunning = running === undefined && retired.size === 0;
+    const declared = yield* declaredIds(known, assumeRunning);
+    if (assumeRunning) {
+      return { offered: known, unserved: [], declared };
     }
     const offered: Service[] = [];
     const unserved: Service[] = [];
@@ -447,12 +468,26 @@ export const listedServices = Effect.fn("connect.listedServices")(
     if ((yield* coveredAnywhere(offered)).length > 0) {
       offered.push(...known.filter(({ id }) => isOwnId(id)));
     }
-    return { offered, unserved };
+    return { offered, unserved, declared };
   }
 );
 
-export const liveServices = (known: readonly Service[]) =>
-  listedServices(known).pipe(Effect.map(({ offered }) => offered));
+export const liveServices = Effect.fnUntraced(function* liveServices(
+  known: readonly Service[]
+) {
+  const workers = yield* workersNow;
+  if (
+    Option.isNone(workers) &&
+    ((yield* Declared).retired?.length ?? 0) === 0
+  ) {
+    return known;
+  }
+  const { records, stored } = yield* Effect.all(
+    { records: accountsOf(), stored: storedOwners },
+    { concurrency: "unbounded" }
+  );
+  return (yield* listedServices(known, { records, stored, workers })).offered;
+});
 
 /**
  * Forgets a description, for connect's page or the service's own worker. Its owner stays: the id

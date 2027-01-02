@@ -1210,7 +1210,7 @@ const isDamaged = Effect.fnUntraced(function* isDamaged(
  * The names a new account cannot have, by suite: every stored name, and every title now and before.
  * Read off the keys, so one whose record or note does not read is among them.
  */
-export const takenNames = Effect.gen(function* takenNames() {
+export const accountsAndNames = Effect.gen(function* accountsAndNames() {
   const [stored, noted] = yield* Effect.all([accounts.keys, firstGiven.keys], {
     concurrency: "unbounded",
   });
@@ -1248,8 +1248,12 @@ export const takenNames = Effect.gen(function* takenNames() {
       take(...parts(key));
     }
   }
-  return taken;
+  return { records, taken };
 });
+
+export const takenNames = accountsAndNames.pipe(
+  Effect.map(({ taken }) => taken)
+);
 
 /** The names of one suite a new account cannot have. */
 export const namesTaken = (service: string) =>
