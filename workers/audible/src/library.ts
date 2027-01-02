@@ -225,33 +225,52 @@ export const positionsOf = (
     })
     .pipe(
       service.as(LastPositions),
-      // A book never opened answers DoesNotExist and no position: it is left out.
-      Effect.map((answer) =>
-        answer.asin_last_position_heard_annots.flatMap(
-          ({ asin, last_position_heard }) =>
-            typeof last_position_heard?.position_ms === "number" &&
-            last_position_heard.status !== "DoesNotExist"
-              ? [
-                  {
-                    asin,
-                    position_ms: Math.round(last_position_heard.position_ms),
-                    ...(typeof last_position_heard.last_updated === "string" &&
-                    last_position_heard.last_updated !== ""
-                      ? { updated_at: last_position_heard.last_updated }
-                      : {}),
-                  },
-                ]
-              : []
-        )
-      )
+      Effect.map(({ asin_last_position_heard_annots: rows }) => {
+        const positions = rows.flatMap(({ asin, last_position_heard }) =>
+          typeof last_position_heard?.position_ms === "number" &&
+          last_position_heard.status !== "DoesNotExist"
+            ? [
+                {
+                  asin,
+                  position_ms: Math.round(last_position_heard.position_ms),
+                  ...(typeof last_position_heard.last_updated === "string" &&
+                  last_position_heard.last_updated !== ""
+                    ? { updated_at: last_position_heard.last_updated }
+                    : {}),
+                },
+              ]
+            : []
+        );
+        const found = new Set(positions.map(({ asin }) => asin));
+        const missing_positions: (typeof getPositions.output.Type.missing_positions)[number][] =
+          [];
+        for (const asin of new Set(asins)) {
+          if (found.has(asin)) {
+            continue;
+          }
+          const row = rows.find((each) => each.asin === asin);
+          if (row === undefined) {
+            missing_positions.push({ asin, reason: "not_returned" });
+          } else {
+            missing_positions.push({
+              asin,
+              reason:
+                row.last_position_heard?.status === "DoesNotExist"
+                  ? "not_saved"
+                  : "unreadable",
+            });
+          }
+        }
+        return { missing_positions, positions };
+      })
     );
 
 export const getPositionsLive = implement(
   getPositions,
   ({ account, asins, marketplace }) =>
     Effect.gen(function* positions() {
-      yield* note({ asins: asins.join(","), marketplace });
-      return { positions: yield* positionsOf(account, marketplace, asins) };
+      yield* note({ count: asins.length, marketplace });
+      return yield* positionsOf(account, marketplace, asins);
     })
 );
 
@@ -311,7 +330,10 @@ export const listOrdersLive = implement(
       const kept =
         preorders === true ? orders.filter((order) => order.preorder) : orders;
       yield* note({ count: kept.length, preorders: preorders ?? false });
-      return { orders: kept };
+      return {
+        history_window: "about the last six months" as const,
+        orders: kept,
+      };
     })
 );
 

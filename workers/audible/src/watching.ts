@@ -534,7 +534,7 @@ const stoppedIn = (
     ? Effect.succeed(new Map<string, Stopped>())
     : Effect.map(
         positionsOf(account, market, asins),
-        (positions) =>
+        ({ positions }) =>
           new Map<string, Stopped>(
             positions.map(({ asin, position_ms: ms, updated_at: at }) => [
               asin,

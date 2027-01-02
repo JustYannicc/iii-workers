@@ -34,9 +34,21 @@ export const Product = Schema.Struct({
 });
 export type Product = typeof Product.Type;
 
+const pageDetails = {
+  more: Schema.Boolean.annotate({
+    description:
+      "Whether more titles may follow, even at the page limit of 1000.",
+  }),
+  next_page: Schema.NullOr(Schema.Int).annotate({
+    description:
+      "Pass as page with the same limit, or null when no further page can be requested.",
+  }),
+  total: Schema.NullOr(Schema.Int),
+};
+
 export const searchCatalog = defineFunction({
   description:
-    "Searches Audible's catalogue in one marketplace (us unless given) by words, title, author or narrator, with each title's price and whether a credit buys it.",
+    "Searches Audible's catalogue in one marketplace (us unless given) by words, title, author or narrator, with each title's price and whether a credit buys it. total is null when unknown, more says another page may exist and next_page gives its number when available.",
   error: Failure,
   id: "audible::catalog::search",
   input: Schema.Struct({
@@ -71,7 +83,7 @@ export const searchCatalog = defineFunction({
   ),
   output: Schema.Struct({
     products: Schema.Array(Product),
-    total: Schema.Int,
+    ...pageDetails,
   }),
   readOnly: true,
 });
@@ -96,13 +108,13 @@ export const WishlistItem = Schema.Struct({
 
 export const listWishlist = defineFunction({
   description:
-    "Lists the person's Audible wishlist in one marketplace (us unless given), most recently added first, with each title's current price.",
+    "Lists the person's Audible wishlist in one marketplace (us unless given), most recently added first, with each title's current price. total is null when unknown, more says another page may exist and next_page gives its number when available.",
   error: Failure,
   id: "audible::wishlist::list",
   input: Schema.Struct({ account, marketplace, ...paging }),
   output: Schema.Struct({
     items: Schema.Array(WishlistItem),
-    total: Schema.Int,
+    ...pageDetails,
   }),
   readOnly: true,
 });

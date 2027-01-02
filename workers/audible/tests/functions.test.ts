@@ -100,7 +100,7 @@ test("the library comes back as books with their progress, the summary as plain 
   );
 });
 
-test("positions leave out a book never opened", async () => {
+test("missing positions say why for each requested book, without repeating Audible's words", async () => {
   const { run, sent } = standIn({
     body: {
       asin_last_position_heard_annots: [
@@ -113,16 +113,25 @@ test("positions leave out a book never opened", async () => {
           },
         },
         { asin: "B000000002", last_position_heard: { status: "DoesNotExist" } },
+        {
+          asin: "B000000003",
+          last_position_heard: { position_ms: null, status: "private detail" },
+        },
+        { asin: "B000000005", last_position_heard: null },
       ],
     },
     status: 200,
   });
-  const result = await run(
-    call(getPositions, { asins: ["B000000001", "B000000002"] })
-  );
+  const asins = ["B000000001", "B000000002", "B000000003", "B000000004"];
+  const result = await run(call(getPositions, { asins }));
   assert.equal(sent[0]?.path, "/1.0/annotations/lastpositions");
-  assert.equal(sent[0]?.query?.asins, "B000000001,B000000002");
+  assert.equal(sent[0]?.query?.asins, asins.join(","));
   assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.missing_positions, [
+    { asin: "B000000002", reason: "not_saved" },
+    { asin: "B000000003", reason: "unreadable" },
+    { asin: "B000000004", reason: "not_returned" },
+  ]);
   assert.deepEqual(result.success.positions, [
     {
       asin: "B000000001",
@@ -161,6 +170,8 @@ test("a search sends the words, the sort and the page, and gives each title's pr
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success.total, 31);
+  assert.equal(result.success.more, false);
+  assert.equal(result.success.next_page, null);
   assert.deepEqual(result.success.products[0]?.price, {
     credits: 1,
     list: { amount: 20, currency: "EUR" },
@@ -168,6 +179,18 @@ test("a search sends the words, the sort and the page, and gives each title's pr
     on_sale: false,
   });
   assert.equal(result.success.products[0]?.in_plus_catalog, true);
+});
+
+test("a full catalogue page without a total may have another page", async () => {
+  const { run } = standIn({
+    body: { products: [product("B000000003")], total_results: null },
+    status: 200,
+  });
+  const result = await run(call(searchCatalog, { keywords: "book", limit: 1 }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.total, null);
+  assert.equal(result.success.more, true);
+  assert.equal(result.success.next_page, 2);
 });
 
 test("a search with nothing to search for is refused before anything is sent", async () => {
@@ -471,10 +494,41 @@ test("the wishlist counts pages from 0 at Audible and from 1 here", async () => 
     body: { products: [product("B000000005")], total_results: 1 },
     status: 200,
   });
-  const result = await run(call(listWishlist, { page: 1 }));
+  const result = await run(call(listWishlist, { limit: 1, page: 1 }));
   assert.equal(sent[0]?.query?.page, "0");
   assert.ok(result._tag === "Success");
   assert.equal(result.success.items[0]?.asin, "B000000005");
+  assert.equal(result.success.total, 1);
+  assert.equal(result.success.more, false);
+  assert.equal(result.success.next_page, null);
+});
+
+test("a wishlist without a total can go on even beyond the last allowed page", async () => {
+  const { run, sent } = standIn({
+    body: { products: [product("B000000005")] },
+    status: 200,
+  });
+  const result = await run(
+    Effect.all([
+      call(listWishlist, { limit: 1, page: 2 }),
+      call(listWishlist, { limit: 1, page: 1000 }),
+      call(listWishlist, { limit: 2, page: 2 }),
+    ])
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(sent[0]?.query?.page, "1");
+  assert.deepEqual(
+    result.success.map(({ total, more, next_page }) => [
+      total,
+      more,
+      next_page,
+    ]),
+    [
+      [null, true, 3],
+      [null, true, null],
+      [null, false, null],
+    ]
+  );
 });
 
 // Audible refuses adding a title already there, and connect passes none of its words on: the
@@ -588,6 +642,7 @@ test("orders keep pre-orders apart, in either way Audible marks them", async () 
   });
   const result = await run(call(listOrders, { preorders: true }));
   assert.ok(result._tag === "Success");
+  assert.equal(result.success.history_window, "about the last six months");
   assert.deepEqual(
     result.success.orders.map((order) => order.asins[0]),
     ["B000000007", "B000000008"]

@@ -132,7 +132,7 @@ export const Position = Schema.Struct({
 
 export const getPositions = defineFunction({
   description:
-    "Where the person stopped listening in each of up to 25 books, as their Audible app would resume.",
+    "Where the person stopped listening in each of up to 25 books, as their Audible app would resume. missing_positions gives each requested ASIN without a position and why.",
   error: Failure,
   id: "audible::progress::get",
   input: Schema.Struct({
@@ -143,7 +143,15 @@ export const getPositions = defineFunction({
     ),
     marketplace,
   }),
-  output: Schema.Struct({ positions: Schema.Array(Position) }),
+  output: Schema.Struct({
+    missing_positions: Schema.Array(
+      Schema.Struct({
+        asin: Asin,
+        reason: Schema.Literals(["not_saved", "unreadable", "not_returned"]),
+      })
+    ),
+    positions: Schema.Array(Position),
+  }),
   readOnly: true,
 });
 
@@ -194,7 +202,7 @@ export const Order = Schema.Struct({
 
 export const listOrders = defineFunction({
   description:
-    "Lists the person's Audible orders of about the last six months in one marketplace (us unless given), pre-orders among them: the only place a pre-order shows before it is released.",
+    "Lists the person's Audible orders in one marketplace (us unless given), including pre-orders before release. history_window says roughly how far back Audible lists orders.",
   error: Failure,
   id: "audible::orders::list",
   input: Schema.Struct({
@@ -202,7 +210,10 @@ export const listOrders = defineFunction({
     marketplace,
     preorders: optional(Schema.Boolean, "Only pre-orders not released yet."),
   }),
-  output: Schema.Struct({ orders: Schema.Array(Order) }),
+  output: Schema.Struct({
+    history_window: Schema.Literal("about the last six months"),
+    orders: Schema.Array(Order),
+  }),
   readOnly: true,
 });
 
