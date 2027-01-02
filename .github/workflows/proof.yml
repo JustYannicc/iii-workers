@@ -1,0 +1,48 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: "${{ matrix.name }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "measured: the test as it is", file: as-it-is, test: only_the_pages_of_allowed_workers_are_loaded }
+          - { name: "measured: the repaired test", file: repaired, test: only_the_pages_of_allowed_workers_are_loaded }
+          - { name: "measured: a worker that restarts 20 times", file: repaired, test: an_allowed_worker_that_restarts_gets_its_page_back }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: proof, sparse-checkout: measure }
+      - name: Get the commit
+        run: |
+          git init -q iii && cd iii && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c18aa952c1add79c4f6af5c82fc0015d3cb6f037 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          cp "../proof/measure/${{ matrix.file }}.rs" ade/tests/integration.rs
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages and pages
+        working-directory: iii
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - name: The engine the tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$BIN" --version
+          echo "III_ENGINE_BIN=$BIN" >> "$GITHUB_ENV"; echo "III_E2E_REQUIRE=1" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: iii/ade
+        run: |
+          cargo test --locked --all-features --no-run --test integration 2>&1 | tee "$RUNNER_TEMP/build.log"
+          exit ${PIPESTATUS[0]}
+      - name: Measure
+        working-directory: iii/ade
+        run: bash ../../proof/measure/run.sh "$PWD/$(grep -oE 'target/debug/deps/integration-[0-9a-f]+' "$RUNNER_TEMP/build.log" | tail -1)" ${{ matrix.test }}
