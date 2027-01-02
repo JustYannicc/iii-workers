@@ -9,6 +9,7 @@ import { airQuality, geocoding } from "../../google-maps/src/service.ts";
 import {
   deleteAccount,
   findAccount,
+  keepingGiven,
   namedBy,
   saveAccount,
   services,
@@ -331,4 +332,19 @@ test("only the page learns that a title came from an email, until it changes", a
     assert.ok(row);
     assert.equal("from_email" in row, false);
   }
+});
+
+test("a new record takes the name as stored now, and whether it came from an email with it", () => {
+  const made = key("ada", 1);
+  const title = "ada-example-com";
+  assert.equal(
+    keepingGiven(made, { title, from_email: true }).from_email,
+    true
+  );
+  const renamed = keepingGiven(
+    { ...made, title, from_email: true },
+    { title: "work" }
+  );
+  assert.equal(renamed.title, "work");
+  assert.equal("from_email" in renamed, false);
 });

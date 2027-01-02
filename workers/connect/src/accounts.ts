@@ -1861,6 +1861,7 @@ export const createAccount = (
   );
 
 const GIVEN_FIELDS = [
+  "from_email",
   "inputs",
   "inputs_ahead",
   "inputs_asked",
