@@ -1,4 +1,4 @@
-name: Clicks on GitLab and Jira, in a running console
+name: The writing help with the newest pages of pull requests and issues
 on:
   push:
     branches: ["proof/**"]
@@ -6,8 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  PAGE: 6a3653651f85e12052f85f561857f3855372af25
-  WORKERS: 48844c57f105a3af4ee798a1743cee646ad7d43c
+  PAGE: 5a957f32ac8f9a48de9174e66a6b9f5d84253364
 jobs:
   page:
     name: types, style and the tests of these pages
@@ -19,57 +18,76 @@ jobs:
       - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
         working-directory: ade/web
       - if: always()
-        run: pnpm exec vitest run src/pages/Items
+        run: pnpm exec vitest run src/pages/Items src/components/writing src/hooks src/lib/markdown
         working-directory: ade/web
       - if: always()
-        run: pnpm exec biome check src/pages/Items && pnpm lint:design
+        run: pnpm exec biome check src/pages/Items src/components/writing && pnpm lint:design
         working-directory: ade/web
       - if: always()
         run: sudo apt-get install -y -qq ripgrep > /dev/null; scripts/check-terminology.sh
-  walk:
-    name: the real ${{ matrix.which }} worker
+  cold:
+    name: first visit, ${{ matrix.half }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", STRESS_BASELINE: "${{ matrix.only }}" }
     strategy:
       fail-fast: false
-      matrix: { which: [gitlab, jira] }
+      matrix:
+        include:
+          - { half: writing help, sha: 5a957f32ac8f9a48de9174e66a6b9f5d84253364, from: JustYannicc, only: "0" }
     steps:
-      - name: The page, and this walk
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $PAGE && git checkout -q FETCH_HEAD
-          git init -q "$RUNNER_TEMP/own" && cd "$RUNNER_TEMP/own"
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-          git init -q "$RUNNER_TEMP/workers" && cd "$RUNNER_TEMP/workers"
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" $WORKERS && git checkout -q FETCH_HEAD
-          cp "$RUNNER_TEMP"/own/try/{${{ matrix.which }}-day.ts,no-vitest.mjs} workers/${{ matrix.which }}/live/ 2>/dev/null || { mkdir -p workers/${{ matrix.which }}/live; cp "$RUNNER_TEMP"/own/try/{${{ matrix.which }}-day.ts,no-vitest.mjs} workers/${{ matrix.which }}/live/; }
-          cp "$RUNNER_TEMP/own/try/clicks.mjs" "$GITHUB_WORKSPACE/ade/web/clicks.mjs"
-          mkdir -p "$RUNNER_TEMP/stack/agents" && cp "$RUNNER_TEMP/own/try/stack.yaml" "$RUNNER_TEMP/stack/worker-compose.yaml"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 26.15.0, package-manager-cache: false }
-      - name: The worker's packages
-        run: echo "NODE26=$(which node)" >> "$GITHUB_ENV"; npm install -g pnpm@12.26.0 && cd "$RUNNER_TEMP/workers" && CI=1 pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: iii's engine and its released workers
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/${{ matrix.from }}/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
-          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
-      - name: The page's packages and a browser
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - run: cargo build --locked --bin ade
+        working-directory: ade
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: ade/web
+      - name: Measure
+        working-directory: ade/web
+        env: { COLD_START_ADE_BIN: "${{ github.workspace }}/ade/target/debug/ade" }
+        run: pnpm test:cold-start
+      - if: always()
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
-      - name: The console, from this commit's source
+          python3 - <<'P'
+          import json
+          def walk(o):
+              if isinstance(o,dict):
+                  for k,v in o.items():
+                      if k in ('served','paths','names') : print(k,json.dumps(v)[:9000])
+                      walk(v)
+              elif isinstance(o,list):
+                  for v in o: walk(v)
+          d=json.load(open('target/console-stress/cold-start.json')); print(json.dumps(d)[:1500]); walk(d)
+          P
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "cold-${{ matrix.half }}", path: target/console-stress/cold-start.json, retention-days: 3, if-no-files-found: ignore }
+  try:
+    name: in a running console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5a957f32ac8f9a48de9174e66a6b9f5d84253364 && git checkout -q FETCH_HEAD
+      - name: iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      # As iii's own CI builds it, all of it from this commit.
+      - uses: ./.github/actions/harness-stack
+        with: { profile: ci, bin-dir: target/harness-stack-bin, compile-cache: "false" }
+      - run: ls target/harness-stack-bin; pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
+      - name: Try
         working-directory: ade/web
         run: |
-          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
-          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
-          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
-      - name: The walk
-        working-directory: ade/web
-        run: timeout 900 node clicks.mjs ${{ matrix.which }} "$RUNNER_TEMP/pictures" "$RUNNER_TEMP/workers" || { tail -20 "$RUNNER_TEMP/vite.log"; exit 1; }
+          B=$GITHUB_WORKSPACE/target/harness-stack-bin
+          export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test $(ls e2e/items-*.spec.ts) --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "pictures-${{ matrix.which }}", path: "${{ runner.temp }}/pictures", retention-days: 3 }
+        if: failure()
+        with: { name: pics, path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
