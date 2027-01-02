@@ -11,13 +11,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "iii-directory, every test", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: iii-directory, what: tests }
-          - { name: "iii-directory, Clippy and format", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: iii-directory, what: lint }
-          - { name: "Build harness", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: harness, what: build }
-          - { name: "Build iii-directory", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: iii-directory, what: build }
-          - { name: "Build llm-router", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: llm-router, what: build }
-          - { name: "Build session-manager", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: session-manager, what: build }
-          - { name: "Build approval-gate", commit: c96386ffce824530741c2a84ceb15b4f4d6b3614, dir: approval-gate, what: build }
+          - { name: "A session's end, harness", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: harness, what: tests }
+          - { name: "A session's end, harness, Clippy and format", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: harness, what: lint }
+          - { name: "The live scenarios' own tests", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: harness, what: scenarios }
+          - { name: "A session's end, iii-directory", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: iii-directory, what: tests }
+          - { name: "A session's end, iii-directory, Clippy and format", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: iii-directory, what: lint }
+          - { name: "A session's end, session-manager", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: session-manager, what: tests }
+          - { name: "A session's end, session-manager, Clippy and format", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: session-manager, what: lint }
+          - { name: "Build harness", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: harness, what: build }
+          - { name: "Build iii-directory", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: iii-directory, what: build }
+          - { name: "Build llm-router", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: llm-router, what: build }
+          - { name: "Build session-manager", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: session-manager, what: build }
+          - { name: "Build state", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: state, what: build }
+          - { name: "Build queue", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: queue, what: build }
+          - { name: "Build database", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: database, what: build }
+          - { name: "Build fp", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: fp, what: build }
+          - { name: "Build context-manager", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: context-manager, what: build }
+          - { name: "Build cron", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: cron, what: build }
+          - { name: "Build provider-anthropic", commit: 6aba95187f1a812d5127780ff537dc1bc29260fc, dir: provider-anthropic, what: build }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -68,6 +79,11 @@ jobs:
           grep -E '^(test result|failures:|test .* FAILED|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
           [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400 || true; tail -30 "$RUNNER_TEMP/tests.txt"; }
           exit $s
+      - name: The waits for a usage limit, fifteen times
+        if: matrix.what == 'tests' && matrix.dir == 'harness'
+        working-directory: harness
+        run: |
+          for i in $(seq 15); do cargo test --locked --all-features --lib limit_wait:: > "$RUNNER_TEMP/again.txt" 2>&1 || { tail -60 "$RUNNER_TEMP/again.txt"; exit 1; }; grep '^test result' "$RUNNER_TEMP/again.txt"; done
       - name: The live scenarios' own tests and Clippy
         if: matrix.what == 'scenarios'
         working-directory: harness
@@ -89,7 +105,8 @@ jobs:
         run: |
           cargo build --release --locked --bin ${{ matrix.dir }}
           mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/"; [ ! -d prompts ] || cp -r prompts "$RUNNER_TEMP/out/prompts"
-          cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum ${{ matrix.dir }} | tee SHA256SUMS
+          [ ${{ matrix.dir }} != harness ] || { cargo build --release --locked -p harness-e2e && cp target/release/harness-e2e "$RUNNER_TEMP/out/" && cp -r tests/e2e/stack-config tests/e2e/run-ci.sh "$RUNNER_TEMP/out/"; }
+          cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum $(find . -maxdepth 1 -type f -perm -u+x ! -name '*.sh' -printf '%f\n') | tee SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: matrix.what == 'build'
-        with: { name: "${{ matrix.dir }}-rules", path: "${{ runner.temp }}/out", retention-days: 7, if-no-files-found: error }
+        with: { name: "${{ matrix.dir }}-finished", path: "${{ runner.temp }}/out", retention-days: 7, if-no-files-found: error }
