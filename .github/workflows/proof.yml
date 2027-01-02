@@ -1,0 +1,45 @@
+name: a hook and another agent, the scenario in one branch
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  scenario:
+    name: integration suite with a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      COMMIT: 1d7c02e922397733727129bf63d26f26a9f26aa6
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in queue iii-directory session-manager context-manager cron state database harness; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Unit tests, Clippy and format of the suite
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo fmt -p harness-integration -- --check && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
+      - name: Build the stack
+        run: make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
+      - name: The scenario with stand-in harnesses, three times
+        run: for s in INT-098 INT-098 INT-098; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s || exit 1; done
+      - name: Every direct scenario
+        run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with: { name: evidence, path: target/integration, retention-days: 3 }
