@@ -13,6 +13,8 @@ import { readCoverage, readStatus } from "./history-status.ts";
 import { readUtcDays } from "./history-utc-days.ts";
 import type { UtcDays } from "./history-utc-days.ts";
 import { historyFailure } from "./manager-history.ts";
+import { recordingSpans } from "./own-history.ts";
+import type { LiveThrough } from "./own-history.ts";
 import { readPrices } from "./prices.ts";
 import { summaryGroups } from "./summary-buckets.ts";
 
@@ -33,6 +35,7 @@ const emptyStatus = (timeZone: string, configured: boolean): HistoryStatus => ({
 interface ReadSource {
   /** Nothing newer is fetched: the source has no key. */
   readonly isEnded?: boolean;
+  readonly counting?: LiveThrough | undefined;
   readonly source: string;
   readonly timeZone: string;
   readonly pricesUrl: string;
@@ -75,13 +78,24 @@ const readSource = (db: DatabaseSync | null, input: ReadSource) => {
   if (zone === undefined) {
     return readSource(null, input);
   }
+  const spans = recordingSpans(db, source, input.counting);
+  const through = Math.max(
+    progressOf(db, source)?.covered_to ?? 0,
+    ...spans.map((span) => span.to)
+  );
   return {
     db,
     source,
-    status: readStatus(db, source, zone, input.isEnded),
-    coverage: readCoverage(db, source),
+    status: readStatus(
+      db,
+      source,
+      zone,
+      input.isEnded === true && !input.counting,
+      spans
+    ),
+    coverage: readCoverage(db, source, spans),
     prices: readPrices(db, pricesUrl),
-    watermark: progressOf(db, source)?.covered_to ?? null,
+    watermark: through || null,
   };
 };
 

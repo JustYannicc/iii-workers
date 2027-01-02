@@ -14,7 +14,8 @@ const noop = () => {
 };
 
 export const personalMarkup = (
-  state: "loading" | "failed" | "recorded" | "empty"
+  state: "loading" | "failed" | "recorded" | "empty",
+  unattributedChatGPTSince?: string
 ) => {
   const range = { kind: "days", days: 7 } as const;
   const bounds = summaryRange(range, fixtureNow);
@@ -22,7 +23,15 @@ export const personalMarkup = (
     state === "recorded" || state === "empty"
       ? summarize(
           bounds,
-          { ok: true, value: statusFixture(state) },
+          {
+            ok: true,
+            value: {
+              ...statusFixture(state),
+              ...(unattributedChatGPTSince !== undefined && {
+                unattributedChatGPTSince,
+              }),
+            },
+          },
           { ok: true, value: overviewFixture(bounds, state) },
           { ok: true, value: forecastFixture(bounds, state) },
           null

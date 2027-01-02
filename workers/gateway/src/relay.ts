@@ -84,7 +84,14 @@ export const relayHttp = (
       ...(model === undefined ? {} : { model }),
       ...(proxyTrace === undefined ? {} : { proxyTrace }),
       ...(status === undefined ? {} : { status }),
-      ...(reported ? { tokens } : {}),
+      ...(reported
+        ? {
+            tokens:
+              reader !== undefined && reader.reasoning > 0
+                ? { ...tokens, reasoning: reader.reasoning }
+                : tokens,
+          }
+        : {}),
       ...present({
         usageUnknown: !reported && outcome === "interrupted" ? true : undefined,
       } as const),

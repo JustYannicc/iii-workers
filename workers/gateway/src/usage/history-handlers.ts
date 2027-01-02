@@ -56,12 +56,15 @@ const selectedHistory = (name: string | undefined) =>
       gateway: { instance: instance.name },
       history: { configured: true },
     });
+    const source = historySource(instance.name, history.url);
+    const store = yield* HistoryStore;
     return {
       instance,
       input: {
         ...input,
         isEnded: history.adminKey === undefined,
-        source: historySource(instance.name, history.url),
+        source,
+        counting: store.live.current?.(source),
       },
     };
   });

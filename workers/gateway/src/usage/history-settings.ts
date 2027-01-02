@@ -45,7 +45,7 @@ export const HistorySource = Schema.Struct({
     SecretRef.annotate({
       title: "History access key",
       description:
-        "Choose the Manager Plus credential for reading usage history, or leave it out to only show what was fetched before.",
+        "Choose the Manager Plus credential for reading usage history, or leave it out to stop importing requests.",
     }).check(
       Schema.isPattern(/^secret:\/\//u, {
         expected: "a secret://NAME reference",
@@ -168,7 +168,7 @@ export const historySettings = {
     .annotate({
       title: "History refresh interval (minutes)",
       description:
-        "After an import finishes, the gateway waits this long before fetching new usage.",
+        "How often the gateway checks the history file and imports new requests when a key is set.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(

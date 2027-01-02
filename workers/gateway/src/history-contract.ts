@@ -249,13 +249,14 @@ const Status = Schema.Struct({
   rows: Count,
   importedRows: Count,
   liveRows: Count,
+  unattributedChatGPTSince: Schema.optionalKey(Instant),
   lastImportAt: Timestamp,
   sources: Schema.Array(Source),
   configured: Schema.optionalKey(Schema.Boolean),
   endedAt: Schema.optionalKey(
     Instant.annotate({
       description:
-        "Set when the source has no key: up to when it was fetched. Nothing newer is.",
+        "How far the history runs when the gateway no longer imports or records usage.",
     })
   ),
   unfinished: Schema.optionalKey(

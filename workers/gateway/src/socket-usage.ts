@@ -22,7 +22,12 @@ export const responseUsage = (event: Message) => {
   const output = count(usage.output_tokens) ?? count(usage.completion_tokens);
   const details =
     object(usage.input_tokens_details) ?? object(usage.prompt_tokens_details);
+  const reasoning =
+    count(object(usage.output_tokens_details)?.reasoning_tokens) ??
+    count(object(usage.completion_tokens_details)?.reasoning_tokens);
   const tokens = present({
+    reasoning:
+      output !== undefined && (reasoning ?? 0) > 0 ? reasoning : undefined,
     input,
     output,
     cacheRead:

@@ -28,6 +28,17 @@ test("the personal usage states render byte for byte as before team usage", () =
   }
 });
 
+test("the account note appears only with unattributed ChatGPT WebSocket usage", () => {
+  assert.doesNotMatch(
+    personalMarkup("recorded"),
+    /ChatGPT requests over WebSocket/u
+  );
+  assert.match(
+    personalMarkup("recorded", "2026-02-04T00:00:00Z"),
+    /Since .*the gateway counts ChatGPT requests over WebSocket without knowing which account served them/u
+  );
+});
+
 const period: UsageReport["current"] = {
   from: 0,
   to: 86_400_000,

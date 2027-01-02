@@ -30,10 +30,25 @@ interface ResponseRecord {
   readonly release?: (() => void) | undefined;
   readonly started: number;
   preparation: boolean;
+  model?: string;
   steered?: boolean;
   requestAttribution: NonNullable<TurnFacts["requestAttribution"]>;
   tokens?: TurnFacts["tokens"];
 }
+
+const progress = (
+  opened: ResponseRecord,
+  response: Message | undefined,
+  event: Message
+) => {
+  if (Schema.is(Schema.NonEmptyString)(response?.model)) {
+    opened.model = response.model;
+  }
+  const usage = responseUsage(event);
+  if (usage) {
+    opened.tokens = combineUsage(opened.tokens, usage);
+  }
+};
 
 const readingOf = (
   current: ResponseRecord,
@@ -54,7 +69,8 @@ const outcomeOf = (ending: Ending) => {
   return ending.failed ? "upstream-failed" : "completed";
 };
 
-export type RecordTurn = (facts: TurnFacts) => void;
+// The turn event names only the final model. History can also use the model on an earlier frame.
+export type RecordTurn = (facts: TurnFacts, earlierModel?: string) => void;
 
 export const socketTurns = (
   req: IncomingMessage,
@@ -134,7 +150,7 @@ export const socketTurns = (
     if (current.preparation) {
       prepare(facts);
     } else {
-      record(facts);
+      record(facts, current.model);
     }
   };
 
@@ -294,10 +310,7 @@ export const socketTurns = (
       end(key, opened, event, ending);
       return;
     }
-    const usage = responseUsage(event);
-    if (usage) {
-      opened.tokens = combineUsage(opened.tokens, usage);
-    }
+    progress(opened, response, event);
   };
 
   const close = (outcome: TurnFacts["outcome"]) => {

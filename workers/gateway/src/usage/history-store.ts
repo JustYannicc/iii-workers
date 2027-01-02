@@ -45,6 +45,8 @@ import {
   saveSweepPage,
 } from "./history-reconcile-db.ts";
 import { openReader } from "./history-schema.ts";
+import { saveOwn } from "./own-history.ts";
+import type { LiveThrough } from "./own-history.ts";
 import { priceSnapshot } from "./prices.ts";
 
 interface Database {
@@ -94,6 +96,7 @@ const commands = {
   pruneToSize: writeAt(pruneToSize),
   rebucketBatch: write(rebucketBatch),
   releaseSweep: write(releaseSweep),
+  saveOwn: write(saveOwn),
   savePage: write(savePage),
   savePrices: write(savePrices),
   saveSweepCursor: write(saveSweepCursor),
@@ -203,6 +206,7 @@ export type HistoryStoreExecute = <K extends Command>(
 ) => Effect.Effect<Output<K>, HistoryReadFailure>;
 
 interface HistoryStoreService extends HistoryStoreExecute {
+  readonly live: { current?: (source: string) => LiveThrough | undefined };
   readonly withKey: (key: HistoryKey) => HistoryStoreExecute;
 }
 
@@ -291,6 +295,7 @@ export class HistoryStore extends Context.Service<
           });
       const execute = executeFor(undefined);
       return Object.assign(execute, {
+        live: {},
         withKey: (key: HistoryKey) => executeFor(key),
       });
     })

@@ -36,19 +36,19 @@ const decodeString = Schema.decodeUnknownOption(
  * Reads the first `model` of a request's outermost object, as the proxy does, wherever it stands
  * and however it is escaped. Answers undefined until it is there.
  */
-const modelReader = () => {
+export const modelReader = () => {
   let depth = 0;
   let quoted = false;
   let escaped = false;
   let text = "";
   let last: string | undefined;
   let key: string | undefined;
-  let ours: boolean | undefined;
+  let model: string | undefined;
 
   const inString = (byte: number) => {
     if (escaped || byte !== QUOTE) {
       escaped = !escaped && byte === BACKSLASH;
-      if (depth === 1 && text.length < MOST_NAME) {
+      if (depth === 1 && text.length <= MOST_NAME) {
         text += String.fromCodePoint(byte);
       }
       return;
@@ -57,7 +57,7 @@ const modelReader = () => {
     if (depth === 1) {
       last = Option.getOrUndefined(decodeString(`"${text}"`));
       if (key === "model") {
-        ours = isOurs(last);
+        model = text.length > MOST_NAME ? "" : last;
       }
     }
   };
@@ -78,7 +78,7 @@ const modelReader = () => {
 
   return (chunk: Buffer) => {
     for (const byte of chunk) {
-      if (ours !== undefined) {
+      if (model !== undefined) {
         break;
       }
       if (quoted) {
@@ -87,7 +87,7 @@ const modelReader = () => {
         outside(byte);
       }
     }
-    return ours;
+    return model;
   };
 };
 
@@ -114,7 +114,10 @@ export const peekModel = (
       }
       held.push(chunk);
       size += chunk.length;
-      ours ??= read(chunk);
+      const model = read(chunk);
+      if (model !== undefined) {
+        ours = isOurs(model);
+      }
     }
     const whole = req.complete && req.readableLength === 0;
     if (!whole && ours !== false && size <= PEEK_LIMIT) {

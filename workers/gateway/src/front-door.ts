@@ -11,6 +11,7 @@ import type { IIIWorker } from "iii-effect";
 import { BalanceTriggers } from "./balance-triggers.ts";
 import { capDoor } from "./cap-door.ts";
 import { cleanupDoor } from "./cleanup-door.ts";
+import { modelReader } from "./cleanup-peek.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import {
   AllowedDestinations,
@@ -48,6 +49,10 @@ import {
   recordUncounted,
 } from "./turns.ts";
 import { framingOf } from "./upstream-request.ts";
+import { HistoryStore } from "./usage/history-store.ts";
+import { historySource } from "./usage/history-sync.ts";
+import { startOwnWriter } from "./usage/own-writer.ts";
+import type { Destination } from "./usage/own-writer.ts";
 
 type Current = typeof settings.schema.Type;
 
@@ -57,7 +62,8 @@ class DoorKeyMissing {
     "the key of the door in front of the proxy can't be read yet";
 }
 type Refusal = DestinationNotAllowed | DoorKeyMissing;
-type Aim = Target | Refusal | undefined;
+type Route = Target & { readonly history?: Destination };
+type Aim = Route | Refusal | undefined;
 const isRefusal = (aim: Aim): aim is Refusal | undefined =>
   aim === undefined ||
   aim instanceof DestinationNotAllowed ||
@@ -79,6 +85,12 @@ const targetOf = (
   const path = allowed.get(instance.name)?.trafficSocket;
   return {
     ...(path !== undefined && { door: { key: undefined, path } }),
+    ...(instance.history && {
+      history: {
+        source: historySource(instance.name, instance.history.url),
+        zone: current.timeZone,
+      },
+    }),
     connectMs: current.connectSeconds * 1000,
     idleMs: current.streamIdleSeconds * 1000,
     instance: instance.name,
@@ -185,6 +197,28 @@ export const frontDoorWith = (
           )
         );
       };
+      const store = yield* Effect.serviceOption(HistoryStore);
+      const counting = () => {
+        const live = aim();
+        return isRefusal(live) || !live.door ? undefined : live.history;
+      };
+      const save = Option.isSome(store)
+        ? yield* startOwnWriter(store.value, counting, records)
+        : undefined;
+      const forRoute = (live: Route) => {
+        const { history: destination } = live;
+        if (!save || !live.door || !destination) {
+          return;
+        }
+        return (facts: TurnFacts, fallback?: string) => {
+          save(
+            destination,
+            facts.model === undefined && fallback !== undefined
+              ? { ...facts, model: fallback }
+              : facts
+          );
+        };
+      };
       const capped = yield* capDoor(record);
       const poolLimits = yield* limitsDoor(timing, capped.caps);
       const cleanup = yield* cleanupDoor(timing, capped);
@@ -229,14 +263,32 @@ export const frontDoorWith = (
           cleanup.route(req, res, live, () => {
             capped.relay(req, res, (done, body, models) => {
               arrived(live.instance);
+              const list = lists.forKey(models);
+              const write = forRoute(live);
+              if (!write) {
+                relayHttp(req, res, live, framing, done, body, list);
+                return;
+              }
+              // An error reply can omit the model. Observe the same bytes as they go
+              // upstream without holding the request or adding caller fields to a trace.
+              const read = modelReader();
+              let requested = body && read(body);
+              if (!body && req.method === "POST") {
+                req.on("data", (chunk: Buffer) => {
+                  requested ??= read(chunk);
+                });
+              }
               relayHttp(
                 req,
                 res,
                 live,
                 framing,
-                done,
+                (facts, reading) => {
+                  done(facts, reading);
+                  write(facts, requested);
+                },
                 body,
-                lists.forKey(models)
+                list
               );
             });
           });
@@ -258,12 +310,16 @@ export const frontDoorWith = (
           }
           capped.relay(req, socket, (done) => {
             arrived(live.instance);
+            const write = forRoute(live);
             relayUpgrade(
               req,
               socket,
               head,
               live,
-              done,
+              (facts, earlierModel) => {
+                done(facts);
+                write?.(facts, earlierModel);
+              },
               prepare,
               socketError,
               history

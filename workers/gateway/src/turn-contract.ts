@@ -99,6 +99,7 @@ export const Turn = Schema.Struct({
       cacheWrite: Schema.optionalKey(Count),
       input: Schema.optionalKey(Count),
       output: Schema.optionalKey(Count),
+      reasoning: Schema.optionalKey(Count),
       total: Schema.optionalKey(Count),
     })
   ),
