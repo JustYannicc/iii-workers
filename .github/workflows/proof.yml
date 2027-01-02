@@ -1,0 +1,86 @@
+name: Gateway models in ACP agents
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 0b7a30dd627582ee71d796756f681a796f8baee8
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: lint }
+          - { test: rust }
+          - { test: copilot, version: pinned }
+          - { test: copilot, version: latest }
+          - { test: omp, version: pinned }
+          - { test: fast-agent, version: pinned }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.test == 'omp'
+        with: { bun-version: latest }
+      - uses: actions/setup-python@v6
+        if: matrix.test == 'fast-agent'
+        with: { python-version: '3.13' }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Rust
+        if: matrix.test == 'lint' || matrix.test == 'rust'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Agent with an example gateway
+        if: matrix.version != ''
+        working-directory: acp-client
+        run: bash tests/real-profiles.sh ${{ matrix.version }} ${{ matrix.test }}
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { agent: grok }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare the program and tracing tools
+        run: docker build --build-arg AGENT=${{ matrix.agent }} -t acp-trial .
+      - name: One turn with only the loopback interface
+        env:
+          DROID_FORMAT: ${{ matrix.format }}
+        run: docker run --rm --network none -e DROID_FORMAT acp-trial ${{ matrix.agent }}
