@@ -82,7 +82,8 @@ jobs:
       - name: The waits for a usage limit, fifteen times
         if: matrix.what == 'tests' && matrix.dir == 'harness'
         working-directory: harness
-        run: for i in $(seq 15); do cargo test --locked --all-features --lib limit_wait:: > "$RUNNER_TEMP/again.txt" 2>&1 || { tail -60 "$RUNNER_TEMP/again.txt"; exit 1; }; grep '^test result' "$RUNNER_TEMP/again.txt"; done
+        run: |
+          for i in $(seq 15); do cargo test --locked --all-features --lib limit_wait:: > "$RUNNER_TEMP/again.txt" 2>&1 || { tail -60 "$RUNNER_TEMP/again.txt"; exit 1; }; grep '^test result' "$RUNNER_TEMP/again.txt"; done
       - name: The live scenarios' own tests and Clippy
         if: matrix.what == 'scenarios'
         working-directory: harness
