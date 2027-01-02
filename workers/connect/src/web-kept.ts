@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Clock, Effect, Option, Struct } from "effect";
 import type { Types } from "effect";
 
-import { accountsOf, modifyAccount } from "./accounts.ts";
+import { modifyAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { WebState } from "./callees.ts";
 import type { KeptSignIn } from "./contracts.ts";
@@ -84,27 +84,21 @@ export const keepKept = (
   });
 
 /** The kept sign-ins, by `service/account`, for connect's own page. */
-export const keptSignIns = Effect.fnUntraced(function* keptSignIns(
-  service?: string
-) {
-  const at = yield* Clock.currentTimeMillis;
-  return new Map(
-    (yield* accountsOf(service)).flatMap(
-      ({ account, service: suite, web_kept: kept }) => {
-        if (kept === undefined) {
-          return [];
-        }
-        const shown: Types.Mutable<typeof KeptSignIn.Type> = {
-          since: kept.since,
-        };
-        if (
-          kept.checking_until !== undefined &&
-          Date.parse(kept.checking_until) > at
-        ) {
-          shown.checking = true;
-        }
-        return [[`${suite}/${account}`, shown] as const];
+export const keptSignIns = (records: readonly AccountRecord[], at: number) =>
+  new Map(
+    records.flatMap(({ account, service: suite, web_kept: kept }) => {
+      if (kept === undefined) {
+        return [];
       }
-    )
+      const shown: Types.Mutable<typeof KeptSignIn.Type> = {
+        since: kept.since,
+      };
+      if (
+        kept.checking_until !== undefined &&
+        Date.parse(kept.checking_until) > at
+      ) {
+        shown.checking = true;
+      }
+      return [[`${suite}/${account}`, shown] as const];
+    })
   );
-});

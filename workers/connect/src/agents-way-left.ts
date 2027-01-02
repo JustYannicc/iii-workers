@@ -19,6 +19,27 @@ export type Account = Pick<
 const isAnothers = (kept: KeptAgentsWay, { identity }: Account) =>
   kept.identity.id !== identity.id && kept.identity.name !== identity.name;
 
+/** Missing ids can be repaired while listing. Check who still has an id after reading the choice keys. */
+export const unclaimedWays = Effect.gen(function* unclaimedWays() {
+  const keys = yield* ways.keys;
+  const accounts = keys.length === 0 ? [] : yield* accountsOf();
+  const ids = new Set(accounts.map((each) => each.account_id));
+  const remaining = yield* Effect.forEach(
+    keys.filter((key) => !ids.has(key)),
+    (key) => ways.read(key),
+    { concurrency: 8 }
+  );
+  return {
+    accounts,
+    isUnread: remaining.some((read) => read._tag === "unreadable"),
+    choices: remaining.flatMap((read) =>
+      read._tag === "present" && read.value.agents_use === "tools"
+        ? [read.value]
+        : []
+    ),
+  };
+});
+
 /**
  * For an account nobody chose for under the id it has: the choices on the tools kept under an id no
  * account has any more. A connect from before ids writes a record back without one, and the next
@@ -27,31 +48,13 @@ const isAnothers = (kept: KeptAgentsWay, { identity }: Account) =>
  * account's or cannot be read, nobody can say.
  */
 export const leftOverFor = Effect.fnUntraced(function* leftOverFor(
-  record: Account
+  record: Account,
+  unclaimed?: typeof unclaimedWays
 ) {
-  const left: KeptAgentsWay[] = [];
-  const keys = yield* ways.keys;
-  if (keys.length === 0) {
-    return { isUnsure: false, left };
-  }
-  const accounts = yield* accountsOf();
-  const ids = new Set(accounts.map((each) => each.account_id));
-  let isUnread = false;
-  for (const key of keys) {
-    if (ids.has(key)) {
-      continue;
-    }
-    const read = yield* ways.read(key);
-    isUnread ||= read._tag === "unreadable";
-    if (
-      read._tag === "present" &&
-      read.value.suite === record.service &&
-      read.value.agents_use === "tools" &&
-      !isAnothers(read.value, record)
-    ) {
-      left.push(read.value);
-    }
-  }
+  const { accounts, isUnread, choices } = yield* unclaimed ?? unclaimedWays;
+  const left = choices.filter(
+    (choice) => choice.suite === record.service && !isAnothers(choice, record)
+  );
   const [only, ...others] = left;
   const isOwn =
     !isUnread &&

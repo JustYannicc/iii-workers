@@ -2813,16 +2813,26 @@ export const asCalled = Effect.fnUntraced(function* asCalled(row: Account) {
     : { ...row, title: name };
 });
 
+/** Read the registry with the accounts: stored reasons use the names registered now. */
+export const accountListing = Effect.gen(function* accountListing() {
+  return yield* Effect.all(
+    {
+      base: publicUrl,
+      all: accountsOf(),
+      chosen: defaults.list,
+      registered: services.list,
+    },
+    { concurrency: "unbounded" }
+  );
+});
+
 /** Every account, of one service or of all, as anyone may see them. */
 export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
   service?: string,
-  otherAccounts?: ReadonlyMap<string, readonly Pick<Account, "account">[]>
+  otherAccounts?: ReadonlyMap<string, readonly Pick<Account, "account">[]>,
+  listing?: Effect.Success<typeof accountListing>
 ) {
-  // The registry is read with them: a stored reason names services by the names registered now.
-  const [base, all, chosen, registered] = yield* Effect.all(
-    [publicUrl, accountsOf(), defaults.list, services.list],
-    { concurrency: "unbounded" }
-  );
+  const { base, all, chosen, registered } = listing ?? (yield* accountListing);
   // A sign-in for agents is no account of its own: only the page is told of it, for its account's row.
   const seesOwn = yield* SeesOwn;
   const records = all.filter(

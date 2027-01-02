@@ -4,6 +4,7 @@ import { Clock, Effect, Option, Schema } from "effect";
 
 import {
   accountChoices,
+  accountListing,
   accountOrder,
   accountsOf,
   callNames,
@@ -96,13 +97,26 @@ const listFilter = Effect.fnUntraced(function* listFilter(
 
 const isLabel = Schema.is(AccountLabel);
 
-export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
-  id?: string
-) {
-  const [registered, records] = yield* Effect.all(
-    [stepServices.list, stepAccounts.list],
+export const listingWithSteps = Effect.gen(function* listingWithSteps() {
+  return yield* Effect.all(
+    {
+      ordinary: accountListing,
+      registered: stepServices.list,
+      records: stepAccounts.list,
+    },
     { concurrency: "unbounded" }
   );
+});
+
+export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
+  id?: string,
+  snapshot?: Effect.Success<typeof listingWithSteps>
+) {
+  const {
+    ordinary: source,
+    registered,
+    records,
+  } = snapshot ?? (yield* listingWithSteps);
   const active = new Set(registered.map((step) => step.id));
   const service = yield* listFilter(id, active);
   const byService = Map.groupBy(
@@ -113,7 +127,7 @@ export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
     ),
     (record) => record.service
   );
-  const ordinary = yield* publicAccounts(service, byService);
+  const ordinary = yield* publicAccounts(service, byService, source);
   const at = yield* Clock.currentTimeMillis;
   const rows = new Map<string, Account | StepAccountRow>(
     ordinary.map((row) => [keyOf(row.service, row.account), row])

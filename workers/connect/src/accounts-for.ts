@@ -4,12 +4,12 @@
 // Confluence and Service Management, and whoever asks for Jira's accounts means it too.
 import { Effect, Option } from "effect";
 
-import { accountOrder, keyOf, services, suiteOf } from "./accounts.ts";
+import { accountOrder, keyOf, suiteOf } from "./accounts.ts";
 import { isServiceAccount } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { sendersBeside } from "./owner-only.ts";
 import { ownersOf } from "./service-owners.ts";
-import { accountsIncludingSteps } from "./steps-accounts.ts";
+import { accountsIncludingSteps, listingWithSteps } from "./steps-accounts.ts";
 import { findStepService } from "./steps-records.ts";
 
 type Row = Effect.Success<ReturnType<typeof accountsIncludingSteps>>[number];
@@ -56,9 +56,10 @@ export const usedBesides = Effect.fnUntraced(function* usedBesides(
  */
 const havingOn = Effect.fnUntraced(function* havingOn(
   suite: string,
-  id: string
+  id: string,
+  listing: Effect.Success<typeof listingWithSteps>
 ) {
-  const rows = yield* accountsIncludingSteps(suite);
+  const rows = yield* accountsIncludingSteps(suite, listing);
   return Option.isSome(yield* findStepService(suite))
     ? rows
     : rows.filter((row) => row.services?.includes(id) === true);
@@ -68,7 +69,8 @@ const havingOn = Effect.fnUntraced(function* havingOn(
 export const accountsFor = Effect.fnUntraced(function* accountsFor(
   id?: string
 ) {
-  const registered = yield* services.list;
+  const listing = yield* listingWithSteps;
+  const { registered, all: stored } = listing.ordinary;
   const users = yield* usedBesides(registered);
   const withUsers = (row: Row) => {
     if (!isServiceAccount(row)) {
@@ -80,7 +82,11 @@ export const accountsFor = Effect.fnUntraced(function* accountsFor(
     return also.length === 0 ? row : { ...row, also_for: also };
   };
   if (id === undefined) {
-    return (yield* accountsIncludingSteps()).map(withUsers);
+    return {
+      registered,
+      stored,
+      rows: (yield* accountsIncludingSteps(undefined, listing)).map(withUsers),
+    };
   }
   const member = registered.find((service) => service.id === id);
   const suite =
@@ -88,13 +94,13 @@ export const accountsFor = Effect.fnUntraced(function* accountsFor(
       ? id
       : suiteOf(member);
   const own = yield* suite === id
-    ? accountsIncludingSteps(id)
-    : havingOn(suite, id);
+    ? accountsIncludingSteps(id, listing)
+    : havingOn(suite, id, listing);
   const beside = yield* Effect.forEach(
     registered.filter(
       (service) => users.get(service.id)?.includes(id) === true
     ),
-    (service) => havingOn(suiteOf(service), service.id),
+    (service) => havingOn(suiteOf(service), service.id, listing),
     { concurrency: "unbounded" }
   );
   const rows = new Map(
@@ -103,5 +109,9 @@ export const accountsFor = Effect.fnUntraced(function* accountsFor(
       withUsers(row),
     ])
   );
-  return [...rows.values()].toSorted(accountOrder);
+  return {
+    registered,
+    stored,
+    rows: [...rows.values()].toSorted(accountOrder),
+  };
 });
