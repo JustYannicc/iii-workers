@@ -1,14 +1,13 @@
-name: First visit, sizes
+name: First visit, what the model picker adds
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
 env:
-  PAGE: JustYannicc/workers|a75c845a86b8092199d59ddbce8a60e14a2d42f3
-  PARENT: JustYannicc/workers|9c19f9ffa671463515879cc26db432960b5d08d7
+  PICKER: JustYannicc/workers|703e10aa795367891c0cdfc0c75c78a807af213c
+  BEFORE: iii-hq/workers|13082aae3ff5d5a6d49b526edb1d199632ea1070
   MAIN: iii-hq/workers|e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
 jobs:
   sizes:
-    name: sizes ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    name: what the first page loads
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -19,8 +18,4 @@ jobs:
           npm install -g pnpm@11.13.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/sizes.py" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/sizes.py"
           git init -q . && git config user.email a@b.c && git config user.name ci
-          case ${{ matrix.part }} in
-          1) python3 "$RUNNER_TEMP/sizes.py" "main|$MAIN|" "the page's parent|$PARENT|" "page|$PAGE|" ;;
-          2) python3 "$RUNNER_TEMP/sizes.py" "page, Workers at once|$PAGE|Workers" "page, both at once|$PAGE|Workers Configuration" "page, grouped|$PAGE|group" ;;
-          3) python3 "$RUNNER_TEMP/sizes.py" "page with 3887|$PAGE|3887" "page with 3887, both at once|$PAGE|3887 Workers Configuration" "page with 3887, grouped|$PAGE|3887 group" ;;
-          esac
+          python3 "$RUNNER_TEMP/sizes.py" "main today|$MAIN|" "main the picker stands on|$BEFORE|" "the picker|$PICKER|"
