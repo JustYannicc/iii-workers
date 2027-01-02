@@ -78,9 +78,9 @@ const unavailable = () => new TeamUnavailable();
 // The journal uses the lease pool. The router must read that same pool
 // and own the generation whose active turns the vault waits for. With a
 // grant store, Watch's feed joins it: either one failing refuses routing.
-// All of it is one round trip, or two until the journal's place is known, behind
-// the lock of the route state's row. A
-// store that must not be there is looked for first, one that is there comes last.
+// All of it is one round trip behind the lock of the route state's row, and one more
+// for each of the two whose place is not known yet. A store that must not be there is
+// looked for first, one that is there comes last.
 export const managedExclusions = (
   token: Generation,
   options: Pick<RouterOptions, "pool" | "generation">,

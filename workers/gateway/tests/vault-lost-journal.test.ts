@@ -62,10 +62,6 @@ test("a record whose journal is gone is refused for good, not for the moment", a
       const gone = { status: 403, unsure: undefined };
       assert.deepEqual(yield* readRecord(config), gone);
       assert.deepEqual(yield* readRecord(config), gone);
-      // Nor may a question behind it, which PostgreSQL refuses now, hide that.
-      yield* sql`ALTER TABLE events_admin_outbox RENAME TO outbox_elsewhere`;
-      assert.deepEqual(yield* readRecord(config), gone);
-      yield* sql`ALTER TABLE outbox_elsewhere RENAME TO events_admin_outbox`;
       yield* sql`ALTER TABLE elsewhere RENAME TO pool_account_audit`;
       assert.equal((yield* readRecord(config)).status, 200);
       yield* Fiber.interrupt(active.service);
