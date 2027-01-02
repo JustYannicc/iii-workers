@@ -8,17 +8,20 @@ import { KeyValueStore } from "effect/persistence";
 import { EvlogLogger, implement } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
+import { tellPerson } from "./browser-notices.ts";
 import { compareVersions, currentBuild, partsOf, readKept } from "./builds.ts";
 import { CloakHQ } from "./cloakhq.ts";
 import { buildVersion } from "./contracts.ts";
 import { TAGS, isVersion } from "./manifest.ts";
 import { settings } from "./settings.ts";
-import { renewFor } from "./starts.ts";
+import { renewFor, runningOn } from "./starts.ts";
 
 /** How many versions are remembered: the oldest go first. */
 const REMEMBERED = 30;
 /** The job comes a moment early or late: a look that near to its time is due. */
 const NEARLY_MS = 60_000;
+/** What a look answers that did not ask CloakHQ itself. */
+const NOT_ASKED = new Set(["launch_asked", "not_due"]);
 
 // Read back from state, which other workers can write: held to the shapes a look makes.
 const Version = Schema.String.check(Schema.makeFilter(isVersion));
@@ -110,6 +113,63 @@ const lookFor = Effect.fnUntraced(function* lookFor(tag: string) {
   return problem ?? found?.version ?? "none";
 });
 
+/** The version on offer when it is newer than the build's, and since when any newer one was seen. */
+const newerThan = (
+  started: string,
+  { offered, pinned, seen }: Offered,
+  pinnedNow: string,
+  /** One that did not start is no newer one to go to. */
+  notStarted?: string
+) => {
+  // With another pin, or none, since the last look, the browser gets another version than was on offer.
+  if (
+    offered === undefined ||
+    offered === notStarted ||
+    pinned !== pinnedNow ||
+    compareVersions(offered, started) <= 0
+  ) {
+    return;
+  }
+  const [since] = seen
+    .filter(
+      (each) =>
+        each.version !== notStarted &&
+        compareVersions(each.version, started) > 0 &&
+        compareVersions(each.version, offered) <= 0
+    )
+    .map((each) => each.since)
+    .toSorted();
+  return since === undefined ? undefined : { since, version: offered };
+};
+
+/** Asks an old browser to start anew, and tells the person what does not come right by itself. */
+const bringUpToDate = (tag: string, looked: string) =>
+  Effect.gen(function* upToDate() {
+    const log = yield* EvlogLogger;
+    const { pinned } = yield* CloakHQ;
+    const noted = Option.getOrUndefined(yield* readOffered(tag));
+    const offered = noted?.pinned === pinned ? noted.offered : undefined;
+    const browser = yield* runningOn(tag, offered ?? "", pinned);
+    if (browser.isElsewhere) {
+      return;
+    }
+    const went =
+      offered === undefined ? "not_needed" : yield* renewFor(offered, browser);
+    log.set({ renew: { [tag]: went } });
+    const { heldBack, notStarted, running } = browser;
+    const told = yield* tellPerson(tag, {
+      heldBack,
+      isRenewed: went === "renewed",
+      newer:
+        running === undefined || noted === undefined
+          ? undefined
+          : newerThan(running, noted, pinned, notStarted),
+      newestSaid: NOT_ASKED.has(looked) ? undefined : isVersion(looked),
+      running,
+    });
+    log.set({ told: { [tag]: told } });
+  });
+
 export const look = schedule(
   {
     cron: "41 * * * *",
@@ -124,42 +184,13 @@ export const look = schedule(
         // Nothing was ever handed for it: no browser of that platform runs here.
         const kept = yield* readKept(tag);
         if (kept.current !== undefined) {
-          log.set({ look: { [tag]: yield* lookFor(tag) } });
-          const { pinned } = yield* CloakHQ;
-          const noted = Option.getOrUndefined(yield* readOffered(tag));
-          if (noted?.offered !== undefined && noted.pinned === pinned) {
-            const went = yield* renewFor(tag, noted.offered, pinned);
-            log.set({ renew: { [tag]: went } });
-          }
+          const looked = yield* lookFor(tag);
+          log.set({ look: { [tag]: looked } });
+          yield* bringUpToDate(tag, looked);
         }
       }
     }).pipe(Effect.orDie)
 );
-
-/** The version on offer when it is newer than the build's, and since when any newer one was seen. */
-const newerThan = (
-  started: string,
-  { offered, pinned, seen }: Offered,
-  pinnedNow: string
-) => {
-  // With another pin, or none, since the last look, the browser gets another version than was on offer.
-  if (
-    offered === undefined ||
-    pinned !== pinnedNow ||
-    compareVersions(offered, started) <= 0
-  ) {
-    return;
-  }
-  const [since] = seen
-    .filter(
-      (each) =>
-        compareVersions(each.version, started) > 0 &&
-        compareVersions(each.version, offered) <= 0
-    )
-    .map((each) => each.since)
-    .toSorted();
-  return since === undefined ? undefined : { since, version: offered };
-};
 
 export const versionLive = implement(buildVersion, ({ build }) =>
   Effect.gen(function* versionOf() {

@@ -136,6 +136,13 @@ export interface Run {
   };
   /** state::* never answers. */
   readonly stateHangs?: boolean;
+  /** The notify worker: whether it hands on to a device and takes a notice, and what it was given. */
+  readonly notify?: {
+    device: boolean;
+    down: boolean;
+    readonly sent: unknown[];
+    readonly withdrawn: unknown[];
+  };
 }
 
 const defaults: Settings = {
@@ -183,6 +190,21 @@ export const run = async <A, E>(
             return Effect.fail(
               new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
             );
+          }
+          const { notify } = options;
+          if (notify !== undefined && functionId.startsWith("notify::")) {
+            if (functionId === "notify::status") {
+              return Effect.succeed({ device: notify.device });
+            }
+            if (notify.down) {
+              return Effect.fail(
+                new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
+              );
+            }
+            const calls =
+              functionId === "notify::send" ? notify.sent : notify.withdrawn;
+            calls.push(payload);
+            return Effect.succeed({});
           }
           if (functionId === "browser::chromium::renew" && options.renews) {
             return Effect.succeed(options.renews());
