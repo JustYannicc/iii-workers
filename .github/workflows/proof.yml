@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { COMMIT: 88d7d37da2d186b4b92cbcd377d506f50d97a703, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
+env: { COMMIT: 8654896981712212b6145ad90efe3df7aff9a22a, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -12,7 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "The page's tests, types, build and style", what: page }
+          - { name: "workflow, every test with an engine and the state worker", what: tests }
+          - { name: "workflow, Clippy and format", what: lint, dir: workflow }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -31,8 +32,8 @@ jobs:
         if: matrix.what == 'lint'
         working-directory: ${{ matrix.dir }}
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: The state worker cockpit's tests start
-        if: matrix.dir == 'cockpit'
+      - name: The state worker the tests start
+        if: matrix.what == 'tests'
         run: |
           bash "$RUNNER_TEMP/pages.sh" state
           cargo build --locked --manifest-path state/Cargo.toml --bin state
@@ -44,9 +45,10 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH" III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$III_ENGINE_BIN"
-          s=0; cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || s=$?
-          grep -E '^(test result|test .* FAILED|test list_all|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
+          s=0; cargo test --locked --all-features --no-fail-fast -- --show-output > "$RUNNER_TEMP/tests.txt" 2>&1 || s=$?
+          grep -E '^(test result|test .* FAILED|test list_all|test run_changes|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
           [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -300 || true; }
+          if [ $s = 0 ] && grep "skipped: no state worker" "$RUNNER_TEMP/tests.txt"; then exit 1; fi
           exit $s
       - name: The tests that read the permissions
         if: matrix.what == 'policy'
