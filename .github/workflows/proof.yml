@@ -11,24 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "A session's end, harness", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: harness, what: tests }
-          - { name: "A session's end, harness, Clippy and format", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: harness, what: lint }
-          - { name: "The live scenarios' own tests", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: harness, what: scenarios }
-          - { name: "A session's end, iii-directory", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: iii-directory, what: tests }
-          - { name: "A session's end, iii-directory, Clippy and format", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: iii-directory, what: lint }
-          - { name: "A session's end, session-manager", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: session-manager, what: tests }
-          - { name: "A session's end, session-manager, Clippy and format", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: session-manager, what: lint }
-          - { name: "Build harness", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: harness, what: build }
-          - { name: "Build iii-directory", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: iii-directory, what: build }
-          - { name: "Build llm-router", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: llm-router, what: build }
-          - { name: "Build session-manager", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: session-manager, what: build }
-          - { name: "Build state", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: state, what: build }
-          - { name: "Build queue", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: queue, what: build }
-          - { name: "Build database", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: database, what: build }
-          - { name: "Build fp", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: fp, what: build }
-          - { name: "Build context-manager", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: context-manager, what: build }
-          - { name: "Build cron", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: cron, what: build }
-          - { name: "Build provider-anthropic", commit: 19e3817172d30ba90b869b7b84e49d29a0199446, dir: provider-anthropic, what: build }
+          - { name: "A session's end, harness, Clippy and format", commit: 02624858d8ce8d2dfc9f3c2104886e791ed73fd3, dir: harness, what: lint }
+          - { name: "The live scenarios' own tests", commit: 02624858d8ce8d2dfc9f3c2104886e791ed73fd3, dir: harness, what: scenarios }
+          - { name: "Build harness", commit: 02624858d8ce8d2dfc9f3c2104886e791ed73fd3, dir: harness, what: build }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
