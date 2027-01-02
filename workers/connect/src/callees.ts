@@ -98,7 +98,10 @@ export const mcpLoginStart = defineFunction({
       return_to: Schema.optionalKey(Schema.String),
       server: Schema.String,
     }),
-    ManualServer,
+    Schema.Struct({
+      ...ManualServer.fields,
+      return_to: Schema.optionalKey(Schema.String),
+    }),
   ]),
   output: Schema.Struct({
     authorize_url: Schema.String,
@@ -127,6 +130,7 @@ export const mcpServersList = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct({
     callback_url: Schema.optionalKey(Schema.String),
+    private_addresses: Schema.optionalKey(Schema.String),
     servers: Schema.Array(
       Schema.Struct({
         approved: Schema.optionalKey(Schema.Boolean),
@@ -151,6 +155,74 @@ export const mcpServersList = defineFunction({
   }),
 });
 
+/** An entry without credentials. The client discovers whether it needs a sign-in.
+ * The marker distinguishes a new entry set up elsewhere even at the same address.
+ */
+export const SuggestedEntry = Schema.Struct({
+  type: Schema.Literal("http"),
+  url: Schema.String,
+  "x-connect-id": Schema.String,
+});
+
+export const mcpConfigurationId = defineFunction({
+  id: "mcp-client::configuration-id",
+  description: "The id of mcp-client's own settings.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ id: Schema.String }),
+});
+
+export const configurationSet = defineFunction({
+  id: "configuration::set",
+  description: "Replace one settings entry.",
+  input: Schema.Struct({ id: Schema.String, value: Schema.Json }),
+  output: Schema.Unknown,
+});
+
+const GuardServer = Schema.Struct({ server: Schema.String });
+const ServerNotHeld = Schema.TaggedStruct("ServerNotHeld", {
+  code: Schema.Literals([
+    "not_connect",
+    "name_invalid",
+    "named_already",
+    "gate_unavailable",
+  ]),
+});
+
+export const guardHold = defineFunction({
+  id: "agent-guard::servers::hold",
+  description: "Have agents ask before using this server's tools.",
+  input: GuardServer,
+  error: ServerNotHeld,
+  output: Schema.Struct({
+    server: Schema.String,
+    held: Schema.Literal(true),
+    added_to_gate: Schema.Boolean,
+  }),
+});
+
+export const guardRelease = defineFunction({
+  id: "agent-guard::servers::release",
+  description: "Stop holding a removed server's tools.",
+  input: GuardServer,
+  error: ServerNotHeld,
+  output: Schema.Struct({ server: Schema.String, held: Schema.Literal(false) }),
+});
+
+// Read just these fields until the guard's exported contract includes held_servers.
+export const guardStatus = defineFunction({
+  id: "agent-guard::status",
+  description:
+    "How agents may use MCP tools and which servers the guard holds.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    hooked: Schema.Boolean,
+    mode: Schema.Literals(["default_deny", "list"]),
+    deny: Schema.Array(Schema.String),
+    readOnlyOnly: Schema.Array(Schema.String),
+    held_servers: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+});
+
 /** One mcp-client entry for an account connect adds: always exactly this shape. */
 export const McpEntry = Schema.Struct({
   auth: Schema.Struct({
@@ -171,7 +243,10 @@ export const mcpConfigValidate = defineFunction({
   description: "Checks mcp-client entries without keeping them.",
   id: "mcp-client::config::validate",
   input: Schema.Struct({
-    mcpServers: Schema.Record(Schema.String, McpEntry),
+    mcpServers: Schema.Record(
+      Schema.String,
+      Schema.Union([McpEntry, SuggestedEntry])
+    ),
   }),
   output: Schema.Struct({
     servers: Schema.Record(

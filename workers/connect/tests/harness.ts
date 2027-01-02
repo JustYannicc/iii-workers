@@ -518,6 +518,7 @@ const makeLayer = (
       deliverTo: changed.deliver_to ?? {},
       httpAddress: "http://127.0.0.1:3111",
       httpWorker: "http",
+      mcpAdd: "on",
       mcpEndpoint: undefined,
       ownChats: changed.own_chats ?? [],
       ownerReads: changed.owner_reads ?? [],

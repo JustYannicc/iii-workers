@@ -26,6 +26,7 @@ import { agentsMay, guardCovers, guardGlob } from "./mcp-guard.ts";
 import { inventory } from "./mcp-inventory.ts";
 import { labelOf, ofService, stateOf } from "./mcp-names.ts";
 import { templateProblem } from "./mcp-oauth.ts";
+import { serverRows } from "./mcp-server-rows.ts";
 
 /** One account as the page draws it. */
 interface Shown extends Partial<typeof McpProof.Type> {
@@ -129,6 +130,8 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
     const checks = new Map(
       (yield* mcpChecks.list).map((check) => [check.server, check] as const)
     );
+    const found = yield* inventory;
+    const { rows: servers, ...suggestions } = yield* serverRows(found);
     const {
       absent,
       listed,
@@ -140,7 +143,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       manual,
       conflicts,
       seen,
-    } = yield* inventory;
+    } = found;
     const declared = yield* mcpServices(registered);
     const ids = yield* serviceIdsOf(registered);
     const rows = [];
@@ -202,13 +205,14 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       });
     }
     return {
+      ...suggestions,
       services: rows,
       manual_status:
         Option.isSome(listed) || (absent && declared.length === 0)
           ? ("ready" as const)
           : ("cant_check" as const),
-      manual: [...manual.values()]
-        .map(({ row }) => ({
+      manual: [...servers.values()]
+        .map((row) => ({
           ...row,
           // Another worker's can't be asked, so a proof from its last connect would only grow old.
           ...(row.owner === undefined &&

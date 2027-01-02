@@ -2,12 +2,12 @@
 // mcp-client's servers and the entries it keeps for connect, a check of one entry, approving it,
 // its sign-in and sign-out, and whether agent-guard holds agents back from its tools. Nothing here
 // calls an mcp::* tool, a secrets::* function or configuration::*; mcp-client keeps every credential.
-import { status as guardStatus } from "agent-guard/contracts";
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import {
+  guardStatus,
   mcpConfigValidate,
   mcpLoginSignOut,
   mcpLoginStart,
@@ -17,7 +17,7 @@ import {
   mcpServersApprove,
   mcpServersList,
 } from "./callees.ts";
-import type { McpEntry, McpManagedCode } from "./callees.ts";
+import type { McpEntry, McpManagedCode, SuggestedEntry } from "./callees.ts";
 import { McpAccountRefused } from "./contracts.ts";
 import type { McpAccountWhy, McpRemovalStep } from "./contracts.ts";
 
@@ -90,7 +90,10 @@ export const serversList = call(mcpServersList, {}).pipe(
  * The fingerprint mcp-client gives exactly this entry under this name, checked without keeping it:
  * one it does not take, or answers no fingerprint for, is refused.
  */
-export const validated = (server: string, entry: typeof McpEntry.Type) =>
+export const validated = (
+  server: string,
+  entry: typeof McpEntry.Type | typeof SuggestedEntry.Type
+) =>
   call(mcpConfigValidate, { mcpServers: { [server]: entry } }).pipe(
     Effect.mapError(unanswered(false)),
     Effect.flatMap(({ servers }) => {

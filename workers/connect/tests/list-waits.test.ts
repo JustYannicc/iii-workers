@@ -98,10 +98,11 @@ const measure = async <A, E>(
 };
 
 test("MCP accounts read the checks, then one inventory including the service registry", async () => {
+  // The added and suggested servers are one call more in the same round.
   const result = await measure(
     mcpAccountsListLive.handler({}),
     mcpAccountsList.id,
-    { calls: 6, ticks: 2 }
+    { calls: 7, ticks: 2 }
   );
   assert.deepEqual(
     result.services[0]?.accounts.map(({ label }) => label),

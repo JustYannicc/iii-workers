@@ -114,6 +114,11 @@ rules:
   # An MCP server's accounts as mcp-client entries: added, signed in and out, named and removed on the
   # page. Adding one approves an entry in mcp-client, so it is the person's alone.
   - "!connect::mcp-accounts::*"
+  # Agents may suggest an address. Only a press on Connections can act on one.
+  - connect::mcp-servers::propose
+  - "!connect::mcp-servers::add"
+  - "!connect::mcp-servers::remove"
+  - "!connect::mcp-servers::dismiss"
   # Where new keys are kept and whether that works: the Connections page's first row. It can ask
   # 1Password again now, which spends one of its requests, so it is the page's alone.
   - "!connect::keeper::status"

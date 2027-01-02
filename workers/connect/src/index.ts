@@ -143,7 +143,13 @@ import {
   mcpClientsShownLive,
 } from "./mcp-clients.ts";
 import { mcpAccountsManageLive } from "./mcp-manual.ts";
+import {
+  mcpServersProposeLive,
+  mcpServersDismissLive,
+} from "./mcp-proposals.ts";
 import { mcpAccountsRenameLive } from "./mcp-rename.ts";
+import { mcpServersAddLive } from "./mcp-server-add.ts";
+import { mcpServersRemoveLive } from "./mcp-server-remove.ts";
 import {
   addClientLive,
   clientsChangedLive,
@@ -345,6 +351,10 @@ const functions = serve(
   engineClientsListLive,
   engineClientsCreateLive,
   engineClientsRevokeLive,
+  mcpServersProposeLive,
+  mcpServersDismissLive,
+  mcpServersAddLive,
+  mcpServersRemoveLive,
   mcpAccountsListLive,
   mcpAccountsManageLive,
   mcpAccountsCheckLive,

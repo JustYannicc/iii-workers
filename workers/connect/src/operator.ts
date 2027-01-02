@@ -11,6 +11,7 @@
 // CONNECT_HTTP_ADDRESS Where the http worker listens on the engine's own machine, which connect
 //                      makes sure iii's web worker cannot fetch while a person may use its pages. Unset:
 //                      http://127.0.0.1:3111, the http worker's default.
+// CONNECT_MCP_ADD      Default public_only requires mcp-client to refuse private addresses. Choose on for any client.
 // CONNECT_MCP_PUBLIC_URL The HTTPS address a coding agent uses for iii's MCP door. Unset: none.
 // CONNECT_OWN_CHATS    JSON, the names of iii's own chats that ask the MCP door, such as
 //                      ["Codex in iii"]: connect makes each one's key itself at start
@@ -67,6 +68,7 @@ export interface OperatorChoices {
   readonly httpWorker: string;
   /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
   readonly httpAddress: string | null;
+  readonly mcpAdd: "on" | "public_only";
   readonly mcpEndpoint: McpEndpoint | undefined;
   /** iii's own chats that connect makes a key for the MCP door for, by name. */
   readonly ownChats: readonly string[];
@@ -215,6 +217,11 @@ export const operatorFromEnv = (
     deliverTo,
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,
+    mcpAdd: Schema.decodeUnknownSync(
+      Schema.Literals(["on", "public_only"]).annotate({
+        title: "CONNECT_MCP_ADD",
+      })
+    )(env.CONNECT_MCP_ADD ?? "public_only"),
     mcpEndpoint: mcpEndpointOf(env.CONNECT_MCP_PUBLIC_URL),
     ownChats: Option.getOrElse(ownChatsIn(env.CONNECT_OWN_CHATS), () => []),
     ownerReads: listOf(env.CONNECT_OWNER_READS),

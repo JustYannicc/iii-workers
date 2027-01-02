@@ -18,6 +18,9 @@ import { mcpAccounts } from "./mcp-account-records.ts";
 import { guardAnswer, managedSnapshot } from "./mcp-client-calls.ts";
 import { agentsMay, refusesUnnamed } from "./mcp-guard.ts";
 import { serverName, stateOf } from "./mcp-names.ts";
+import { registry } from "./mcp-server-records.ts";
+import type { Registry } from "./mcp-server-records.ts";
+import { holds, sameEntry } from "./mcp-server-rows.ts";
 import { originOf } from "./redirects.ts";
 
 type Server = (typeof mcpServersList.output.Type)["servers"][number];
@@ -30,7 +33,11 @@ const knownMethod = Schema.is(McpManualAuth);
 
 // A restart invalidates open dialogs. The page never sees a reusable hash of private settings.
 const revisionKey = randomBytes(32);
-const revisionOf = (entry: Server, redirect: string | undefined) =>
+const revisionOf = (
+  entry: Server,
+  redirect: string | undefined,
+  generation?: string
+) =>
   createHmac("sha256", revisionKey)
     .update(
       JSON.stringify([
@@ -43,6 +50,7 @@ const revisionOf = (entry: Server, redirect: string | undefined) =>
         entry.approved,
         entry.manual,
         redirect,
+        generation,
       ])
     )
     .digest("hex");
@@ -67,6 +75,7 @@ const covered = (guard: Guard, server: string) =>
   Option.exists(
     guard,
     (answer) =>
+      holds(answer, server) ||
       refusesUnnamed(answer) ||
       (answer.hooked &&
         answer.deny.some(
@@ -198,7 +207,8 @@ const manualAccount = (
   guard: Guard,
   redirect: string | undefined,
   /** Whether an entry nobody set up by hand can only be another worker's. */
-  anothers: boolean
+  anothers: boolean,
+  book: Registry | undefined
 ): Selection | undefined => {
   const usable = entries.filter((item) => methodOf(item) !== undefined);
   const entry =
@@ -210,19 +220,29 @@ const manualAccount = (
   }
   const duplicate = entries.length !== 1;
   const { held, shown } = offered(entry, auth, guard, duplicate);
+  const active = book?.names[entry.name]?.active;
+  const generation =
+    active && sameEntry(entry, active) ? active.mark : undefined;
+  const missingHold =
+    generation !== undefined &&
+    !Option.exists(guard, (value) => holds(value, entry.name));
   return {
-    held,
+    held: missingHold ? "guard_missing" : held,
     fingerprint: entry.fingerprint,
     origin: entry.target === undefined ? undefined : originOf(entry.target),
     row: {
       server: entry.name,
       auth,
-      revision: revisionOf(entry, redirect),
+      revision: revisionOf(entry, redirect, generation),
       approved: !duplicate && entry.approved === true,
       state: duplicate ? "unknown" : stateOf(entry.state),
       pending: !duplicate && entry.login?.pending === true,
       ...(!duplicate && soleFields(entry, guard)),
       ...shown,
+      ...(missingHold && {
+        blocked: "guard_missing" as const,
+        actions: shown.actions.filter((action) => action === "sign_out"),
+      }),
     },
   };
 };
@@ -247,6 +267,7 @@ const serverInventory = call(
 const partition = (
   view: typeof mcpServersList.output.Type | undefined,
   guard: Guard,
+  book: Registry | undefined,
   fixed: ReadonlySet<string>,
   reserved: ReadonlySet<string>,
   /** Whether an entry nobody set up by hand, and not known as connect's, can only be another worker's. */
@@ -283,7 +304,8 @@ const partition = (
       entries,
       guard,
       view?.callback_url,
-      isAnothers(name)
+      isAnothers(name),
+      book
     );
     if (account) {
       manual.set(name, account);
@@ -344,20 +366,23 @@ export const seenNow = Effect.fn("connect.mcpSeenNow")(function* seenNow(
 export const inventory = Effect.gen(function* inventory() {
   reads += 1;
   const read = reads;
-  const [listed, managed, guard, records, registered] = yield* Effect.all(
-    [
-      serverInventory,
-      snapshot,
-      guardAnswer.pipe(
-        Effect.timeoutOption(STOCK_READ_TIMEOUT_MS),
-        Effect.map(Option.flatten)
-      ),
-      mcpAccounts.list,
-      services.list,
-    ],
-    { concurrency: "unbounded" }
-  );
+  const [listed, managed, guard, records, registered, saved] =
+    yield* Effect.all(
+      [
+        serverInventory,
+        snapshot,
+        guardAnswer.pipe(
+          Effect.timeoutOption(STOCK_READ_TIMEOUT_MS),
+          Effect.map(Option.flatten)
+        ),
+        mcpAccounts.list,
+        services.list,
+        registry.pipe(Effect.option),
+      ],
+      { concurrency: "unbounded" }
+    );
   const { view } = listed;
+  const book = Option.getOrUndefined(saved);
   const fixed = new Set(
     registered.flatMap(({ auth }) => (auth.type === "mcp" ? [auth.server] : []))
   );
@@ -367,6 +392,7 @@ export const inventory = Effect.gen(function* inventory() {
   const { states, conflicts, manual, since } = partition(
     view,
     guard,
+    book,
     fixed,
     reserved,
     // One of a service whose accounts connect adds is connect's, whoever it is not known to yet.
@@ -380,6 +406,8 @@ export const inventory = Effect.gen(function* inventory() {
   const at = yield* Clock.currentTimeMillis;
   return {
     at,
+    view,
+    book,
     redirect: view?.callback_url,
     conflicts,
     guard,

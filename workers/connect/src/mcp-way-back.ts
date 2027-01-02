@@ -14,6 +14,7 @@ import type { McpService } from "./mcp-account-records.ts";
 import { mcpSigningIn } from "./mcp-checks.ts";
 import { loginStart, serversList } from "./mcp-client-calls.ts";
 import { stateOf } from "./mcp-names.ts";
+import { clientView } from "./mcp-server-session.ts";
 import { Operator } from "./operator.ts";
 import { say, suiteNameOf } from "./said.ts";
 
@@ -39,6 +40,31 @@ export const loginWithReturn = Effect.fn("connect.mcpLoginWithReturn")(
   }
 );
 
+const manualOutcome = Effect.fn("connect.manualMcpOutcome")(
+  function* manualOutcome(
+    outcome: string,
+    server: string,
+    manualFingerprint: string
+  ) {
+    if (outcome === "denied") {
+      return say("mcp-servers.declined");
+    }
+    const view = yield* clientView.pipe(Effect.option);
+    const [entry, another] =
+      Option.getOrUndefined(view)?.servers.filter(
+        (item) => item.name === server
+      ) ?? [];
+    const confirmed =
+      (outcome === "connected" || outcome === "unconfirmed") &&
+      !another &&
+      entry?.manual === true &&
+      entry.approved === true &&
+      entry.fingerprint === manualFingerprint &&
+      entry.state === "ready";
+    return confirmed ? undefined : say("mcp-servers.unconfirmed");
+  }
+);
+
 /** Ends a waiting MCP sign-in as mcp-client's word says, once its list was read again. */
 export const endedAtMcpClient = Effect.fn("connect.mcpEnded")(
   function* endedAtMcpClient(
@@ -50,7 +76,12 @@ export const endedAtMcpClient = Effect.fn("connect.mcpEnded")(
     if (outcome === undefined || Option.isNone(found)) {
       return;
     }
-    const { end, server, service: id } = found.value;
+    const { end, server, service: id, manualFingerprint } = found.value;
+    if (manualFingerprint !== undefined) {
+      return yield* end(
+        yield* manualOutcome(outcome, server, manualFingerprint)
+      );
+    }
     const service = yield* findService(id).pipe(Effect.option);
     // Its service is not registered any more: there is no row left to say anything on.
     if (Option.isNone(service)) {

@@ -21,6 +21,7 @@ import { refused } from "./mcp-client-calls.ts";
 import { inventory, seenNow } from "./mcp-inventory.ts";
 import type { Seen } from "./mcp-inventory.ts";
 import { serverName, stateOf } from "./mcp-names.ts";
+import { retire, takenAddresses } from "./mcp-proposals.ts";
 import { collection } from "./records.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -590,6 +591,9 @@ export const mcpRound = Effect.fn("connect.mcpRound")(function* mcpRound(
   const found = yield* inventory;
   if (Option.isNone(found.listed)) {
     return "nothing" as const;
+  }
+  if (found.view !== undefined && (found.book?.open.length ?? 0) > 0) {
+    yield* retire(takenAddresses(found.view)).pipe(Effect.ignore);
   }
   const checks = yield* mcpChecks.list;
   const { at } = found;
