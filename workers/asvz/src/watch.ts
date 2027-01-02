@@ -26,6 +26,7 @@ import {
 import type { Follow, Lesson } from "./contracts.ts";
 import { allFollows, store, stores } from "./follows.ts";
 import type { Seen } from "./follows.ts";
+import { inWindow, moved, placeFreed, placeOf } from "./lesson-changes.ts";
 import { at } from "./raw.ts";
 import { settings } from "./settings.ts";
 import { fetchLesson, sameClassIn } from "./timetable.ts";
@@ -45,16 +46,6 @@ const raise = <I>(contract: FunctionSpec<I, I, never>, event: I) =>
       })
     )
   );
-
-const placeOf = (lesson: Lesson) => ({
-  ends: lesson.ends,
-  facilities: lesson.facilities.map((facility) => facility.name),
-  rooms: [...lesson.rooms],
-  starts: lesson.starts,
-});
-
-const moved = (before: Lesson, after: Lesson) =>
-  JSON.stringify(placeOf(before)) !== JSON.stringify(placeOf(after));
 
 /**
  * What changed between what was told and what is seen now, raised as events. `untold` is what to
@@ -81,7 +72,7 @@ export const compare = (
         untold = before;
       }
     }
-    if (!after.cancelled && moved(before, after)) {
+    if (!after.cancelled && moved(placeOf(before), placeOf(after))) {
       const landed = yield* raise(onLessonMoved, {
         before: placeOf(before),
         lesson: after,
@@ -94,10 +85,12 @@ export const compare = (
         untold = { ...after, ends, facilities, rooms, starts };
       }
     }
-    const open =
-      at(after.enrolment.opens) <= now && !(at(after.enrolment.closes) <= now);
     const free = after.places.free ?? 0;
-    if (!after.cancelled && open && before.places.free === 0 && free > 0) {
+    if (
+      !after.cancelled &&
+      inWindow(after, now) &&
+      placeFreed(before.places.free === 0, free)
+    ) {
       const landed = yield* raise(onPlaceFreed, {
         free,
         lesson: after,
@@ -249,10 +242,9 @@ const openingDue = (seen: Seen, now: number, leadMs: number) => {
     !seen.opening_raised &&
     !lesson.cancelled &&
     lesson.enrolment.how === "enrolment" &&
-    now >= at(lesson.enrolment.opens) - leadMs &&
+    inWindow(lesson, now, leadMs) &&
     // Only around the opening: a lesson followed long after it opened raises none.
-    now < at(lesson.enrolment.opens) + OPENED_LATELY_MS &&
-    !(at(lesson.enrolment.closes) <= now)
+    now < at(lesson.enrolment.opens) + OPENED_LATELY_MS
   );
 };
 

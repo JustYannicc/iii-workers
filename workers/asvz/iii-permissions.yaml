@@ -26,6 +26,10 @@ rules:
   - asvz::lessons::search
   - asvz::lessons::get
   - asvz::lessons::next
+  # The worker runs the look. The private on-event stays observable. The gate's default
+  # applies to watch and unwatch, which change only the worker's own record.
+  - "!asvz::lessons::watch-look"
+  - asvz::lessons::watch-status
   - asvz::filters::list
   - asvz::enrolments::list
   - asvz::enrolments::get

@@ -6,6 +6,7 @@ import { serve } from "iii-effect";
 import * as accountFunctions from "./account.ts";
 import * as describe from "./describe.ts";
 import * as follows from "./follows.ts";
+import { lessonWatching } from "./lesson-watch.ts";
 import * as member from "./member.ts";
 import * as refused from "./refused.ts";
 import * as timetable from "./timetable.ts";
@@ -49,5 +50,6 @@ export const functions = Layer.mergeAll(
     watch.onLessonCancelledLive,
     watch.onLessonMovedLive
   ),
+  lessonWatching.layer,
   watch.checkJob.layer
 );

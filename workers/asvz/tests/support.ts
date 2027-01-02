@@ -5,12 +5,17 @@
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, memoryState, serve, testLayer } from "iii-effect";
-import type { MemoryState } from "iii-effect";
+import type { MemoryState, ObserverFilter } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 
-import { AsvzUnavailable, SignInRequired } from "../src/contracts.ts";
+import {
+  AsvzUnavailable,
+  lessonEvent,
+  SessionRefused,
+  SignInRequired,
+} from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { Public, Session } from "../src/http.ts";
 import type { Answer, Request } from "../src/http.ts";
@@ -70,6 +75,8 @@ export interface Options {
   /** The pace's gap; the real one is a second, tests use less. */
   readonly gapMs?: number;
   readonly state?: MemoryState;
+  readonly guestRouteDown?: () => boolean;
+  readonly observers?: (id: string) => readonly ObserverFilter[];
   /** The code this event's raise fails with at the engine, as a timeout or a refusal does. */
   readonly raiseFails?: (id: string) => "TIMEOUT" | "FORBIDDEN" | undefined;
 }
@@ -115,9 +122,13 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     Layer.succeed(Public, {
       // The public door has no session to lose.
       send: (request) =>
-        answer(request, false).pipe(
-          Effect.catchTag("SignInRequired", Effect.die)
-        ),
+        options.guestRouteDown?.() === true
+          ? Effect.fail(
+              new SessionRefused({ account: "guest", reason: "route down" })
+            )
+          : answer(request, false).pipe(
+              Effect.catchTag("SignInRequired", Effect.die)
+            ),
     }),
     Layer.succeed(Session, {
       send: (account, request) => answer(request, true, account),
@@ -148,7 +159,10 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
         // The test's calls come as an agent's, through the harness, as person-approval requires.
         caller: { worker: "harness" },
         intercept: (made, proceed) => {
-          if (!made.functionId.startsWith("asvz::on-")) {
+          if (
+            !made.functionId.startsWith("asvz::on-") &&
+            made.functionId !== lessonEvent.id
+          ) {
             return proceed;
           }
           raised.push({
@@ -167,6 +181,7 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
                 })
               );
         },
+        observers: options.observers ?? (() => []),
         onEvent: (event) => {
           events.push(event);
         },
@@ -197,7 +212,7 @@ export interface LessonFields {
   readonly ends?: string;
   readonly enrollmentFrom?: string | null;
   readonly enrollmentUntil?: string | null;
-  readonly participantCount?: number;
+  readonly participantCount?: number | null;
   readonly participantsMax?: number;
   readonly status?: number;
   readonly cancellationDate?: string | null;
@@ -245,7 +260,8 @@ export const lesson = (fields: LessonFields = {}) => ({
     location: null,
     meetingPointInfo: null,
     number: "2026-L-800001",
-    participantCount: fields.participantCount ?? 12,
+    participantCount:
+      fields.participantCount === undefined ? 12 : fields.participantCount,
     participantsMax: fields.participantsMax ?? 60,
     requiredSkills: [],
     rooms: fields.rooms ?? ["Hall A"],

@@ -34,12 +34,12 @@ The browser and network route belong to `web-sessions`. By default requests leav
 
 If the route fails, check its exit node in Tailscale settings. Return to Connections when the route is verified. Keep existing accounts.
 
-Follow settings are in entry `default-asvz` in the default Compose namespace (`asvz` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
+Watch and follow settings are in entry `default-asvz` in the default Compose namespace (`asvz` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `leadSeconds` | `120` | How long before enrolment opens `asvz::on-enrolment-opening` is raised for a followed lesson (60 to 86 400). Followed lessons are looked at once a minute, so it comes up to a minute later than this |
-| `checkEveryMinutes` | `10` | How often each followed lesson is looked at again |
+| `checkEveryMinutes` | `10` | How often to check each watched or followed lesson (2 to 120 minutes) |
 | `lookAheadDays` | `14` | How far ahead a followed class's lessons are looked for |
 
 The pace is code, not a setting: requests to ASVZ go at least a second apart, whoever calls, and one at a time for each member and for the public timetable, the next a second after the last has ended. Enrolling is one attempt, made when `asvz::enrolments::create` is called: before enrolment opens it answers `NotOpenYet` with when it opens, and it never waits or tries again by itself. An answer of 5xx, 408 or 429, or none at all, may have been taken, or may still be, so the place is read back: held, the call returns it; otherwise it says `EnrolmentUnknown`, never `EnrolmentRefused`. A signed-in change that gets no answer says the same: it may have happened.
@@ -85,7 +85,24 @@ Of the 19 things below, 15 go through the calls ASVZ's own site and member app m
 | Renew, extend or apply for a membership |  | `asvz::memberships::renew`: the same payment page |  |
 | Show the membership card at the entrance |  |  | `asvz::card::show`: it is shown in ASVZ's phone app at the door |
 
-Beyond the site, the worker follows lessons and raises events for an automation to start from:
+## Events
+
+### One lesson for one chat
+
+For “tell me when a place frees up in this lesson”, use a watch. It reads the public timetable without an account. It never books a place.
+
+1. Choose a unique `watch_id` and observe `asvz::lessons::on-event` filtered on `input.watch_id`. Wait until the observer is active.
+2. Call `asvz::lessons::watch` with that `watch_id`, `thing: { lesson_id: 800001 }` and a future `expires_at` with its UTC offset, at most 30 days ahead. Read the initial `snapshot` for places already free. An unknown lesson fails with `WatchUnreadable`.
+3. Handle each item in `items` once by its own `event_id`. A `place_freed` means the last known count showed a full lesson and a later look found a free place with enrolment open. Missing counts stay `null` in `free`. Only a change from `not_yet` to `open` raises `enrolment_opened`. A change in time, facility or room raises `moved`. The lesson ends the watch when it is `cancelled`, `over` or `gone` (ASVZ no longer has it).
+4. Unless `final_event` is true, observe again before the turn ends. Call `asvz::lessons::watch-status` with the same `watch_id` for the last snapshot, any `untold` items and why the watch ended. This reads stored state. Stop early with `asvz::lessons::unwatch`.
+
+News waits while nobody observes. A place that frees up and goes between two looks is missed. News found just before the chat left can arrive as it was found, even if the place has since gone. **Always read `asvz::lessons::get` before telling someone a place is free.**
+
+After an hour without an observer the watch stops. Its record goes a week after it ends. Calling `watch` again with the same id counts the returned `untold` items as heard and restarts a stopped watch if the lesson is still on.
+
+### A whole class or advance notice
+
+Use `asvz::follows::add` with `whole_class=true` for a recurring class. For notice just before enrolment opens, follow the lesson or class and observe `asvz::on-enrolment-opening`. The watch reports an opening only at a look after it opens. These follow events go to whoever is listening at the time.
 
 | Function | Does |
 | --- | --- |
@@ -96,7 +113,7 @@ Beyond the site, the worker follows lessons and raises events for an automation 
 | `asvz::on-lesson-cancelled` | Event: ASVZ cancelled a followed lesson |
 | `asvz::on-lesson-moved` | Event: a followed lesson's time, facility or room changed |
 
-An event whose raise failed is raised again at every run, each minute, while it still holds as ASVZ was last read (an opening until a minute after enrolment opened). A raise that failed by timing out may have arrived all the same, so an event can come more than once: compare the lesson's id and what happened to it.
+A follow event whose raise failed is raised again at every run, each minute, while it still holds as ASVZ was last read (an opening until a minute after enrolment opened). A raise that failed by timing out may have arrived all the same, so an event can come more than once: compare the lesson's id and what happened to it.
 
 The site's own calls behind each function, all under `https://schalter.asvz.ch/tn-api/api` unless they say otherwise: the timetable search is `GET https://www.asvz.ch/asvz_api/event_search`; a lesson is `GET Lessons/{id}`; enrolling and withdrawing are `POST` and `DELETE Lessons/{id}/Enrollment` with `{}`; one's own are `GET Enrollments`, `Lessons/{id}/MyEnrollment`, `memberships/my`, `Registrations`, `Registrations/Status/WaitList`, `MemberPerson` and `Lessons/{id}/livestream`; leaving a waitlist is `PUT Registrations/{id}/Deleted`; a profile change is `PUT MemberPerson` with the whole profile; the insurer confirmation is `POST Memberships/{id}/HealthInsuranceSummary/Request` with `{includeDetails}`.
 
@@ -136,4 +153,4 @@ The worker makes one attempt per enrolment call, at the same pace as other reque
 
 ## Permissions
 
-Reads, follows, the job and the insurer confirmation are open to agents. The other writes above, and the functions that refuse because they would write or spend money through another route (`asvz::profile::picture`, `asvz::registrations::create`, `asvz::memberships::renew`), are left off that list in `iii-permissions.yaml`, which records the posture the worker is written for: the approval policy decides whether a person confirms them. Agents may not call the events or the settings hook.
+The watch and unwatch calls change only the worker’s own record and use the gate’s default. The worker runs `asvz::lessons::watch-look` internally. Reads, follows, the job and the insurer confirmation are open to agents. The other writes above, and the functions that refuse because they would write or spend money through another route (`asvz::profile::picture`, `asvz::registrations::create`, `asvz::memberships::renew`), are left off that list in `iii-permissions.yaml`, which records the posture the worker is written for: the approval policy decides whether a person confirms them. Agents may not call the events or the settings hook.
