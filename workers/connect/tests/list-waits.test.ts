@@ -5,12 +5,19 @@ import { setUpByHand } from "connect/testing";
 import { Duration, Effect, Exit, Fiber } from "effect";
 import type { Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { CallFailed } from "iii-effect";
 import { test } from "vitest";
 
 import { createAccount, services } from "../src/accounts.ts";
-import { listAccounts, mcpAccountsList } from "../src/contracts.ts";
+import { workersList } from "../src/callees.ts";
+import {
+  listAccounts,
+  listServices,
+  mcpAccountsList,
+} from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { mcpAccountsListLive } from "../src/mcp-account-rows.ts";
+import { listServicesLive } from "../src/services.ts";
 import type { World } from "./harness.ts";
 import { MCP_URL, mcpWorld } from "./mcp-world.ts";
 import { caller, notes, PAGE } from "./refusal-fixture.ts";
@@ -111,4 +118,53 @@ test("accounts read the stores together, then the choices and any leftover keys"
     result.accounts.map(({ service, account }) => [service, account]),
     ids.flatMap((id) => names.map((name) => [id, name]))
   );
+});
+
+test("services read registration and name records in two rounds and ask for workers once", async () => {
+  const result = await measure(listServicesLive.handler({}), listServices.id, {
+    calls: 8,
+    ticks: 2,
+  });
+  assert.deepEqual(
+    result.services.map(({ id }) => id),
+    ["cloudflare", ...ids]
+  );
+  assert.deepEqual(
+    result.services.find(({ id }) => id === "google")?.accounts,
+    names
+  );
+  assert.equal(result.services[0]?.declared?.owner, "running");
+});
+
+test("an unanswered worker list keeps services visible and owners unknown until the next call", async () => {
+  let away = true;
+  const { run } = mcpWorld({
+    intercept: ({ functionId }, proceed) =>
+      functionId === workersList.id && away
+        ? Effect.fail(
+            new CallFailed({ functionId, code: "TIMEOUT", message: "silent" })
+          )
+        : proceed,
+  });
+  const page = listServicesLive.handler({}).pipe(caller(listServices.id, PAGE));
+  const exit = await run(
+    Effect.gen(function* interrupted() {
+      yield* services.set(notes.id, notes);
+      const before = yield* page;
+      away = false;
+      return { before, after: yield* page };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { before, after } = exit.value;
+  assert.deepEqual(
+    before.services.map(({ id }) => id),
+    ["cloudflare", "notes"]
+  );
+  assert.equal(before.services[0]?.declared?.owner, "unknown");
+  assert.deepEqual(
+    after.services.map(({ id }) => id),
+    ["cloudflare"]
+  );
+  assert.equal(after.services[0]?.declared?.owner, "running");
 });

@@ -59,17 +59,24 @@ export interface Known {
 
 /** Whose these services are, and which of them whoever runs the engine vouches for. */
 export const knownAmong = Effect.fn("connect.knownAmong")(function* knownAmong(
-  services: readonly Service[]
+  services: readonly Service[],
+  listing?: {
+    readonly stored: ReadonlyMap<string, string>;
+    readonly declared: ReadonlySet<string>;
+  }
 ) {
   const pinned = yield* PinnedOwners;
-  const owners = yield* ownersOf(services.map(({ id }) => id));
+  const owners = yield* ownersOf(
+    services.map(({ id }) => id),
+    listing?.stored
+  );
   const vouched = new Set<string>();
   for (const { id } of services) {
     if (
       Object.hasOwn(pinned, id) ||
       // Connect's own service has no worker, and nobody else can describe it (own-services.ts).
       isOwnId(id) ||
-      (yield* closedToWorkers(id))
+      (listing?.declared.has(id) ?? (yield* closedToWorkers(id)))
     ) {
       vouched.add(id);
     }

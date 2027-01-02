@@ -5,7 +5,8 @@ import { callerName, EvlogLogger, implement } from "iii-effect";
 
 import { usedBesides } from "./accounts-for.ts";
 import {
-  accountsOf,
+  accountsAndNames,
+  accountOrder,
   membersOf,
   onOf,
   publicUrl,
@@ -13,7 +14,6 @@ import {
   signInUrl,
   suiteName,
   suiteOf,
-  takenNames,
   takesOf,
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
@@ -39,7 +39,6 @@ import type { KeyField, Service } from "./contracts.ts";
 import {
   acceptedFor,
   Declaring,
-  heldBack,
   suiteRefused,
   inFile,
   declaredFor,
@@ -48,7 +47,6 @@ import { closedSuite } from "./declared-gate.ts";
 import {
   declaredRow,
   heldRow,
-  listedWorkers,
   nameRunning,
   ownerState,
 } from "./declared-rows.ts";
@@ -94,7 +92,8 @@ import {
   claim,
   listedServices,
   PinnedOwners,
-  recordedOwnerOf,
+  storedOwners,
+  workersNow,
   servesSite,
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
@@ -1277,20 +1276,107 @@ const connectingOf = (
     : { connecting: rest };
 };
 
+// A successful retry replaces a refusal with a service. Read both under the same lock,
+// then look up the owners, so a new description cannot appear before its owner.
+const registrations = Effect.gen(function* registrations() {
+  const asked = yield* isPage;
+  const [descriptions, refusals] = yield* Effect.all(
+    [asked ? seeingOwn(services.list) : services.list, refusedForPage(asked)],
+    { concurrency: "unbounded" }
+  ).pipe(registering);
+  const recorded = yield* storedOwners;
+  return { asked, descriptions, refusals, recorded };
+});
+
+/** A saved key is offered only if the suite can connect it without another paste. */
+const savedKeys = Effect.fnUntraced(function* savedKeys(
+  known: readonly Service[],
+  records: readonly { readonly service: string }[]
+) {
+  const store = yield* TokenStore;
+  const unconnected = known.filter(
+    (service) =>
+      service.auth.type === "api_key" &&
+      !records.some((record) => record.service === suiteOf(service))
+  );
+  const saved = yield* Effect.filter(
+    unconnected,
+    (service) =>
+      store.readersOf(savedKeyName(service.id)).pipe(
+        Effect.map(Option.isSome),
+        Effect.orElseSucceed(() => false)
+      ),
+    { concurrency: 8 }
+  );
+  return new Map(
+    saved.map((service) => {
+      const ownerOnly = known.some(
+        (member) => suiteOf(member) === suiteOf(service) && readByOwner(member)
+      );
+      return [
+        service.id,
+        savedKeyUsable(service, known) && !ownerOnly,
+      ] as const;
+    })
+  );
+});
+
+const declarationsFor = (
+  declared: readonly Service[],
+  recorded: ReadonlyMap<string, string>,
+  workers: Effect.Success<typeof workersNow>,
+  delivery: boolean
+) =>
+  Effect.forEach(
+    declared,
+    (service) =>
+      Effect.gen(function* declaration() {
+        const accepted = yield* acceptedFor(service.id);
+        // Refused, or declared before a file that did not read: kept, and said so.
+        const row =
+          accepted === undefined
+            ? heldRow(nameRunning(recorded.get(service.id), workers))
+            : yield* declaredRow(
+                service,
+                accepted,
+                ownerState(accepted, workers),
+                delivery
+              );
+        return [service.id, row] as const;
+      }),
+    { concurrency: 8 }
+  );
+
 export const listServicesLive = implement(
   listServices,
   ({ delivery, fresh = false }) =>
     Effect.gen(function* listServicesHandler() {
-      const base = yield* publicUrl;
-      const records = yield* accountsOf();
-      const asked = yield* isPage;
-      // A successful retry replaces a refusal with a service. Read both before it can do so.
-      const [descriptions, refusals] = yield* Effect.all([
-        asked ? seeingOwn(services.list) : services.list,
-        refusedForPage(asked),
-      ]).pipe(registering);
-      const { offered: known, unserved: stopped } =
-        yield* listedServices(descriptions);
+      const [
+        base,
+        { records: accounts, taken },
+        { asked, descriptions, refusals, recorded },
+        workers,
+        off,
+      ] = yield* Effect.all(
+        [
+          publicUrl,
+          accountsAndNames,
+          registrations,
+          workersNow,
+          SelfFetch.use((self) => self.last),
+        ],
+        { concurrency: "unbounded" }
+      );
+      const records = accounts.toSorted(accountOrder);
+      const {
+        offered: known,
+        unserved: stopped,
+        declared,
+      } = yield* listedServices(descriptions, {
+        records,
+        workers,
+        stored: recorded,
+      });
       const unserved = stopped
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((service) => ({
@@ -1301,83 +1387,42 @@ export const listServicesLive = implement(
         }));
       // Each service's worker: it names who reads a key its own worker reads, and a row another
       // service is drawn on must be the same worker's.
-      const together = yield* knownAmong(known);
+      const together = yield* knownAmong(known, { stored: recorded, declared });
       const { owners } = together;
-      // Who may send as its accounts besides its own worker, for the page to say.
-      const beside = new Map<string, readonly string[]>();
-      for (const service of known) {
-        const listed = yield* sendersBeside(service);
-        if (listed.length > 0) {
-          beside.set(service.id, listed);
-        }
-      }
-      const users = yield* usedBesides(known);
-      // Keys a person saved on the page and never connected: offered as one step on their row.
-      const store = yield* TokenStore;
-      // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
-      // paste it again.
-      const saved = new Map<string, boolean>();
-      for (const service of known) {
-        const unconnected =
-          delivery !== false &&
-          service.auth.type === "api_key" &&
-          !records.some((record) => record.service === suiteOf(service));
-        const kept = unconnected
-          ? yield* store
-              .readersOf(savedKeyName(service.id))
-              .pipe(Effect.orElseSucceed(() => Option.none()))
-          : Option.none();
-        // A suite whose key only its owner reads connects a key only as pasted: the page asks again.
-        if (Option.isSome(kept)) {
-          saved.set(
-            service.id,
-            savedKeyUsable(service, known) &&
-              !known.some(
-                (member) =>
-                  suiteOf(member) === suiteOf(service) && readByOwner(member)
-              )
-          );
-        }
-      }
-      // A declared service's row: whether its owner runs, and where its copy stands. The engine is
-      // asked who runs only when something is declared.
-      const declaredRows = new Map<
-        string,
-        Effect.Success<ReturnType<typeof declaredRow>>
-      >();
-      let workers: Effect.Success<typeof listedWorkers> | undefined;
-      for (const service of known) {
-        const declared = yield* acceptedFor(service.id);
-        if (declared !== undefined) {
-          workers ??= yield* listedWorkers;
-          declaredRows.set(
-            service.id,
-            yield* declaredRow(
-              service,
-              declared,
-              ownerState(declared, workers),
-              delivery !== false
-            )
-          );
-        } else if (yield* heldBack(service.id)) {
-          // Refused, or declared before a file that did not read: kept, and said so.
-          workers ??= yield* listedWorkers;
-          const owner = yield* recordedOwnerOf(service.id);
-          declaredRows.set(
-            service.id,
-            heldRow(nameRunning(Option.getOrUndefined(owner), workers))
-          );
-        }
-      }
+      const [senders, saved, declarations, without] = yield* Effect.all(
+        [
+          Effect.forEach(
+            known,
+            (service) =>
+              sendersBeside(service).pipe(
+                Effect.map((listed) =>
+                  listed.length === 0 ? [] : [[service.id, listed] as const]
+                )
+              ),
+            { concurrency: 8 }
+          ),
+          delivery === false
+            ? Effect.succeed(new Map<string, boolean>())
+            : savedKeys(known, records),
+          declarationsFor(
+            known.filter(({ id }) => declared.has(id)),
+            recorded,
+            workers,
+            delivery !== false
+          ),
+          asked
+            ? workingWithout(known, owners, fresh)
+            : Effect.succeed(new Map<string, never>()),
+        ],
+        { concurrency: "unbounded" }
+      );
+      const beside = new Map(senders.flat());
+      const users = yield* usedBesides(known, { owners, beside });
+      const declaredRows = new Map(declarations);
       // The workers a row may name: none for a declared service.
       const named = new Map(
         [...owners].filter(([id]) => !declaredRows.has(id))
       );
-      const off = yield* SelfFetch.use((self) => self.last);
-      const taken = yield* takenNames;
-      const without = asked
-        ? yield* workingWithout(known, owners, fresh)
-        : new Map<string, never>();
       // Only where connect's own service is listed: to whoever may know of it.
       const forAgents = new Set(
         known.some(({ id }) => isOwnId(id))
