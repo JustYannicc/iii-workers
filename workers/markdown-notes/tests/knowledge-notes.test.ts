@@ -2,6 +2,7 @@
 // as the worker sets them, only the person's page says that somebody has checked a note, and what
 // is there can be seen at a glance.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -87,6 +88,16 @@ const check = async (root: string, path: string) => {
   const { commit, id } = await shownOf(root, path);
   return await page(root, call(checkNote, { commit, id }));
 };
+
+/** Each version of a note on main, the newest first: who made it, and whether it says checked. */
+const versionsIn = (root: string, path: string) =>
+  gitIn(root, "log", "--first-parent", "--format=%H %an", "main", "--", path)
+    .split("\n")
+    .map((line) => {
+      const [commit = "", name = ""] = line.split(" ");
+      const text = gitIn(root, "show", `${commit}:${path}`);
+      return { checked: aboutOf(text)?.checked, name, text };
+    });
 
 test("a note an agent writes says so, and a person's check holds until the next change", async () => {
   const root = await knowledgeVault();
@@ -193,17 +204,19 @@ test("an edit of an older version, put together by git, is the agent's and not c
   assert.deepEqual([now?.checked, now?.written?.by], [false, "agent:Agent"]);
   // The check from before is still told, as one from before the last change.
   assert.ok(text.includes("human:me"));
+  // Both fit together, so it is one more version and no merge, and nothing of the trying is left.
+  assert.deepEqual(
+    versionsIn(root, "P.md").map(({ checked, name }) => [name, checked]),
+    [
+      ["Agent", false],
+      ["iii", true],
+      ["Agent", false],
+      ["Agent", false],
+    ]
+  );
+  assert.equal(gitIn(root, "log", "--all", "--merges", "--format=%H"), "");
+  assert.ok(!existsSync(nodePath.join(root, ".git", "obsidian-together")));
 });
-
-/** Each version of a note on main, the newest first: who made it, and whether it says checked. */
-const versionsIn = (root: string, path: string) =>
-  gitIn(root, "log", "--first-parent", "--format=%H %an", "main", "--", path)
-    .split("\n")
-    .map((line) => {
-      const [commit = "", name = ""] = line.split(" ");
-      const text = gitIn(root, "show", `${commit}:${path}`);
-      return { checked: aboutOf(text)?.checked, name, text };
-    });
 
 test("a check made after an agent read the note never stands on the agent's words, at no moment", async () => {
   const root = await knowledgeVault();
@@ -255,11 +268,13 @@ test.each([
       })
     );
     assert.equal(await isChecked(root, path), isStill);
-    // One change settles it, with the marks in it: none before it says otherwise.
-    const [last, before] = versionsIn(root, path);
+    // One change settles it, with the marks in it: only the person's own say that it is checked.
+    const checks = versionsIn(root, path).filter(
+      ({ checked }) => checked === true
+    );
     assert.deepEqual(
-      [last?.checked, before?.name, before?.checked],
-      [isStill, "iii", true]
+      checks.map(({ name }) => name),
+      ["iii"]
     );
   }
 );

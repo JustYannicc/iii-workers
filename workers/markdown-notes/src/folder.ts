@@ -32,6 +32,7 @@ import {
 } from "./repository.ts";
 import type { Author, Finish, Landing } from "./repository.ts";
 import { folderTree, keepBytes, keepsBytes, stillKeepBytes } from "./staged.ts";
+import { clearTogether } from "./together.ts";
 import { replaceFile } from "./whole-file.ts";
 
 const MARK = "obsidian.vault";
@@ -282,6 +283,7 @@ export const openRepository = (dir: string) =>
         yield* Effect.promise(async () => {
           await rm(nodePath.join(dir, ".git", "index.lock"), { force: true });
         });
+        yield* clearTogether(dir);
         const kept = yield* keepsBytes(dir);
         if (!kept) {
           yield* landHandChanges(dir);
