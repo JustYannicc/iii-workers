@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 34d24622f359fbc9756ef9c8a2d8ca012ffa6397
+  SOURCE: fabc42acf584211542819c9e60a66baf968a81b4
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -72,6 +72,39 @@ jobs:
         if: matrix.test == 'antigravity'
         run: |
           set -euo pipefail
+          cat > "$RUNNER_TEMP/check-home.sh" <<'SH'
+          set -euo pipefail
+          test "$HOME" = /home/node
+          binary=$(find /opt/agy -type f -name antigravity -print -quit)
+          test -x "$binary"
+          mkdir "$HOME/bin" "$HOME/.gemini"
+          ln -s "$binary" "$HOME/bin/agy"
+          export PATH="$HOME/bin:$PATH"
+          if [[ "$SIDE" == missing ]]; then export TOLD_NO_SIDE=1; fi
+
+          # A synthetic account in this fresh container, outside the gateway profile.
+          mkdir "$HOME/.gemini/antigravity-cli"
+          printf '%s\n' '{"auth":{"type":"oauth-personal"}}' > "$HOME/.gemini/antigravity-cli/settings.json"
+          printf '%s\n' '{"access_token":"fixture-only","refresh_token":"fixture-only","token_type":"Bearer","expiry":"2099-01-01T00:00:00Z"}' > "$HOME/.gemini/antigravity-cli/acp_token.json"
+          cp "$HOME/.gemini/antigravity-cli/acp_token.json" "$HOME/.gemini/oauth_creds.json"
+          files=("$HOME/.gemini/antigravity-cli/"*.json "$HOME/.gemini/oauth_creds.json")
+          sha256sum "${files[@]}" > "$HOME/expected"
+          # Backdate access times so even a relatime mount records the first read.
+          # Check a control on the same filesystem before trusting the result.
+          echo control > "$HOME/.gemini/control"
+          touch -a -t 200001010000 "$HOME/.gemini/control" "${files[@]}"
+          before=$(stat -c %x "$HOME/.gemini/control")
+          cat "$HOME/.gemini/control" > /dev/null
+          test "$before" != "$(stat -c %x "$HOME/.gemini/control")"
+          stat -c '%d %i %s %x %y %z' "${files[@]}" > "$HOME/before"
+          timeout 600s /opt/real-agents --ignored --exact --nocapture gateway::antigravity::gemini_without_an_account | tee "$HOME/result"
+          grep -Fq "1 passed" "$HOME/result"
+          stat -c '%d %i %s %x %y %z' "${files[@]}" > "$HOME/after"
+          cmp "$HOME/before" "$HOME/after"
+          sha256sum --check --status "$HOME/expected"
+          echo "The sign-in fixture in HOME was neither read nor changed"
+          SH
+          chmod 644 "$RUNNER_TEMP/check-home.sh"
           status=0
           for side in listed missing; do
             echo "::group::Side model $side"
@@ -79,16 +112,8 @@ jobs:
               -e III_URL -e III_ENGINE_WS_URL -e III_ENGINE_URL -e III_TELEMETRY_ENABLED \
               -e REAL_AGENT=antigravity -e ACP_TEST_PATIENCE_S=120 -e TOLD_GATEWAY_KEY=test-gateway-only \
               -e SIDE="$side" -v "$RUNNER_TEMP/agy:/opt/agy:ro" -v "$RUNNER_TEMP/real-agents:/opt/real-agents:ro" \
-              node:24-trixie bash -euo pipefail -c '
-                binary=$(find /opt/agy -type f -name antigravity -print -quit)
-                test -x "$binary"
-                mkdir -p "$HOME/bin"
-                ln -s "$binary" "$HOME/bin/agy"
-                export PATH="$HOME/bin:$PATH"
-                if [[ "$SIDE" == missing ]]; then export TOLD_NO_SIDE=1; fi
-                timeout 600s /opt/real-agents --ignored --exact --nocapture gateway::antigravity::gemini_without_an_account | tee "$HOME/result"
-                grep -Fq "1 passed" "$HOME/result"
-              ' || status=1
+              -v "$RUNNER_TEMP/check-home.sh:/opt/check-home.sh:ro" \
+              node:24-trixie bash /opt/check-home.sh || status=1
             echo "::endgroup::"
           done
           exit "$status"
