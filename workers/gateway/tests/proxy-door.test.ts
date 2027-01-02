@@ -233,12 +233,11 @@ test("a key that comes later is taken without a restart", async () => {
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        Layer.provideMerge(
-          secrets(() => value),
-          testLayer()
+        secrets(() => value).pipe(
+          Layer.provideMerge(testLayer()),
+          Layer.provideMerge(TestClock.layer())
         )
-      ),
-      Effect.provide(TestClock.layer())
+      )
     )
   );
 });
