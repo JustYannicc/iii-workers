@@ -4,13 +4,18 @@ import json
 from replies import encode
 
 
-def marker_tool(tools, kind):
+def marker_tool(tools, kind, filename):
     """A side request can carry a different tool list than the actual turn."""
     names = {"command": {"bash", "shell", "run_shell_command", "run_terminal_command"},
-             "file": {"write", "write_file", "write_to_file"}}
-    for tool in tools:
+             "file": {"write", "write_file", "write_to_file", "strreplace", "search_replace"}}
+    # Prefer a direct write over an edit when both are available.
+    def is_edit(tool):
+        return tool.get("function", {}).get("name", "").lower() in ("strreplace", "search_replace")
+
+    for tool in sorted(tools, key=is_edit):
         function = tool.get("function") or {}
-        if function.get("name", "").lower() not in names[kind]:
+        name = function.get("name", "").lower()
+        if name not in names[kind]:
             continue
         params = function.get("parameters") or {}
         fields = params.get("properties") or {}
@@ -22,9 +27,21 @@ def marker_tool(tools, kind):
                 args["is_background"] = False
         else:
             path = next((key for key in ("path", "file_path", "filePath") if key in fields), None)
-            if not path or "content" not in fields:
+            if not path:
                 continue
-            args = {path: "made.txt", "content": "written"}
+            # In the Shell preset Grok uses Cursor's Write and StrReplace.
+            # An empty old_string creates a file with the edit tool.
+            if is_edit(tool):
+                if not {"old_string", "new_string"} <= fields.keys():
+                    continue
+                args = {path: filename, "old_string": "", "new_string": "written"}
+                if "replace_all" in fields:
+                    args["replace_all"] = False
+            else:
+                content = next((key for key in ("contents", "content") if key in fields), None)
+                if not content:
+                    continue
+                args = {path: filename, content: "written"}
         if "description" in fields:
             args["description"] = "Write the example marker"
         if all(name in args for name in (params.get("required") or [])):
@@ -35,6 +52,7 @@ def marker_tool(tools, kind):
 class Card:
     def __init__(self, kind, workspace):
         self.kind = kind
+        self.listed = False
         self.path = workspace / "made.txt"
         self.count = 0
         self.called = False
@@ -60,7 +78,11 @@ class Card:
             return None
         if "Say hello." not in json.dumps(latest) or self.called:
             return None
-        action = marker_tool(body["tools"], self.kind)
+        if self.kind == "file" and not self.listed and len(body["tools"]) > 1:
+            functions = [tool.get("function", {}) for tool in body["tools"]]
+            print("Offered tools", sorted(f.get("name", "") for f in functions))
+            self.listed = True
+        action = marker_tool(body["tools"], self.kind, str(self.path))
         if not action:
             # Answer this request normally. A later request can still offer the
             # marker tool. check() requires the call and a card at turn end.

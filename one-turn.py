@@ -260,6 +260,10 @@ def exchange(start):
             receive(max(0, end - time.monotonic()))
         except (Empty, EOFError):
             break
+    if reason == "cancelled" and card and not card.allow:
+        # Rejecting the call can end this prompt without an assistant message.
+        # The caller still checks the exact card count and marker absence.
+        return
     if reason != "end_turn":
         sys.exit("Incomplete ACP turn")
     if TEXT not in "".join(chunks):
@@ -298,8 +302,14 @@ with open(HOME / "stderr", "w") as log:
         text = (HOME / "stderr").read_text(errors="replace").lower()
         tags = ("invalid", "unexpected", "timeout", "parse", "stream", "missing field", "error")
         print("stderr categories", [tag for tag in tags if tag in text])
-if variant == "vision" and not seen.attached:
-    sys.exit("No image in the conversation request")
+if variant == "vision" and seen.attached:
+    sys.exit("Grok now forwards images with vision enabled. Recheck picture support.")
+if not card:
+    # The initial title and the conversation each have tools. The optional
+    # last-turn summary is a third request with no tools.
+    expected_summaries = 0 if configured or variant == "no-turn-summary" else 1
+    if (seen.with_tools, seen.with_shell, seen.requests - seen.with_tools) != (2, 1, expected_summaries):
+        sys.exit("Unexpected request count for " + variant)
 if failures or not any(calls):
     sys.exit("Expected only valid gateway calls, including the prompt.")
 print("Gateway turn completed", API)

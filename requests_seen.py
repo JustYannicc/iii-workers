@@ -1,4 +1,4 @@
-"""Classify request differences without printing prompts, tools or credentials."""
+"""Classify request differences without printing prompts, tool schemas or credentials."""
 import base64
 import json
 import threading
@@ -12,6 +12,7 @@ last_response = None
 lookups = 0
 requests = 0
 with_tools = 0
+with_shell = 0
 attached = False
 PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"
 
@@ -45,7 +46,7 @@ def user_image(messages):
 
 
 def describe(body):
-    global previous, requests, with_tools, attached
+    global previous, requests, with_tools, with_shell, attached
     with lock:
         requests += 1
         tools = bool(body.get("tools"))
@@ -54,6 +55,7 @@ def describe(body):
         messages = body.get("input", body.get("messages", []))
         shell = any(t.get("function", t).get("name") in {"run_terminal_command", "Shell", "bash", "shell"}
                     for t in body.get("tools") or [])
+        with_shell += int(shell)
         image = user_image(messages)
         attached |= shell and image is not None
         print("request", requests, "tool_count", len(body.get("tools") or []),
