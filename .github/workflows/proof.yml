@@ -1,4 +1,4 @@
-name: Voice, the open pull requests joined, and repairs for older workers
+name: Voice and the router, which model tidies a dictation
 on:
   push:
     branches: ["proof/**"]
@@ -8,10 +8,10 @@ env:
   # Only the program for a try: built faster, not smaller.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  COMMIT: 892dd2d659e72a4fbad03af2032d74429e3cb83f
+  COMMIT: fd065ff6b21bf1a345896d5607ab06e03ee4f0d1
 jobs:
   voice:
-    name: voice ${{ matrix.what }}
+    name: ${{ matrix.what }}
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +19,7 @@ jobs:
           - { what: page, run: "pnpm --dir voice/ui build && pnpm --dir voice/ui test" }
           - { what: lint, run: "cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings; r=$?; cargo fmt --all -- --check && exit $r" }
           - { what: tests, run: "cd voice && cargo test --locked --all-features --no-fail-fast" }
-          - { what: program, run: "cd voice && cargo build --locked --release --bin voice && mkdir -p ../out && cp target/release/voice ../out/ && find target/release -maxdepth 3 -name '*.so*' -exec cp -n {} ../out/ \\; ; ls -la ../out" }
+          - { what: router, run: "cd llm-router && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -33,12 +33,12 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" voice
+          bash "$RUNNER_TEMP/pages.sh" voice llm-router
       - name: What whisper and sherpa need
         if: matrix.what != 'page'
         run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: An engine for the tests
-        if: matrix.what == 'tests'
+        if: matrix.what == 'tests' || matrix.what == 'router'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           III_RELEASE_TAG: iii/v0.28.0
@@ -56,26 +56,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ${{ matrix.run }}
-      - if: matrix.what == 'program'
-        uses: actions/upload-artifact@v4
-        with: { name: voice-program, path: out, retention-days: 7 }
-  policy:
-    name: the tests that read the root rules
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$COMMIT"
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.97.1"
-      - name: policy.sh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          bash "$RUNNER_TEMP/policy.sh"
