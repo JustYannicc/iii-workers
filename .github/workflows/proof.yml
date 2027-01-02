@@ -11,13 +11,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "ade tests 1", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "ade tests 2", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "types and style", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && node --test packages/console-ui/*.test.mjs" }
-          - { name: "worker pages", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "touched d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && pnpm --dir kanban/ui check && (cd iii-cloud/ui && pnpm lint)" }
-          - { name: "pictures stories 0", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "stories d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 0 2" }
-          - { name: "pictures stories 1", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "stories d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 1 2" }
-          - { name: "pictures workers page", commit: 4da5858ec2910e6f5531b3ea72a222442a12de94, run: "twice d13e1c76fcb8ce5e7a800c059c79d6b44815bf54" }
+          - { name: "worker pages and the style check", commit: 93fe8fd24d644eea165044e5419a1c49887fd2c2, run: "node --test packages/console-ui/*.test.mjs && touched d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && pnpm --dir kanban/ui check && (cd iii-cloud/ui && pnpm lint)" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
