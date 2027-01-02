@@ -4,7 +4,7 @@
 # The provider function is for the browser worker alone, since its reply carries the key; it
 # refuses every other caller anyway. cloakbrowser::look, the schedule's function, is not listed, so
 # an agent's call of it needs approval; it runs only on a tick the engine delivered, and a direct call
-# does nothing.
+# does nothing. The same goes for cloakbrowser::started.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

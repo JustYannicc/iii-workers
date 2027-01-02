@@ -160,6 +160,12 @@ export const status = defineFunction({
           "The build a check in the last minute accepted, when the browser is not handed it: the first launch after the interval takes what CloakHQ offers then.",
       })
     ),
+    held_back: Schema.optionalKey(
+      Verified.annotate({
+        description:
+          "A newer build that did not start, so the browser is handed the one before. It is tried again a day later, or another once CloakHQ offers one.",
+      })
+    ),
     previous: Schema.optionalKey(
       Verified.annotate({ description: "The build handed before it." })
     ),

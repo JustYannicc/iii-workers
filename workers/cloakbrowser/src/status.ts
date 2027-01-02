@@ -1,12 +1,14 @@
 // cloakbrowser::status: whether the worker can supply CloakBrowser, never the key.
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { currentBuild } from "./builds.ts";
+import { CloakHQ } from "./cloakhq.ts";
 import { status } from "./contracts.ts";
 import { lastPlatform, readLicence } from "./key.ts";
 import { hasSeed } from "./seed.ts";
 import { settings } from "./settings.ts";
+import { inPlaceOf } from "./starts.ts";
 
 /** A record filled one field at a time. */
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -49,7 +51,16 @@ export const statusLive = implement(status, (input) =>
       seed,
     };
     if (outcome.build !== undefined) {
-      reported.current = outcome.build;
+      const { pinned } = yield* CloakHQ;
+      const earlier = Option.getOrUndefined(
+        yield* Effect.option(
+          inPlaceOf(platform, outcome.build, outcome.kept, pinned)
+        )
+      );
+      reported.current = earlier ?? outcome.build;
+      if (earlier !== undefined) {
+        reported.held_back = outcome.build;
+      }
     }
     if (
       outcome.found !== undefined &&

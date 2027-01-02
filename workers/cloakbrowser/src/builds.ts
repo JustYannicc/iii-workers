@@ -16,7 +16,7 @@ import type { CloakHQReads } from "./cloakhq.ts";
 import { archiveSha256 } from "./manifest.ts";
 import type { ManifestProblem } from "./manifest.ts";
 
-const VerifiedRecord = Schema.Struct({
+export const VerifiedRecord = Schema.Struct({
   // Read back from state, which other workers can write: held to the shapes a check makes.
   version: Schema.String.check(Schema.isPattern(/^[0-9]+(?:\.[0-9]+){3,4}$/u)),
   sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
