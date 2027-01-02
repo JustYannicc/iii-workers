@@ -1,0 +1,97 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  j0:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_DB: home_test, POSTGRES_PASSWORD: postgres, POSTGRES_USER: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d home_test"
+          --health-interval 1s --health-timeout 5s --health-retries 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: build, format, vet
+            run: |
+              go build -o /tmp/home ./cmd/home
+              f=$(gofmt -l $(git diff --name-only --diff-filter=d $BASE_SHA HEAD | grep '\.go$')); echo "unformatted: [$f]"; [ -z "$f" ]
+              go vet ./internal/cluster/... ./internal/respserver/... ./cmd/home
+          - name: cluster 1
+            shard: "0"
+          - name: cluster 2
+            shard: "1"
+          - name: cluster 3
+            shard: "2"
+          - name: management and the packages below cluster
+            tests: $(go list ./internal/cluster/... | grep -v '/internal/cluster$')
+          - name: quota, home, respserver and the rest of CI
+            tests: ./internal/proxyutil ./internal/quota ./internal/config ./internal/cliproxy/auth ./internal/watcher/synthesizer ./internal/home ./internal/respserver/... ./cmd/home
+          - name: new tests fail without the fixes
+            run: |
+              one() {
+                sed -i "$2" "$1"; git diff --stat; [ -n "$(git diff --name-only -- $1)" ]
+                go vet ./internal/cluster
+                if go test -count=1 -run "$3" ./internal/cluster > /tmp/out.txt 2>&1; then echo "$3 did not fail"; exit 1; fi
+                grep -E '^(---|FAIL|ok)|_test.go:' /tmp/out.txt; grep -q -- "--- FAIL: $3" /tmp/out.txt; git checkout -q -- "$1"
+              }
+              one internal/cluster/resp.go 's/repo := h.liveness()/repo := h.repo/' TestCoordinationPoolServesNodeLookupsOffASaturatedMainPool
+              one internal/cluster/home_discovery.go 's/c.coordination.notifyHomeChange/c.repo.notifyHomeChange/' TestCoordinationPoolAnnouncesHomeOffASaturatedMainPool
+              one internal/cluster/coordinator.go 's/c.coordination.currentMasterSnapshot/c.repo.currentMasterSnapshot/' TestCoordinationPoolConfirmsLeaseOffASaturatedMainPool
+    env:
+      HEAD_SHA: a3a93327d3ac7dc02c633b27d5f2abd25031f6f9
+      BASE_SHA: eea7a47302f46c2b10ffa5dbaf5240a4a15cd040
+      CGO_ENABLED: "1"
+      GOTOOLCHAIN: local
+      TMPDIR: /dev/shm
+      GOTMPDIR: ${{ github.workspace }}/../gotmp
+      HOME_TEST_POSTGRES_DSN: postgres://postgres:postgres@localhost:5432/home_test?sslmode=disable
+      CLIPROXY_HOME_TEST_POSTGRES_DSN: postgres://postgres:postgres@localhost:5432/home_test?sslmode=disable
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - name: Get the commit
+        run: |
+          mkdir -p "$GOTMPDIR"; git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/CLIProxyAPIHome.git $HEAD_SHA
+          git fetch -q --depth 1 https://github.com/router-for-me/CLIProxyAPIHome.git $BASE_SHA
+          git checkout -q $HEAD_SHA; git log --oneline -1
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod, cache: false }
+      - name: Write the runner
+        run: |
+          cat > /tmp/run.sh <<'S'
+          set -o pipefail
+          git fetch -q --depth 1 https://github.com/router-for-me/models.git main
+          git show FETCH_HEAD:models.json > internal/registry/models/models.json
+          if [ -n "$SHARD" ]; then
+            go test -c -o /tmp/cluster.test ./internal/cluster && cd internal/cluster || exit 1
+            /tmp/cluster.test -test.list '.*' | grep -E '^(Test|Example|Fuzz)' > /tmp/all.txt
+            awk -v i=$SHARD 'NR%3==i' /tmp/all.txt > /tmp/mine.txt; echo "$(wc -l < /tmp/mine.txt) of $(wc -l < /tmp/all.txt) tests"
+            /tmp/cluster.test -test.v -test.timeout=35m -test.run "^($(paste -sd'|' /tmp/mine.txt))$" > /tmp/out.txt 2>&1
+          else
+            go test -count=1 -timeout=35m -v $* > /tmp/out.txt 2>&1
+          fi
+          rc=$?
+          echo "pass $(grep -c '^--- PASS' /tmp/out.txt) fail $(grep -c '^--- FAIL' /tmp/out.txt) skip $(grep -c '^--- SKIP' /tmp/out.txt)"
+          grep -E '^(ok|FAIL|PASS$|panic)|^ *--- (FAIL|SKIP)|CoordinationPool' /tmp/out.txt | grep -v '^=== ' | head -80
+          [ $rc = 0 ] || { grep -n -B2 -A12 '_test.go:[0-9]*: ' /tmp/out.txt | tail -80; }
+          exit $rc
+          S
+      - name: Run it
+        run: |
+          ${{ matrix.run || format('bash /tmp/run.sh {0}', matrix.tests) }}
+      - name: The same on plain dev
+        if: failure() && !matrix.run
+        run: |
+          git checkout -qf $BASE_SHA
+          bash /tmp/run.sh ${{ matrix.tests }}
