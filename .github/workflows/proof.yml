@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 3da4062e6cb4387f60863cbfe44a1f37a5d1f494
+  COMMIT: e8e97443a2b8f6f61c477ca10b58d3f65845a681
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -62,7 +62,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - name: What the build scripts look for, as empty files, and the tools
         run: |
-          sudo apt-get update >/dev/null; sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev >/dev/null || true
+          sudo apt-get update >/dev/null; sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev nasm >/dev/null || true
           rustup show active-toolchain || rustup toolchain install
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
@@ -70,7 +70,16 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           npm install -g pnpm@11.13.1 >/dev/null; pnpm install --no-frozen-lockfile --ignore-scripts >/dev/null
-          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.workers }} crates/widget-compiler || echo "::warning::a page does not build"
+          for w in crates/widget-compiler ${{ matrix.workers }}; do
+            bash "$RUNNER_TEMP/pages.sh" "$w" > "$RUNNER_TEMP/rust-page-$(basename "$w").txt" 2>&1 || { echo "::warning::the page of $w does not build"; tail -40 "$RUNNER_TEMP/rust-page-$(basename "$w").txt"; }
+            # A page with a type error still gets built, so that its Rust compiles and shows its own errors.
+            for p in ui native-ui; do [ ! -f "$w/$p/build.mjs" ] || [ -n "$(ls -A "$w/$p/dist" 2>/dev/null)" ] || (cd "$w/$p" && node build.mjs) || true; done
+          done
+      - name: The browser's finished parts
+        if: matrix.workers == 'browser'
+        working-directory: browser
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: ./scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu; ./scripts/fetch_chromium_artifacts.sh fetch x86_64-unknown-linux-gnu
       - name: Each worker and its tests, compiled only
         run: |
           red=""
