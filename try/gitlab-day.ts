@@ -105,7 +105,7 @@ const answer = (sent: Sent): Answer => {
   }
   if (path.endsWith("/draft_notes")) return ok(drafts.map((one, at) => ({ id: 7001 + at, note: one.body })) as never);
   if (path.endsWith("/approvals")) return ok({ approved_by: mr.approvedBy.map(() => ({ user })) });
-  if (path === `${P}/merge_requests/12`) return ok({ ...there, description: mr.description, state: mr.state, title: mr.title });
+  if (path === `${P}/merge_requests/12`) return ok({ ...there, description: mr.description, state: mr.state, title: mr.title, web_url: `${URL_OF}/merge_requests/12` });
   if (path === `${P}/merge_requests/12/discussions`) return ok([]);
   const got = rest({ ...sent, path });
   if (got.status >= 400) log("no answer", { method: sent.method, path, query: sent.query, status: got.status });
