@@ -391,6 +391,24 @@ test("the member's enrolments: coming by default, each with its state", async ()
   const all = await run(call(listEnrolments, { when: "all" }));
   assert.ok(all._tag === "Success");
   assert.equal(all.success.enrolments.length, 2);
+  assert.equal(all.success.left_out, 0);
+});
+
+test("left_out counts enrolments without a lesson id before filtering by date", async () => {
+  const { run } = standIn(() =>
+    ok({
+      data: [
+        { lessonId: 800_002, status: 4 },
+        { lessonEnd: fromNow(-86_400_000), lessonId: 800_000, status: 6 },
+        { lessonId: null, status: 4 },
+        { status: 6 },
+      ],
+    })
+  );
+  const result = await run(call(listEnrolments, {}));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.enrolments.length, 1);
+  assert.equal(result.success.left_out, 2);
 });
 
 test("one lesson's enrolment: ASVZ's 404 means not enrolled", async () => {
