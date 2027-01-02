@@ -75,7 +75,7 @@ export const moveSharedTask = defineFunction({
   ),
   onBehalf: "sends",
   output: Task,
-  title: "Move a Todoist task into or out of a shared project",
+  title: "Move a task to or from a shared project",
 });
 
 export const describeMoveShared = Object.assign(
