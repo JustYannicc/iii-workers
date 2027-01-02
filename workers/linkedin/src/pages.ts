@@ -61,6 +61,7 @@ export const PROFILE = {
 /** One entry on a details page: a list item with its own edit link. */
 export const ENTRY = {
   edit: 'a[href*="/edit/forms/"]',
+  empty: "main .artdeco-empty-state",
   item: "main li.pvs-list__paged-list-item",
   lines: {
     first: '.t-bold span[aria-hidden="true"]',

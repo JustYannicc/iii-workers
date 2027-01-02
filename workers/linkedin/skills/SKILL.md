@@ -22,7 +22,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 ## Boundaries
 
 - `NeedsPersonApproval` on the save: the person did not allow exactly that call (a rule, a grant, mode `full` or the preview alone are not an allow; an allow is used once), or the deployment cannot ask them. Its `reason` says which; treat every reason alike. Nothing was saved; never retry the same call. Tell the person the change is previewed and not saved, show them `change`, and ask them how to go on.
-- approval-gate shows the person strings up to 256 characters: a longer argument, such as a long About text, is refused (`not_shown_in_full`). Offer a shorter text.
+- For a long About text (over 256 characters), use Inbox to show the whole call for approval where signed receipts are configured. An excerpt alone gives `not_shown_in_full`.
 - `audience` is required on the headline, About, edits, removals, skills and featured: always `"everyone who can see the LinkedIn profile"`, since LinkedIn's form does not show who sees it and the person approves it as an argument. An add takes `share_with_network` instead: `false` unless the person asks for their network to be told.
 - A change and its preview refuse a call with a field they do not take ("it takes no field …"): nothing was opened or saved; correct the name and call again. "The person could not read all of what it does" means the call has too much for the one line they read: change fewer fields at a time.
 - Change the input and the approval no longer holds: call the preview again and ask again.
@@ -42,7 +42,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 
 ## Functions
 
-- `linkedin::profile::get` — the profile: name, headline, about, open to work, and the experience, education, skills and featured lists with the ids edits take. Each list is a page of its own at the person's pace: pass `sections` to read only the lists needed.
+- `linkedin::profile::get` — the profile: name, headline, about, open to work, and the experience, education, skills and featured lists with the ids edits take. Each list is a page of its own at the person's pace: pass `sections` to read only the lists needed. The worker waits for each page, but lists in `possibly_more` can grow on scroll. Never infer a removal from a missing entry.
 - `linkedin::profile::set-headline::preview` — preview setting the headline under the name; saves nothing.
 - `linkedin::profile::set-headline` — save it, with the same input, on the person's allow.
 - `linkedin::profile::set-about::preview` — preview setting the About text.

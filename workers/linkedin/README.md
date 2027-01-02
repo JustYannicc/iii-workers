@@ -102,12 +102,12 @@ A profile change is published in the person's name for others to see, so every c
 - the same input as the preview, with no allow;
 - an allow already spent, or one for other arguments (another headline, another entry);
 - a call that does not come from the agent harness (another worker, the CLI, a schedule);
-- an argument longer than approval-gate's card shows: the card shows strings up to 256 characters, so an About text (or any other argument) longer than that is refused with `reason: "not_shown_in_full"`;
+- an argument longer than the card shows (256 characters) without proof that the person saw it in full (`not_shown_in_full`). With signed receipts configured, the person can approve a long About text in Inbox where the entire call is shown;
 - an engine whose approval-gate keeps no receipts (`gate_without_receipts`), or that runs none (`no_gate`).
 
 The failure's `reason` says which case it was; an agent treats every reason alike: nothing was saved, it never retries the same call, and it asks the person.
 
-`MaybeDone { step, committed, cause }` means Save acted and the run failed after it (`committed` is the Save step, `step` the one that failed), or that web-sessions did not answer a save within three minutes: the change may be saved. The worker reads the profile back where it can tell (the headline, the About text, a skill added, an entry removed) and answers `status: "saved"` when it shows the change; otherwise `MaybeDone` comes back. Read the profile back and tell the person it may be done; never run the same save again as if nothing happened.
+`MaybeDone { step, committed, cause }` means Save acted and the run failed after it (`committed` is the Save step, `step` the one that failed), or that web-sessions did not answer a save within three minutes: the change may be saved. The worker reads the profile back where it can tell (the headline, the About text, a skill added) and answers `status: "saved"` when it shows the change; otherwise `MaybeDone` comes back. Read the profile back and tell the person it may be done; never run the same save again as if nothing happened.
 
 They fail with `NeedsPersonApproval` (above), `MaybeDone` (above), and with `web-sessions`' other failures, unretried: `NeedsPerson { why, fix }` (signed out, LinkedIn's security check, a captcha, a second factor: the person acts, and `fix` says how), `PageChanged` (LinkedIn's page no longer looks as this worker expects: [src/pages.ts](https://github.com/JustYannicc/iii-workers/blob/main/workers/linkedin/src/pages.ts) needs updating), `NotAsAgreed` (the form does not show what the call's arguments say, `expected` and `found` saying how; nothing saved), `NotAllowed`, `TooFast { retry_after_ms }` and `SiteUnavailable`. `RouteUnavailable` means web-sessions cannot use the selected route. A save has already used the person's approval. `UnexpectedPage` means a page read back in a shape this worker does not know. `NeedsAnotherRoute { route, reason }` says what this worker does not do, the route that does it, and why this worker does not: turning Open to work off, featuring an uploaded file, and every refusing function in [What a person does in LinkedIn's app](#what-a-person-does-in-linkedins-app). `NotPossible { reason }` is for what no route does for an agent; nothing here is.
 
@@ -148,6 +148,8 @@ Each refusing function changes nothing, opens no page and asks no approval. Its 
 The same `web-sessions` site handles sign-in, session checks, reads, previews and approved changes. LinkedIn may ask for a security check when the address changes.
 
 ## Reading the profile
+
+The worker waits up to `save_wait_ms` for an entry or an empty list and names every list read in `possibly_more` because LinkedIn may load more on scroll. If neither shows in that time, it reads the page once more as it is. A missing entry cannot confirm a removal after a lost reply (`MaybeDone`).
 
 A read only goes to pages and reads them: `web-sessions` refuses a read that clicks. So nothing is opened by clicking ("Show all", "see more"): the top of the profile is read at `/in/me/`, and each list at its own details page (`/in/<profile>/details/experience/` and the like), which shows every entry with its edit link. That costs one page per list, at the account's pace: a full read is five pages, about 20 seconds at the default `pace_ms`, and the first read of an account learns its profile's address first. Pass `sections` to read only the lists needed.
 

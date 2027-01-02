@@ -337,12 +337,8 @@ const removal =
             ms
           )
         ),
-      proof,
-      readBack(
-        input.account,
-        [section],
-        (p) => !(p[section] ?? []).some((entry) => entry.id === input.id)
-      )
+      // Absence from a single page cannot confirm a deletion after a lost reply.
+      proof
     );
 
 const roleRemoval = removal(

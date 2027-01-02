@@ -115,6 +115,10 @@ const Id = Schema.NullOr(Schema.String).annotate({
 });
 
 export const Profile = Schema.Struct({
+  possibly_more: Schema.Array(Section).annotate({
+    description:
+      "Lists read from a single page. LinkedIn may load more entries on scroll.",
+  }),
   about: Schema.optionalKey(Shown),
   account: Schema.String,
   education: Schema.optionalKey(

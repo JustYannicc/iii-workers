@@ -8,6 +8,7 @@ import type { Field, Step } from "web-sessions/site";
 
 import { getProfile } from "./contracts.ts";
 import { detailsPath, ENTRY, idOf, ME, PROFILE, vanityOf } from "./pages.ts";
+import { settings } from "./settings.ts";
 import type { Section } from "./shapes.ts";
 import { linkedin } from "./site.ts";
 import { appears, go } from "./steps.ts";
@@ -162,8 +163,9 @@ const readTop: Step[] = [
   },
 ];
 
-const readList = (name: string, section: Section): Step[] => [
+const readList = (name: string, section: Section, ms: number): Step[] => [
   go(detailsPath(name, section)),
+  appears(`${ENTRY.item}, ${ENTRY.empty}`, ms),
   {
     as: section,
     do: "read",
@@ -177,24 +179,37 @@ const readList = (name: string, section: Section): Step[] => [
   },
 ];
 
+/**
+ * Reads pages, waiting for each list. A wait that runs out is no failure: what an empty list shows
+ * is not known for sure, so the same pages are read once more without waiting, as they are.
+ */
+const readPages = (account: string | undefined, steps: readonly Step[]) => {
+  const run = (all: readonly Step[]) =>
+    linkedin.run({ ...asAccount(account), intent: "read", steps: [...all] });
+  return run(steps).pipe(
+    Effect.catchTag("PageChanged", (changed) =>
+      steps[changed.step - 1]?.do === "wait"
+        ? run(steps.filter((step) => step.do !== "wait"))
+        : Effect.fail(changed)
+    )
+  );
+};
+
 /** The profile as linkedin::profile::get reads it; a save reads it back with this too. */
 export const readProfile = (input: typeof getProfile.input.Type) =>
   Effect.gen(function* read() {
     const log = yield* EvlogLogger;
+    const { save_wait_ms } = yield* settings.get;
     const lists = LISTS.filter((s) => input.sections?.includes(s) ?? true);
     log.set({ linkedin: { lists } });
     const known = (yield* Vanities).get(keyOf(input.account))?.name;
     // With the address known, one run reads everything; else the top first, which gives it.
-    const first = yield* linkedin.run({
-      ...asAccount(input.account),
-      intent: "read",
-      steps: [
-        ...readTop,
-        ...(known === undefined
-          ? []
-          : lists.flatMap((section) => readList(known, section))),
-      ],
-    });
+    const first = yield* readPages(input.account, [
+      ...readTop,
+      ...(known === undefined
+        ? []
+        : lists.flatMap((section) => readList(known, section, save_wait_ms))),
+    ]);
     const top = yield* linkedin.as(
       Top,
       "the top of the profile"
@@ -202,11 +217,10 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
     const { name } = yield* learned(input.account, first.account, top.link);
     const results =
       known === undefined && lists.length > 0
-        ? (yield* linkedin.run({
-            ...asAccount(input.account),
-            intent: "read",
-            steps: lists.flatMap((section) => readList(name, section)),
-          })).results
+        ? (yield* readPages(
+            input.account,
+            lists.flatMap((section) => readList(name, section, save_wait_ms))
+          )).results
         : first.results;
     const list = <Row>(section: Section, row: (entry: Entry) => Row) =>
       lists.includes(section)
@@ -251,6 +265,8 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
         open: top.open !== null,
         titles: top.titles,
       },
+      // A loaded page gives no proof that scrolling would reveal nothing else.
+      possibly_more: lists,
       profile: name,
     };
     if (experience !== undefined) {
