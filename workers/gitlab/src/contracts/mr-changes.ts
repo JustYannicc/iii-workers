@@ -159,6 +159,7 @@ export const {
   own: createMr,
 } = split({
   when: `${STARTS_NOTHING}, it does not delete the branch once merged, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
+  createsLinkedItem: true,
   description:
     "Opens a GitLab merge request from one branch into another. Start the title with 'Draft:' for a draft.",
   id: "gitlab::mr::create",

@@ -58,6 +58,7 @@ export const askedByHand = <I, O, E, S, F, R>(
     readonly input: Schema.Codec<I, unknown>;
     readonly output: WireSchema<O>;
     readonly error: WireSchema<E>;
+    readonly createsLinkedItem?: true;
   },
   mark: Asks<S, F, R>
 ) => {
@@ -71,6 +72,7 @@ export const askedByHand = <I, O, E, S, F, R>(
     );
   const contract = defineFunction({
     approvalDescribe: describeId(spec),
+    createsLinkedItem: spec.createsLinkedItem,
     description: `${spec.description} Runs only once the person approved exactly this call.`,
     error: Schema.Union([spec.error, NotWhatWasApproved, NeedsPersonApproval]),
     id: spec.id,

@@ -61,6 +61,7 @@ export const Transition = Schema.Struct({
 
 export const createIssueAsked = askedByHand(
   {
+    createsLinkedItem: true,
     description:
       "Creates a Jira issue in a project. jira::issue-types::list and jira::create-fields::list say which types the project has and which fields each needs.",
     error: Failure,
