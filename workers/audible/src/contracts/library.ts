@@ -147,7 +147,14 @@ export const getPositions = defineFunction({
     missing_positions: Schema.Array(
       Schema.Struct({
         asin: Asin,
-        reason: Schema.Literals(["not_saved", "unreadable", "not_returned"]),
+        reason: Schema.Literals([
+          "not_saved",
+          "unreadable",
+          "not_returned",
+        ]).annotate({
+          description:
+            "not_saved: Audible has no position, as for a book never opened. unreadable: its answer holds no usable position. not_returned: it did not answer for this book. Only the first says something about the person.",
+        }),
       })
     ),
     positions: Schema.Array(Position),

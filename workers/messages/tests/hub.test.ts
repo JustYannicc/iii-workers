@@ -794,7 +794,7 @@ test("a repeated cursor leaves the candidates found so far and says there may be
   assert.equal(result.success.has_more, true);
 });
 
-test("a backend that never stops saying there is more is read 50 pages far", async () => {
+test("a backend that never stops saying there is more is read five pages far", async () => {
   const { result } = await run(call(contracts.chatsOwnCandidates, {}), {
     stalled: "a new cursor",
   });
@@ -802,7 +802,7 @@ test("a backend that never stops saying there is more is read 50 pages far", asy
   assert.equal(result.success.has_more, true);
   assert.equal(
     asked.filter(({ id }) => id === "messages-alpha::chats::list").length,
-    50
+    5
   );
 });
 
