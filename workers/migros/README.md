@@ -36,9 +36,9 @@ Entry `default-migros` in the default Compose namespace (`migros` when started d
 | `paceMillis` | `2000` | Least time between two requests to the shop for one account (at least 500): never faster than a person clicking. `web-sessions` keeps its own floor of 2 s on top |
 | `searchLimit` | `20` | How many products a search, the offers or the favourites return when the caller does not say |
 | `quoteMinutes` | `10` | How long a quote from `migros::checkout::prepare`, `migros::order::preview-edit` or `migros::order::preview-reslot` can be used |
-| `watch` | `true` | Whether `migros::watch::check` looks for changes, slot watches included |
-| `watchMinutes` | `15` | Least time between two looks (15 to 1440). The schedule runs every 15 minutes, so 20 looks every 30 |
-| `watchAccounts` | `[]` | Which accounts the watch looks at, by name; the default account when empty. An account with a slot watch is always looked at too, its orders and cart included; a watch by postcode alone has only its slots read, as a visitor |
+| `watch` | `true` | Check observed orders, carts and delivery slots. Turning this off also prevents new slot watches from starting |
+| `watchMinutes` | `15` | Minutes between checks (15 to 1440). Orders and carts run on a 15-minute schedule, so 20 means every 30 minutes for them |
+| `watchAccounts` | `[]` | Accounts to check for orders and carts. Empty means the default account. Each slot watch names its own place |
 
 ## What spends money
 
@@ -52,6 +52,8 @@ Four functions change what is charged: `migros::checkout::place`, `migros::order
 4. sends the shop only the request the person approved (`src/migros/approved.ts`): built with `web-sessions`' `approvedJson` from the approval and the call's own arguments, with the total and currency, and the slot, address or changed products, bound to what the person approved. A body holding anything else there is refused before anything is sent, and `web-sessions` sends only the request the approval was built for. The total goes to the shop too, so it refuses if its own price moved in between;
 5. answers `NeedsPerson` (`payment_confirmation`) when the shop wants a payment confirmed in the bank's or TWINT's app, rather than waiting.
 
+**If a write loses its answer, do not send it again.** The write paths tested against the stand-in return `WriteUnknown` when the change may have reached the shop. Its `check` names the read to make first, on the same account. Use `migros::order::list` for placing or changing an order, `migros::cart::view` for cart changes (including reordering), and `migros::cumulus::coupons` for coupons. An approval or quote already used stays used. A definite rejection still gives its usual failure. The shipped worker continues to refuse shop writes before sending anything.
+
 **Placing an order waits on the gate.** Stock `approval-gate` keeps no receipts yet, so with it every call that spends is refused (`gate_without_receipts`), and stays refused until the gate with receipts is in (`docs/upstream.md`, "`approval-gate`: a receipt for a person's allow, spent once"). The check is not weakened to make the worker usable sooner. What a worker on the engine can still do is the `person-approval` README's: make a spend refuse, never make one go through. Keep the engine's port private all the same.
 
 No function accepts or returns payment details. The shop's saved method is used, and only its kind (`card`, `twint`, `invoice`, `postfinance`, `other`) is read from the shop's answer. A placing's quote also keeps a fingerprint of the method (a hash of its kind and the shop's id for it), so a switch from one saved card to another refuses with `Changed` too; the fingerprint never leaves the worker.
@@ -62,7 +64,7 @@ Migros has no customer API, and its site answers 403 to every client that is not
 
 ### Routes and what is confirmed
 
-`src/migros/routes.ts` lists every call the worker makes. Where a route's shape comes from says how likely it is to be right; **confirmed** means its request, as this worker sends it, has been seen answered by the real shop, in the shape `src/migros/wire.ts` and `src/migros/delivery.ts` decode. A read on an unconfirmed route runs when its address comes from the shop's own scripts: a wrong shape fails with `UnexpectedAnswer` and changes nothing. A read at a guessed address is never sent to the real shop and fails with `NeedsAnotherRoute`: one 401 from an address the shop does not have would mark the account as signed out, and the reads that work would stop with it. The watch reads only routes from the shop's scripts, and goes on without a part that fails, saying which on its wide event, and in the log once when a part starts to fail and once when it works again. A write on an unconfirmed route refuses with `NotOffered` and sends nothing.
+`src/migros/routes.ts` lists every call the worker makes. Where a route's shape comes from says how likely it is to be right; **confirmed** means its request, as this worker sends it, has been seen answered by the real shop, in the shape `src/migros/wire.ts` and `src/migros/delivery.ts` decode. A read on an unconfirmed route runs when its address comes from the shop's own scripts: a wrong shape fails with `UnexpectedAnswer` and changes nothing. A read at a guessed address is never sent to the real shop and fails with `NeedsAnotherRoute`: one 401 from an address the shop does not have would mark the account as signed out, and the reads that work would stop with it. The order and cart check reads only routes from the shop's scripts, and goes on without a part that fails, saying which on its wide event, and in the log once when a part starts to fail and once when it works again. A write on an unconfirmed route refuses with `NotOffered` and sends nothing.
 
 The search, the product cards and a product's details were confirmed on 22 December 2026, signed out, through `web-sessions` on a scratch engine: a search with hits, one with promotions, one with none, a product with its ingredients, and an id the shop does not know. The offers were confirmed on 26 December 2026 the same way: the list, and those on offer among what a search finds. What they showed:
 
@@ -123,7 +125,7 @@ Confirming needs the owner's own signed-in session on the real shop, so it happe
 
 ## What a person can do in the shop, and the function for it
 
-Migros has no customer API, so nothing goes through one. Of the worker's 41 functions, 38 reach the shop through another route, the shop's own web app signed in as the account (35 functions to call and 3 events), and 3 refuse because no route will do them for an agent; each says why and where the person does it. Every row below is built and proven against the stand-in. The twelve writes marked † refuse with `NotOffered` until their route is confirmed ([Confirming a route](#confirming-a-route)); their code is there and tested.
+Migros has no customer API. The worker uses the shop's own web app. The twelve writes marked † refuse with `NotOffered` until their route is confirmed ([Confirming a route](#confirming-a-route)); their code is there and tested.
 
 | What a person does in the shop | Function | Through an API | Another route | Not possible |
 | --- | --- | :-: | :-: | :-: |
@@ -147,17 +149,26 @@ Migros has no customer API, so nothing goes through one. Of the worker's 41 func
 | See coupons; load one onto the card or take it off † | `migros::cumulus::coupons`, `migros::cumulus::activate`, `migros::cumulus::deactivate` |  | ✔ |  |
 | See vouchers | `migros::cumulus::vouchers` |  | ✔ |  |
 | See receipts; read one's lines | `migros::cumulus::receipts`, `migros::cumulus::receipt` |  | ✔ |  |
-| Be told when a slot opens | `migros::slot::watch`, `migros::slot::unwatch`, `migros::watch::list`, event `migros::on-slot-opened` |  | ✔ |  |
+| Be told when a slot opens | `migros::slot::watch`, `migros::slot::unwatch`, `migros::slot::watch-status`, event `migros::slot::on-event` |  | ✔ |  |
 | Be told when an order moves on | event `migros::on-order-changed` |  | ✔ |  |
 | Be told when a product in the cart cannot be bought online any more | event `migros::on-cart-unavailable` |  | ✔ |  |
-| Look for all of these now | `migros::watch::check` |  | ✔ |  |
+| Check observed orders and carts now | `migros::watch::check` |  | ✔ |  |
 | Redeem a voucher | `migros::cumulus::redeem` |  |  | ✔ |
 | Add or change a payment method | `migros::account::payment` |  |  | ✔ |
 | Sign in, change the password or second factor | `migros::account::sign-in` |  |  | ✔ |
 
-An event whose raise failed is raised again at every look while it still holds. A raise that failed by timing out may have arrived all the same, so an event can come more than once: compare the order and its state, the watch and the slot, or the products.
+## Events
 
-A look raises at most 5 slots a watch, the first ones listed. When it found more, each of those events says how many in `more`; they get no event later, so read them with `migros::slot::list`, for the place and days of the watch in `migros::watch::list`. When none of the five could be raised, all are new again at the next look.
+`migros::watch::check` reads orders only while someone observes `migros::on-order-changed`, and carts only while someone observes `migros::on-cart-unavailable`. Each resumes from its last successful look. A failed raise is tried again while the change still holds. A timeout can deliver twice, so compare the order and its state or the products.
+
+### Follow delivery slots
+
+1. Choose a fresh `watch_id` and observe `migros::slot::on-event` filtered on `input.watch_id` equal to that id. A general observer does not keep a watch running.
+2. Call `migros::slot::watch` with that id, `expires_at` (an instant with an offset, at most 30 days ahead) and `thing`. Give `thing` an optional `account` and either an `address` id or a `zip`. The default is the account's delivery address. A postcode alone uses a visitor session. The first day (`from`, Swiss today by default) and `days` (1 to 14, default 3) are fixed at the start. Reuse the returned `thing` when refreshing the same id.
+3. The answer's snapshot shows what is listed already. Later, `slot_opened` in `items` means at least one new listing. Compare slot ids **and** times, and use `migros::slot::list` for fees. A listing does not guarantee availability. A look with more than 512 slots fails without replacing the previous snapshot.
+4. Handle each item's `event_id` once. Unless `final_event` is true, observe again and check `migros::slot::watch-status` with `watch_id` for health and `untold`. While the observer is away, the worker waits to look. A slot that appears and disappears between looks can be missed.
+
+The first look after the last Swiss day reports `range_ended`. The watch can end earlier at expiry, after an hour without an observer, or when unreadable. An outage or a request to slow down does not count toward the eight unreadable looks. Stop with `migros::slot::unwatch` and `watch_id`. The worker runs `migros::slot::watch-look` itself. A signed-in watch is forgotten once Connect confirms that its account was removed. The same clean-up discards old slot watches that had no observer id. Start those again with a new id.
 
 ## Prove it against the stand-in shop
 
@@ -199,7 +210,7 @@ Last, it checks that the worker's log holds no session cookie or password.
 
 ## Permissions
 
-`iii-permissions.yaml` lets an agent read and prepare a quote without asking, and leaves every write out, so it needs approval. It denies the settings hook to agents. The three events are private: only the worker raises them, and a chat may observe them. The refusing functions are allowed: they change nothing.
+`iii-permissions.yaml` lets an agent read and prepare a quote without asking, and leaves every write out, so it needs approval. It denies the settings and account hooks and the slot clock to agents. The three events are private: only the worker raises them, and a chat may observe them. The refusing functions are allowed: they change nothing.
 
 ## Observability
 

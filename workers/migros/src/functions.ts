@@ -1,4 +1,4 @@
-// Every function the worker serves. What runs: the reads, prepare and the previews, the watches,
+// Every function the worker serves. What runs: the reads, prepare and the previews, the order and cart events,
 // and the describe lines. What refuses: payment methods and signing in, which are the person's
 // alone (contracts/impossible.ts says why), and every write to the shop, whose request nobody has
 // yet seen the real shop answer (UNCONFIRMED, README "Confirming a route"). Each of those keeps
@@ -64,14 +64,7 @@ import {
   viewOrderLive,
 } from "./orders.ts";
 import { listAddressesLive, listSlotsLive } from "./slots.ts";
-import {
-  listWatchesLive,
-  onCartUnavailableLive,
-  onOrderChangedLive,
-  onSlotOpenedLive,
-  unwatchSlotsLive,
-  watchSlotsLive,
-} from "./watch.ts";
+import { onCartUnavailableLive, onOrderChangedLive } from "./watch.ts";
 
 export const paymentMethodsLive = implement(
   paymentMethods,
@@ -127,7 +120,7 @@ export const unconfirmedWrites = serve(
   implement(cancelOrder, refusing(cancelOrder, notYet("Cancelling an order")))
 );
 
-/** Everything that runs: reads, prepare and the previews, the watches, describe lines, refusals of the person's own. */
+/** Everything that runs: reads, prepare and the previews, the order and cart events, describe lines, refusals of the person's own. */
 export const running = serve(
   searchProductsLive,
   viewProductLive,
@@ -153,11 +146,7 @@ export const running = serve(
   listVouchersLive,
   listReceiptsLive,
   viewReceiptLive,
-  watchSlotsLive,
-  unwatchSlotsLive,
-  listWatchesLive,
   onOrderChangedLive,
-  onSlotOpenedLive,
   onCartUnavailableLive,
   paymentMethodsLive,
   redeemVoucherLive,

@@ -40,7 +40,7 @@ export const settings = defineSettings({
       Schema.Boolean.annotate({
         title: "Check for changes",
         description:
-          "Check Migros for order changes, delivery slots you watch for and products in your cart that can't be bought online any more.",
+          "Check your orders, cart and watched delivery slots while someone listens for changes.",
       }),
       true
     ),
@@ -48,7 +48,7 @@ export const settings = defineSettings({
       Schema.Array(Schema.NonEmptyString).annotate({
         title: "Accounts to watch",
         description:
-          "The accounts whose orders and cart are checked for changes, or empty for the default account, with any account that watches for a slot always included.",
+          "The accounts whose orders and cart are checked for changes, or empty for the default account.",
       }),
       []
     ),
@@ -58,7 +58,7 @@ export const settings = defineSettings({
       ).annotate({
         title: "Check interval (minutes)",
         description:
-          "How often to check Migros for changes, in steps of 15 minutes.",
+          "How often to check for changes, rounded up to the next 15 minutes for orders and carts.",
       }),
       15
     ),

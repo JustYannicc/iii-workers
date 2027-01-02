@@ -13,7 +13,7 @@ import {
   optional,
   readOnly,
   writes,
-  NotOffered,
+  WriteFailure,
   UNCONFIRMED,
   unconfirmed,
 } from "./shapes.ts";
@@ -68,7 +68,7 @@ export const activateCoupon = defineFunction({
   description: unconfirmed(
     "Loads a coupon onto the Cumulus card, so the next purchase online or in a store gets it."
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::cumulus::activate",
   refuses: UNCONFIRMED,
   input: takesOnly(Schema.Struct({ account, coupon: Id })),
@@ -79,7 +79,7 @@ export const deactivateCoupon = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed("Takes a loaded coupon off the Cumulus card again."),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::cumulus::deactivate",
   refuses: UNCONFIRMED,
   input: takesOnly(Schema.Struct({ account, coupon: Id })),

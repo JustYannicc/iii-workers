@@ -33,7 +33,7 @@ import {
   SwissTime,
   writes,
   Zip,
-  NotOffered,
+  WriteFailure,
   UNCONFIRMED,
   unconfirmed,
 } from "./shapes.ts";
@@ -178,13 +178,7 @@ export const placeOrder = defineFunction({
   description: unconfirmed(
     "Places the order a quote describes and pays with the shop's saved payment method. Spends money: places only after a person allowed this very call in approval-gate (NeedsPersonApproval otherwise, with its reason), and refuses with Changed when the cart, slot, address, payment method or total moved since the quote."
   ),
-  error: Schema.Union([
-    NotOffered,
-    Failure,
-    Changed,
-    QuoteGone,
-    NeedsPersonApproval,
-  ]),
+  error: Schema.Union([WriteFailure, Changed, QuoteGone, NeedsPersonApproval]),
   approvalDescribe: describeId({ id: "migros::checkout::place" }),
   id: "migros::checkout::place",
   refuses: UNCONFIRMED,
@@ -298,7 +292,7 @@ export const reorder = defineFunction({
   description: unconfirmed(
     "Puts every product of a past order in the cart, adding to what is there. Returns the cart."
   ),
-  error: Schema.Union([Failure, NotOffered]),
+  error: WriteFailure,
   id: "migros::order::reorder",
   refuses: UNCONFIRMED,
   input: takesOnly(Schema.Struct({ account, order: Id })),
@@ -328,8 +322,7 @@ export const cancelOrder = defineFunction({
     "Cancels an order that can still be changed; the shop refunds what was charged. Runs only after a person allowed this very call in approval-gate (NeedsPersonApproval otherwise), and refuses with Changed when the order's total is no longer the one given."
   ),
   error: Schema.Union([
-    NotOffered,
-    Failure,
+    WriteFailure,
     OrderLocked,
     Changed,
     NeedsPersonApproval,
@@ -358,8 +351,7 @@ const Expires = Schema.String.annotate({
   description: "ISO 8601; the quote cannot be used after.",
 });
 const Spending = Schema.Union([
-  NotOffered,
-  Failure,
+  WriteFailure,
   OrderLocked,
   Changed,
   QuoteGone,

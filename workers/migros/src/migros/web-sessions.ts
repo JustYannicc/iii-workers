@@ -3,8 +3,9 @@
 // This worker never holds a session, a cookie, a token or a password; web-sessions adds them.
 // Its failures become this worker's own, so callers see one set whatever the route.
 import { Effect, Layer, Match, Option, Schema } from "effect";
+import { neverLanded } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import type { json } from "web-sessions/contracts";
+import { json } from "web-sessions/contracts";
 
 import {
   NeedsAnotherRoute,
@@ -12,9 +13,10 @@ import {
   RateLimited,
   ShopRefused,
   UnexpectedAnswer,
+  WriteUnknown,
 } from "../contracts.ts";
 import { Route } from "../route.ts";
-import type { RouteFailure, ShopRequest } from "../route.ts";
+import type { RouteFailure, ShopAnswer, ShopRequest } from "../route.ts";
 import { originOf, site } from "./site.ts";
 
 const NOT_RUNNING =
@@ -57,21 +59,19 @@ const asked = (request: ShopRequest): Asked => {
 export const failureOf = (
   request: Pick<ShopRequest, "guest" | "path"> & { readonly method: string }
 ) =>
-  Match.type<Effect.Error<ReturnType<typeof site.json>>>().pipe(
-    Match.tag(
-      "NeedsPerson",
-      ({ fix, why }): RouteFailure => new NeedsPerson({ fix, why })
-    ),
+  Match.type<RouteFailure>().pipe(
+    Match.tag("NeedsAnotherRoute", (failure) => failure),
+    Match.tag("NeedsPerson", ({ fix, why }) => new NeedsPerson({ fix, why })),
     Match.tag(
       "TooFast",
-      ({ retry_after_ms }): RouteFailure =>
+      ({ retry_after_ms }) =>
         new RateLimited({ retryAfterSeconds: Math.ceil(retry_after_ms / 1000) })
     ),
     Match.tag(
       "NotAllowed",
       "PageChanged",
       "NotAsAgreed",
-      ({ message }): RouteFailure =>
+      ({ message }) =>
         new UnexpectedAnswer({
           reason: message,
           route: `${request.method} ${request.path}`,
@@ -79,11 +79,10 @@ export const failureOf = (
     ),
     Match.tag(
       "SiteUnavailable",
-      ({ message }): RouteFailure =>
-        new ShopRefused({ reason: message, status: 503 })
+      ({ message }) => new ShopRefused({ reason: message, status: 503 })
     ),
     Match.orElse(
-      (): RouteFailure =>
+      () =>
         new NeedsAnotherRoute({
           capability: request.guest
             ? "Reading Migros's online shop as a visitor"
@@ -92,6 +91,61 @@ export const failureOf = (
         })
     )
   );
+
+// JSON calls have no committing step (MaybeDone belongs to runs). TooFast can mean
+// local pacing or a 429 after sending. SiteUnavailable includes a broken response body.
+const mayHaveActed = (failure: RouteFailure) => {
+  switch (failure._tag) {
+    case "CallFailed": {
+      return !neverLanded(failure, json);
+    }
+    case "SiteUnavailable": {
+      return failure.kind !== "setup";
+    }
+    case "TooFast": {
+      return true;
+    }
+    case "NeedsPerson":
+    case "PageChanged":
+    case "NotAsAgreed": {
+      return (failure.acted?.length ?? 0) > 0;
+    }
+    case "NeedsAnotherRoute":
+    case "NotAllowed":
+    case "RouteUnavailable":
+    case "UnknownSite": {
+      return false;
+    }
+    default: {
+      return failure satisfies never;
+    }
+  }
+};
+
+/** Only the actual write uses this. Searches, quotes and previews can also be POSTs. */
+export const afterWrite = (
+  request: Pick<ShopRequest, "path"> & { readonly method: string },
+  check: WriteUnknown["check"]
+) => {
+  const refused = failureOf({ ...request, guest: false });
+  return <R>(sent: Effect.Effect<ShopAnswer, RouteFailure, R>) =>
+    sent.pipe(
+      Effect.mapError((failure) =>
+        mayHaveActed(failure) ? new WriteUnknown({ check }) : refused(failure)
+      ),
+      Effect.flatMap((answer) => {
+        const { status } = answer;
+        // A redirect or a gateway error can follow a successful change.
+        return status < 200 ||
+          (status >= 300 && status < 400) ||
+          status === 408 ||
+          status === 429 ||
+          status >= 500
+          ? Effect.fail(new WriteUnknown({ check }))
+          : Effect.succeed(answer);
+      })
+    );
+};
 
 /**
  * The route: each request made by web-sessions, as the account or as a visitor. A read at a
@@ -113,7 +167,6 @@ export const webSessions = (guesses: "refused" | "sent") =>
               )
             : site.json(asked(request)).pipe(
                 Effect.map(({ body, status }) => ({ body, status })),
-                Effect.mapError(failureOf(request)),
                 Effect.provide(context)
               ),
       };

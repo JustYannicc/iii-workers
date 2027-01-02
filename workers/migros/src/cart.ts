@@ -22,7 +22,13 @@ import type {
   setInCart,
   substituteInCart,
 } from "./contracts.ts";
-import { ask, noteOn } from "./migros/client.ts";
+import {
+  afterwards,
+  ask,
+  decodeWrite,
+  noteOn,
+  write,
+} from "./migros/client.ts";
 import { routes } from "./migros/routes.ts";
 import {
   centimes,
@@ -161,7 +167,7 @@ const change = (
   id: ListId,
   changes: readonly Change[]
 ) =>
-  ask(
+  write(
     routes.setItems(
       account,
       id,
@@ -175,8 +181,13 @@ const change = (
           : { replacement: fromSubstitution(item.substitution) }),
       }))
     ),
-    ListDetails
-  ).pipe(Effect.flatMap(toCart));
+    "migros::cart::view"
+  ).pipe(
+    Effect.flatMap(decodeWrite(ListDetails, "migros::cart::view")),
+    Effect.flatMap((details) =>
+      toCart(details).pipe(afterwards("migros::cart::view"))
+    )
+  );
 
 const quantityIn = (items: readonly WireItem[], product: string) =>
   items.find((item) => String(item.id) === product)?.quantity ?? 0;

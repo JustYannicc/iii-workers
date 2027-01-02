@@ -63,6 +63,15 @@ export const slotsAt = (account: string | undefined, zip: string) =>
 
 const DAYS = 7;
 
+/** Count calendar days, independent of the length of a Swiss day at a clock change. */
+export const afterDays = (first: string, days: number) =>
+  DateTime.formatIsoDateUtc(
+    DateTime.addDuration(
+      DateTime.makeUnsafe(`${first}T00:00:00Z`),
+      Duration.days(days)
+    )
+  );
+
 /** The slots of the days asked for, at the postcode given or the address's. */
 export const slotsOf = ({ account, address, days, from, zip }: SlotQuery) =>
   Effect.gen(function* findSlots() {
@@ -70,12 +79,7 @@ export const slotsOf = ({ account, address, days, from, zip }: SlotQuery) =>
       ? slotsFrom(routes.visitorSlots(zip))
       : slotsAt(account, zip ?? (yield* zipOf(account, address)));
     const first = from ?? (yield* today);
-    const after = DateTime.formatIsoDateUtc(
-      DateTime.addDuration(
-        DateTime.makeUnsafe(`${first}T00:00:00Z`),
-        Duration.days(days ?? DAYS)
-      )
-    );
+    const after = afterDays(first, days ?? DAYS);
     return slots.filter(({ start }) => {
       const day = start.slice(0, 10);
       return day >= first && day < after;

@@ -1,26 +1,34 @@
 import assert from "node:assert/strict";
 
-import { Effect, Schema } from "effect";
+import { withConnect } from "connect/testing";
+import { Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
-import { call, CallFailed } from "iii-effect";
+import { call, CallFailed, implement, serve } from "iii-effect";
 import { test } from "vitest";
-import type { json } from "web-sessions/contracts";
+import { json } from "web-sessions/contracts";
 
 import {
   addToCart,
   listOrders,
-  listWatches,
+  lookAtSlots,
+  onAccountRemoved,
   onCartUnavailable,
   onOrderChanged,
-  onSlotOpened,
+  slotEvent,
+  slotWatchStatus,
   prepareCheckout,
   unwatchSlots,
   watchCheck,
   watchSlots,
 } from "../src/contracts.ts";
+import { webSessions as webSessionsRoute } from "../src/migros/web-sessions.ts";
+import { settings } from "../src/settings.ts";
+import { slotWatching } from "../src/slot-watch.ts";
 import { makeShop } from "../stand-in/shop.ts";
 import {
   ACCOUNT,
+  defaults,
   eventOf,
   placeApproved,
   lookNow,
@@ -29,11 +37,10 @@ import {
   TODAY,
   withShop,
 } from "./fixtures.ts";
+import type { World } from "./fixtures.ts";
 
-const raised = (
-  world: Parameters<Parameters<typeof withShop>[0]>[0],
-  kind: string
-) => eventOf(world, `migros::on-${kind}`).length;
+const raised = (world: World, kind: string) =>
+  eventOf(world, `migros::on-${kind}`).length;
 
 test("an order's state changes are raised once each, past orders not at all", async () => {
   const result = await withShop((world) =>
@@ -135,7 +142,7 @@ const withOddCard = () => {
   const state = { odd: false };
   const shop = makeShop({ today: TODAY });
   shop.control.putInList("cart1", "100000002", 1);
-  const webSessions = (input: typeof json.input.Type) =>
+  const webSessions = (input: World["asked"][number]) =>
     throughShop(
       shop,
       []
@@ -215,145 +222,6 @@ test("a product told as gone is not told again after an unsure look", async () =
   assert.deepEqual(told, [1, 1]);
 });
 
-test("the watch reads orders and slots at the real shop too, and nothing it only guessed", async () => {
-  const asked: (typeof json.input.Type)[] = [];
-  const shop = makeShop({ today: TODAY });
-  shop.control.setOrderStatus("ord-past1", "PLACED");
-  const told: Record<string, number> = {};
-  const result = await withShop(
-    (world) =>
-      Effect.gen(function* events() {
-        shop.control.fillSlot("2099060218");
-        yield* call(watchSlots, { days: 1, from: "2099-06-02" });
-        yield* lookNow;
-        const before = {
-          orders: raised(world, "order-changed"),
-          slots: raised(world, "slot-opened"),
-        };
-        shop.control.setOrderStatus("ord-past1", "SENT");
-        shop.control.freeSlot("2099060218");
-        yield* lookNow;
-        told.orders = raised(world, "order-changed") - before.orders;
-        told.slots = raised(world, "slot-opened") - before.slots;
-      }),
-    { guesses: "refused", shop, webSessions: throughShop(shop, asked) }
-  );
-  assert.ok(result._tag === "Success", String(result));
-  assert.deepEqual(told, { orders: 1, slots: 1 });
-  assert.ok(asked.every(({ path }) => !path.startsWith("/order/")));
-});
-
-test("a watch by postcode alone asks for the slots as a visitor", async () => {
-  const asked: (typeof json.input.Type)[] = [];
-  const shop = makeShop({ today: TODAY });
-  let opened = 0;
-  const result = await withShop(
-    (world) =>
-      Effect.gen(function* visiting() {
-        const watch = yield* call(watchSlots, {
-          days: 1,
-          from: "2099-06-02",
-          zip: "8001",
-        });
-        yield* lookNow;
-        opened = raised(world, "slot-opened");
-        return watch;
-      }),
-    { shop, webSessions: throughShop(shop, asked) }
-  );
-  assert.ok(result._tag === "Success", String(result));
-  assert.equal(result.success.zip, "8001");
-  assert.equal(opened, 3);
-  const slots = asked.filter(({ path }) =>
-    path.endsWith("/delivery-timeslots")
-  );
-  assert.equal(slots.length, 2);
-  assert.ok(
-    slots.every(({ guest, query }) => guest === true && query?.zip === "8001")
-  );
-});
-
-/** What each raised event of this kind carried, in order. */
-const eventsOf = (
-  calls: readonly { readonly id: string; readonly input: unknown }[],
-  id: string
-) => calls.flatMap((each) => (each.id === id ? [each.input] : []));
-
-test("of nine slots listed at once five are raised, each saying how many more there are", async () => {
-  const calls: { id: string; input: unknown }[] = [];
-  const shop = makeShop({ today: TODAY });
-  const nine = ["02", "03", "04"].flatMap((day) =>
-    ["08", "14", "18"].map((hour) => `209906${day}${hour}`)
-  );
-  const result = await withShop(
-    () =>
-      Effect.gen(function* opening() {
-        for (const id of nine) {
-          shop.control.fillSlot(id);
-        }
-        yield* call(watchSlots, { days: 3, from: "2099-06-02", zip: "8001" });
-        yield* lookNow;
-        const none = eventsOf(calls, onSlotOpened.id).length;
-        for (const id of nine) {
-          shop.control.freeSlot(id);
-        }
-        yield* lookNow;
-        yield* lookNow;
-        return none;
-      }),
-    {
-      intercept: (sent, proceed) => {
-        calls.push({ id: sent.functionId, input: sent.payload });
-        return proceed;
-      },
-      shop,
-    }
-  );
-  assert.ok(result._tag === "Success", String(result));
-  assert.equal(result.success, 0);
-  const more = eventsOf(calls, onSlotOpened.id).map(
-    (input) => Schema.decodeUnknownSync(onSlotOpened.input)(input).more
-  );
-  assert.deepEqual(more, [4, 4, 4, 4, 4]);
-});
-
-test("when none of the five could be raised, the others are not lost with them", async () => {
-  const more: (number | undefined)[] = [];
-  let fails = true;
-  const result = await withShop(
-    () =>
-      Effect.gen(function* failing() {
-        yield* call(watchSlots, { days: 3, from: "2099-06-02", zip: "8001" });
-        yield* lookNow;
-        fails = false;
-        yield* lookNow;
-        yield* lookNow;
-      }),
-    {
-      intercept: (sent, proceed) => {
-        if (sent.functionId !== onSlotOpened.id) {
-          return proceed;
-        }
-        if (fails) {
-          return Effect.fail(
-            new CallFailed({
-              code: "TIMEOUT",
-              functionId: sent.functionId,
-              message: "the engine answered TIMEOUT",
-            })
-          );
-        }
-        more.push(
-          Schema.decodeUnknownSync(onSlotOpened.input)(sent.payload).more
-        );
-        return proceed;
-      },
-    }
-  );
-  assert.ok(result._tag === "Success", String(result));
-  assert.deepEqual(more, [4, 4, 4, 4, 4]);
-});
-
 /** What each look logged, by its level. */
 const loggedBy = (looks: readonly WideEvent[]) =>
   looks.map(({ requestLogs }) =>
@@ -400,108 +268,6 @@ test("a part of the look that keeps failing is logged once, and once more when i
   ]);
 });
 
-test("a watch for an address and a postcode at once is refused", async () => {
-  const result = await withShop(() =>
-    call(watchSlots, { address: "addr2", zip: "8000" })
-  );
-  assert.equal(result._tag, "Failure");
-});
-
-test("a watch by postcode alone reads no account, and tells no order twice", async () => {
-  const asked: (typeof json.input.Type)[] = [];
-  const shop = makeShop({ today: TODAY });
-  shop.control.setOrderStatus("ord-past1", "PLACED");
-  let told = -1;
-  const result = await withShop(
-    (world) =>
-      Effect.gen(function* visiting() {
-        yield* call(watchSlots, { days: 1, from: "2099-06-02", zip: "8001" });
-        yield* lookNow;
-        const before = raised(world, "order-changed");
-        shop.control.setOrderStatus("ord-past1", "SENT");
-        yield* lookNow;
-        told = raised(world, "order-changed") - before;
-      }),
-    {
-      settings: { watchAccounts: [ACCOUNT] },
-      shop,
-      webSessions: throughShop(shop, asked),
-    }
-  );
-  assert.ok(result._tag === "Success", String(result));
-  assert.equal(told, 1);
-  assert.ok(
-    asked.every(({ account, guest }) =>
-      guest === true ? account === undefined : account === ACCOUNT
-    )
-  );
-});
-
-const asJson = Schema.fromJsonString(Schema.Json);
-
-test("two slots under one key are told apart by their times", async () => {
-  const shop = makeShop({ today: TODAY });
-  const through = throughShop(shop, []);
-  const told: number[] = [];
-  await withShop(
-    (world) =>
-      Effect.gen(function* sharing() {
-        shop.control.fillSlot("2099060218");
-        yield* call(watchSlots, { days: 1, from: "2099-06-02" });
-        yield* lookNow;
-        told.push(raised(world, "slot-opened"));
-        shop.control.freeSlot("2099060218");
-        yield* lookNow;
-        yield* lookNow;
-        told.push(raised(world, "slot-opened"));
-      }),
-    {
-      shop,
-      webSessions: (input) =>
-        through(input).pipe(
-          Effect.map((answer) => ({
-            ...answer,
-            body: Schema.decodeUnknownSync(asJson)(
-              JSON.stringify(answer.body).replaceAll(
-                /"deliveryRequestKey":"[^"]+"/gu,
-                '"deliveryRequestKey":"12345_1234"'
-              )
-            ),
-          }))
-        ),
-    }
-  );
-  assert.deepEqual(told, [2, 3]);
-});
-
-test("a watched slot that opens is raised; the watch can be listed and ended", async () => {
-  const result = await withShop((world) =>
-    Effect.gen(function* slots() {
-      for (const hour of ["08", "14", "18"]) {
-        world.shop.control.fillSlot(`20990602${hour}`);
-      }
-      const watch = yield* call(watchSlots, {
-        days: 1,
-        from: "2099-06-02",
-      });
-      yield* lookNow;
-      const full = raised(world, "slot-opened");
-      world.shop.control.freeSlot("2099060218");
-      yield* lookNow;
-      const opened = raised(world, "slot-opened");
-      const listed = yield* call(listWatches, {});
-      const ended = yield* call(unwatchSlots, { watch: watch.id });
-      return { ended, full, listed, opened };
-    })
-  );
-  assert.ok(result._tag === "Success");
-  const { ended, full, listed, opened } = result.success;
-  assert.equal(full, 0);
-  assert.equal(opened, 1);
-  assert.equal(listed.watches.length, 1);
-  assert.equal(ended.ended, true);
-});
-
 test("the scheduled look skips while the last one is recent, and when the watch is off", async () => {
   const result = await withShop((world) =>
     Effect.gen(function* throttled() {
@@ -525,11 +291,7 @@ test("the scheduled look skips while the last one is recent, and when the watch 
   assert.equal(off.success, 0);
 });
 
-const EVENTS = new Set([
-  onCartUnavailable.id,
-  onOrderChanged.id,
-  onSlotOpened.id,
-]);
+const EVENTS = new Set([onCartUnavailable.id, onOrderChanged.id]);
 
 for (const code of ["TIMEOUT", "FORBIDDEN"] as const) {
   for (const failing of EVENTS) {
@@ -539,11 +301,6 @@ for (const code of ["TIMEOUT", "FORBIDDEN"] as const) {
       const result = await withShop(
         (world) =>
           Effect.gen(function* failingOnce() {
-            world.shop.control.fillSlot("2099060218");
-            yield* call(watchSlots, {
-              days: 1,
-              from: "2099-06-02",
-            });
             const { expires: _, ...quote } = yield* call(prepareCheckout, {
               account: ACCOUNT,
               slot: SLOT,
@@ -558,7 +315,6 @@ for (const code of ["TIMEOUT", "FORBIDDEN"] as const) {
             // One change of each kind in one look; one of them does not land.
             world.shop.control.setOrderStatus(order, "SENT");
             world.shop.control.setAvailable("100000001", false);
-            world.shop.control.freeSlot("2099060218");
             tried = [];
             fails = true;
             yield* lookNow;
@@ -603,7 +359,6 @@ for (const code of ["TIMEOUT", "FORBIDDEN"] as const) {
           default: {
             cartUnavailable: landed(onCartUnavailable.id),
             ordersChanged: landed(onOrderChanged.id),
-            slotsOpened: landed(onSlotOpened.id),
           },
         },
       });
@@ -670,4 +425,322 @@ test("a new order whose raise failed is told once, though it is finished by the 
     { order, to: "placed" },
     { order, to: "delivered" },
   ]);
+});
+
+test("the schedule reads only observed parts and catches up when orders are observed again", async () => {
+  const shop = makeShop({ today: TODAY });
+  const asked: World["asked"] = [];
+  const listening = new Set<string>();
+  const result = await withShop(
+    (world) =>
+      Effect.gen(function* pause() {
+        yield* call(watchCheck, {});
+        assert.equal(asked.length, 0);
+        listening.add(onOrderChanged.id);
+        shop.control.setOrderStatus("ord-past1", "PLACED");
+        yield* call(watchCheck, {});
+        assert.ok(asked.length > 0);
+        assert.ok(asked.every(({ path }) => path.endsWith("/customer-orders")));
+        assert.equal(raised(world, "order-changed"), 1);
+        asked.length = 0;
+        listening.delete(onOrderChanged.id);
+        listening.add(onCartUnavailable.id);
+        shop.control.setOrderStatus("ord-past1", "SENT");
+        yield* lookNow;
+        assert.ok(asked.length > 0);
+        assert.ok(
+          asked.every(({ path }) => !path.endsWith("/customer-orders"))
+        );
+        assert.equal(raised(world, "order-changed"), 1);
+        listening.add(onOrderChanged.id);
+        yield* lookNow;
+        yield* lookNow;
+        assert.equal(raised(world, "order-changed"), 2);
+      }),
+    {
+      guesses: "refused",
+      observed: (id) => listening.has(id),
+      shop,
+      webSessions: throughShop(shop, asked),
+    }
+  );
+  assert.ok(result._tag === "Success", String(result));
+});
+
+const at = Date.parse(`${TODAY}T21:50:00Z`);
+const byId = { watch_id: "delivery" };
+const visitor = {
+  ...byId,
+  expires_at: "2099-06-06T12:00:00Z",
+  thing: { zip: "8001" },
+};
+const pass = call(lookAtSlots, {});
+const status = call(slotWatchStatus, byId);
+const listeningForSlots = (id: string) =>
+  id === slotEvent.id ? [{ "input.watch_id": { $eq: byId.watch_id } }] : [];
+
+test("a visitor hears only newly listed slots, once, after returning across Swiss midnight", async () => {
+  const shop = makeShop({ today: TODAY });
+  const asked: World["asked"] = [];
+  const through = throughShop(shop, asked);
+  const told: string[][] = [];
+  let here = true;
+  const result = await withShop(
+    () =>
+      Effect.gen(function* visit() {
+        shop.control.fillSlot(SLOT);
+        const first = yield* call(watchSlots, visitor);
+        assert.deepEqual(first.thing, { days: 3, from: TODAY, zip: "8001" });
+        assert.equal(first.snapshot.slots.length, 8);
+        assert.deepEqual(first.untold, []);
+        yield* TestClock.adjust("15 minutes");
+        yield* pass;
+        assert.deepEqual(told, []);
+        assert.equal(asked.length, 2);
+        here = false;
+        shop.control.freeSlot(SLOT);
+        yield* TestClock.adjust("15 minutes");
+        yield* pass;
+        yield* lookNow;
+        assert.equal(asked.length, 2);
+        assert.deepEqual(told, []);
+        here = true;
+        yield* pass;
+        yield* TestClock.adjust("15 minutes");
+        yield* pass;
+        const after = yield* status;
+        assert.deepEqual(after.thing, first.thing);
+        assert.equal(after.snapshot.slots.length, 9);
+        assert.ok(
+          after.snapshot.slots.every(({ start }) => start < "2099-06-04")
+        );
+        assert.equal(
+          (yield* call(unwatchSlots, byId)).stopped_because,
+          "unwatched"
+        );
+      }),
+    {
+      at,
+      shop,
+      observed: () => false,
+      observers: (id) => (here ? listeningForSlots(id) : []),
+      intercept: (sent, proceed) => {
+        if (sent.functionId === slotEvent.id) {
+          const event = Schema.decodeUnknownSync(slotEvent.input)(sent.payload);
+          told.push(event.items.map(({ kind }) => kind));
+        }
+        return proceed;
+      },
+      webSessions: (input) =>
+        through(input).pipe(
+          Effect.map((answer) => ({
+            ...answer,
+            // The shop can reuse the same key at different times.
+            body: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+              JSON.stringify(answer.body).replaceAll(
+                /"deliveryRequestKey":"[^"]+"/gu,
+                '"deliveryRequestKey":"12345_1234"'
+              )
+            ),
+          }))
+        ),
+    }
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(told, [["slot_opened"]]);
+  assert.equal(asked.length, 4);
+  assert.ok(
+    asked.every(
+      ({ account, guest, query }) =>
+        guest === true && account === undefined && query?.zip === "8001"
+    )
+  );
+});
+
+test("the first look past the last Swiss day ends the watch without asking the shop", async () => {
+  const result = await withShop(
+    (world) =>
+      Effect.gen(function* ending() {
+        const first = yield* call(watchSlots, {
+          ...visitor,
+          thing: { ...visitor.thing, days: 1 },
+        });
+        assert.equal(first.status, "active");
+        yield* TestClock.adjust("15 minutes");
+        yield* pass;
+        const after = yield* status;
+        assert.equal(after.status, "completed");
+        assert.equal(after.stopped_because, "done");
+        assert.equal(world.shop.state.requests.length, 1);
+        assert.equal(eventOf(world, slotEvent.id).length, 1);
+      }),
+    { at, observers: listeningForSlots }
+  );
+  assert.ok(result._tag === "Success", String(result));
+});
+
+test("a shop outage leaves the watch active and a bad answer says only its kind", async () => {
+  const shop = makeShop({ today: TODAY });
+  const through = throughShop(shop, []);
+  let code = 200;
+  const result = await withShop(
+    () =>
+      Effect.gen(function* failing() {
+        yield* call(watchSlots, visitor);
+        code = 503;
+        yield* TestClock.adjust("15 minutes");
+        yield* pass;
+        const down = yield* status;
+        assert.equal(down.status, "active");
+        assert.equal(down.health.failures, 0);
+        assert.equal(down.health.last_error, "ShopRefused (503)");
+        code = 201;
+        yield* TestClock.adjust("30 minutes");
+        yield* pass;
+        const odd = yield* status;
+        assert.equal(odd.health.failures, 1);
+        assert.equal(odd.health.last_error, "UnexpectedAnswer");
+      }),
+    {
+      at,
+      shop,
+      observers: listeningForSlots,
+      webSessions: (input) =>
+        through(input).pipe(
+          Effect.map((answer) =>
+            code === 200
+              ? answer
+              : { ...answer, status: code, body: { message: "private" } }
+          )
+        ),
+    }
+  );
+  assert.ok(result._tag === "Success", String(result));
+});
+
+test("a watch cannot name both an address and a postcode", () => {
+  assert.throws(
+    () =>
+      Schema.decodeUnknownSync(watchSlots.input)({
+        ...visitor,
+        thing: { ...visitor.thing, address: "addr2" },
+      }),
+    /give an address or a zip/u
+  );
+});
+
+test("a signed-in watch pins the default account and can be forgotten by its owner", async () => {
+  const shop = makeShop({ today: TODAY });
+  const asked: World["asked"] = [];
+  const accounts = withConnect(
+    Layer.mergeAll(
+      slotWatching.layer,
+      serve(implement(json, throughShop(shop, asked)))
+    ).pipe(
+      Layer.provide(webSessionsRoute("refused")),
+      Layer.provide(settings.of(defaults))
+    ),
+    { body: {}, status: 200 },
+    { account: { account: ACCOUNT } }
+  );
+  const result = await accounts.run(
+    Effect.gen(function* owned() {
+      const first = yield* call(watchSlots, {
+        ...visitor,
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+        thing: { from: TODAY },
+      });
+      assert.equal(first.thing.account, ACCOUNT);
+      assert.deepEqual(Object.keys(first.snapshot.slots[0] ?? {}).toSorted(), [
+        "end",
+        "id",
+        "start",
+      ]);
+      const [owner] = yield* slotWatching.kept.owners;
+      assert.ok(owner);
+      assert.equal(owner.account, ACCOUNT);
+      yield* slotWatching.kept.forget(owner);
+      assert.equal((yield* Effect.flip(status))._tag, "WatchUnknown");
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.equal(asked.length, 2);
+  assert.ok(asked.every(({ account }) => account === ACCOUNT));
+});
+
+test("the account sweep removes only the retired watch keys", async () => {
+  const result = await withShop((world) =>
+    Effect.gen(function* sweeping() {
+      const scope = "migros";
+      for (const key of [
+        "watch:old",
+        "seen-by-visitor",
+        "seen:",
+        "quote:keep",
+      ]) {
+        world.state("state::set", { key, scope, value: {} });
+      }
+      yield* call(onAccountRemoved, {});
+      assert.deepEqual(world.state("state::list_keys", { scope })?.value, {
+        keys: ["seen:", "quote:keep"],
+      });
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+});
+
+test("an observer leaving during the slot request finds the same news waiting on return", async () => {
+  const shop = makeShop({ today: TODAY });
+  const through = throughShop(shop, []);
+  let here = true;
+  let leave = false;
+  const told: string[] = [];
+  const result = await withShop(
+    () =>
+      Effect.gen(function* interrupted() {
+        shop.control.fillSlot(SLOT);
+        yield* call(watchSlots, visitor);
+        shop.control.freeSlot(SLOT);
+        leave = true;
+        yield* TestClock.adjust("15 minutes");
+        yield* pass;
+        const pending = yield* status;
+        assert.equal(pending.health.observed, false);
+        assert.deepEqual(
+          pending.untold.map(({ kind }) => kind),
+          ["slot_opened"]
+        );
+        assert.equal(told.length, 0);
+        leave = false;
+        here = true;
+        yield* pass;
+        yield* pass;
+        assert.deepEqual(told, [pending.untold[0]?.event_id]);
+        assert.deepEqual((yield* status).untold, []);
+      }),
+    {
+      // The worker's watch outlives a test, and its clock must not go back behind the failures above.
+      at: at + 2 * 60 * 60 * 1000,
+      shop,
+      observers: (id) => (here ? listeningForSlots(id) : []),
+      intercept: (sent, proceed) => {
+        if (sent.functionId === slotEvent.id) {
+          const event = Schema.decodeUnknownSync(slotEvent.input)(sent.payload);
+          told.push(...event.items.map(({ event_id }) => event_id));
+        }
+        return proceed;
+      },
+      webSessions: (input) =>
+        through(input).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (leave) {
+                here = false;
+              }
+            })
+          )
+        ),
+    }
+  );
+  assert.ok(result._tag === "Success", String(result));
 });

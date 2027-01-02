@@ -13,7 +13,16 @@ import {
 } from "./contracts.ts";
 import type { Coupon } from "./contracts.ts";
 import { Day, Id } from "./contracts/shapes.ts";
-import { ask, decode, isJson, kindOf, noteOn, send } from "./migros/client.ts";
+import {
+  afterwards,
+  ask,
+  decode,
+  isJson,
+  kindOf,
+  noteOn,
+  send,
+  write,
+} from "./migros/client.ts";
 import { routes } from "./migros/routes.ts";
 import { centimes, given, maybe } from "./migros/wire.ts";
 
@@ -129,11 +138,14 @@ const switchCoupon =
   (input: { readonly account?: string | undefined; readonly coupon: string }) =>
     Effect.gen(function* switching() {
       yield* note({ coupon: input.coupon, verb });
-      yield* send(routes.coupon(input.account, input.coupon, verb), {
-        id: input.coupon,
-        what: "coupon",
-      });
-      const coupons = yield* couponsOf(input.account);
+      yield* write(
+        routes.coupon(input.account, input.coupon, verb),
+        "migros::cumulus::coupons",
+        { id: input.coupon, what: "coupon" }
+      );
+      const coupons = yield* couponsOf(input.account).pipe(
+        afterwards("migros::cumulus::coupons")
+      );
       const coupon = coupons.find((each) => each.id === input.coupon);
       if (coupon === undefined) {
         return yield* new NotFound({ id: input.coupon, what: "coupon" });

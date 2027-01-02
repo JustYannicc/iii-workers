@@ -13,6 +13,7 @@ import { guesses, site } from "./migros/site.ts";
 import { webSessions } from "./migros/web-sessions.ts";
 import { paced, standIn } from "./route.ts";
 import { settings } from "./settings.ts";
+import { forgetting, slotWatching } from "./slot-watch.ts";
 import { lookerLive } from "./watch.ts";
 
 const worker = layer({
@@ -44,6 +45,8 @@ export const runWorker = (functions: typeof served) => {
   runMain(
     Layer.mergeAll(
       functions,
+      slotWatching.layer,
+      forgetting,
       watchJob.layer.pipe(Layer.provide(lookerLive)),
       standInAt === undefined
         ? Layer.mergeAll(site.registered, webService.registered)
