@@ -164,6 +164,74 @@ const mergedOnto = (stored: Saved, before: Saved, after: Saved): Saved => ({
   ),
 });
 
+/** What a sign-in left of a session, over whatever is there by now: what it set and what it removed. */
+const asLeft = <V>(
+  now: ReadonlyMap<string, V>,
+  before: ReadonlyMap<string, V>,
+  after: ReadonlyMap<string, V>,
+  sameValue: (a: V, b: V) => boolean
+) => {
+  const out = new Map(now);
+  for (const [key, value] of after) {
+    const was = before.get(key);
+    if (was === undefined || !sameValue(was, value)) {
+      out.set(key, value);
+    }
+  }
+  for (const key of before.keys()) {
+    if (!after.has(key)) {
+      out.delete(key);
+    }
+  }
+  return out;
+};
+
+/**
+ * The session to save after a sign-in. A call still running on the session before it may have
+ * stored that one's renewed cookies meanwhile, newer in the store and older in truth: nothing of
+ * them may stand beside the new session, which can be another person's. A sign-in that began
+ * `empty` is the whole session. One that began from the stored session, on a site whose origins
+ * sign in on their own, says only what it set and removed: the rest can be another origin's.
+ */
+export const signedInOver = (
+  stored: Saved,
+  before: Saved,
+  after: Saved,
+  began: "empty" | "stored"
+): Saved => {
+  const merged = rebased(stored, before, after);
+  if (began === "empty") {
+    return {
+      ...merged,
+      cookies: after.cookies,
+      session_storage: after.session_storage ?? {},
+      storage: after.storage,
+    };
+  }
+  const texts = (of: (s: Saved) => Saved["storage"] | undefined) =>
+    toStores(
+      asLeft(
+        byOriginKey(of(merged)),
+        byOriginKey(of(before)),
+        byOriginKey(of(after)),
+        (a, b) => a === b
+      )
+    );
+  return {
+    ...merged,
+    cookies: [
+      ...asLeft(
+        cookiesOf(merged),
+        cookiesOf(before),
+        cookiesOf(after),
+        (a, b) => a.value === b.value
+      ).values(),
+    ],
+    session_storage: texts((s) => s.session_storage),
+    storage: texts((s) => s.storage),
+  };
+};
+
 /** A session without the cookies a browser would send to any of these hosts. */
 export const withoutCookiesFor = (
   saved: Saved,

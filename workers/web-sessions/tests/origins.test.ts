@@ -519,6 +519,61 @@ test("overlapping sign-ins on two origins retain both sessions and origin bindin
   });
 });
 
+/** A session's cookies by name, and the same again in its storage. */
+const holding = (held: Record<string, string>, time: string): Saved => ({
+  cookies: Object.entries(held).map(([name, value]) => ({
+    domain: "market.com",
+    name,
+    path: "/",
+    value,
+  })),
+  saved_at: time,
+  session_storage: { [COM]: held },
+  storage: { [COM]: held },
+});
+
+const { sign_in_at: _own, ...oneSignIn } = market.site;
+for (const [what, site, tab, expected] of [
+  // Its tab began empty: what it holds is the session.
+  [
+    "is the whole session where all origins share it",
+    oneSignIn,
+    { sid: "B" },
+    { sid: "B" },
+  ],
+  // Its tab began from the stored session: what it neither set nor removed can be another store's.
+  [
+    "sets and removes its own where origins sign in on their own",
+    market.site,
+    { currency: "CHF", sid: "B" },
+    { currency: "EUR", other: "store", sid: "B" },
+  ],
+] as const) {
+  test(`a sign-in ${what}, whatever a call on the old session stored meanwhile`, async () => {
+    const before = holding({ currency: "CHF", remember: "A", sid: "A" }, "1");
+    const renewed = { currency: "EUR", remember: "A2", sid: "A2" };
+    const key = `${site.id}/personal`;
+    const sessions = memorySessions({ [key]: before });
+    await Effect.runPromise(
+      Effect.gen(function* overlapping() {
+        const other = holding({ ...renewed, other: "store" }, "2");
+        yield* saveChanges(site, "personal", before, other);
+        yield* saveSignIn(site, "personal", before, holding(tab, "3"));
+        // A call that ends after the sign-in brings none of it back.
+        yield* saveChanges(site, "personal", before, holding(renewed, "4"));
+      }).pipe(Effect.provide(sessions))
+    );
+    const saved = sessions.kept.get(key);
+    assert.ok(saved);
+    assert.deepEqual(
+      Object.fromEntries(saved.cookies.map((c) => [c.name, c.value])),
+      expected
+    );
+    assert.deepEqual(saved.storage, { [COM]: expected });
+    assert.deepEqual(saved.session_storage, { [COM]: expected });
+  });
+}
+
 test("a sign-in saved after an overlapping call keeps the call's rotated cookie", async () => {
   const before: Saved = {
     cookies: [
