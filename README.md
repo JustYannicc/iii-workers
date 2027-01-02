@@ -49,6 +49,7 @@ Layers and tools beside iii's own workers.
 | [dictionary](workers/dictionary) | One list of a person's own words - spellings, the mishearings they replace and how to say them - shared by dictation, spelling checks and speech. |
 | [disk-warning](workers/disk-warning) | Warns the person when a volume is running out of space and reports which folders grew. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
+| [flights](workers/flights) | Finds flight offers on Kiwi.com and builds a Google Flights link for the same trip. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [github-runner](workers/github-runner) | Runs the GitHub Actions jobs of your private repositories on your own machine, each in a fresh virtual machine. |
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
