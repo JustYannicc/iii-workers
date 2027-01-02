@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 51c54d9128de49a96711fb070edc6498a3688c4a
+  SOURCE: d61b9f69e65a905b1e86452c3c9da4c104ced660
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -32,6 +32,7 @@ jobs:
           - { test: vibe, version: latest }
           - { test: gemini, version: pinned }
           - { test: copilot, version: pinned, node: 22 }
+          - { test: copilot, version: latest, node: 22 }
           - { test: omp, version: pinned, node: 22 }
           - { test: fast-agent, version: pinned, node: 22 }
     runs-on: ubuntu-24.04
