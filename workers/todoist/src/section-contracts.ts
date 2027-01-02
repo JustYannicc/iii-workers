@@ -26,6 +26,7 @@ import {
 import { NextCursor, Section } from "./shapes.ts";
 
 export const getSection = defineFunction({
+  title: "Show a section",
   description: "Reads one section of a Todoist account by its id.",
   error: Failure,
   id: "todoist::sections::get",
@@ -35,6 +36,7 @@ export const getSection = defineFunction({
 });
 
 export const listArchivedSections = defineFunction({
+  title: "List archived sections",
   description:
     "Lists the archived sections of one project of a Todoist account, the last archived first.",
   error: Failure,
@@ -48,6 +50,7 @@ export const listArchivedSections = defineFunction({
 });
 
 export const createSection = defineFunction({
+  title: "Add a section",
   description:
     "Adds a section to one project of a Todoist account, for everyone in it.",
   error: Failure,
@@ -65,6 +68,7 @@ export const createSection = defineFunction({
 });
 
 export const updateSection = defineFunction({
+  title: "Change a section",
   description: `Renames one section of a Todoist account or changes its notes, for everyone in the project; fields left out stay. ${HANDS_BACK}`,
   error: Failure,
   id: "todoist::sections::update",
@@ -104,6 +108,7 @@ const Archived = Schema.Struct({
 });
 
 export const archiveSection = defineFunction({
+  title: "Archive a section without open tasks",
   description: `Archives one section of a Todoist account that has no open tasks in it, for everyone in the project; ${UNARCHIVE} brings it back. Archiving completes open tasks, and they do not come back with the section, so with any in it this fails with AsksFirst, changing nothing: ${ARCHIVE_WHOLE} does that.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: "todoist::sections::archive",
@@ -113,6 +118,7 @@ export const archiveSection = defineFunction({
 });
 
 export const archiveWholeSection = defineFunction({
+  title: "Archive a section with its open tasks",
   approvalDescribe: describeId({ id: ARCHIVE_WHOLE }),
   description:
     "Archives one section of a Todoist account with open tasks in it, for everyone in the project. Its open tasks are completed and stay completed when it is unarchived, and Todoist may tell whoever made, assigned or has them, so it runs only after the person approves exactly this call.",
@@ -133,6 +139,7 @@ export const archiveWholeSection = defineFunction({
 });
 
 export const unarchiveSection = defineFunction({
+  title: "Bring back an archived section",
   description:
     "Brings one archived section of a Todoist account back, for everyone in the project. The tasks that archiving it completed stay completed: todoist::tasks::reopen opens each again.",
   error: Failure,
@@ -143,6 +150,7 @@ export const unarchiveSection = defineFunction({
 });
 
 export const deleteSection = defineFunction({
+  title: "Delete a section and its tasks",
   approvalDescribe: describeId({ id: "todoist::sections::delete" }),
   description:
     "Deletes one section of a Todoist account for good, with all its tasks, completed ones too, for everyone the project is shared with. It runs only after the person approves exactly this call. To put it away, use todoist::sections::archive, or todoist::sections::archive-whole when it has open tasks.",

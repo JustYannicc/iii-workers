@@ -61,6 +61,7 @@ const WithSubProjects = takesOnly(
 );
 
 export const createProject = defineFunction({
+  title: "Create a project",
   description:
     "Makes a project of the person's own in a Todoist account; nobody else is in it.",
   error: Failure,
@@ -78,6 +79,7 @@ export const createProject = defineFunction({
 });
 
 export const updateProject = defineFunction({
+  title: "Change a project",
   description: `Renames one project of a Todoist account or changes its notes, color, view or favorite; fields left out stay. Everyone in a shared project sees its name and notes. ${HANDS_BACK} ${EMPTY_UNSAID}`,
   error: Failure,
   id: "todoist::projects::update",
@@ -117,6 +119,7 @@ const UNARCHIVE = "todoist::projects::unarchive";
 const UNARCHIVE_SHARED = "todoist::projects::unarchive-shared";
 
 export const archiveProject = defineFunction({
+  title: "Archive a project",
   description: `Archives one personal project of a Todoist account that has no project below it and is below none, for the person alone: others it is shared with keep it, and ${UNARCHIVE} brings it back. A workspace's, which would go away for others too, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that. So does one with projects below it, or that is below another and would lose its place: ${ARCHIVE_WHOLE} does that. When Todoist's list does not tell what is below it, or others are below one it does not say whose it is, nothing is changed either.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: ARCHIVE,
@@ -129,6 +132,7 @@ export const archiveProject = defineFunction({
 const NAME_SHOWN = 108;
 
 export const archiveSharedProject = defineFunction({
+  title: "Archive a project others see",
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
   description: `Archives one project of a workspace in a Todoist account. It goes away for everyone who sees it, Todoist tells its people, and ${UNARCHIVE_SHARED}, which brings it back, asks too, so it runs only after the person approves exactly this call. It refuses a personal project: ${ARCHIVE} puts that away for the person alone.`,
   error: SendFailure,
@@ -151,6 +155,7 @@ export const archiveSharedProject = defineFunction({
 });
 
 export const archiveWholeProject = defineFunction({
+  title: "Archive a project and all below it",
   approvalDescribe: describeId({ id: ARCHIVE_WHOLE }),
   description: `Archives one personal project of a Todoist account, a sub-project too, with every project below it, for the person alone. ${UNARCHIVE} brings back one at a time, without its place below another, so it runs only after the person approves exactly this call. A workspace's project has none below it: this fails with AsksFirst for one, changing nothing, and ${ARCHIVE_SHARED} archives it.`,
   error: Schema.Union([SendFailure, AsksFirst]),
@@ -161,6 +166,7 @@ export const archiveWholeProject = defineFunction({
 });
 
 export const unarchiveProject = defineFunction({
+  title: "Bring back an archived project",
   description: `Brings one archived personal project of a Todoist account back, for the person alone and without what was below it: it becomes a project below no other, and the projects archived with it stay archived. One that is not archived is refused. A workspace's, which others would see again, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${UNARCHIVE_SHARED} does that.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: UNARCHIVE,
@@ -170,6 +176,7 @@ export const unarchiveProject = defineFunction({
 });
 
 export const unarchiveSharedProject = defineFunction({
+  title: "Bring back a project others see",
   approvalDescribe: describeId({ id: UNARCHIVE_SHARED }),
   description:
     "Brings one archived project of a workspace back in a Todoist account. Others see it again, so it runs only after the person approves exactly this call.",
@@ -186,6 +193,7 @@ export const unarchiveSharedProject = defineFunction({
 });
 
 export const deleteProject = defineFunction({
+  title: "Delete a project",
   approvalDescribe: describeId({ id: "todoist::projects::delete" }),
   description:
     "Deletes one project of a Todoist account for good, with every project below it and all their sections and tasks, for everyone they are shared with. Todoist deletes a workspace's project only for its admin and only once it is archived. It runs only after the person approves exactly this call. An account connected before this right was asked for has to sign in again: SignInRequired carries the link. To put a project away, use todoist::projects::archive.",
@@ -197,6 +205,7 @@ export const deleteProject = defineFunction({
 });
 
 export const listArchivedProjects = defineFunction({
+  title: "List archived projects",
   description: "Lists the archived projects of a Todoist account.",
   error: Failure,
   id: "todoist::projects::list-archived",
@@ -209,6 +218,7 @@ export const listArchivedProjects = defineFunction({
 });
 
 export const listCollaborators = defineFunction({
+  title: "List who shares a project",
   description:
     "Lists who one project of a Todoist account is shared with: each one's name, email and id.",
   error: Failure,

@@ -51,6 +51,7 @@ const namesIt = Schema.makeFilter(
 );
 
 export const getComment = defineFunction({
+  title: "Read a comment",
   description:
     "Reads one comment of a Todoist account by its id, with what todoist::comments::update and todoist::comments::delete take to name it: starts_with, more_characters, and file_name when something is attached.",
   error: Failure,
@@ -73,6 +74,7 @@ export const getComment = defineFunction({
 });
 
 export const updateComment = defineFunction({
+  title: "Edit a comment",
   approvalDescribe: describeId({ id: "todoist::comments::update" }),
   description: `Replaces the text of one comment of a Todoist account. Others see it when the project is shared, so it runs only after the person approves exactly this call. Of a long text they read how it begins and how long it is: let them approve it where the whole call is shown. ${HANDS_BACK} Todoist takes no empty text, so one that was only a file cannot be made so again.`,
   error: SendFailure,
@@ -97,6 +99,7 @@ export const updateComment = defineFunction({
 });
 
 export const deleteComment = defineFunction({
+  title: "Delete a comment",
   approvalDescribe: describeId({ id: "todoist::comments::delete" }),
   description:
     "Deletes one comment of a Todoist account for good, with the file attached to it, for everyone who sees it. It runs only after the person approves exactly this call.",

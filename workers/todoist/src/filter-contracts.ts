@@ -53,6 +53,7 @@ const query = Schema.NonEmptyString.annotate({
 });
 
 export const listFilters = defineFunction({
+  title: "List saved filters",
   description:
     "Lists the saved filters of a Todoist account, each with the query that todoist::tasks::list takes as filter.",
   error: Failure,
@@ -63,6 +64,7 @@ export const listFilters = defineFunction({
 });
 
 export const createFilter = defineFunction({
+  title: "Save a filter",
   description:
     "Saves a filter in a Todoist account. How many a person can have depends on their Todoist plan.",
   error: Failure,
@@ -80,6 +82,7 @@ export const createFilter = defineFunction({
 });
 
 export const updateFilter = defineFunction({
+  title: "Change a filter",
   description: `Changes one saved filter of a Todoist account; fields left out stay. ${HANDS_BACK}`,
   error: OwnFailure,
   id: "todoist::filters::update",
@@ -118,6 +121,7 @@ export const filterDeletion = asked(
 );
 
 export const deleteFilter = defineFunction({
+  title: "Delete a filter",
   approvalDescribe: describeId({ id: "todoist::filters::delete" }),
   description:
     "Deletes one saved filter of a Todoist account for good, once the person approved exactly this call; the tasks it showed stay.",

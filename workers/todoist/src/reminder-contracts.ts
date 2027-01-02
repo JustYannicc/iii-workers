@@ -82,6 +82,7 @@ const timesGiven = (input: {
   ).length;
 
 export const listReminders = defineFunction({
+  title: "List reminders",
   description:
     "Lists the reminders of a Todoist account, of one task or of all of them. Reminders at a place are not among them.",
   error: Failure,
@@ -100,6 +101,7 @@ export const listReminders = defineFunction({
 });
 
 export const getReminder = defineFunction({
+  title: "Show a reminder",
   description: "Reads one reminder of a Todoist account by its id.",
   error: Failure,
   id: "todoist::reminders::get",
@@ -109,6 +111,7 @@ export const getReminder = defineFunction({
 });
 
 export const createReminder = defineFunction({
+  title: "Set a reminder",
   description:
     "Reminds the person of a task in a Todoist account: give exactly one of minute_offset, due_date and due_string. Todoist refuses with 403 what the person's plan does not include.",
   error: Failure,
@@ -135,6 +138,7 @@ export const createReminder = defineFunction({
 });
 
 export const updateReminder = defineFunction({
+  title: "Change a reminder",
   description: `Changes when one of the person's reminders in a Todoist account goes off, or whether it is an alarm: minute_offset for a relative one, due_date or due_string for an absolute one, as its type says. One that reminds someone else is left alone. ${HANDS_BACK}`,
   error: Schema.Union([Failure, NotTheirReminder, OtherKindOfReminder]),
   id: "todoist::reminders::update",
@@ -185,6 +189,7 @@ export const reminderDeletion = asked(
 );
 
 export const deleteReminder = defineFunction({
+  title: "Delete a reminder",
   approvalDescribe: describeId({ id: "todoist::reminders::delete" }),
   description:
     "Deletes one of the person's reminders in a Todoist account for good, once they approved exactly this call; the task stays. One that reminds someone else is left alone.",
