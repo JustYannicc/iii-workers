@@ -3,6 +3,7 @@
 // scores, so the two scales never need calibrating). The query itself never goes on the wide
 // event: only how it was searched and how much came back.
 import { Effect } from "effect";
+import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -236,7 +237,14 @@ export const searchLive = implement(search, (input) =>
       },
     });
     const words = yield* byWords(ask);
-    const meaning = yield* byMeaning(ask);
+    const ranked = yield* byMeaning(ask);
+    const meaning = ranked?.hits ?? null;
+    const unprepared = ranked?.unprepared ?? 0;
+    if (unprepared > 0) {
+      ask.note(
+        "Search by meaning missed passages still being prepared. Check chat-history::status and search again later."
+      );
+    }
     // Asked for both with a query of no words and meaning unavailable: nothing was searched.
     if (words === null && meaning === null) {
       return yield* new NoWords({ mode: "words" });
@@ -248,7 +256,7 @@ export const searchLive = implement(search, (input) =>
     const retrieval = retrievalOf(words?.hits ?? null, meaning);
     const newest = store.lastImportAt(filter.sources);
     log.set({ search: { hits: hits.length, retrieval } });
-    return {
+    const answer: Types.Mutable<typeof search.output.Type> = {
       asOf: newest === null ? null : iso(newest),
       hits,
       nextOffset:
@@ -258,5 +266,9 @@ export const searchLive = implement(search, (input) =>
       note: notes.length === 0 ? null : notes.join(" "),
       retrieval,
     };
+    if (unprepared > 0) {
+      answer.unpreparedPassages = unprepared;
+    }
+    return answer;
   })
 );

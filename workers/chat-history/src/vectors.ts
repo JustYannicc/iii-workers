@@ -22,6 +22,12 @@ export interface MeaningHit {
   readonly messageId: string | null;
 }
 
+/** The best conversations by meaning, and how many passages in the search have no vector yet. */
+interface Ranked {
+  readonly hits: readonly MeaningHit[];
+  readonly unprepared: number;
+}
+
 /**
  * The passages a conversation is embedded as: its messages in order, cut at message boundaries
  * into pieces of at most `size` characters (a longer message is cut inside), each led by the
@@ -167,21 +173,25 @@ export const vectorsOf = (db: DatabaseSync) => ({
     query: readonly number[],
     filter: Filter,
     limit: number
-  ): readonly MeaningHit[] => {
+  ): Ranked => {
     const where = filterSql(filter, "c");
     const target = unit(query);
     // The best passage of each conversation, by rowid; its text is read only if it wins.
     const best = new Map<number, { passage: number; score: number }>();
+    let unprepared = 0;
     const rows = db
       .prepare(
-        `SELECT p.conversation AS key, p.rowid, p.vector FROM passages p
+        `SELECT p.conversation AS key, p.rowid,
+                CASE WHEN p.model = ? THEN p.vector END AS vector
+         FROM passages p
          JOIN conversations c ON c.key = p.conversation
-         WHERE p.model = ? AND ${where.sql}`
+         WHERE ${where.sql}`
       )
       .iterate(model, ...where.values);
     for (const row of rows) {
       const vector = toVector(row.vector);
       if (vector === null) {
+        unprepared += 1;
         continue;
       }
       const score = dot(vector, target);
@@ -199,7 +209,7 @@ export const vectorsOf = (db: DatabaseSync) => ({
        LEFT JOIN messages m ON m.conversation = p.conversation AND m.seq = p.first_seq
        WHERE p.rowid = ?`
     );
-    return ranked.map(([key, { passage, score }]) => {
+    const hits = ranked.map(([key, { passage, score }]) => {
       const row = passageAt.get(passage);
       return {
         key,
@@ -208,5 +218,6 @@ export const vectorsOf = (db: DatabaseSync) => ({
         score,
       };
     });
+    return { hits, unprepared };
   },
 });

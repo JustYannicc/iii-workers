@@ -118,6 +118,34 @@ test("meaning: off refuses mode meaning; on, an import embeds in the background 
   assert.ok(events.some((event) => event.action === "chat-history::embed"));
 });
 
+test("meaning reports only missing passages within the search filters", async () => {
+  const folder = dataDir();
+  offer(lanterns(3));
+  await value(importAll, { folder });
+  // With one batch of two embedded, one passage still has no vector.
+  const partial = await value(
+    Effect.gen(function* searching() {
+      yield* call(embed, {});
+      const found = yield* call(search, { mode: "meaning", query: "oil" });
+      const both = yield* call(search, { query: "oil" });
+      const early = yield* call(search, {
+        before: "2026-01-01T00:01:30Z",
+        mode: "meaning",
+        query: "oil",
+      });
+      return { found, both, early };
+    }),
+    { folder, meaning: true }
+  );
+  assert.equal(partial.found.hits.length, 2);
+  assert.equal(partial.found.unpreparedPassages, 1);
+  assert.match(partial.found.note ?? "", /still being prepared/u);
+  assert.equal(partial.both.unpreparedPassages, 1);
+  assert.equal(partial.both.hits.length, 3);
+  assert.equal(partial.early.unpreparedPassages, undefined);
+  assert.equal(partial.early.note, null);
+});
+
 test("another embedding model in the settings makes every passage again, in its space", async () => {
   const folder = dataDir();
   offer(chats());

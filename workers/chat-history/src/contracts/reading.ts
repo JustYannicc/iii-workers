@@ -7,6 +7,7 @@ import {
   MeaningUnavailable,
   NotFound,
   NoWords,
+  PageTooLarge,
 } from "./failures.ts";
 import {
   ConversationInfo,
@@ -70,14 +71,18 @@ export const search = defineFunction({
         "What was searched differently from what was asked, and why.",
     }),
     retrieval: Retrieval,
+    unpreparedPassages: optional(
+      Count,
+      "Passages in this search still missing from the meaning index. Absent when none or searching only by words."
+    ),
   }),
   readOnly: true,
 });
 
 export const read = defineFunction({
   description:
-    "Reads one past conversation with an assistant, oldest message first, a page at a time.",
-  error: NotFound,
+    "Reads one past conversation with an assistant, oldest message first, up to 80000 bytes per page. Continue a long message with offset and nextTextOffset before moving to nextOffset.",
+  error: Schema.Union([NotFound, PageTooLarge]),
   id: "chat-history::read",
   input: Schema.Struct({
     conversationId: Schema.NonEmptyString,
@@ -90,6 +95,10 @@ export const read = defineFunction({
       "How many messages, the readLimit setting unless given."
     ),
     offset: optional(Count, "Skip this many messages first; 0 unless given."),
+    textOffset: optional(
+      Count,
+      "For a long message, pass nextTextOffset with the same offset and omit fromMessage."
+    ),
     source: optional(
       SourceName,
       "The assistant; whichever holds the id unless given."
@@ -99,8 +108,12 @@ export const read = defineFunction({
     conversation: ConversationInfo,
     messages: Schema.Array(Message),
     nextOffset: Schema.NullOr(Count).annotate({
-      description: "The offset of the next page, null at the end.",
+      description: "The next message offset, null after the last message.",
     }),
+    nextTextOffset: optional(
+      Count,
+      "More text in the message at offset. Pass as textOffset with that offset before going to nextOffset."
+    ),
     offset: Count,
   }),
   readOnly: true,

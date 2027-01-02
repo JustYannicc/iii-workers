@@ -11,12 +11,14 @@ import {
   list,
   NoSource,
   NotFound,
+  PageTooLarge,
   read,
   status,
 } from "./contracts.ts";
 import { wantedModel } from "./embedder.ts";
 import { DEFAULT_SOURCE } from "./history.ts";
 import { Index } from "./host.ts";
+import { readPage } from "./read-page.ts";
 import { settings } from "./settings.ts";
 import { filterOf, info, iso } from "./shapes.ts";
 import { contractsOf, describeSource, runningSources } from "./sources.ts";
@@ -50,18 +52,19 @@ export const readLive = implement(read, (input) =>
       offset = Math.max(0, at - 1);
     }
     const limit = input.limit ?? value.readLimit;
-    const messages = store.messages(conversation.key, offset, limit);
-    const end = offset + messages.length;
-    log.set({ read: { messages: messages.length, offset } });
-    return {
-      conversation: info(conversation),
-      messages: messages.map((message) => ({
-        ...message,
-        createdAt: message.createdAt === null ? null : iso(message.createdAt),
-      })),
-      nextOffset: end < conversation.messages ? end : null,
+    const page = readPage(
+      info(conversation),
+      store.messages(conversation.key, offset, limit),
       offset,
-    };
+      input.textOffset ?? 0
+    );
+    if (page === undefined) {
+      return yield* new PageTooLarge({
+        conversationId: input.conversationId,
+      });
+    }
+    log.set({ read: { messages: page.messages.length, offset } });
+    return page;
   })
 );
 

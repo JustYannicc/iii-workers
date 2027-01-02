@@ -22,6 +22,15 @@ export class NoWords extends Schema.TaggedError<NoWords>()("NoWords", {
   }
 }
 
+export class PageTooLarge extends Schema.TaggedError<PageTooLarge>()(
+  "PageTooLarge",
+  { conversationId: Schema.String }
+) {
+  override get message() {
+    return `Conversation ${this.conversationId}: its details or a message's id are too large for a page.`;
+  }
+}
+
 export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {
   conversationId: Schema.String,
   messageId: Schema.NullOr(Schema.String),
