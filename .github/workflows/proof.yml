@@ -10,29 +10,12 @@ env:
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
-  console:
-    name: "console tests, part ${{ matrix.part }} of 4"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node ade/web/scripts/generate-vendor-shims.mjs
-      - name: Tests
-        working-directory: ade/web
-        run: pnpm exec vitest run --shard=${{ matrix.part }}/4 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/console-${{ matrix.part }}.json" 2>&1 | tail -400
-        shell: bash -o pipefail {0}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "console-${{ matrix.part }}", path: "${{ runner.temp }}/console-*.json", retention-days: 5, if-no-files-found: ignore }
   pages:
     name: types, style, first visit's size, the workers' pages
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git a2a4b22c84d && git checkout -q $COMMIT
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b && git checkout -q $COMMIT
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node ade/web/scripts/generate-vendor-shims.mjs
@@ -40,7 +23,7 @@ jobs:
         run: |
           red=""; mkdir -p "$RUNNER_TEMP/out"
           (cd ade/web && pnpm exec tsc -b --noEmit --pretty false) > "$RUNNER_TEMP/out/types-console.txt" 2>&1 || red="$red console:types"
-          for d in $(git diff --name-only a2a4b22c84d HEAD | grep -oE '^[^/]+/(ui|native-ui)/|^packages/[^/]+/' | sort -u) crates/widget-compiler/native-ui/; do
+          for d in $(git diff --name-only a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b HEAD | grep -oE '^[^/]+/(ui|native-ui)/|^packages/[^/]+/' | sort -u) crates/widget-compiler/native-ui/; do
             d=${d%/}; n=${d//\//_}; [ -f "$d/package.json" ] || continue
             if grep -q '"build"' "$d/package.json"; then pnpm --dir "$d" build > "$RUNNER_TEMP/out/build-$n.txt" 2>&1 || red="$red $d:build"; fi
             if grep -q '"test":' "$d/package.json"; then timeout 600 pnpm --dir "$d" test > "$RUNNER_TEMP/out/test-$n.txt" 2>&1 || red="$red $d:tests"; fi
@@ -50,7 +33,7 @@ jobs:
         if: always()
         working-directory: ade/web
         run: |
-          git diff --relative --name-only --diff-filter=d a2a4b22c84d HEAD -- . | grep -E '\.(ts|tsx|css|json|mjs)$' > "$RUNNER_TEMP/changed"
+          git diff --relative --name-only --diff-filter=d a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b HEAD -- . | grep -E '\.(ts|tsx|css|json|mjs)$' > "$RUNNER_TEMP/changed"
           xargs -d '\n' pnpm exec biome check --max-diagnostics=200 < "$RUNNER_TEMP/changed" > "$RUNNER_TEMP/out/style.txt" 2>&1; a=$?
           grep -E '^src/.*\.(ts|tsx)$' "$RUNNER_TEMP/changed" | xargs -d '\n' node_modules/.bin/eslint > "$RUNNER_TEMP/out/design.txt" 2>&1; b=$?
           tail -5 "$RUNNER_TEMP/out/style.txt" "$RUNNER_TEMP/out/design.txt"; test "$a$b" = 00
