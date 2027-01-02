@@ -9,7 +9,7 @@ fallocate -l 30G "$TOP/disk.img"; mkfs.btrfs -q "$TOP/disk.img"
 sudo mount -o loop,noatime,nodev,nosuid,user_subvol_rm_allowed "$TOP/disk.img" "$TOP/btrfs"; sudo chown "$USER" "$TOP/btrfs"
 packages() { pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir "$STORE"; }
 for fs in ext4 btrfs; do
-  STORE=$TOP/$fs/store; git clone -q --no-checkout code "$TOP/$fs/repo"; cd "$TOP/$fs/repo"
+  STORE=$TOP/$fs/store; cp -a code "$TOP/$fs/repo"; cd "$TOP/$fs/repo"
   git checkout -q --detach "$COMMIT"; packages >/dev/null; cd - >/dev/null
 done
 for at in "$COMMIT" "$OLD"; do # the ready folders: each a worktree and a subvolume

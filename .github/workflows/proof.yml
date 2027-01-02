@@ -16,9 +16,8 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get iii's main
         run: |
-          git clone -q --filter=blob:none --no-checkout --shallow-since=2026-12-28 https://github.com/iii-hq/workers.git code
+          git clone -q --no-checkout --shallow-since=2026-12-28 https://github.com/iii-hq/workers.git code
           git -C code checkout -q --detach "$COMMIT" && git -C code checkout -q --detach "$COMMIT~40" && git -C code checkout -q --detach "$COMMIT"
-          git -C code config --unset remote.origin.partialclonefilter || true
           sudo apt-get update -qq && sudo apt-get install -y -qq btrfs-progs bsdextrautils >/dev/null
           npm install -g "$(jq -r '.packageManager | split("+")[0]' code/package.json)" >/dev/null
       - name: Measure
