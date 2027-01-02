@@ -10,6 +10,7 @@ import type {
   SleepWindow,
   StageSeconds as StageSecondsType,
 } from "./contracts.ts";
+import { freshness } from "./freshness.ts";
 import type { Building } from "./read.ts";
 import {
   inOrder,
@@ -146,7 +147,7 @@ export const listSleepLive = implement(
       yield* inOrder(from, to);
       const sessions = yield* nights(from, to, only, stages === true);
       yield* note({ sessions: sessions.length });
-      return { sessions };
+      return { ...(yield* freshness(only)), sessions };
     })
 );
 
@@ -328,6 +329,7 @@ export const sleepStatsLive = implement(
         .toSorted((a, b) => a.date.localeCompare(b.date));
       yield* note({ nights: all.length, windows: windows.join(",") });
       return {
+        ...(yield* freshness()),
         windows: windows.map((days) => windowOf(date, days, current, all)),
       };
     })

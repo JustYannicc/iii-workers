@@ -15,6 +15,7 @@ import type { CallFailed } from "iii-effect/contract";
 
 import { PULL_SUFFIX, PullRefused, pullContract, sync } from "./contracts.ts";
 import type { Pulled } from "./contracts.ts";
+import { checked, checks } from "./freshness.ts";
 import { settings } from "./settings.ts";
 import { counter, cursorOf } from "./store.ts";
 import { keep, unavailable } from "./write.ts";
@@ -136,30 +137,63 @@ const sources = call(listFunctions, { include_internal: true }).pipe(
   )
 );
 
+// A refusal's text and links can name an account. Keep only the action a person can take.
+const checkReason = (result: Pulled) => {
+  if (result.status !== "failed") {
+    return result.status === "more"
+      ? "More pages are waiting for the next check."
+      : null;
+  }
+  if (result.set_up_url !== undefined) {
+    return "Finish setting up the service before checking again.";
+  }
+  if (result.sign_in_url !== undefined) {
+    return "Sign in again to resume checks.";
+  }
+  return result.reason === "its worker is not running on the engine"
+    ? "The source worker is not running."
+    : "The source could not deliver data. Run health::sync for details.";
+};
+
 /** Pulls the given sources, or each one due, in name order. */
 const run = (only: readonly string[] | undefined, dueOnly: boolean) =>
   gate.withPermits(1)(
     Effect.gen(function* runRun() {
       const current = yield* settings.get;
       const pulled: Pulled[] = [];
+      if (dueOnly && current.sync_every_minutes === 0) {
+        return {
+          cursor: yield* counter.pipe(Effect.mapError(unavailable)),
+          pulled,
+        };
+      }
+      const prior = yield* checks;
       const found = yield* sources.pipe(
         Effect.catchTag("CallFailed", (failure) =>
           Effect.as(
             Effect.logWarning(
               `the engine's function list: ${failureName(failure)}`
             ),
-            []
+            null
           )
         )
       );
-      for (const provider of found) {
+      if (found === null) {
+        // The engine didn't answer: that says nothing about any source, so no source is marked.
+        return {
+          cursor: yield* counter.pipe(Effect.mapError(unavailable)),
+          pulled,
+        };
+      }
+      const providers = new Set([
+        ...found,
+        ...prior.map((row) => row.provider),
+      ]);
+      for (const provider of [...providers].toSorted()) {
         if (only !== undefined && !only.includes(provider)) {
           continue;
         }
         if (dueOnly) {
-          if (current.sync_every_minutes === 0) {
-            continue;
-          }
           const last = yield* cursorOf(provider, "").pipe(
             Effect.mapError(unavailable)
           );
@@ -170,7 +204,25 @@ const run = (only: readonly string[] | undefined, dueOnly: boolean) =>
             continue;
           }
         }
-        pulled.push(yield* pullOne(provider, current.pages_per_sync));
+        const previous = prior.find((row) => row.provider === provider);
+        const result: Pulled = found.includes(provider)
+          ? yield* pullOne(provider, current.pages_per_sync)
+          : {
+              account: "",
+              changed: 0,
+              pages: 0,
+              provider,
+              reason: "its worker is not running on the engine",
+              received: 0,
+              status: "failed",
+            };
+        yield* checked(
+          provider,
+          previous?.failed === 1,
+          result.status === "failed",
+          checkReason(result)
+        );
+        pulled.push(result);
       }
       const log = yield* EvlogLogger;
       log.set({

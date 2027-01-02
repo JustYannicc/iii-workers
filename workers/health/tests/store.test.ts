@@ -22,6 +22,7 @@ import { test } from "vitest";
 import {
   GOOGLE_HEALTH_SET_UP_URL,
   changed,
+  sourceChanged,
   coverage,
   forgetEverything,
   forgetSource,
@@ -104,6 +105,9 @@ const ingestAs = (provider: string, batch: IngestInput) =>
 
 interface Setup {
   /** Functions the engine lists beside the pulls served, such as one whose worker is gone. */
+  readonly visible?: () => boolean;
+  /** The engine doesn't answer when asked for its functions. */
+  readonly silent?: () => boolean;
   readonly listed?: readonly string[];
   readonly pulls?: Record<
     string,
@@ -117,6 +121,7 @@ interface Setup {
 const setup = (options: Setup = {}) => {
   const events: WideEvent[] = [];
   const announced: Changed[] = [];
+  const transitions: boolean[] = [];
   /** How each raise of health::on-changed asked to run. */
   const dispatched: (string | undefined)[] = [];
   const database = databaseInMemory();
@@ -132,9 +137,13 @@ const setup = (options: Setup = {}) => {
   ];
   const functions = serve(
     implement(listFunctions, () =>
-      Effect.succeed({
-        functions: listed.map((function_id) => ({ function_id })),
-      })
+      options.silent?.() === true
+        ? Effect.die("no answer")
+        : Effect.succeed({
+            functions: (options.visible?.() === false ? [] : listed).map(
+              (function_id) => ({ function_id })
+            ),
+          })
     ),
     ...reads,
     listSleepLive,
@@ -144,6 +153,12 @@ const setup = (options: Setup = {}) => {
     forgetSourceLive,
     forgetEverythingLive,
     syncLive,
+    implement(sourceChanged, (input) =>
+      Effect.sync(() => {
+        transitions.push(input.failed);
+        return input;
+      })
+    ),
     implement(changed, (input) =>
       Effect.sync(() => {
         announced.push(input);
@@ -196,7 +211,7 @@ const setup = (options: Setup = {}) => {
     }
     return result.success;
   };
-  return { announced, database, dispatched, events, run, value };
+  return { announced, database, dispatched, events, run, transitions, value };
 };
 
 const weight = (
@@ -1004,6 +1019,8 @@ const everything = (database: ReturnType<typeof databaseInMemory>) =>
       "sources",
       "feeds",
       "cursors",
+      "deliveries",
+      "pull_checks",
       "forgotten",
     ].map((table) => [
       table,
@@ -1056,7 +1073,10 @@ test("forgetting a provider deletes its rows, sources and cursor; changes say wh
   const gone = await value(call(forgetSource, { provider: "apple-health" }));
   assert.deepEqual([gone.deleted, gone.sources], [2, 1]);
   const left = everything(database);
-  assert.equal(JSON.stringify(left).includes("80"), false);
+  assert.equal(
+    left.samples?.every((row) => row.value !== 80),
+    true
+  );
   assert.deepEqual(
     (left.samples ?? []).map((row) => row.key),
     ["w1"]
@@ -1110,6 +1130,8 @@ test("forgetting everything leaves no record, source, device or position, only t
     "sources",
     "feeds",
     "cursors",
+    "deliveries",
+    "pull_checks",
   ]) {
     assert.deepEqual(left[table], [], `${table} still holds rows`);
   }
@@ -1175,4 +1197,160 @@ test("with no priority set, a source's own figure for the day wins, then the mos
     call(listDays, { from: "2026-12-01", kinds: ["steps"], to: "2026-12-01" })
   );
   assert.equal(days[0]?.value, 9000);
+});
+
+test("a failed check survives empty reads until recovery, without disclosing the refusal", async () => {
+  let fails = false;
+  const { value, transitions } = setup({
+    pulls: {
+      withings: ({ cursor }) =>
+        fails
+          ? Effect.fail(
+              new PullRefused({
+                reason: "private detail",
+                sign_in_url: "https://example.com/connect",
+              })
+            )
+          : Effect.succeed({
+              account: "private label",
+              cursor: "next",
+              more: false,
+              records:
+                cursor === undefined
+                  ? [weight("a", "2026-12-01T12:00:00Z", 72)]
+                  : [],
+            }),
+    },
+  });
+  await value(call(sync, {}));
+  const first = await value(call(listSources, {}));
+  const delivered = first.source_status[0]?.last_delivered_at;
+  assert.notEqual(delivered ?? null, null);
+  fails = true;
+  await value(call(sync, {}));
+  await value(call(sync, {}));
+  const range = { from: "2026-12-01", to: "2026-12-02" };
+  const sleep = await value(call(listSleep, range));
+  assert.deepEqual(sleep.sessions, []);
+  assert.equal(sleep.incomplete, true);
+  assert.equal(sleep.source_status[0]?.failed, true);
+  assert.match(sleep.source_status[0]?.reason ?? "", /sign in/iu);
+  assert.equal(JSON.stringify(sleep).includes("private"), false);
+  const trend = await value(call(sleepStats, { date: range.to }));
+  assert.deepEqual(trend.source_status, sleep.source_status);
+  const failing = await value(call(listSources, {}));
+  assert.deepEqual(failing.source_status, sleep.source_status);
+  const changes = await value(call(listChanges, {}));
+  assert.equal(changes.incomplete, true);
+  const workouts = await value(call(listWorkouts, range));
+  assert.equal(workouts.incomplete, true);
+  await value(
+    ingestAs("band", { records: [weight("b", "2026-12-02T12:00:00Z", 73)] })
+  );
+  const band = await value(call(listSources, { provider: "band" }));
+  assert.notEqual(band.source_status[0]?.last_delivered_at ?? null, null);
+  assert.equal(band.source_status[0]?.failed, null);
+  const id = band.sources[0]?.id;
+  assert.ok(id !== undefined);
+  const filtered = await value(
+    call(listDays, { ...range, kinds: ["weight"], sources: [id] })
+  );
+  assert.equal(filtered.incomplete, false);
+  assert.deepEqual(filtered.source_status, band.source_status);
+  fails = false;
+  await value(call(sync, {}));
+  const recovered = await value(call(coverage, { provider: "withings" }));
+  assert.equal(recovered.incomplete, false);
+  assert.equal(recovered.source_status[0]?.last_delivered_at, delivered);
+  assert.deepEqual(transitions, [true, false]);
+  await value(call(forgetSource, { provider: "withings" }));
+  const left = await value(call(listSources, {}));
+  assert.deepEqual(left.source_status, band.source_status);
+});
+
+test("a provider that disappears from discovery still warns on reads", async () => {
+  let visible = true;
+  const { value } = setup({
+    pulls: {
+      scale: () =>
+        Effect.succeed({
+          account: "",
+          cursor: "next",
+          more: false,
+          records: [weight("a", "2026-12-01T12:00:00Z", 72)],
+        }),
+    },
+    visible: () => visible,
+  });
+  await value(call(sync, {}));
+  visible = false;
+  await value(call(sync, {}));
+  const answer = await value(
+    call(listSamples, {
+      from: "2026-12-01",
+      kind: "weight",
+      to: "2026-12-01",
+    })
+  );
+  assert.equal(answer.samples.length, 1);
+  assert.equal(answer.incomplete, true);
+  assert.equal(answer.source_status[0]?.failed, true);
+});
+
+test("an engine that doesn't answer once marks no source as failed", async () => {
+  let silent = false;
+  const { transitions, value } = setup({
+    pulls: {
+      scale: () =>
+        Effect.succeed({
+          account: "",
+          cursor: "next",
+          more: false,
+          records: [weight("a", "2026-12-01T12:00:00Z", 72)],
+        }),
+    },
+    silent: () => silent,
+  });
+  await value(call(sync, {}));
+  const before = await value(call(listSources, {}));
+  silent = true;
+  const ran = await value(call(sync, {}));
+  assert.deepEqual(ran.pulled, []);
+  assert.deepEqual(await value(call(listSources, {})), before);
+  assert.deepEqual(transitions, []);
+});
+
+test("a missing worker is visible even before it has delivered a record", async () => {
+  const { value } = setup({ listed: ["gone::health::pull"] });
+  await value(call(sync, {}));
+  const answer = await value(call(listSources, {}));
+  assert.equal(answer.incomplete, true);
+  assert.equal(answer.source_status[0]?.source, null);
+  assert.equal(answer.source_status[0]?.last_delivered_at, null);
+  assert.match(answer.source_status[0]?.reason ?? "", /not running/u);
+});
+
+test("the default sample and change pages fit a small answer and explicit limits still win", async () => {
+  const { page_size } = Schema.decodeUnknownSync(settings.schema)({});
+  const { value } = setup({ settings: { page_size } });
+  const records = Array.from({ length: 501 }, (_, index) =>
+    weight(String(index), "2026-12-01T12:00:00Z", 70)
+  );
+  await value(ingestAs("scale", { records }));
+  const input = {
+    from: "2026-12-01",
+    kind: "weight",
+    to: "2026-12-01",
+  } as const;
+  const samples = await value(call(listSamples, input));
+  const changes = await value(call(listChanges, {}));
+  assert.ok(samples.next !== undefined);
+  assert.ok(changes.more);
+  for (const page of [samples, changes]) {
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) < 100_000);
+  }
+  const allSamples = await value(call(listSamples, { ...input, limit: 501 }));
+  assert.equal(allSamples.samples.length, 501);
+  const allChanges = await value(call(listChanges, { limit: 501 }));
+  assert.equal(allChanges.changes.length, 501);
 });

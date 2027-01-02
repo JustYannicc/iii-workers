@@ -37,6 +37,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS feeds (id INTEGER PRIMARY KEY, provider TEXT NOT NULL, account TEXT NOT NULL, UNIQUE (provider, account))`,
   `CREATE TABLE IF NOT EXISTS sources (id INTEGER PRIMARY KEY, feed INTEGER NOT NULL, device TEXT NOT NULL, app TEXT NOT NULL, UNIQUE (feed, device, app))`,
   `CREATE TABLE IF NOT EXISTS cursors (provider TEXT NOT NULL, account TEXT NOT NULL, cursor TEXT NOT NULL, synced_ms INTEGER NOT NULL, PRIMARY KEY (provider, account))`,
+  `CREATE TABLE IF NOT EXISTS deliveries (source INTEGER PRIMARY KEY, delivered_ms INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS pull_checks (provider TEXT PRIMARY KEY, checked_ms INTEGER NOT NULL, failed INTEGER NOT NULL, reason TEXT)`,
+  `INSERT OR IGNORE INTO pull_checks SELECT provider, synced_ms, 0, NULL FROM cursors WHERE account = ''`,
   `CREATE TABLE IF NOT EXISTS samples (feed INTEGER NOT NULL, key TEXT NOT NULL, source INTEGER NOT NULL, kind TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, offset_min INTEGER NOT NULL, date TEXT NOT NULL, value REAL NOT NULL, details TEXT, deleted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL, batch INTEGER NOT NULL, PRIMARY KEY (feed, key))`,
   `CREATE INDEX IF NOT EXISTS samples_by_day ON samples (kind, date)`,
   `CREATE INDEX IF NOT EXISTS samples_by_time ON samples (kind, start_ms)`,
@@ -117,7 +120,7 @@ const feedId = (provider: string, account: string) =>
     return row?.id ?? 0;
   });
 
-const sourceIds = (feed: number, origins: readonly OriginKey[]) =>
+const sourceIds = (feed: number, origins: readonly OriginKey[], now: number) =>
   Effect.gen(function* sourceIdsRun() {
     const sql = yield* SqlClient.SqlClient;
     const unique = [
@@ -136,8 +139,12 @@ const sourceIds = (feed: number, origins: readonly OriginKey[]) =>
     const ids = new Map(
       rows.map((row) => [`${row.device}\u0000${row.app}`, row.id])
     );
-    return (origin: OriginKey) =>
+    const source = (origin: OriginKey) =>
       ids.get(`${origin.device}\u0000${origin.app}`) ?? 0;
+    for (const part of chunks(unique)) {
+      yield* sql`INSERT OR REPLACE INTO deliveries ${sql.insert(nonEmptyMap(part, (origin) => ({ delivered_ms: now, source: source(origin) })))}`;
+    }
+    return source;
   });
 
 const readCounter = Effect.gen(function* readCounterRun() {
@@ -324,12 +331,16 @@ export const write = (batch: Batch, now: number) =>
         yield* overwriteDeleted;
         const { rows } = batch;
         const feed = yield* feedId(batch.provider, batch.account);
-        const source = yield* sourceIds(feed, [
-          ...rows.samples.map((row) => row.origin),
-          ...rows.dailies.map((row) => row.origin),
-          ...rows.sleeps.map((row) => row.origin),
-          ...rows.workouts.map((row) => row.origin),
-        ]);
+        const source = yield* sourceIds(
+          feed,
+          [
+            ...rows.samples.map((row) => row.origin),
+            ...rows.dailies.map((row) => row.origin),
+            ...rows.sleeps.map((row) => row.origin),
+            ...rows.workouts.map((row) => row.origin),
+          ],
+          now
+        );
         const after = yield* readCounter;
         const batchId = after + 1;
         let next = after;
@@ -508,10 +519,14 @@ export const forget = (
           for (const table of TABLES) {
             yield* sql`DELETE FROM ${sql(table)} WHERE feed IN ${sql.in(feeds)}`;
           }
+          yield* sql`DELETE FROM deliveries WHERE source IN (SELECT id FROM sources WHERE feed IN ${sql.in(feeds)})`;
           yield* sql`DELETE FROM sources WHERE feed IN ${sql.in(feeds)}`;
           yield* sql`DELETE FROM feeds WHERE id IN ${sql.in(feeds)}`;
         }
         yield* sql`DELETE FROM cursors WHERE ${which}`;
+        if (account === undefined) {
+          yield* sql`DELETE FROM pull_checks WHERE ${which}`;
+        }
         yield* sql`UPDATE counter SET seq = ${next} WHERE id = 1`;
         const forgotten: Building<Written & { sources: number }> = {
           after,

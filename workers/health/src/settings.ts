@@ -40,7 +40,7 @@ export const settings = defineSettings({
           "How many measurements or changes a list returns when a call does not say.",
         title: "Results per page",
       }),
-      1000
+      250
     ),
     priority: withDefault(
       Schema.Record(Schema.String, Schema.Array(Provider)).annotate({
