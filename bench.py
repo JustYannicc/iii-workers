@@ -13,7 +13,8 @@ W = ['state', 'kanban', 'context-manager']
 STAYS = ['cron']                      # the same program in every phase: it reserves a private area in state
 ENV = {'PATH': '/usr/bin:/bin', 'HOME': str(RUN / 'home'), 'TMPDIR': str(RUN / 'tmp'), 'LANG': 'C.UTF-8', 'III_TELEMETRY_ENABLED': 'false', 'DO_NOT_TRACK': '1',
        'XDG_RUNTIME_DIR': str(RUN / 'tmp')}
-III = os.environ['III_ENGINE_BIN']
+III = str(H / 'iii')   # a copy in this folder, so that ours() sees the engine too
+shutil.copy2(os.path.realpath(os.environ['III_ENGINE_BIN']), III)
 good, bad = [], []
 
 
@@ -113,8 +114,7 @@ def down(p, hard=False):
     else:
         p.send_signal(signal.SIGINT)
     for _ in range(60):
-        p.poll()
-        if not ours():
+        if p.poll() is not None and not ours():
             return
         time.sleep(0.5)
     for pid, _ in ours():
