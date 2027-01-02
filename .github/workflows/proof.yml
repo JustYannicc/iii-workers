@@ -15,7 +15,7 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii-workers.git 22b4107eef6567f6e59b26df78a5617712f6a03a && git checkout -q FETCH_HEAD
           sha256sum workers/media/container/Containerfile
       - name: Build it
-        run: docker build --pull -t localhost/media:1 workers/media/container
+        run: docker build --pull -t localhost/media:1 -f workers/media/container/Containerfile workers/media/container
       - name: Every program in it starts, without a network
         run: |
           docker run --rm --network=none localhost/media:1 sh -ec '
