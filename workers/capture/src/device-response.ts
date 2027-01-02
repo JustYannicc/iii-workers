@@ -14,7 +14,7 @@ export const beginResponse = (
   res: ServerResponse,
   code: number,
   length: number,
-  audio: boolean,
+  type: string,
   delivery?: Delivery
 ) => {
   delivery?.prepared();
@@ -24,7 +24,7 @@ export const beginResponse = (
   res.writeHead(code, {
     "cache-control": "no-store",
     "content-length": length,
-    "content-type": audio ? "audio/wav" : "application/json",
+    "content-type": type,
     "x-content-type-options": "nosniff",
   });
   const timer = setTimeout(() => {

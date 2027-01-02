@@ -7,13 +7,28 @@ import type { Recording } from "./spool.ts";
 export const maxAudio = 256 * 1024 * 1024;
 /** UTF-16 code units of text marked in another app. */
 export const maxQuote = 100_000;
+/** How many pictures a capture can have, and how large one is at most. */
+const maxPictures = 1;
+export const maxPicture = 8 * 1024 * 1024;
 export const maxInline = 10 * 1024 * 1024;
 export const validId = (id: string) =>
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(id);
 
+const validPictures = (pictures: Item["pictures"]) =>
+  pictures === undefined ||
+  (pictures.length >= 1 &&
+    pictures.length <= maxPictures &&
+    pictures.every(
+      ({ bytes, sha256 }) => bytes > 0 && /^[\da-f]{64}$/u.test(sha256)
+    ));
+
 export const validItem = (value: unknown): value is Item =>
   Schema.is(ItemSchema)(value) &&
-  Object.keys(value).length === (value.quote === undefined ? 5 : 6) &&
+  Object.keys(value).length ===
+    5 +
+      Number(value.quote !== undefined) +
+      Number(value.pictures !== undefined) &&
+  validPictures(value.pictures) &&
   (value.quote === undefined ||
     (value.quote.trim().length > 0 && value.quote.length <= maxQuote)) &&
   validId(value.id) &&
@@ -22,6 +37,7 @@ export const validItem = (value: unknown): value is Item =>
   value.createdAt <= 8_640_000_000_000_000 &&
   (value.audio === "wav" ||
     value.quote !== undefined ||
+    value.pictures !== undefined ||
     value.text.trim().length > 0);
 
 const frameSize = (bytes: Buffer, offset: number) => {

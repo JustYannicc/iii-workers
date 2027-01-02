@@ -22,12 +22,12 @@ const directory = Effect.gen(function* spoolDirectory() {
 const receive = async (
   req: IncomingMessage,
   length: number,
-  file: FileHandle
+  file: FileHandle,
+  source: AsyncIterable<unknown>
 ) => {
   const hash = createHash("sha256");
   let size = 0;
-  // An early disk failure must leave the socket open long enough to answer 503.
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+  for await (const chunk of source) {
     if (!Buffer.isBuffer(chunk) || size + chunk.length > length) {
       throw invalid();
     }
@@ -78,7 +78,13 @@ const recording = (
   };
 };
 
-export const spool = (req: IncomingMessage, length: number) =>
+/** Keep `length` bytes of `req` in a private file: all of it, or what `source` still gives. */
+export const spool = (
+  req: IncomingMessage,
+  length: number,
+  // An early disk failure must leave the socket open long enough to answer 503.
+  source: AsyncIterable<unknown> = req.iterator({ destroyOnReturn: false })
+) =>
   Effect.gen(function* spoolRecording() {
     const folder = yield* directory.pipe(Effect.mapError(unavailable));
     const file = yield* Effect.acquireRelease(
@@ -99,7 +105,7 @@ export const spool = (req: IncomingMessage, length: number) =>
         )
     );
     const digest = yield* Effect.tryPromise({
-      try: async () => await receive(req, length, file),
+      try: async () => await receive(req, length, file, source),
       catch: (error) => (error instanceof CaptureError ? error : invalid()),
     });
     return recording(file, length, digest);

@@ -48,7 +48,7 @@ const makeSpool = (directory: string, reserve: Delivery["reserve"]) => {
     },
     async send(res: ServerResponse, signal: AbortSignal, delivery?: Delivery) {
       const file = await opening;
-      beginResponse(res, 200, size, false, delivery);
+      beginResponse(res, 200, size, "application/json", delivery);
       if (file === undefined) {
         sendBytes(res, Buffer.concat(parts, size));
         return;
@@ -205,6 +205,14 @@ export const sendDetail = (
         yield* append(spool, ',"quote":"');
         yield* appendObjectText(spool, bucket, record.quote);
         yield* append(spool, '"');
+      }
+      if (record.pictures !== undefined) {
+        const pictures = record.pictures.map(({ bytes, sha256, type }) => ({
+          bytes,
+          sha256,
+          type,
+        }));
+        yield* append(spool, `,"pictures":${JSON.stringify(pictures)}`);
       }
       if (record.transcript !== undefined) {
         yield* append(spool, ',"transcript":"');

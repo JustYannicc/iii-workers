@@ -43,11 +43,22 @@ export const isOwnTitle = (text: string) =>
  */
 export const labelOf = (
   text: string,
-  { audio, quote }: Pick<CaptureRecord, "audio" | "quote">
-) =>
-  audio === "" && quote !== undefined && !text.trim()
-    ? "Marked text"
-    : displayTitle(text, audio);
+  {
+    audio,
+    pictures,
+    quote,
+  }: Pick<CaptureRecord, "audio" | "pictures" | "quote">
+) => {
+  if (audio === "" && !text.trim()) {
+    if (quote !== undefined) {
+      return "Marked text";
+    }
+    if (pictures !== undefined) {
+      return "Picture";
+    }
+  }
+  return displayTitle(text, audio);
+};
 
 /** What this worker keeps beside the text of a capture. */
 type Derived = "quote" | "sample" | "title" | "transcript" | "words";
@@ -157,6 +168,10 @@ export const titleContext = (
     };
   });
 
+/** What a list says of pictures: that they are there. */
+export const counted = ({ pictures }: CaptureRecord) =>
+  pictures === undefined ? {} : { pictureCount: pictures.length };
+
 /** The beginning of marked text, in a field of its own wherever a capture is shown. */
 export const clippedQuote = (quote: string) => ({
   quote: graphemePrefix(quote, PREVIEW_LENGTH),
@@ -178,6 +193,7 @@ const summary = (
     text,
     title: title || labelOf(clipped, record),
     truncated: clipped.length < content.length,
+    ...counted(record),
   };
   return quote === "" ? preview : { ...preview, ...clippedQuote(quote) };
 };

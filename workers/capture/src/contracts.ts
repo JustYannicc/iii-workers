@@ -2,7 +2,16 @@ import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 import { takesOnly } from "person-approval/line";
 
-export const ItemSchema = Schema.Struct({
+/** A picture as the app that sends it describes it. */
+export const PictureSchema = Schema.Struct({
+  bytes: Schema.Int,
+  sha256: Schema.String,
+  type: Schema.Literals(["image/jpeg", "image/png"]),
+});
+export type Picture = typeof PictureSchema.Type;
+
+/** What every answer about a capture shows of it. */
+const shown = {
   audio: Schema.Literals(["", "wav"]),
   createdAt: Schema.Int,
   id: Schema.String,
@@ -14,11 +23,27 @@ export const ItemSchema = Schema.Struct({
   ),
   source: Schema.Literals(["android", "ride", "mac", "windows", "clip"]),
   text: Schema.String,
+};
+
+export const ItemSchema = Schema.Struct({
+  ...shown,
+  pictures: Schema.optionalKey(Schema.Array(PictureSchema)),
 });
 export type Item = typeof ItemSchema.Type;
 
+/** How many pictures there are. Nobody gets the pictures themselves through the engine. */
+const pictureCount = {
+  pictureCount: Schema.optionalKey(
+    Schema.Int.annotate({
+      description:
+        "How many pictures the person kept with this capture, such as of a window. They can't be read here: say that they are there",
+    })
+  ),
+};
+
 export const PreviewSchema = Schema.Struct({
-  ...ItemSchema.fields,
+  ...shown,
+  ...pictureCount,
   title: Schema.String,
   truncated: Schema.Boolean,
 });
@@ -43,7 +68,8 @@ export const isPending = (status: TranscriptionStatus | undefined) =>
   status === "retrying";
 
 export const DetailSchema = Schema.Struct({
-  ...ItemSchema.fields,
+  ...shown,
+  ...pictureCount,
   cleanupLimitedUntil: Schema.optionalKey(
     Schema.Int.annotate({
       description:
@@ -92,7 +118,7 @@ export const put = defineFunction({
   id: "capture::put",
   input: takesOnly(
     Schema.Struct({
-      item: ItemSchema,
+      item: Schema.Struct(shown),
       wavBase64: Schema.optionalKey(Schema.String),
     })
   ),

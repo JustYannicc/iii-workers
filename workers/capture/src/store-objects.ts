@@ -35,7 +35,7 @@ export const sha256 = (bytes: Uint8Array): string =>
 /** The ref `bytes` will be kept under, for the capture `id`, as `kind`. */
 export const refOf = (
   id: string,
-  kind: "text" | "wav",
+  kind: "picture" | "text" | "wav",
   bytes: Uint8Array | Recording
 ): ObjectRef => {
   const digest = bytes instanceof Uint8Array ? sha256(bytes) : bytes.sha256;
@@ -46,7 +46,14 @@ export const refOf = (
   };
 };
 
-const CONTENT_TYPES = { text: "text/plain; charset=utf-8", wav: "audio/wav" };
+const CONTENT_TYPES = {
+  "image/jpeg": "image/jpeg",
+  "image/png": "image/png",
+  text: "text/plain; charset=utf-8",
+  wav: "audio/wav",
+};
+/** What a stored object is, which decides how storage serves it. */
+export type Kind = keyof typeof CONTENT_TYPES;
 
 const sign = (request: typeof presignUrl.input.Type) =>
   call(presignUrl, request, { timeout: CALL_TIMEOUT }).pipe(
@@ -70,7 +77,7 @@ const transfer = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 /** Put `bytes` at `ref` through a signed PUT. */
 export const putObject = (
   bucket: string,
-  kind: "text" | "wav",
+  kind: Kind,
   ref: ObjectRef,
   bytes: Uint8Array | Recording
 ): Effect.Effect<void, CallFailed | TransferFailed, IIIWorker> =>

@@ -122,12 +122,12 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Devices
 
-- PUT /v1/items/{id} with a fixed Content-Length and JSON fields id (lowercase UUID), createdAt (Unix milliseconds), source (android, mac, windows, ride or clip), optionally quote (text marked in another app, kept apart from the person's own), text (UTF-8, subject to runtime string and available memory limits) and audio (empty for text, wav for recordings). For audio, send the original 16-bit PCM WAV as audio/wav, up to 256 MiB, and the metadata as padded base64 UTF-8 JSON in X-Flint-Item (32 KiB decoded). Keep headers out of proxy logs.
+- PUT /v1/items/{id} with a fixed Content-Length and JSON fields id (lowercase UUID), createdAt (Unix milliseconds), source (android, mac, windows, ride or clip), optionally quote (text marked in another app, kept apart from the person's own), text (UTF-8, subject to runtime string and available memory limits) and audio (empty for text, wav for recordings). For audio, send the original 16-bit PCM WAV as audio/wav, up to 256 MiB, and the metadata as padded base64 UTF-8 JSON in X-Flint-Item (32 KiB decoded). A capture with a picture, JPEG or PNG up to 8 MiB, goes whole in one request of its own type ([WIRE.md](WIRE.md#request-shapes)), so it is never kept without its picture. Keep headers out of proxy logs.
 - A 201 or 200 with the matching id confirms storage. Retain the pending item for every other outcome. Conflict returns 409. Busy and unavailable return 503. Uploads, previews, audio and history have separate limits while preparing responses. Preparation slots are released before sending. The download budget stays in use through transfer and cleanup. The listener closes a response after 30 seconds without a Node HTTP `drain` event. A client reading too slowly to drain the buffer can be disconnected even if it reads a few bytes at a time.
 - GET /v1/previews returns up to 100 previews, newest first. Each row has a title and a truncated flag. Its text holds at most 280 UTF-16 code units of preview, using the transcript when there is no note text. The flag indicates that text was cut. A preview is for display only.
 - GET /v1/captures returns every capture in pages, newest first, and searches them. PUT /v1/items/{id}/marks keeps the moments a person marked while recording. GET /v1/items/{id}/checksum reads a recording back from storage, so that a device can compare it with its own copy before deleting that. [WIRE.md](WIRE.md#routes) has the shapes.
 - GET /v1/recent keeps the original five fields and the complete original text for older clients. It never substitutes transcripts. Both lists return 503 if a required object cannot be read. A failed sample cache write still allows a preview from the verified text.
-- GET /v1/items/{id} returns the full original fields, the title, any separate transcript with its word times and what was heard, the recording's length and its marks. GET /v1/items/{id}/audio returns the recording. A missing id returns 404. Clients can fall back to the older list only when the preview path is missing.
+- GET /v1/items/{id} returns the full original fields, the title, any separate transcript with its word times and what was heard, the recording's length and its marks. GET /v1/items/{id}/audio returns the recording and GET /v1/items/{id}/pictures/{sha256} a picture. A missing id returns 404. Clients can fall back to the older list only when the preview path is missing.
 
 ## Functions
 
@@ -139,14 +139,14 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Permissions
 
-The worker’s agent permissions let agents read notes through `capture::recent`, `capture::search` and `capture::get`. A model that reads a note sends it to its provider. Audio, saving and transcribing stay closed to agents. To keep notes from agents, deny `capture::*` in the approval gate.
+The worker’s agent permissions let agents read notes through `capture::recent`, `capture::search` and `capture::get`. A model that reads a note sends it to its provider. Audio, pictures, saving and transcribing stay closed to agents: of a picture they learn only that it is there. To keep notes from agents, deny `capture::*` in the approval gate.
 
 ### Who can read captures
 
-- **Devices** can read history, detail and original audio through the [device listener](#who-can-reach-the-listener). Its login check is separate from engine permissions.
+- **Devices** can read history, detail, original audio and pictures through the [device listener](#who-can-reach-the-listener). Its login check is separate from engine permissions.
 - **Agents and other workers.** `capture::get`, `capture::recent` and `capture::search` use `callers: "any"`. Every engine connection the approval gate allows can read notes and transcripts through them.
 - **Console.** `capture::put` and `capture::transcribe` use `callers: "app"`. This admits Capture itself and any engine connection identified as a console browser. Pages in the same tab share that identity. Restrict access to the console and worker port.
-- **Storage.** The private state index holds references to originals, samples, transcripts and titles. The objects in `CAPTURE_BUCKET` contain readable text and audio. Hashed names and signed transfers do not isolate the bucket from other workers with storage access. Restrict bucket access and protect signed URLs, backups and logs. Keep request payload tracing off.
+- **Storage.** The private state index holds references to originals, samples, transcripts and titles. The objects in `CAPTURE_BUCKET` contain readable text, pictures and audio. Hashed names and signed transfers do not isolate the bucket from other workers with storage access. Restrict bucket access and protect signed URLs, backups and logs. Keep request payload tracing off.
 
 The first preview of an older large note streams it through a digest check and stores a reusable sample. Device detail and the legacy list verify each referenced object before sending a response. The device needs enough memory for the opened note.
 
@@ -161,6 +161,6 @@ iii call compose::status
 
 Wait for removal to finish and confirm Capture is no longer running before applying the previous definition. Retire the Serve route before reusing its target. Keep pending items on devices.
 
-An older version still reads captures that have word times, marks, a length or a cleaned transcript. It ignores those fields and can't add a title or a transcript to such a capture. Go forward again rather than editing records.
+An older version still reads captures that have word times, marks, a length or a cleaned transcript. It ignores those fields and can't add a title or a transcript to such a capture. The same goes for captures with marked text or a picture: it shows the rest of them, leaves their records as they are, and refuses new ones, so keep those pending on devices. Go forward again rather than editing records.
 
 Preserve the state index and storage bucket together. If restoring from backup, restore both from the same point in time. A missing object can make detail or history return 503.
