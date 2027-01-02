@@ -1,24 +1,32 @@
-name: Proof of a public commit
+name: Proof of harness commits of the workers fork
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  test:
+  harness:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 12
       matrix:
-        commit: # full hashes, pushed to the fork
-          - ba885ce41cf995693880ed6c5a81e3a710ccdf9a
-          - 8b2638fbb3ef30e2a85f33923c6792c02f749bc2
+        include:
+          - name: "archive out of search: session-manager"
+            commit: 48c76513ca7a3e798b34a0ce4700ac092e253248
+            dir: session-manager
+            run: "f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && exit $f"
+          - name: "archive out of search: memory"
+            commit: 48c76513ca7a3e798b34a0ce4700ac092e253248
+            dir: memory
+            run: "f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && exit $f"
+          - name: "archive out of search: harness-tui"
+            commit: 48c76513ca7a3e798b34a0ce4700ac092e253248
+            dir: harness-tui
+            run: "f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && exit $f"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: acp-client # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -26,14 +34,13 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's pages
         run: |
-          pages=$(ls -d "$FOLDER"/{ui,native-ui,web} 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir == '.' && 'harness' || matrix.dir }} harness
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -42,8 +49,164 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
+      - name: Build the workers the gate's tests start
+        if: matrix.dir == 'approval-gate' && endsWith(matrix.name, 'tests')
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          for w in state queue session-manager harness; do
+            (cd $w && cargo build --locked --bin $w) && [ -x $w/target/debug/$w ]
+            echo "III_$(echo $w | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find $w/target/debug -mindepth 1 -maxdepth 1 ! -name $w -exec rm -rf {} +
+          done
+      - name: Get the script of the tests that read the policy
+        if: endsWith(matrix.name, 'who may call what')
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          ${{ matrix.run }}
+      - name: Keep the program
+        if: matrix.name == 'binary'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-${{ matrix.commit }}
+          path: ${{ runner.temp }}/harness
+          retention-days: 3
+  speed:
+    name: "Search speed: session-manager"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: 48c76513ca7a3e798b34a0ce4700ac092e253248
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+      III_URL: "ws://127.0.0.1:9"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get both versions
+        run: |
+          for version in old new; do
+            ref="$COMMIT"
+            if [[ "$version" == old ]]; then ref=refs/tags/session-manager/v1.7.9; fi
+            git init -q "$version"
+            from=JustYannicc/workers; if [[ "$version" == old ]]; then from=iii-hq/workers; fi
+            git -C "$version" fetch -q --depth 1 "https://github.com/$from.git" "$ref"
+            git -C "$version" checkout -q FETCH_HEAD
+            git -C "$version" log --oneline -1
+          done
+          cp new/session-manager/tests/search_speed.rs old/session-manager/tests/
+          mkdir results
+      - name: Build both tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
+          rustup default 1.97.1
+          for version in old new; do
+            (cd "$version/session-manager" && cargo test --locked --release --test search_speed --no-run)
+          done
+      - name: Alternate three runs per version
+        shell: bash
+        run: |
+          for round in 1 2 3; do
+            for version in old new; do
+              (cd "$version/session-manager"
+               if [[ "$version" == new ]]; then export SEARCH_SPEED_COUNT_ARCHIVED=1; fi
+               cargo test --locked --release --test search_speed -- --ignored --nocapture
+              ) 2>&1 | tee "results/$version-$round.txt"
+            done
+          done
+      - name: Compare medians in milliseconds
+        shell: bash
+        run: |
+          cd results
+          python3 - <<'PY' | tee medians.txt
+          from pathlib import Path
+          from statistics import median
+
+          def read(path):
+              rows = {}
+              for line in path.read_text().splitlines():
+                  if line.startswith("speed "):
+                      _, case, mode, ms = line.split()
+                      rows[case, mode] = float(ms)
+              return rows
+
+          def summarize(version):
+              runs = [read(Path(f"{version}-{i}.txt")) for i in range(1, 4)]
+              assert runs[0] and all(run.keys() == runs[0].keys() for run in runs)
+              return {key: median(run[key] for run in runs) for key in runs[0]}
+
+          old, new = summarize("old"), summarize("new")
+          assert new.keys() == old.keys() | {("archive", mode) for mode in ("cold", "warm")}
+          print("case mode v1.7.9 new")
+          with open("base.txt", "w") as base:
+              for (case, mode), ms in new.items():
+                  previous = old.get((case, mode))
+                  print(case, mode, previous if previous is not None else "-", ms)
+                  if previous is not None:
+                      print("speed", case, mode, previous, file=base)
+          PY
+      - name: Check the budget against the release medians
+        shell: bash
+        run: |
+          export SEARCH_SPEED_BASE="$PWD/results/base.txt"
+          (cd new/session-manager && cargo test --locked --release --test search_speed -- --ignored --nocapture) 2>&1 | tee results/budget.txt
+      - name: Keep the measurements
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: search-speed
+          path: results/
+  page:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: "archive out of search, page: types and lint", commit: 48c76513ca7a3e798b34a0ce4700ac092e253248, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm exec biome check e2e/archived-search.spec.ts src/components/CommandPalette.test.tsx src/components/CommandPalette.tsx src/components/PaletteHost.chat-search.test.tsx src/components/PaletteHost.settings.test.tsx src/components/PaletteHost.tsx src/lib/palette/chat-search.test.ts src/lib/palette/chat-search.ts src/lib/palette/kept-reads.ts src/lib/palette/settings.test.ts src/lib/palette/settings.ts src/lib/palette/sources.ts src/lib/palette/unlisted-chats.test.ts src/lib/palette/unlisted-chats.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/use-general-search-fields.ts && pnpm lint:design" }
+          - { name: "archive out of search, page: tests 1 of 2", commit: 48c76513ca7a3e798b34a0ce4700ac092e253248, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: "archive out of search, page: tests 2 of 2", commit: 48c76513ca7a3e798b34a0ce4700ac092e253248, run: "pnpm exec vitest run --shard=2/2" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  hit:
+    name: "archive out of search, page: in a real console"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 48c76513ca7a3e798b34a0ce4700ac092e253248 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: The stack, from this commit
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database harness harness-integration ade
+          ls -la target/stack
+      - name: Three times
+        working-directory: ade/web
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          B=$GITHUB_WORKSPACE/target/stack
+          export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/archived-search.spec.ts --reporter=line --workers=1 --repeat-each=3
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: archive-pictures, path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
