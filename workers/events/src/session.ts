@@ -3,6 +3,7 @@
 // sessions the way iii-effect writes them: a session's own event at `session.{id, name, key}`,
 // with `session.continues` when it continues another; an invocation at `session.<name>.{id, key}`.
 import { Effect } from "effect";
+import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { invalid } from "./ask.ts";
@@ -98,8 +99,7 @@ export const sessionLive = implement(session, (input) =>
       invocations.length === 0
         ? yield* sessionHints(input.id)
         : [];
-    return {
-      ...(resume === undefined ? {} : { next: cursorOf(resume, mark) }),
+    const answer: Types.Mutable<typeof session.output.Type> = {
       ...(next === undefined ? {} : { continuedBy: next }),
       ...(continues === undefined ? {} : { continues }),
       ...(hints.length === 0 ? {} : { hints }),
@@ -107,5 +107,9 @@ export const sessionLive = implement(session, (input) =>
       ...(own === undefined ? {} : { session: shaped(own) }),
       ...(found.stopped === undefined ? {} : { stopped: found.stopped }),
     };
+    if (resume !== undefined) {
+      answer.next = cursorOf(resume, mark);
+    }
+    return answer;
   })
 );

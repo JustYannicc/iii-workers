@@ -459,10 +459,11 @@ test("a session lookup that times out before finding a session can continue", as
       yield* deliver(
         Array.from(
           { length: 32 },
-          (_, index): readonly [Record<string, unknown>, number] => [
-            { session: { id: "sess-1" }, spanId: `s${index}` },
-            NOON - index,
-          ]
+          (_, index) =>
+            [
+              { session: { id: "sess-1" }, spanId: `s${index}` },
+              NOON - index,
+            ] as const
         )
       );
       const first = yield* call(session, { id: "sess-1" });
