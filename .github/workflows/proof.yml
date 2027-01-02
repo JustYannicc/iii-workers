@@ -1,11 +1,11 @@
-name: Who sent a message, with the newest main
+name: A sub-agent's chat says where to write, with the newest main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  AT: "ad720282726e4f63c5b8fa314061f02baac27318"
+  AT: "5411d60aec39f51e996460e9498c5724c44bfeda"
   BASE: "e247fb683070fe294c381576dd2a72a7829e059a"
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -146,13 +146,13 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [harness] }
+      matrix: { worker: [acp-client, harness-tui] }
     runs-on: ubuntu-24.04
     env: { SKIP_UI_BUILD: "1", CARGO_TERM_COLOR: never }
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ad720282726e4f63c5b8fa314061f02baac27318 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5411d60aec39f51e996460e9498c5724c44bfeda && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
