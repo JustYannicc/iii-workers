@@ -1,0 +1,35 @@
+name: Measure a new worktree's packages
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: "b17681b7f483fbd690ba529aa13320dab080a05d"
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          sudo apt-get update -qq && sudo apt-get install -y -qq xfsprogs time bsdextrautils >/dev/null
+      - name: Build the worker's page
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          cd code && bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Build the program that copies
+        run: |
+          cp bring.rs code/ide/tests/bring.rs && cd code/ide
+          cargo test --locked --release --test bring --no-run --message-format=json | jq -r 'select(.target.name=="bring" and .executable) | .executable' | tail -1 > "$RUNNER_TEMP/bring"
+          test -x "$(cat "$RUNNER_TEMP/bring")"
+      - name: Measure
+        run: bash measure.sh "$(cat "$RUNNER_TEMP/bring")" "$COMMIT"
