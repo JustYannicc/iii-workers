@@ -18,31 +18,31 @@ jobs:
       matrix:
         include:
           - name: "#2794: harness, format, Clippy, every test"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#2794: code-runner, format, Clippy, every test"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: code-runner
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2794: github, format, Clippy, every test"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: github
             run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2794: cockpit, every test"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: cockpit
             run: cargo test --locked --all-features --no-fail-fast
           - name: "#2794: approval-gate and eval build with their lock files"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: approval-gate
             run: cargo check --locked --all-targets --all-features && cd ../eval && cargo check --locked --all-targets --all-features
           - name: "#2794: permissions: fp, approval-gate, workflow, opengantry; retired words"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: .
             run: policy
           - name: "#2794: the script tests of iii's CI"
-            commit: c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7
+            commit: 12a883f00a2d115747a0008a5b9fa57911cc9f5d
             dir: .
             run: python3 -m pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_harness_stack_bundle.py .github/scripts/tests/test_rust_ci_workflows.py
     runs-on: ubuntu-24.04
@@ -89,7 +89,7 @@ jobs:
     timeout-minutes: 100
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c30b5f78b64a6a90109c916b64d2ff13c4f2fdb7 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12a883f00a2d115747a0008a5b9fa57911cc9f5d && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
