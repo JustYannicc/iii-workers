@@ -1,0 +1,42 @@
+name: web-sessions' fragment step in a real browser
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  fragment:
+    name: a cookie and the tab's storage stay, a "leave this page?" question ends the run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get main and the try
+        run: |
+          git init -q try && git -C try fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git -C try checkout -q FETCH_HEAD
+          git init -q repo && git -C repo fetch -q --depth 1 https://github.com/${{ github.repository }}.git adbea709effc1b162ff6223cf90a0fe11d3f87e5 && git -C repo checkout -q FETCH_HEAD
+          git -C repo log --oneline -1
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: repo/package.json }
+      - uses: actions/setup-node@v5
+        with: { node-version-file: repo/.node-version, package-manager-cache: false }
+      - name: Install
+        working-directory: repo
+        run: |
+          command -v lsof || sudo apt-get install -y lsof
+          pnpm install --frozen-lockfile --reporter=append-only
+      - name: The try
+        working-directory: repo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          chrome=/opt/google/chrome/chrome; "$chrome" --version
+          pnpm engine --with "{\"worker\":\"package://browser\",\"version\":\"0.3.20\",\"config_override\":{\"headless\":true,\"executable\":\"$chrome\",\"data_dir\":\"$RUNNER_TEMP/profile\"}}"
+          III_URL=$(sed -n 's/^III_URL=//p' .env); export III_URL III_ENGINE_WS_URL=$III_URL
+          cd workers/web-sessions
+          timeout 300 node --import ../../scripts/engine-check.ts --input-type=module < "$GITHUB_WORKSPACE/try/try.mjs"
+      - name: Stop the engine
+        if: always()
+        working-directory: repo
+        run: pnpm engine stop
