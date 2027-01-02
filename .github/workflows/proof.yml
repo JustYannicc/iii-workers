@@ -18,11 +18,11 @@ jobs:
       matrix:
         include:
           - name: "#2794: harness, format, Clippy, every test"
-            commit: daf7f18023d058f8b9efc258800a2440ce5b56c8
+            commit: 53aa6caa024f0b0118e9703187d112800f03797a
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#2794: session-manager, format, Clippy, every test"
-            commit: daf7f18023d058f8b9efc258800a2440ce5b56c8
+            commit: 53aa6caa024f0b0118e9703187d112800f03797a
             dir: session-manager
             run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
@@ -69,7 +69,7 @@ jobs:
     timeout-minutes: 100
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git daf7f18023d058f8b9efc258800a2440ce5b56c8 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 53aa6caa024f0b0118e9703187d112800f03797a && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
@@ -100,7 +100,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 20 https://github.com/JustYannicc/workers.git daf7f18023d058f8b9efc258800a2440ce5b56c8 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 20 https://github.com/JustYannicc/workers.git 53aa6caa024f0b0118e9703187d112800f03797a && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
