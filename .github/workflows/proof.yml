@@ -1,0 +1,52 @@
+name: The android worker on a real emulator
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 6b8fbdc64afaee6ff4c503c6524cb5c1c64fa6f6
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  emulator:
+    strategy: { fail-fast: false, matrix: { api: ["34", "36"] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the page and the worker
+        run: |
+          (cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/android-ui... && pnpm --dir android/ui build)
+          rustup toolchain install 1.97.1 --profile minimal && (cd code/android && cargo +1.97.1 build --locked)
+          mkdir sdk && cd sdk && npm init -y > /dev/null && npm install --ignore-scripts --no-audit --no-fund iii-sdk@0.27.0
+      - name: Get the engine
+        run: |
+          mkdir engine && cd engine; at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; "$bin" --version; echo "III=$bin" >> "$GITHUB_ENV"
+      - name: A virtual device
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sleep 1 && ls -l /dev/kvm
+          export ANDROID_USER_HOME="$HOME/.android" && mkdir -p "$ANDROID_USER_HOME" && echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          "$tools/sdkmanager" emulator platform-tools "$image" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          echo no | "$tools/avdmanager" create avd -n try -k "$image" -d pixel_6
+      - name: Try it
+        env: { API: "${{ matrix.api }}" }
+        run: |
+          R=$PWD/run; mkdir -p "$R/data"; printf 'data_dir: %s\nsdk_dir: %s\nlive_view: video\nown_only_minutes: 60\nmemory_per_device_mb: 0\n' "$R/data" "$ANDROID_HOME" > "$R/android.yaml"
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      port: 49780\n' > "$R/config.yaml"
+          (cd "$R" && exec "$III" --no-update-check --config config.yaml > engine.log 2>&1) & sleep 4
+          SDK=$PWD/sdk/node_modules/iii-sdk PROGRAM=$PWD/code/android/target/debug/android timeout 1500 node proof/try.mjs ws://127.0.0.1:49780 "$R" 2>&1 | grep -v '^\[\(OTel\|iii\)\]'; code=${PIPESTATUS[0]}
+          [ "$code" = 0 ] || { echo "--- the worker's last words"; tail -40 "$R/android.log"; tail -15 "$R/engine.log"; }; exit "$code"
