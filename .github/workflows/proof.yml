@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 1692ec0a12496a6a8f6cc47229aebf4336e2b6f6
-  BASE: d5ce2f56a0ef805145c360946e849e25a89b47f7
+  COMMIT: 0639aec6b0978c8393f439c63649cdba46ceae72
+  BASE: e247fb683070fe294c381576dd2a72a7829e059a
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -33,17 +33,21 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
       - working-directory: ide
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
-  page:
-    name: the ide's page (types, tests, style, words)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
+  mac:
+    name: the snapshots on a Mac
+    runs-on: macos-15
+    timeout-minutes: 75
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" "$BASE" && git checkout -q "$COMMIT"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1 && git --version && git config --get-regexp '^core'
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-      - { working-directory: ide/ui, run: "npx --no-install vitest run" }
-      - { working-directory: ide/ui, if: "always()", run: "npx --no-install tsc --noEmit" }
-      - { if: "always()", run: "git diff --name-only --diff-filter=d $BASE $COMMIT -- ide/ui | xargs -r npx --yes @biomejs/biome@2.4.10 check" }
-      - { if: "always()", run: "sudo apt-get install -y -q ripgrep > /dev/null && git diff --name-only --diff-filter=d $BASE $COMMIT | xargs -d '\\n' scripts/check-terminology.sh" }
+      - working-directory: ide
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked --all-features --lib turn_snapshot
+  words:
+    name: retired words
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git checkout -q "$COMMIT"
+      - run: sudo apt-get install -y -q ripgrep > /dev/null && git diff --name-only --diff-filter=d $BASE $COMMIT | xargs -d '\n' scripts/check-terminology.sh
