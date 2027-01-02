@@ -22,7 +22,7 @@ export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
  * The account to act as, always by name: the one given, or this service's own default. google-drive
  * keeps a default of its own, which may be another account.
  */
-export const accountFor = (input: { readonly account?: string | undefined }) =>
+const accountFor = (input: { readonly account?: string | undefined }) =>
   input.account === undefined
     ? service.find().pipe(Effect.map((found) => found.account))
     : Effect.succeed(input.account);

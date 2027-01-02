@@ -93,18 +93,26 @@ const moveToBin = (
     Effect.map(({ id, trashed }) => ({ id, trashed }))
   );
 
+/** Taking a form out of the bin does not take it away from anyone. */
+export const binChecks = (
+  file: {
+    readonly owned_by_me: boolean | null;
+    readonly shared: boolean | null;
+  },
+  restore?: boolean
+) => ({
+  notOwn: file.owned_by_me !== true,
+  mayTakeAway: file.shared !== false && restore !== true,
+});
+
 export const trashFormLive = implement(trashForm, (input) =>
   Effect.gen(function* trash() {
     const { details, file } = yield* theForm(input);
-    yield* leftTo(ASKING.trash, "not_own", !details.owned_by_me);
+    const checks = binChecks(details, input.restore);
+    yield* leftTo(ASKING.trash, "not_own", checks.notOwn);
     const published = yield* publishedNow(file.account, file.id);
     yield* leftTo(ASKING.trash, "published", published !== false);
-    // Taken out of the bin, nobody loses it.
-    yield* leftTo(
-      ASKING.trash,
-      "shared",
-      details.shared && input.restore !== true
-    );
+    yield* leftTo(ASKING.trash, "shared", checks.mayTakeAway);
     return yield* moveToBin(file, input.restore);
   })
 );

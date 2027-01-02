@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { copyFile, createFile, updateFile } from "google-drive/contracts";
 import { implement } from "iii-effect";
 
-import { DONE, drive, theDocument } from "./drive.ts";
+import { DONE, drive, documentForChange, theDocument } from "./drive.ts";
 import {
   copyDocument,
   documentDetails,
@@ -18,7 +18,7 @@ import {
 
 export const copyDocumentLive = implement(copyDocument, (input) =>
   Effect.gen(function* copy() {
-    const { file } = yield* theDocument(input);
+    const { file } = yield* documentForChange(input);
     const made = yield* drive(copyFile, {
       ...file,
       ...(input.title === undefined ? {} : { name: input.title }),
@@ -30,7 +30,7 @@ export const copyDocumentLive = implement(copyDocument, (input) =>
 
 export const renameDocumentLive = implement(renameDocument, (input) =>
   Effect.gen(function* rename() {
-    const { details, file } = yield* theDocument(input);
+    const { details, file } = yield* documentForChange(input);
     yield* drive(updateFile, { ...file, name: input.title });
     return { ...DONE, before: { title: details.name } };
   })
@@ -38,7 +38,7 @@ export const renameDocumentLive = implement(renameDocument, (input) =>
 
 export const starDocumentLive = implement(starDocument, (input) =>
   Effect.gen(function* star() {
-    const { file } = yield* theDocument(input);
+    const { file } = yield* documentForChange(input);
     yield* drive(updateFile, { ...file, starred: input.starred });
     return DONE;
   })
@@ -46,7 +46,7 @@ export const starDocumentLive = implement(starDocument, (input) =>
 
 export const trashDocumentLive = implement(trashDocument, (input) =>
   Effect.gen(function* trash() {
-    const { file } = yield* theDocument(input);
+    const { file } = yield* documentForChange(input);
     const { restorable_until } = yield* drive(updateFile, {
       ...file,
       trashed: input.restore !== true,
@@ -57,7 +57,7 @@ export const trashDocumentLive = implement(trashDocument, (input) =>
 
 export const moveDocumentLive = implement(moveDocument, (input) =>
   Effect.gen(function* move() {
-    const { details: now, file } = yield* theDocument(input);
+    const { details: now, file } = yield* documentForChange(input);
     if (input.shortcut === true) {
       yield* drive(createFile, {
         account: file.account,

@@ -9,14 +9,14 @@
 // https://support.google.com/drive/answer/2375102
 import { wasNotSent } from "connect/service";
 import { Cause, Data, Effect } from "effect";
-import { copyFile, getFile, updateFile } from "google-drive/contracts";
+import { copyFile, updateFile } from "google-drive/contracts";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { apply, formOf, readForm } from "./api.ts";
 import { ASKING, leftTo } from "./asks.ts";
 import type { FormMade } from "./asks.ts";
 import { createForm, NotCreated } from "./contracts.ts";
-import { accountFor, drive, permissionsOf } from "./drive.ts";
+import { accountForChange, checkFile, drive, permissionsOf } from "./drive.ts";
 import { closed } from "./files.ts";
 import { GoogleForm } from "./google.ts";
 import { service } from "./service.ts";
@@ -137,7 +137,7 @@ const emptied = (file: File) =>
     yield* Effect.ignore(titled(file, UNTITLED));
     yield* Effect.ignore(nameIn(file, UNTITLED));
     const { info } = yield* readForm(file.account, file.id);
-    const { name } = yield* drive(getFile, {
+    const { name } = yield* checkFile({
       account: file.account,
       id: file.id,
     });
@@ -177,9 +177,9 @@ export const createFormLive = implement(createForm, (input) =>
   Effect.gen(function* createFormHandler() {
     yield* leftTo(ASKING.publish, "publishes", input.published === true);
     const log = yield* EvlogLogger;
-    const account = yield* accountFor(input);
+    const account = yield* accountForChange(input);
     // Without Drive nothing could say who can open the form, nor take it back: nothing is made then.
-    yield* drive(getFile, { account, id: "root" });
+    yield* checkFile({ account, id: "root" });
     const made: Made[] = [];
     let maybe_another = false;
     const noted = (error: Parameters<typeof isUnsettled>[0]) =>

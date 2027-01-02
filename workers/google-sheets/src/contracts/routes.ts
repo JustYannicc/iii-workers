@@ -4,6 +4,7 @@
 // When a route is built, the function's contract stays and only its handler changes.
 import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
+import { ReadFailure } from "google-drive/contracts";
 import { reads } from "google-suite";
 import { change, refused } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
@@ -273,8 +274,8 @@ export const extractChips = change({
 export const exportSpreadsheet = defineFunction({
   ...reads,
   description:
-    "Downloads a Google Sheet as a file, base64-encoded, through the google-drive worker: xlsx or pdf of the whole spreadsheet, or csv of its first tab. One tab (sheet_id), ods, tsv and zipped HTML are not offered yet: they fail with NotOffered, which names the planned route. Larger than connect passes on is AnswerTooLarge; a first tab longer than 2,000,000 characters of CSV is refused.",
-  error: Schema.Union([Failure, NotOffered]),
+    "Downloads a Google Sheet as a file, base64-encoded, through the google-drive worker: xlsx or pdf of the whole spreadsheet, or csv of its first tab. For csv, Google's tools give plain text instead (a .txt file, see left_out). One tab (sheet_id), ods, tsv and zipped HTML are not offered yet: they fail with NotOffered, which names the planned route. Larger than connect passes on is AnswerTooLarge; a first tab longer than 2,000,000 characters of CSV is refused.",
+  error: Schema.Union([ReadFailure, NotOffered]),
   id: "google-sheets::spreadsheets::export",
   input: Schema.Struct({
     account,
@@ -295,6 +296,12 @@ export const exportSpreadsheet = defineFunction({
   output: Schema.Struct({
     base64: Schema.String,
     blanked,
+    left_out: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "What Google may have left out of the spreadsheet, including later tabs.",
+      })
+    ),
     content_type: Schema.String,
     file_name: Schema.String,
   }),

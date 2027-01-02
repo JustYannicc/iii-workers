@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { given } from "connect/service";
 import { withConnect } from "connect/testing";
+import { QuestionOpen } from "connect/tool-contract";
 import { Effect, Layer } from "effect";
 import {
   copyFile,
@@ -20,6 +21,7 @@ import { test } from "vitest";
 import {
   copyDocument,
   documentDetails,
+  createDocument,
   exportDocument,
   listVersions,
   moveDocument,
@@ -74,11 +76,13 @@ type Exported = typeof exportDocument.output.Type;
 const drive = ({
   blanked,
   most = Number.POSITIVE_INFINITY,
+  plain = false,
   text = "# Garden plans\n",
 }: {
   readonly blanked?: true;
   /** The most characters Drive reads in one go. */
   readonly most?: number;
+  readonly plain?: boolean;
   readonly text?: string;
 } = {}) => {
   const asked: { id: string; input: unknown }[] = [];
@@ -113,18 +117,26 @@ const drive = ({
         answer(listRevisions.id, input, undefined);
         return input.page_token === undefined
           ? { next_page_token: "p2", revisions: [revision("1")] }
-          : { next_page_token: null, revisions: [revision("2", true)] };
+          : {
+              next_page_token: null,
+              revisions: [
+                revision("2", true),
+                { ...revision("3"), published: null },
+              ],
+            };
       })
     ),
     implement(readFile, (input) =>
-      Effect.sync(() => {
+      Effect.sync((): typeof readFile.output.Type => {
         answer(readFile.id, input, undefined);
         const from = input.from_char ?? 0;
         const end = Math.min(from + most, text.length);
         const isCut = end < text.length;
         return {
           ...given({ blanked }),
-          format: "markdown" as const,
+          ...(plain
+            ? { format: "text", left_out: "Some text may be missing." }
+            : { format: "markdown" }),
           id: "doc1",
           mime_type: DETAILS.mime_type,
           name: DETAILS.name,
@@ -461,4 +473,97 @@ test("a file function refuses anything that is not a Google Doc before changing 
     result._tag === "Failure" && result.failure._tag === "ServiceRefused"
   );
   assert.deepEqual(asked, ["get"]);
+});
+
+test("Drive questions reach reads unchanged and writes stop before a request", async () => {
+  const question = new QuestionOpen({
+    number: "q_0123456789abcdef0123456789abcdef",
+    service: "Google Drive",
+  });
+  const asked: string[] = [];
+  const stands = serve(
+    implement(getFile, () => {
+      asked.push(getFile.id);
+      return Effect.fail(question);
+    }),
+    implement(createFile, () => {
+      asked.push(createFile.id);
+      return Effect.succeed(DETAILS);
+    })
+  );
+  const { run, sent } = withConnect(
+    Layer.mergeAll(functions(), stands),
+    { body: {}, status: 500 },
+    { account: { agents_use: "tools" } }
+  );
+  const file = { account: "work", document_id: DETAILS.id };
+  const changed = await run(call(renameDocument, { ...file, title: "Notes" }));
+  const created = await run(call(createDocument, { title: "Notes" }));
+  for (const result of [changed, created]) {
+    assert.ok(
+      result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+    );
+    assert.match(result.failure.message, /Google's tools/u);
+  }
+  assert.deepEqual(asked, []);
+  const exported = await run(call(exportDocument, { ...file, format: "md" }));
+  assert.ok(exported._tag === "Failure");
+  assert.deepEqual(exported.failure, question);
+  assert.deepEqual(asked, [getFile.id]);
+  const details = await run(call(documentDetails, file));
+  const versions = await run(call(listVersions, file));
+  for (const result of [details, versions]) {
+    assert.ok(result._tag === "Failure");
+    assert.deepEqual(result.failure, question);
+  }
+  assert.deepEqual(sent, []);
+});
+
+test("a version with unknown publication stays unknown and plain text carries its warning", async () => {
+  const { run } = drive({ plain: true });
+  const versions = await run(
+    call(listVersions, { document_id: DETAILS.id, page_token: "p2" })
+  );
+  assert.ok(versions._tag === "Success");
+  assert.deepEqual(
+    versions.success.versions.map((each) => each.published),
+    [true, null]
+  );
+  const result = await run(
+    call(exportDocument, { document_id: DETAILS.id, format: "md" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.content_type, "text/plain");
+  assert.equal(result.success.left_out, "Some text may be missing.");
+});
+
+test("if Drive switches to tools during a write, a question cannot resume the write", async () => {
+  const asked: string[] = [];
+  const stands = serve(
+    implement(getFile, () => {
+      asked.push(getFile.id);
+      return Effect.fail(
+        new QuestionOpen({
+          number: "q_0123456789abcdef0123456789abcdef",
+          service: "Google Drive",
+        })
+      );
+    }),
+    implement(updateFile, () => {
+      asked.push(updateFile.id);
+      return Effect.succeed({ ...DETAILS, ...CHANGED });
+    })
+  );
+  const { run, sent } = withConnect(Layer.mergeAll(functions(), stands), {
+    body: {},
+    status: 500,
+  });
+  const result = await run(
+    call(renameDocument, { document_id: DETAILS.id, title: "New" })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+  );
+  assert.deepEqual(asked, [getFile.id]);
+  assert.deepEqual(sent, []);
 });

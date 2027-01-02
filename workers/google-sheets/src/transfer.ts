@@ -4,6 +4,7 @@ import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 // NotOffered, naming the route.
 import { Effect } from "effect";
 import { downloadFile, readFile, uploadFile } from "google-drive/contracts";
+import { driveChangeAccount, driveChangedRoute } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -11,7 +12,8 @@ import {
   importSpreadsheet,
   NotOffered,
 } from "./contracts.ts";
-import { accountFor, drive, GOOGLE_SHEET, theSpreadsheet } from "./drive.ts";
+import { drive, GOOGLE_SHEET, theSpreadsheet } from "./drive.ts";
+import { service } from "./service.ts";
 
 /** A file name safe to save: no slashes, and the format's extension. */
 const fileName = (name: string, extension: string) => {
@@ -54,11 +56,14 @@ const firstTabCsv = (
     }
     const log = yield* EvlogLogger;
     log.set({ "google-sheets": { file_changed: read.blanked === true } });
+    const plain = read.format === "text";
     return {
-      ...given({ blanked: read.blanked }),
+      ...given({ blanked: read.blanked, left_out: read.left_out }),
       base64: Buffer.from(read.text, "utf-8").toString("base64"),
-      content_type: "text/csv; charset=utf-8",
-      file_name: fileName(name, ".csv"),
+      content_type: plain
+        ? "text/plain; charset=utf-8"
+        : "text/csv; charset=utf-8",
+      file_name: fileName(name, plain ? ".txt" : ".csv"),
     };
   });
 
@@ -120,12 +125,13 @@ export const exportSpreadsheetLive = implement(exportSpreadsheet, (input) =>
 
 export const importSpreadsheetLive = implement(importSpreadsheet, (input) =>
   Effect.gen(function* imported() {
+    const { account } = yield* driveChangeAccount(service, input.account);
     if (input.into !== undefined) {
       // The spreadsheet named must be one, before saying what is missing for it.
       yield* theSpreadsheet({
-        ...input,
+        account,
         spreadsheet_id: input.into.spreadsheet_id,
-      });
+      }).pipe(Effect.catchTags(driveChangedRoute));
       return yield* new NotOffered({
         capability: "importing into an existing spreadsheet",
         reason:
@@ -135,7 +141,7 @@ export const importSpreadsheetLive = implement(importSpreadsheet, (input) =>
       });
     }
     const made = yield* drive(uploadFile, {
-      account: yield* accountFor(input),
+      account,
       base64: input.base64,
       content_type: input.content_type,
       convert_to: "spreadsheet",

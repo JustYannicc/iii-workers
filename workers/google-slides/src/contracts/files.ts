@@ -3,6 +3,7 @@
 // function after checking the file is a Google Slides presentation.
 import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
+import { ReadFailure } from "google-drive/contracts";
 import { reads } from "google-suite";
 import { change, refused, IN_TRASH } from "google-suite/asking";
 import { withWhom } from "google-suite/words";
@@ -128,12 +129,17 @@ export const exportPresentation = defineFunction({
   ...reads,
   description:
     "Downloads a presentation as PowerPoint (pptx), PDF or plain text (txt), base64-encoded, through the google-drive worker; larger than connect passes on is AnswerTooLarge, text longer than 2,000,000 characters is refused. ODP fails with NeedsAnotherRoute: google-drive does not export it yet. A slide as a picture is google-slides::pages::thumbnail.",
-  error: Schema.Union([Failure, NeedsAnotherRoute]),
+  error: Schema.Union([ReadFailure, NeedsAnotherRoute]),
   id: "google-slides::presentations::export",
   input: on({ format: Schema.Literals(["pptx", "pdf", "odp", "txt"]) }),
   output: Schema.Struct({
     base64: Schema.String,
     blanked,
+    left_out: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "What Google may have left out of the presentation.",
+      })
+    ),
     content_type: Schema.String,
     file_name: Schema.String,
   }),

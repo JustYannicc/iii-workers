@@ -4,6 +4,7 @@ import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 // answering is ServiceUnavailable; a file that is not a Google Form is refused before it is touched.
 import { Effect } from "effect";
 import { getFile, listPermissions } from "google-drive/contracts";
+import { driveChangeAccount, driveChangedRoute } from "google-suite";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -58,14 +59,17 @@ export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
     );
   });
 
-/**
- * The account to act as, always by name: the one given, or this service's own default. google-drive
- * keeps a default of its own, which may be another account.
- */
-export const accountFor = (input: { readonly account?: string | undefined }) =>
-  input.account === undefined
-    ? service.find().pipe(Effect.map((found) => found.account))
-    : Effect.succeed(input.account);
+export const accountForChange = (input: {
+  readonly account?: string | undefined;
+}) =>
+  driveChangeAccount(service, input.account).pipe(
+    Effect.map((row) => row.account)
+  );
+
+export const checkFile = (file: {
+  readonly account: string;
+  readonly id: string;
+}) => drive(getFile, file).pipe(Effect.catchTags(driveChangedRoute));
 
 /** The form as a Drive file. Anything that is not a Google Form is refused before it is touched. */
 export const theForm = (input: {
@@ -75,8 +79,8 @@ export const theForm = (input: {
   Effect.gen(function* find() {
     const log = yield* EvlogLogger;
     log.set({ "google-forms": { form: input.id } });
-    const file = { account: yield* accountFor(input), id: input.id };
-    const details = yield* drive(getFile, file);
+    const file = { account: yield* accountForChange(input), id: input.id };
+    const details = yield* checkFile(file);
     if (details.mime_type !== GOOGLE_FORM) {
       return yield* new ServiceRefused({
         reason:
@@ -110,7 +114,7 @@ export const permissionsOf = Effect.fnUntraced(function* permissionsOf(file: {
       file_id: file.id,
       published_view: true,
       ...given({ page_token }),
-    });
+    }).pipe(Effect.catchTags(driveChangedRoute));
     all.push(...answer.permissions);
     if (answer.next_page_token === null) {
       return all;
@@ -155,13 +159,12 @@ const answering = (all: readonly Permission[]): MayAnswer => {
  * null when Drive does not say.
  * https://developers.google.com/workspace/forms/api/guides/publish-form
  */
-export const mayAnswer = (input: {
-  readonly account?: string | undefined;
+export const mayAnswer = (file: {
+  readonly account: string;
   readonly id: string;
 }): Effect.Effect<MayAnswer, never, IIIWorker | EvlogLogger> =>
   Effect.gen(function* look() {
-    const account = yield* accountFor(input);
-    const all = yield* permissionsOf({ account, id: input.id });
+    const all = yield* permissionsOf(file);
     return all === null ? null : answering(all);
   }).pipe(
     Effect.tapError(({ _tag }) =>

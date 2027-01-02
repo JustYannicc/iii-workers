@@ -5,6 +5,7 @@ import { blanked } from "connect/service-contract";
 // Google's Drive API does these, not the Docs API, so each calls a function of the google-drive
 // worker, which must run on the same engine with Drive turned on for the account.
 import { Schema } from "effect";
+import { ReadFailure, whenKnown } from "google-drive/contracts";
 import { reads } from "google-suite";
 import { change, IN_TRASH, refused } from "google-suite/asking";
 import { withWhom } from "google-suite/words";
@@ -112,11 +113,11 @@ export const trashDocument = change({
 export const documentDetails = defineFunction({
   ...reads,
   description: `Reads a Google Doc's details as File > Details shows them: title, folders, when it was made and changed, whether it is shared, starred or in the trash.${calls("files::get")}`,
-  error: Failure,
+  error: ReadFailure,
   id: "google-docs::documents::details",
   input: Schema.Struct(doc),
   output: Schema.Struct({
-    created_at: Schema.NullOr(Schema.String),
+    created_at: whenKnown(Schema.String, "When the document was created."),
     folder_ids: Schema.Array(Schema.String),
     modified_at: Schema.String,
     owned_by_me: Schema.Boolean,
@@ -124,14 +125,14 @@ export const documentDetails = defineFunction({
     starred: Schema.Boolean,
     title: Schema.String,
     trashed: Schema.Boolean,
-    web_link: Schema.NullOr(Schema.String),
+    web_link: whenKnown(Schema.String, "Where to open it."),
   }),
 });
 
 export const listVersions = defineFunction({
   ...reads,
   description: `Lists a Google Doc's versions, oldest first, as File > Version history shows them.${calls("revisions::list")}`,
-  error: Failure,
+  error: ReadFailure,
   id: "google-docs::versions::list",
   input: Schema.Struct({
     ...doc,
@@ -144,8 +145,11 @@ export const listVersions = defineFunction({
     versions: Schema.Array(
       Schema.Struct({
         modified_at: Schema.String,
-        modified_by: Schema.NullOr(Schema.String),
-        published: Schema.Boolean,
+        modified_by: whenKnown(Schema.String, "Who changed this version."),
+        published: whenKnown(
+          Schema.Boolean,
+          "Whether this version was published to the web."
+        ),
         revision_id: Schema.String,
       })
     ),
@@ -286,8 +290,8 @@ export const ExportFormat = Schema.Literals([
 
 export const exportDocument = defineFunction({
   ...reads,
-  description: `Downloads a Google Doc, as File > Download does: md as Markdown text, a long one in parts (pass next_char back as from_char), pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
-  error: Schema.Union([Failure, NotOffered]),
+  description: `Downloads a Google Doc, as File > Download does: md as Markdown (plain text through Google's tools, see left_out), a long one in parts (pass next_char back as from_char), pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
+  error: Schema.Union([ReadFailure, NotOffered]),
   id: "google-docs::documents::export",
   input: Schema.Struct({
     ...doc,
@@ -304,6 +308,11 @@ export const exportDocument = defineFunction({
       description: "The file, for pdf and docx.",
     }),
     blanked,
+    left_out: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "What Google may have left out of the document.",
+      })
+    ),
     content_type: Schema.String,
     next_char: Schema.NullOr(Schema.Int).annotate({
       description:

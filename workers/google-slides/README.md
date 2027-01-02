@@ -52,6 +52,8 @@ For the Slides API, the worker asks for one scope besides who signed in: `https:
 
 ### Google's own tools
 
+`presentations::export` passes Drive's questions back as `QuestionOpen` and keeps Google's warning about missing text in `left_out`. On these accounts, creating, copying, renaming or trashing a presentation stops before a Drive request.
+
 For an account whose agents use [Google's own tools](https://developers.google.com/workspace/slides/api/reference/mcp), enable the Google Slides MCP service (`slidesmcp.googleapis.com`) in the Cloud project. The separate sign-in for agents asks for `presentations.readonly` alone, one of the scopes [each of the two tools takes](https://developers.google.com/workspace/slides/api/reference/mcp).
 
 | Function | Tool | What comes back |

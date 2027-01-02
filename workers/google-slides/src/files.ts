@@ -20,7 +20,7 @@ import {
   sharePresentation,
   trashPresentation,
 } from "./contracts.ts";
-import { drive, thePresentation } from "./drive.ts";
+import { drive, presentationForChange, thePresentation } from "./drive.ts";
 
 /** A file name safe to save: no slashes, and the format's extension. */
 const fileName = (name: string, extension: string) => {
@@ -33,7 +33,7 @@ const editLink = (id: string) =>
 
 export const renamePresentationLive = implement(renamePresentation, (input) =>
   Effect.gen(function* rename() {
-    const { details, file } = yield* thePresentation(input);
+    const { details, file } = yield* presentationForChange(input);
     const changed = yield* drive(updateFile, { ...file, name: input.title });
     return {
       before: { title: details.name },
@@ -45,7 +45,7 @@ export const renamePresentationLive = implement(renamePresentation, (input) =>
 
 export const copyPresentationLive = implement(copyPresentation, (input) =>
   Effect.gen(function* copy() {
-    const { file } = yield* thePresentation(input);
+    const { file } = yield* presentationForChange(input);
     const made = yield* drive(copyFile, {
       ...file,
       ...(input.title === undefined ? {} : { name: input.title }),
@@ -60,7 +60,7 @@ export const copyPresentationLive = implement(copyPresentation, (input) =>
 
 export const trashPresentationLive = implement(trashPresentation, (input) =>
   Effect.gen(function* trash() {
-    const { file } = yield* thePresentation(input);
+    const { file } = yield* presentationForChange(input);
     const changed = yield* drive(updateFile, {
       ...file,
       trashed: input.restore !== true,
@@ -118,7 +118,7 @@ const textExport = (
     const log = yield* EvlogLogger;
     log.set({ "google-slides": { file_changed: read.blanked === true } });
     return {
-      ...given({ blanked: read.blanked }),
+      ...given({ blanked: read.blanked, left_out: read.left_out }),
       base64: Buffer.from(read.text, "utf-8").toString("base64"),
       content_type: "text/plain; charset=utf-8",
       file_name: fileName(name, ".txt"),

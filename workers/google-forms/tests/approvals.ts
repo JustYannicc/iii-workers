@@ -67,6 +67,7 @@ export const permission = (
 
 /** What stands in, and how: Drive's file, who may answer it, and Google's own answers. */
 export interface There {
+  readonly tools?: boolean;
   readonly answer?: (sent: Sent) => Answer | ConnectFailure;
   readonly copy?: string;
   /**
@@ -217,7 +218,10 @@ const worker = (there: There) => {
       serve(gate.consume)
     ),
     there.answer ?? google,
-    { caller: { worker: "harness" } }
+    {
+      account: there.tools === true ? { agents_use: "tools" } : {},
+      caller: { worker: "harness" },
+    }
   );
   return { asked, run, sent };
 };
