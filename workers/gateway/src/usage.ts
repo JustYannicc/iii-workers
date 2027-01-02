@@ -170,8 +170,8 @@ export const usageReader = (
   let failed = false;
   const output = streamedOutput();
   let reasoning = 0;
-  const observe = (json: unknown, acceptOutput = true) => {
-    reasoning = Math.max(reasoning, take(usage, json, acceptOutput) ?? 0);
+  const observe = (tokens = 0) => {
+    reasoning = Math.max(reasoning, tokens);
   };
   const line = (text: string) => {
     if (text === "") {
@@ -208,7 +208,7 @@ export const usageReader = (
     const acceptOutput = messages
       ? type === "message_delta"
       : type !== "message_start";
-    observe(json, acceptOutput);
+    observe(take(usage, json, acceptOutput));
   };
 
   return {
@@ -254,10 +254,10 @@ export const usageReader = (
           if (Array.isArray(answer)) {
             // Native streamGenerateContent without alt=sse is a JSON array.
             for (const part of answer) {
-              observe(part);
+              observe(take(usage, part));
             }
           } else {
-            observe(answer);
+            observe(take(usage, answer));
           }
         }
       }
