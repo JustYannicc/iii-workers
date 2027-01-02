@@ -8,7 +8,7 @@ env:
   # Only the program for a try: built faster, not smaller.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  COMMIT: e9b0b492b097bac79cf7f9054f0ed06a51d8c48b
+  COMMIT: 5a6167486ac79aca9673476f24798f2845d7bb8e
 jobs:
   voice:
     name: voice ${{ matrix.what }}
@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - { what: page, run: "pnpm --dir voice/ui build && pnpm --dir voice/ui test" }
-          - { what: lint, run: "cd voice && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: lint, run: "cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings; r=$?; cargo fmt --all -- --check && exit $r" }
           - { what: tests, run: "cd voice && cargo test --locked --all-features --no-fail-fast" }
           - { what: program, run: "cd voice && cargo build --locked --release --bin voice && mkdir -p ../out && cp target/release/voice ../out/ && find target/release -maxdepth 3 -name '*.so*' -exec cp -n {} ../out/ \\; ; ls -la ../out" }
     runs-on: ubuntu-24.04
