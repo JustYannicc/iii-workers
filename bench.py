@@ -181,16 +181,22 @@ def write_kanban(phase):
 
 
 # ---- context-manager: it keeps settings and short-lived locks (leases), no content
-def write_settings(step):
-    now = call('configuration::get', {'id': 'context-manager'})
-    value = dict(now.get('value', now))
-    value['tail_turns'] = 3 + step
-    call('configuration::set', {'id': 'context-manager', 'value': value})
+CM = 'default-context-manager'   # NAMESPACE-WORKER
 
 
 def settings():
-    r = call('configuration::get', {'id': 'context-manager'})
-    return r.get('value', r)
+    for _ in range(120):
+        r = call('configuration::get', {'id': CM}, fail=True)
+        if r is not None:
+            return r.get('value', r)
+        time.sleep(0.5)
+    raise RuntimeError(f'no settings {CM} after 60 s; there are: ' + json.dumps(call('configuration::list', {}, fail=True))[:1500])
+
+
+def write_settings(step):
+    value = dict(settings())
+    value['tail_turns'] = 3 + step
+    call('configuration::set', {'id': CM, 'value': value})
 
 
 def write_schedules(phase):
@@ -223,16 +229,26 @@ def snapshot():
             'cron (private rows in state)': schedules()}
 
 
+def differences(b, a, at=''):
+    if isinstance(b, dict) and isinstance(a, dict):
+        out = [f'{at}/{k} is gone' for k in b if k not in a]
+        for k in b:
+            if k in a:
+                out += differences(b[k], a[k], f'{at}/{k}')
+        return out
+    if isinstance(b, list) and isinstance(a, list) and len(a) == len(b):
+        return [x for i, (p, q) in enumerate(zip(b, a)) for x in differences(p, q, f'{at}[{i}]')]
+    return [] if b == a else [f'{at}: {json.dumps(b)[:80]} -> {json.dumps(a)[:80]}']
+
+
 def same(title, before, after):
     for k in before:
         b, a = before[k], after[k]
-        if b == a:
-            n = sum(len(v) for v in b.values()) if k == 'state' else len(b)
-            check(f'{title}: {k} is the same ({n} entries)', n > 0, 'nothing there to compare')
-            continue
-        lost = [x for x in b if x not in a] if isinstance(b, dict) else '?'
-        diff = [x for x in b if x in a and a[x] != b[x]][:5] if isinstance(b, dict) else '?'
-        check(f'{title}: {k} is the same', False, f'lost {lost[:5]}, different {diff}')
+        n = sum(len(v) for v in b.values()) if k == 'state' else len(b)
+        d = differences(b, a)
+        check(f'{title}: {k} is all there ({n} entries)', n > 0 and not d, ' | '.join(d[:8]) or 'nothing there to compare')
+        if not d and a != b:
+            print('       and this is new there:', json.dumps([x for x in differences(a, b)][:6])[:400])
 
 
 shutil.rmtree(RUN, ignore_errors=True)
@@ -247,10 +263,11 @@ for step, (which, name, hard) in enumerate([('old', 'one', False), ('new', 'two'
         if step:
             same(f'{which} reads what the one before left', last, snapshot())
         if name != 'five':
-            write_state(name)
-            write_kanban(name)
-            write_settings(step)
-            write_schedules(name)
+            for part, work in (('state', lambda: write_state(name)), ('kanban', lambda: write_kanban(name)), ('settings', lambda: write_settings(step)), ('schedules', lambda: write_schedules(name))):
+                try:
+                    work()
+                except Exception as e:
+                    check(f'{name}: writes its {part}', False, str(e)[-600:])
             # Written out: state saves its files at an interval. Before a kill that has to have happened.
             time.sleep(6 if hard else 1)
         last = snapshot()
