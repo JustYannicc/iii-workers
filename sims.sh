@@ -59,10 +59,15 @@ setup)
   fi
   [ -d $HOME_OF ] || stop "$HOME_OF isn't there"; chmod 700 $HOME_OF
   ! dseditgroup -o checkmember -m "$WHO" admin >/dev/null 2>&1 || stop "$WHO is an administrator"
+  # macOS fetches for any program that asks its download service (URLSession in the background), and does so
+  # as _nsurlsessiond. Without lines of its own that would be a way round. It keeps the internet over IPv4.
+  local_nets="{ self, 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }"
   cat > $AT/rule.pf <<R
 pass in quick proto tcp to any port $PORT user $WHO keep state
 block return out quick inet6 proto { tcp, udp } all user $WHO
-block return out quick inet proto { tcp, udp } to { self, 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } user $WHO
+block return out quick inet6 proto { tcp, udp } all user _nsurlsessiond
+block return out quick inet proto { tcp, udp } to $local_nets user $WHO
+block return out quick inet proto { tcp, udp } to $local_nets user _nsurlsessiond
 R
   [ "$ME" = $AT/sims.sh ] || cp "$ME" $AT/sims.sh; chown root:wheel $AT/*; chmod 644 $AT/rule.pf; chmod 755 $AT/sims.sh
   load && works || stop "the rule doesn't hold; nothing was installed"
@@ -86,6 +91,7 @@ C
 </dict></plist>
 P
   chown root:wheel $PLIST; chmod 644 $PLIST; loaded || launchctl disable system/$NAME
+  end_all
   say "ready, and off. Next: sudo bash $AT/sims.sh on" ;;
 run)
   # launchd starts this, also after a restart. No rule, no Simlock.

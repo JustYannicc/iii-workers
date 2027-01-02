@@ -1,8 +1,12 @@
-import http.server as h, socket, sys, threading
+import http.server as h, socket, subprocess, sys, threading
 class Q(h.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.startswith("/from-"): open("/tmp/asked.txt", "a").write(self.path + "\n")   # who got through
+        if self.path.startswith("/from-"):   # who got through, and which program of whom
+            open("/tmp/asked.txt", "a").write(self.path + "\n")
+            who = subprocess.run(["sudo", "lsof", "-nP", "-iTCP:%d" % self.client_address[1]], capture_output=True, text=True).stdout.splitlines()[1:]
+            print("   asked:", self.path, "by", sorted({" ".join(l.split()[:3:2]) for l in who if ":%d->" % self.client_address[1] in l}), flush=True)
         self.send_response(200); self.end_headers(); self.wfile.write(b"this Mac")
+    do_HEAD = do_OPTIONS = do_PROPFIND = do_GET
     def log_message(self, *a): pass
 class V6(h.ThreadingHTTPServer): address_family = socket.AF_INET6
 def udp(at, family):
