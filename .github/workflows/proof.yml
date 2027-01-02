@@ -1,39 +1,33 @@
-name: Running command output in Chromium
+name: Proof of public commits
 on:
   push:
     branches: ["proof/**"]
-  workflow_dispatch:
 permissions:
   contents: read
 env:
-  COMMIT: c3923c7da68cbe4d15366e24e47732a5095b6701
   III_TELEMETRY_ENABLED: "false"
-  III_URL: ws://127.0.0.1:27630
-  III_ENGINE_WS_URL: ws://127.0.0.1:27630
-  III_ENGINE_URL: ws://127.0.0.1:27630
-  III_CONSOLE_URL: http://127.0.0.1:27631
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_INCREMENTAL: "0"
-  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
 jobs:
-  look:
+  green:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "one start file: first visit and after an update", at: 03530807cb7be6462ed1fda963d056ca209eb9ed, folder: ".", run: "set -e; W=$PWD; O=$RUNNER_TEMP/old; D=$RUNNER_TEMP/dist; mkdir -p $O $D; git -C $O init -q && git -C $O fetch -q --depth 1 https://github.com/JustYannicc/workers.git 73fc0508c459fbc80717bf1675431d919342054f && git -C $O checkout -q FETCH_HEAD && (cd $O && pnpm install --frozen-lockfile --ignore-scripts >/dev/null); build() { (cd $1/ade/web && node scripts/generate-vendor-shims.mjs >/dev/null && pnpm exec vite build --emptyOutDir --outDir $2 > $2.log 2>&1 || { tail -30 $2.log; exit 1; }); echo \"$2: $(grep -o 'assets/[^\"]*\\.\\(js\\|css\\)' $2/index.html | sort -u | wc -l) files named in the page\"; }; mkdir -p $D/one $D/cut; line=src/components/chat/ChatView.tsx; build $O $D/one/old; build $W $D/one/new; cp $W/ade/web/$line $RUNNER_TEMP/keep; echo ';(globalThis as unknown as { small: number }).small = 1' >> $W/ade/web/$line; build $W $D/one/small; for r in $O $W; do grep -q \"codeSplitting: { groups:\" $r/ade/web/vite.config.ts; sed -i \"/codeSplitting: { groups:/d\" $r/ade/web/vite.config.ts; done; build $W $D/cut/small; cp $RUNNER_TEMP/keep $W/ade/web/$line; build $W $D/cut/new; build $O $D/cut/old; for v in one cut; do cmp -s $D/$v/new/index.html $D/$v/small/index.html && { echo \"the changed line is not in the start\"; exit 1; }; done; (cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null); echo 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 | base64 -d | gunzip > $RUNNER_TEMP/starts.mjs; WEB=$W/ade/web N=9 node $RUNNER_TEMP/starts.mjs $D" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 59
+    timeout-minutes: 90
     steps:
-      - name: Get the candidate and the proof
+      - name: Get the commit
         run: |
-          git init -q .
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT"
-          git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$COMMIT"
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          mkdir -p harness/examples "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/project"
-          git show "$GITHUB_SHA:fixture.rs" > harness/examples/fixture.rs
-          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs
-          git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
-          echo "PROJECT=$RUNNER_TEMP/project" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -42,67 +36,16 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Start released dependencies
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        working-directory: ${{ runner.temp }}/stack
+      - name: The ADE and a browser
+        if: matrix.cold
         run: |
-          # With an address in the environment compose takes an engine for running already, and starts none.
-          nohup env -u III_URL -u III_ENGINE_WS_URL -u III_ENGINE_URL "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > compose.log 2>&1 &
-          for i in {1..60}; do "$III_ENGINE_BIN" call --engine "$III_URL" engine::workers::list --json '{}' > /dev/null 2>&1 && break; sleep 2; done
-          "$III_ENGINE_BIN" call --engine "$III_URL" engine::workers::list --json '{}' > /dev/null || { tail -40 compose.log; exit 1; }
-      - name: Build the pages and workers
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        shell: bash
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
         run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep
-          # With all its parts, or three builds side by side fetch them over each other.
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
-          rustup show active-toolchain
-          rustup default 1.97.1
-          npm install -g pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" harness ide session-manager
-          (cd harness && cargo build --locked --bin harness --example fixture) & h=$!
-          (cd ide && cargo build --locked --bin ide) & i=$!
-          (cd session-manager && cargo build --locked --bin session-manager) & s=$!
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium)
-          wait "$h"
-          wait "$i"
-          wait "$s"
-      - name: Run the workers and open the console
-        shell: bash
-        run: |
-          root=$PWD
-          cd "$RUNNER_TEMP/stack"
-          trap 'tail -n 40 ./*.log' ERR
-          for i in {1..60}; do
-            "$III_ENGINE_BIN" call --engine "$III_URL" engine::functions::list --json '{"include_internal":true}' > functions.json || true
-            missing=; for id in state::get queue::define directory::search_functions context::assemble; do grep -q "$id" functions.json || missing="$missing $id"; done
-            [ -n "$missing" ] || break; sleep 3
-          done
-          [ -z "$missing" ] || { echo "not there:$missing"; tail -40 compose.log; exit 1; }
-          echo '{"default_filesystem_root":"off"}' > harness.yaml
-          echo '{"env":{"inherit":false,"allow":["PATH","HOME"]},"fs":{"allow_unjailed":true}}' > ide.yaml
-          echo '{"adapter":{"name":"fs","config":{"data_dir":"sessions"}}}' > sessions.yaml
-          nohup "$root/session-manager/target/debug/session-manager" --url "$III_URL" --config sessions.yaml > sessions.log 2>&1 &
-          nohup "$root/harness/target/debug/harness" --url "$III_URL" --config harness.yaml --masking-hooks none > harness.log 2>&1 &
-          nohup "$root/ide/target/debug/ide" --url "$III_URL" --config ide.yaml > ide.log 2>&1 &
-          export FIXTURE="$root/harness/target/debug/examples/fixture"
-          nohup "$FIXTURE" > fixture.log 2>&1 &
-          for i in {1..60}; do test ! -f "$PROJECT/ready" || break; sleep 1; done
-          test -f "$PROJECT/ready"
-          cd "$root/ade/web"
-          nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/stack/vite.log" 2>&1 &
-          trap 'tail -n 30 "$RUNNER_TEMP"/stack/*.log' ERR
-          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:27633/ -o /dev/null
-          timeout 480 node look.mjs
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: running-command
-          path: |
-            ${{ runner.temp }}/pictures/*.png
-            ${{ runner.temp }}/stack/*.log
-          if-no-files-found: error
-          retention-days: 7
+          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
