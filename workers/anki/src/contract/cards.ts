@@ -18,6 +18,7 @@ import {
   Bulk,
   Card,
   Changed,
+  CollectionStatus,
   DeckName,
   DryRun,
   forGood,
@@ -38,8 +39,13 @@ export const cardsFind = defineFunction({
   error: AnkiFailure,
   id: "anki::cards::find",
   input: Schema.Struct({ ...Paging, query: Query }),
-  output: Schema.Struct({ cards: Schema.Array(Card), total: Schema.Int }),
+  output: Schema.Struct({
+    ...CollectionStatus,
+    cards: Schema.Array(Card),
+    total: Schema.Int,
+  }),
   readOnly: true,
+  title: "Find cards",
 });
 
 export const cardsGet = defineFunction({
@@ -53,6 +59,7 @@ export const cardsGet = defineFunction({
       .annotate({ description: "At most 100" }),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     cards: Schema.Array(
       Schema.Struct({
         ...Card.fields,
@@ -66,10 +73,12 @@ export const cardsGet = defineFunction({
     ),
   }),
   readOnly: true,
+  title: "Read cards",
 });
 
 const bulkCards = (
   id: string,
+  title: string,
   description: string,
   extra: Readonly<Record<string, Schema.Codec<unknown, unknown>>> = {}
 ) =>
@@ -82,23 +91,32 @@ const bulkCards = (
     ),
     onBehalf: "nobody_else",
     output: Bulk,
+    title,
   });
 
 export const cardsSuspend = bulkCards(
   "anki::cards::suspend",
+  "Suspend cards",
   "Suspends cards: they are not shown until unsuspended."
 );
 export const cardsUnsuspend = bulkCards(
   "anki::cards::unsuspend",
+  "Unsuspend cards",
   "Unsuspends cards."
 );
 export const cardsBury = bulkCards(
   "anki::cards::bury",
+  "Bury cards until tomorrow",
   "Buries cards until the next day."
 );
-export const cardsUnbury = bulkCards("anki::cards::unbury", "Unburies cards.");
+export const cardsUnbury = bulkCards(
+  "anki::cards::unbury",
+  "Unbury cards",
+  "Unburies cards."
+);
 export const cardsMove = bulkCards(
   "anki::cards::move",
+  "Move cards to another deck",
   "Moves cards to another deck.",
   {
     deck: DeckName,
@@ -106,6 +124,7 @@ export const cardsMove = bulkCards(
 );
 export const cardsFlag = bulkCards(
   "anki::cards::flag",
+  "Flag cards",
   "Sets a flag on cards: 0 none, 1 red, 2 orange, 3 green, 4 blue, 5 pink, 6 turquoise, 7 purple.",
   { flag: Schema.Int.check(Schema.isBetween({ maximum: 7, minimum: 0 })) }
 );
@@ -118,6 +137,7 @@ export const cardsReschedulePreview = defineFunction({
     "Which cards anki::cards::reschedule would act on. It changes nothing; hand its seen to that function.",
   input: Schema.Struct(selection("cards")),
   output: Schema.Struct(Previewed),
+  title: "Preview new due dates",
 });
 
 const RescheduleInput = Schema.Struct({
@@ -146,6 +166,7 @@ export const cardsReschedule = defineFunction({
   description: `Sets cards' due date, as Anki's Set Due Date: 0 is today, 3 in three days, 3-7 a random day in that range, and a ! (7!) also makes it the interval. When each was due before is lost. ${APPROVED}`,
   input: rescheduling.input,
   output: Schema.Struct(Changed),
+  title: "Reschedule cards",
 });
 
 export const describeCardsReschedule = describeContract({
@@ -159,6 +180,7 @@ export const cardsForgetPreview = defineFunction({
     "Which cards anki::cards::forget would reset. It changes nothing; hand its seen to that function.",
   input: Schema.Struct(selection("cards")),
   output: Schema.Struct(Previewed),
+  title: "Preview resetting cards",
 });
 
 const ForgetInput = Schema.Struct({
@@ -194,6 +216,7 @@ export const cardsForget = defineFunction({
   description: `Resets cards to new, as Anki's Forget. Their review history stays; when each was due is lost. ${APPROVED}`,
   input: forgetting.input,
   output: Schema.Struct(Changed),
+  title: "Reset cards to new",
 });
 
 export const describeCardsForget = describeContract({
@@ -222,6 +245,7 @@ export const reviewNext = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     buttons: Schema.Array(
       Schema.Struct({ next: Schema.String, rating: Rating })
     ),
@@ -231,6 +255,7 @@ export const reviewNext = defineFunction({
   }),
   // It changes nothing; choosing the deck is anki::decks::study, a write.
   readOnly: true,
+  title: "Show the next card",
 });
 
 export const reviewAnswer = defineFunction({
@@ -254,6 +279,7 @@ export const reviewAnswer = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ card: Card, rating: Rating }),
+  title: "Answer a card",
 });
 
 export const reviewUndo = defineFunction({
@@ -270,6 +296,7 @@ export const reviewUndo = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ card: Card }),
+  title: "Undo the last answer",
 });
 
 const DeckDue = Schema.Struct({
@@ -300,6 +327,7 @@ export const due = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     day_ends_at: Time,
     decks: Schema.Array(DeckDue),
     forecast: Schema.Array(
@@ -308,6 +336,7 @@ export const due = defineFunction({
     next_learning_due: Schema.NullOr(Time),
   }),
   readOnly: true,
+  title: "Check cards due",
 });
 
 export const reviewsList = defineFunction({
@@ -324,6 +353,7 @@ export const reviewsList = defineFunction({
     until: Schema.optionalKey(Time),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     reviews: Schema.Array(
       Schema.Struct({
         at: Time,
@@ -346,6 +376,7 @@ export const reviewsList = defineFunction({
     total: Schema.Int,
   }),
   readOnly: true,
+  title: "List past reviews",
 });
 
 const Retention = Schema.NullOr(Schema.Finite).annotate({
@@ -371,6 +402,7 @@ export const stats = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...CollectionStatus,
     cards: Schema.Struct({
       buried: Schema.Int,
       learning: Schema.Int,
@@ -400,6 +432,7 @@ export const stats = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Show study statistics",
 });
 
 export const DueEvent = Schema.Struct({
@@ -418,6 +451,7 @@ export const onDue = defineFunction({
   input: DueEvent,
   output: DueEvent,
   private: true,
+  title: "Cards are due",
 });
 
 export const FinishedEvent = Schema.Struct({
@@ -433,4 +467,5 @@ export const onDeckFinished = defineFunction({
   input: FinishedEvent,
   output: FinishedEvent,
   private: true,
+  title: "Deck finished",
 });

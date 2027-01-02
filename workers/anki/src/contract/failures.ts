@@ -83,7 +83,7 @@ export class NotSyncedYet extends Schema.TaggedError<NotSyncedYet>()(
 ) {
   // oxlint-disable-next-line class-methods-use-this -- the same words for every such call.
   override get message() {
-    return "The collection has not synced yet; call anki::sync first, so nothing written here can be lost to the first sync";
+    return "The collection has not synced yet. Check the sync account with anki::sync::status and run anki::sync first.";
   }
 }
 

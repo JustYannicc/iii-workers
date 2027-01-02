@@ -16,6 +16,7 @@ import {
 import { AnkiFailure } from "./failures.ts";
 import {
   APPROVED,
+  CollectionStatus,
   DeckName,
   forGood,
   NoteTypeName,
@@ -46,8 +47,9 @@ export const decksList = defineFunction({
   error: AnkiFailure,
   id: "anki::decks::list",
   input: Schema.Struct({}),
-  output: Schema.Struct({ decks: Schema.Array(Deck) }),
+  output: Schema.Struct({ ...CollectionStatus, decks: Schema.Array(Deck) }),
   readOnly: true,
+  title: "List decks",
 });
 
 export const decksCreate = defineFunction({
@@ -62,6 +64,7 @@ export const decksCreate = defineFunction({
     id: Schema.Int,
     name: Schema.String,
   }),
+  title: "Create a deck",
 });
 
 export const decksCreateFiltered = defineFunction({
@@ -99,6 +102,7 @@ export const decksCreateFiltered = defineFunction({
     id: Schema.Int,
     name: Schema.String,
   }),
+  title: "Create a filtered deck",
 });
 
 export const decksStudy = defineFunction({
@@ -109,6 +113,7 @@ export const decksStudy = defineFunction({
   input: takesOnly(Schema.Struct({ deck: DeckName })),
   onBehalf: "nobody_else",
   output: Schema.Struct({ deck: Schema.String, id: Schema.Int }),
+  title: "Choose a deck to study",
 });
 
 export const decksRename = defineFunction({
@@ -118,6 +123,7 @@ export const decksRename = defineFunction({
   input: takesOnly(Schema.Struct({ deck: DeckName, name: DeckName })),
   onBehalf: "nobody_else",
   output: Schema.Struct({ id: Schema.Int, name: Schema.String }),
+  title: "Rename a deck",
 });
 
 const DELETE_DECK = "anki::decks::delete";
@@ -135,6 +141,7 @@ export const decksDeletePreview = defineFunction({
     seen: Seen.annotate({ description: "The cards that go with it" }),
     subdecks: Subdecks,
   }),
+  title: "Preview deleting a deck",
 });
 
 const DeleteDeckInput = Schema.Struct({
@@ -173,6 +180,7 @@ export const decksDelete = defineFunction({
     deck: Schema.String,
     subdecks: Subdecks,
   }),
+  title: "Delete a deck",
 });
 
 export const describeDecksDelete = describeContract({
@@ -224,8 +232,9 @@ export const optionsGet = defineFunction({
   error: AnkiFailure,
   id: "anki::decks::options::get",
   input: Schema.Struct({ deck: DeckName }),
-  output: Options,
+  output: Schema.Struct({ ...CollectionStatus, ...Options.fields }),
   readOnly: true,
+  title: "Read deck options",
 });
 
 /** Any of the options, for a change of some and for what it replaced. */
@@ -269,6 +278,7 @@ export const optionsSet = defineFunction({
         "The options this call changed, as they were just before: hand them back as options to undo it.",
     }),
   }),
+  title: "Change deck options",
 });
 
 const NoteTypeSummary = {
@@ -315,9 +325,11 @@ export const noteTypesList = defineFunction({
   id: "anki::note-types::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
+    ...CollectionStatus,
     note_types: Schema.Array(Schema.Struct(NoteTypeSummary)),
   }),
   readOnly: true,
+  title: "List note types",
 });
 
 export const noteTypesGet = defineFunction({
@@ -326,8 +338,9 @@ export const noteTypesGet = defineFunction({
   error: AnkiFailure,
   id: "anki::note-types::get",
   input: Schema.Struct({ note_type: NoteTypeName }),
-  output: NoteTypeDetail,
+  output: Schema.Struct({ ...CollectionStatus, ...NoteTypeDetail.fields }),
   readOnly: true,
+  title: "Read a note type",
 });
 
 export const noteTypesCreate = defineFunction({
@@ -359,6 +372,7 @@ export const noteTypesCreate = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: NoteTypeDetail,
+  title: "Create a note type",
 });
 
 export const noteTypesEdit = defineFunction({
@@ -398,6 +412,7 @@ export const noteTypesEdit = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: NoteTypeDetail,
+  title: "Edit a note type",
 });
 
 const DELETE_NOTE_TYPE = "anki::note-types::delete";
@@ -412,6 +427,7 @@ export const noteTypesDeletePreview = defineFunction({
     note_type: Schema.String,
     seen: Seen.annotate({ description: "The notes that go with it" }),
   }),
+  title: "Preview deleting a note type",
 });
 
 const DeleteNoteTypeInput = Schema.Struct({
@@ -440,6 +456,7 @@ export const noteTypesDelete = defineFunction({
   description: `Deletes a note type, all its notes and their cards; their reviews stay in the history, but no longer belong to any card. It forces a full sync in Anki, so while the collection syncs it and its preview are refused (WouldForceFullSync). ${APPROVED}`,
   input: noteTypeDeletion.input,
   output: Schema.Struct({ note_type: Schema.String, notes: Schema.Int }),
+  title: "Delete a note type",
 });
 
 export const describeNoteTypesDelete = describeContract({

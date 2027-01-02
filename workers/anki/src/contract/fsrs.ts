@@ -34,6 +34,7 @@ export const fsrsSet = defineFunction({
   input: takesOnly(Enabled),
   onBehalf: "nobody_else",
   output: Schema.Struct({ fsrs: Schema.Boolean }),
+  title: "Enable FSRS",
 });
 
 export const fsrsSwitchPreview = defineFunction({
@@ -41,6 +42,7 @@ export const fsrsSwitchPreview = defineFunction({
   description: `What ${SWITCH} would do, asked of Anki on a copy of the collection: how many cards' memory it changes (cards), and how many do not get theirs back when it is switched back (cards_lost). It changes nothing; hand both to that function.`,
   input: Enabled,
   output: Schema.Struct({ cards: Schema.Int, cards_lost: Schema.Int }),
+  title: "Preview changing the scheduler",
 });
 
 const SwitchInput = Schema.Struct({
@@ -72,6 +74,7 @@ export const fsrsSwitch = defineFunction({
   description: `Switches FSRS on or off for the whole collection, also where what it remembers of some cards is lost. ${APPROVED}`,
   input: switching.input,
   output: Schema.Struct({ fsrs: Schema.Boolean }),
+  title: "Switch FSRS on or off",
 });
 
 export const describeFsrsSwitch = describeContract({
@@ -97,6 +100,7 @@ export const fsrsOptimizePreview = defineFunction({
     preset: Schema.String,
     reviews: Schema.Int,
   }),
+  title: "Preview FSRS optimization",
 });
 
 const OptimizeInput = Schema.Struct({
@@ -129,6 +133,7 @@ export const fsrsOptimize = defineFunction({
   description: `Fits FSRS's parameters to the review history of the decks sharing a deck's options preset, as Anki's Optimize button does, and saves them; the ones before are not kept. ${APPROVED}`,
   input: optimizing.input,
   output: Schema.Struct({ params: Params, preset: Schema.String }),
+  title: "Optimize FSRS parameters",
 });
 
 export const describeFsrsOptimize = describeContract({

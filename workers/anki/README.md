@@ -8,13 +8,15 @@ A person's Anki flashcards as functions: decks, note types, notes and cards with
 iii call compose::add worker=anki
 ```
 
-It calls iii's `secrets` (the sync account), `storage` (copies of backups), `cron` (a tick every minute) and `configuration` workers.
+It calls iii's `state` (due checks), `secrets` (the sync account), `storage` (copies of backups), `cron` (a tick every minute) and `configuration` workers.
 
 **What the machine it runs on needs.** This worker runs another language's library: Anki's is Python and Rust, so the worker drives it through a small Python program it ships (`python/`), and the machine must be able to run it:
 
 - a Python 3.12 with the packages of `python/requirements.txt`: `anki` 26.11 and what it needs, each pinned to a version and its SHA-256. With [`uv`](https://docs.astral.sh/uv/), `pnpm --filter anki python` makes it in `python/.venv` (where the worker looks by default), installing with every hash required; installed from the registry (`compose::add`), the bundle has no virtual environment and no scripts, so make one beside it and name it: `uv venv --python 3.12.16 <dir> && uv pip sync --python <dir>/bin/python --require-hashes python/requirements.txt`, then `ANKI_PYTHON=<dir>/bin/python` in the worker's environment. Nothing is fetched when the worker starts. When the Python itself is not on the machine, `uv venv --python 3.12.16` downloads a build of it and checks it against the SHA-256 in uv's own list of builds, refusing one that does not match. `pnpm --filter anki test` makes `python/.venv` first when uv is there, saying so in one line when it has to build it; without it, or with a Python that cannot import Anki's library, the tests that need it are skipped with one line saying why and how to make it (in CI they fail instead);
 - a folder for the collection on a local disk (`ANKI_FOLDER`): Anki opens it as a SQLite file;
 - with `serve` on, the sync server's port free where it listens: on loopback, at the account's port, unless `ANKI_SERVE_LISTEN` says otherwise. See [Where the sync server listens](#where-the-sync-server-listens).
+
+`anki::export` and `anki::media::get` return base64 in the answer. Large files can exceed a chat's answer limit even when the worker accepts them. For smaller exports, narrow the search or set `with_media` to false.
 
 ## Quickstart
 
@@ -130,7 +132,7 @@ Everything a person does in Anki, and the function for it. 70 functions, twelve 
 | `anki::on-deck-finished` | A deck studied today has nothing left due today, wherever it was studied |
 | `anki::on-synced` | A sync brought changes from another device, or sent changes |
 
-They are found by comparing with the last check (every `checkEveryMinutes`, after each sync and after each answer here), in this process only: after a restart the first check raises nothing. Parent decks are raised with their subdecks.
+The worker checks every `checkEveryMinutes`, after each sync and after each answer here. It saves whether each deck has cards due in iii's `state` worker. The first check establishes a baseline. A restart can pick up a change since the previous check. If state is unavailable, checks continue in memory until it returns. Parent decks are raised with their subdecks.
 
 `anki::tick` is the worker's own minute tick (keeps the server running, syncs when due, copies backups, raises the events); `anki::on-config-change` re-reads its settings. Every function's input, output and failures are in its contract (`src/contract/`); what each is for is in [`skills/SKILL.md`](https://github.com/JustYannicc/iii-workers/blob/main/workers/anki/skills/SKILL.md).
 
@@ -141,7 +143,7 @@ A sync that goes wrong can cost years of reviews, so the worker only makes the s
 - **A normal sync merges both ways** and is the only kind it makes on its own, with one exception: it takes the server's copy (after a backup) when nothing here would be lost, that is when nothing waits to be sent, or when this copy holds no notes, cards, reviews, decks, presets or note types of its own.
 - **Otherwise a full sync waits for a person.** The sync fails with `FullSyncRequired`, the worker keeps a file, `full-sync-owed`, in its folder, and refuses every write until a sync or `anki::sync::full-download` clears it, with sync switched on or off; the previews of those that ask are refused too, so nobody is asked about a change that then is. (With sync switched off for good, delete that file to write again.) `anki::sync::full-download::preview` lists what would be lost.
 - **A full upload** goes only to a server that holds no collection, and only when `anki::sync::full-upload` is called.
-- **Before its first sync it writes nothing** (`NotSyncedYet`), so the first sync is never a choice between two collections.
+- **Before its first sync**, a collection set up to sync refuses reads and writes with `NotSyncedYet`. Sync status and backups remain available. Collection reads include `last_sync` in UTC (null if never synced) and `sync_configured` so a local-only copy is identifiable.
 - **A backup** in Anki's own `.colpkg` format comes before the first write after the worker starts and before every full sync, and is copied to the storage bucket within a minute.
 - **A change that forces a full sync** in Anki (adding a field or a card template, deleting a note type, changing notes' type) is undone at once and refused with `WouldForceFullSync`; the previews of the last two are refused already, so nobody is asked about a change that cannot be made. Make those in Anki on a computer.
 - **What Anki cannot give back asks the person.** Anki has no bin, and a backup only comes back as the whole collection, in Anki on a computer. So deleting notes, a deck, a note type or media files, replacing text, taking tags off, changing notes' type, moving or resetting cards' due dates, switching FSRS off or fitting its parameters and taking the server's copy are deletions for good (`onBehalf: "deletes_for_good"`): each runs only once the person approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and fails with `NeedsPersonApproval` otherwise. Put the twelve in its `always_ask`; [the list](#permissions) is below.

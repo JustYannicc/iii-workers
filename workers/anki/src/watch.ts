@@ -4,14 +4,12 @@
 // anki::on-deck-finished. A sync that moved something raises anki::on-synced.
 //
 // After a sync fails the tick waits RETRY before trying again, so a refused sign-in is not sent
-// every minute. The last check lives in this process only: after a restart the first check is the baseline and
-// raises nothing, so a deck that came due or was finished while the worker was down is not raised.
+// every minute. The last due check lives in state so a restart can still see a new day's cards.
 import { Effect, Schema, Semaphore } from "effect";
 import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { Activity } from "./activity.ts";
-import type { DeckDue } from "./activity.ts";
+import { Activity, deckKeys } from "./activity.ts";
 import { mirror } from "./backups.ts";
 import { askBridge, operationOf } from "./bridged.ts";
 import { onDeckFinished, onDue } from "./contract/cards.ts";
@@ -37,7 +35,8 @@ const Watched = Schema.Struct({
 });
 const RETRY_MS = 5 * 60_000;
 
-const total = (deck: DeckDue) => deck.new + deck.learning + deck.review;
+const total = (deck: (typeof Watched.Type)["decks"][number]) =>
+  deck.new + deck.learning + deck.review;
 
 /**
  * Tells observers; a raise that fails is said on the invocation's wide event with the engine's
@@ -55,24 +54,30 @@ const raise = <A>(spec: FunctionSpec<A, A, never>, event: A) =>
   );
 
 /** Compares what is due with the last check and raises the events. */
-export const check = Effect.gen(function* check() {
+const checkOnce = Effect.gen(function* check() {
   const activity = yield* Activity;
   const now = yield* askBridge(Watched, "watch", {});
   yield* activity.stamp("checked");
-  const before = yield* activity.swap(now);
+  const deckKey = deckKeys();
+  const keys = now.decks.map((deck) => [deck, deckKey(deck.id)] as const);
+  const before = yield* activity.swap({
+    decks: Object.fromEntries(
+      keys.map(([deck, key]) => [key, total(deck) > 0])
+    ),
+    today: now.today,
+  });
   if (before === undefined) {
     return { baseline: true, due: 0, finished: 0 };
   }
-  const earlier = new Map(before.decks.map((deck) => [deck.id, deck]));
   let raisedDue = 0;
   let raisedFinished = 0;
-  for (const deck of now.decks) {
-    const was = earlier.get(deck.id);
+  for (const [deck, key] of keys) {
+    const was = before.decks[key];
     if (was === undefined) {
       continue;
     }
     const left = total(deck);
-    if (total(was) === 0 && left > 0) {
+    if (!was && left > 0) {
       raisedDue += 1;
       yield* raise(onDue, {
         deck: deck.name,
@@ -84,7 +89,7 @@ export const check = Effect.gen(function* check() {
       });
     } else if (
       now.today === before.today &&
-      total(was) > 0 &&
+      was &&
       left === 0 &&
       deck.reviewed_today > 0
     ) {
@@ -98,6 +103,9 @@ export const check = Effect.gen(function* check() {
   }
   return { baseline: false, due: raisedDue, finished: raisedFinished };
 });
+
+// Keep the bridge read and the state exchange in the same order across overlapping checks.
+export const check = Semaphore.makeUnsafe(1).withPermits(1)(checkOnce);
 
 const logCheckFailure = (failure: Failure) =>
   Effect.logWarning(`the due check failed: ${failure._tag}`);

@@ -1,7 +1,12 @@
-// What the minute tick needs to remember between rounds, in this process only: when the
-// collection last changed here, last synced, last failed to sync and was last checked, and what was
-// due at that check, so it knows which decks to raise events for.
-import { Context, Effect, Layer, Ref } from "effect";
+// Times trigger work in this process. The comparison for a due event survives a restart.
+import { createHash } from "node:crypto";
+
+import { Context, Effect, Layer, Ref, Schema } from "effect";
+import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { stateSet } from "iii-effect/state";
+
+import { machine } from "./machine.ts";
 
 export interface Times {
   /** Milliseconds since the epoch; 0 for never. */
@@ -11,28 +16,34 @@ export interface Times {
   readonly checked: number;
 }
 
-export interface DeckDue {
-  readonly id: number;
-  readonly name: string;
-  readonly new: number;
-  readonly learning: number;
-  readonly review: number;
-  readonly reviewed_today: number;
-}
+const DueSnapshot = Schema.Struct({
+  decks: Schema.Record(Schema.String, Schema.Boolean),
+  today: Schema.Int,
+});
+type Snapshot = typeof DueSnapshot.Type;
 
-/** What was due at a check: the collection's day number and each deck's counts. */
-export interface Snapshot {
-  readonly today: number;
-  readonly decks: readonly DeckDue[];
-}
+const digest = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+const collectionKey = () => {
+  const { account, folder } = machine();
+  return digest(JSON.stringify([folder, account]));
+};
+
+/** The shared state holds no folder, account, deck name, id or card counts. */
+export const deckKeys = () => {
+  const key = collectionKey();
+  return (id: number) => digest(`${key}:${id}`);
+};
 
 export class Activity extends Context.Service<
   Activity,
   {
     readonly stamp: (key: keyof Times) => Effect.Effect<void>;
     readonly times: Effect.Effect<Times>;
-    /** Keeps this check's snapshot and gives back the last one; undefined at the first check. */
-    readonly swap: (now: Snapshot) => Effect.Effect<Snapshot | undefined>;
+    readonly swap: (
+      now: Snapshot
+    ) => Effect.Effect<Snapshot | undefined, never, IIIWorker>;
   }
 >()("anki/Activity") {}
 
@@ -49,7 +60,26 @@ export const activityLive = Layer.effect(
     return {
       stamp: (key) =>
         Ref.update(times, (current) => ({ ...current, [key]: Date.now() })),
-      swap: (now) => Ref.getAndSet(last, now),
+      swap: (now) =>
+        Effect.gen(function* swap() {
+          const prior = yield* Ref.getAndSet(last, now);
+          const saved = yield* call(stateSet, {
+            key: collectionKey(),
+            scope: "anki-due",
+            value: now,
+          }).pipe(
+            Effect.map(({ old_value }) =>
+              Schema.is(DueSnapshot)(old_value) ? old_value : undefined
+            ),
+            Effect.catchTag("CallFailed", ({ code }) =>
+              Effect.as(
+                Effect.logWarning(`Due check kept in memory only (${code})`),
+                undefined
+              )
+            )
+          );
+          return prior ?? saved;
+        }),
       times: Ref.get(times),
     };
   })

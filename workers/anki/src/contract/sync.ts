@@ -46,6 +46,7 @@ export const sync = defineFunction({
   ),
   onBehalf: "nobody_else",
   output: Synced,
+  title: "Sync the collection",
 });
 
 export const syncStatus = defineFunction({
@@ -70,6 +71,7 @@ export const syncStatus = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Check sync status",
 });
 
 const FULL_DOWNLOAD = "anki::sync::full-download";
@@ -84,6 +86,7 @@ export const fullDownloadPreview = defineFunction({
     notes: Schema.Int,
     would_discard: Pending,
   }),
+  title: "Preview replacing the local collection",
 });
 
 const FullDownloadInput = Schema.Struct({
@@ -125,6 +128,7 @@ export const fullDownload = defineFunction({
   description: `Replaces the worker's collection with the server's copy, after a backup, when the server asks for a full sync; changes made here that never synced are lost. It syncs normally instead when it can (NotOffered says so) and never takes an empty server's copy. While the server asks for a full sync, writes here are refused. ${APPROVED}`,
   input: downloading.input,
   output: Schema.Struct({ discarded: Pending, notes: Schema.Int }),
+  title: "Download the full collection",
 });
 
 export const describeFullDownload = describeContract({
@@ -144,6 +148,7 @@ export const fullUpload = defineFunction({
     dry_run: Schema.Boolean,
     notes: Schema.Int,
   }),
+  title: "Upload to an empty server",
 });
 
 const Backup = Schema.Struct({
@@ -175,6 +180,7 @@ export const backupsList = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct(Backups),
   readOnly: true,
+  title: "List backups",
 });
 
 export const backupsCreate = defineFunction({
@@ -190,6 +196,7 @@ export const backupsCreate = defineFunction({
       description: "false when nothing changed since the last backup",
     }),
   }),
+  title: "Back up the collection",
 });
 
 export const RESTORE_REFUSED =
@@ -212,6 +219,7 @@ export const backupsRestore = defineFunction({
   input: restoring.input,
   output: Schema.Struct({}),
   refuses: RESTORE_REFUSED,
+  title: "How to restore a backup",
 });
 
 export const describeBackupsRestore = describeContract({
@@ -233,6 +241,7 @@ export const onSynced = defineFunction({
   input: SyncedEvent,
   output: SyncedEvent,
   private: true,
+  title: "Collection synced",
 });
 
 /** Why the sync server is not running, for a caller to branch on; the text says it to a person. */
@@ -268,4 +277,5 @@ export const tick = defineFunction({
     server_code: Schema.NullOr(ServerCode),
     synced: Schema.NullOr(Schema.String),
   }),
+  title: "Check the collection",
 });
