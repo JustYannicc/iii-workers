@@ -33,7 +33,7 @@ export const Grouped = Schema.Array(
 );
 
 /** Dates: a line that ends with a year, or has one before a dash. A place with a postcode has neither. */
-const DATES = /(?:19|20)\d{2}(?:$|\D*(?:\s[-–—]\s|[–—]\d))/u;
+const DATES = /(?:19|20)\d{2}(?:$|[^-–—]*(?:\s[-–—]\s|[–—]\d))/u;
 export const datesIn = (...lines: readonly (string | null)[]) =>
   lines.find((line) => line !== null && DATES.test(line)) ?? null;
 
