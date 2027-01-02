@@ -4018,6 +4018,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/person-approval
     devDependencies:
+      '@babel/parser':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@babel/types':
+        specifier: 8.0.4
+        version: 8.0.4
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
