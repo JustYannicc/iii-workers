@@ -1,58 +1,112 @@
-name: proof
-on: { push: { branches: ["proof/**"] } }
-permissions: { contents: read }
-env:
-  COMMIT: e33fce905b241bd8123e96a5c4ec98989f5b5834
-  BASE: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
+name: Moving a chat to another agent (one pull request)
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
 jobs:
-  worker:
-    name: provider-claude-code, ${{ matrix.part }}
+  rust:
+    name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { part: [style, tests, ten times, without the repair] }
+      matrix: { worker: [harness, session-manager, provider-claude-code, acp-client, harness-tui] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - name: Without the repair, with its tests
-        if: ${{ matrix.part == 'without the repair' }}
-        run: git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/pane.rs && git diff --cached --stat
+      - name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 36d63be6928b8a8e30ef02cc5590896a931771ae && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-          rustup show active-toolchain || rustup toolchain install
-      - name: Format and Clippy
-        if: ${{ matrix.part == 'style' }}
-        run: cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
       - name: An engine for the tests
-        if: ${{ matrix.part == 'tests' }}
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: All tests
-        if: ${{ matrix.part == 'tests' }}
-        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
-      - name: The prompt's tests, ten times
-        if: ${{ matrix.part == 'ten times' }}
-        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+      - name: Format and Clippy
         run: |
-          cd provider-claude-code; cargo test --locked --all-features --lib --no-run; red=0
-          for i in $(seq 10); do
-            L="$RUNNER_TEMP/$i.log"; cargo test --locked --all-features --lib put_back > "$L" 2>&1 || red=$((red+1))
-            [ "$(grep -cE 'prompt_(drawn_late|that_stays_away).* \.\.\. ' "$L")" = 6 ] || { echo "not all six ran"; exit 1; }
-            grep -hE "\.\.\. FAILED|^ +left:|^ +right:" "$L" | cut -c1-300 | sed "s/^/$i: /" || true
+          rustup show active-toolchain || rustup toolchain install
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cd ${{ matrix.worker }} && cargo test --locked --all-features --no-fail-fast
+      - name: The scenario runner
+        if: ${{ !cancelled() && matrix.worker == 'harness' }}
+        run: cd harness && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
+  gate:
+    name: approval-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 36d63be6928b8a8e30ef02cc5590896a931771ae && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" approval-gate state queue session-manager harness
+      - name: An engine for the tests
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: The workers its tests start
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in state queue session-manager harness; do
+            (cd "$w" && cargo build --locked --bin "$w"); [ -x "$w/target/debug/$w" ]
+            echo "III_$(echo "$w" | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find "$w/target/debug" -mindepth 1 -maxdepth 1 ! -name "$w" -exec rm -rf {} +
           done
-          echo "RESULT with the repair: $red red of 10" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$red" = 0 ]
-      - name: The six tests are red without it
-        if: ${{ matrix.part == 'without the repair' }}
-        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+      - name: Format and Clippy
+        run: cd approval-gate && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cd approval-gate && cargo test --locked --all-features --no-fail-fast
+  lines:
+    name: cockpit, a line for every function
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: The pull request
         run: |
-          cd provider-claude-code; L="$RUNNER_TEMP/w.log"; cargo test --locked --all-features --lib --no-fail-fast prompt > "$L" 2>&1 || true
-          grep -hE "prompt_(drawn_late|that_stays_away).* \.\.\. |^ +left:|^ +right:" "$L" | cut -c1-400
-          n=$(grep -cE "prompt_(drawn_late|that_stays_away).* \.\.\. FAILED" "$L" || true)
-          echo "RESULT without the repair: $n of 6 red" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$n" = 6 ]
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 36d63be6928b8a8e30ef02cc5590896a931771ae && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" cockpit crates/widget-compiler
+      - name: The test
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd cockpit && cargo test --locked every_function_of_the_repository_has_its_line_written_down
+  scenarios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 36d63be6928b8a8e30ef02cc5590896a931771ae && git checkout -q FETCH_HEAD
+      - name: Engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" approval-gate
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database approval-gate harness harness-integration
+      - name: Scenarios
+        run: |
+          for s in INT-066; do
+            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
+          done
+          [ -z "${bad:-}" ]
