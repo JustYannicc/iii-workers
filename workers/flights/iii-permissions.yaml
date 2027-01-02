@@ -4,3 +4,6 @@ version: 1
 rules:
   - "!flights::on-config-change"
   - flights::offers::search
+  - "!flights::prices::watch-look"
+  # Watch and unwatch keep the default. The private on-event must stay observable.
+  - flights::prices::watch-status

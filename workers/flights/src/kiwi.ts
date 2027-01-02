@@ -4,7 +4,7 @@ import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { CallFailed } from "iii-effect/contract";
 
-import { Currency, FlightSearchFailed } from "./contracts.ts";
+import { Currency } from "./contracts.ts";
 import type { CabinClass, SearchInput } from "./contracts.ts";
 import { kiwiDate } from "./dates.ts";
 
@@ -35,12 +35,27 @@ const codes = {
   first: "F",
 } as const satisfies Record<CabinClass, string>;
 
+class KiwiFailure extends Schema.TaggedError<KiwiFailure>()("KiwiFailure", {
+  reason: Schema.Literals([
+    "setup",
+    "refused",
+    "failed",
+    "unreadable",
+    "unavailable",
+  ]),
+}) {}
+
 const failure = ({ code }: CallFailed) => {
   if (code === "function_not_found" || code === "FORBIDDEN") {
-    return new FlightSearchFailed({ reason: "setup" });
+    return new KiwiFailure({ reason: "setup" });
   }
-  return new FlightSearchFailed({
-    reason: code === "invalid_output" ? "unreadable" : "unavailable",
+  if (code === "invalid_output") {
+    return new KiwiFailure({ reason: "unreadable" });
+  }
+  // mcp-client hands over a tool's refusal and its own broken connection as the same failure.
+  // Only its text, Kiwi's own, would tell them apart, and that is never read.
+  return new KiwiFailure({
+    reason: code === "invocation_failed" ? "failed" : "unavailable",
   });
 };
 
@@ -73,14 +88,14 @@ const answer = ({
       ? Option.getOrUndefined(decodeText(content[0]))?.text
       : structuredContent;
   if (isError === true || hasError(data)) {
-    return Effect.fail(new FlightSearchFailed({ reason: "unavailable" }));
+    return Effect.fail(new KiwiFailure({ reason: "refused" }));
   }
   const parsed = decode(data);
   if (
     Option.isNone(parsed) ||
     parsed.value.resultsCount !== parsed.value.itineraries.length
   ) {
-    return Effect.fail(new FlightSearchFailed({ reason: "unreadable" }));
+    return Effect.fail(new KiwiFailure({ reason: "unreadable" }));
   }
   return Effect.succeed(parsed.value);
 };
