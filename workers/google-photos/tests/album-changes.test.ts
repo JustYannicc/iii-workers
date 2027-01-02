@@ -426,13 +426,13 @@ test("a title is cut only where the whole one does not fit, a map placed after a
   );
 });
 
-test("a field a change does not take is refused by its name, and nothing is sent", async () => {
+test("a change refuses an unknown field without repeating its name, and nothing is sent", async () => {
   const { run, sent } = withConnect(functions, answer);
   const loose = defineFunction({ ...addAlbumItems, input: Schema.Unknown });
   const result = await run(
     call(loose, { ...album, items: [one], item_ids: ["item-1"] })
   );
   assert.ok(result._tag === "Failure");
-  assert.match(result.failure.message, /takes no field item_ids/u);
+  assert.match(result.failure.message, /takes no field …/u);
   assert.deepEqual(sent, []);
 });

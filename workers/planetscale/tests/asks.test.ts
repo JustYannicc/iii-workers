@@ -193,11 +193,11 @@ test("the lines name the branch, its database and every field", async () => {
   });
 });
 
-test("a field it does not take is refused by its name, and nothing is sent", async () => {
+test("an unknown field is refused without repeating its name, and nothing is sent", async () => {
   const { run, sent } = withConnect(functions, answer);
   const loose = defineFunction({ ...deleteBranch, input: Schema.Unknown });
   const result = await run(call(loose, { ...deleting, colour: "red" }));
   assert.ok(result._tag === "Failure");
-  assert.match(result.failure.message, /takes no field colour/u);
+  assert.match(result.failure.message, /takes no field …/u);
   assert.deepEqual(sent, []);
 });

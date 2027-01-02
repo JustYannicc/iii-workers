@@ -140,7 +140,7 @@ test("what no approval helps is refused, and the person reads why", async () => 
     read,
     "This will be refused: nobody is not a person you can invite"
   );
-  assert.match(refused ?? "", /nobody is not a person you can invite/u);
+  assert.match(refused ?? "", /… is not a person you can invite/u);
 });
 
 test("a call whose line cannot show all of it is refused, and the person reads that it is", async () => {

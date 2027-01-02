@@ -40,6 +40,10 @@ const LIMITS = [
   },
 ] as const;
 
+/** The networks as the sentences above name them: each begins with its own. */
+export const networkNames = () =>
+  LIMITS.flatMap(({ why }) => why.split(" ", 1));
+
 /**
  * Why the network no longer takes the change, by the time the call gives, which the hub then holds
  * to the message; one that is no time can be no message's. In a chat of the person's own Signal has

@@ -21,7 +21,7 @@ import {
   QueryRange,
   QueryResult,
 } from "./shapes.ts";
-import { wrongRange } from "./times.ts";
+import { rangeExamples, wrongRange } from "./times.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
@@ -135,6 +135,7 @@ export const queryDatasource = defineFunction({
     "Runs one PromQL or LogQL query against a Prometheus or Loki data source, as a panel would, and returns its frames as columns. Only `expr` is sent, so it cannot change anything.",
   error: Failure,
   id: "grafana::datasources::query",
+  inputNames: rangeExamples,
   input: Schema.Struct({
     ...QueryRange.fields,
     expr: Schema.NonEmptyString.annotate({

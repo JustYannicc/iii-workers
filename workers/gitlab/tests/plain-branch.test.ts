@@ -103,7 +103,7 @@ for (const [branch, start_branch] of [
 test("a refused branch says which name to give", async () => {
   await assert.rejects(
     lineOf(contracts.describeRunPipeline, { project, ref: "refs/heads/main" }),
-    /give the branch's plain name: main, not refs\/heads\/main/u
+    /give the branch's plain name: main, not …/u
   );
 });
 

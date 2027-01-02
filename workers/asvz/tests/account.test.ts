@@ -116,14 +116,14 @@ test("a profile field that holds something else than the person read is not chan
   assert.ok(sent.every((request) => request.method === "GET"));
 });
 
-test("a field a change does not take is refused by its name", async () => {
+test("a change refuses an unknown field without repeating its name", async () => {
   const { run, sent } = standIn(() => ok(profile));
   const loose = defineFunction({ ...leaveWaitlist, input: Schema.Unknown });
   const result = await run(
     call(loose, { account, ...ENTRY, reason: "moved" }, fromAgent)
   );
   assert.ok(result._tag === "Failure");
-  assert.match(result.failure.message, /takes no field reason/u);
+  assert.match(result.failure.message, /takes no field …/u);
   assert.deepEqual(sent, []);
 });
 

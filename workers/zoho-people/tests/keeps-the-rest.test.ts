@@ -289,7 +289,7 @@ test("a note is cut only once the entry's number is gone, and too much of them s
   );
 });
 
-test("a misspelt name inside a day of leave or a time log is refused by that name", async () => {
+test("a misspelt name inside a day of leave or a time log is refused without repeating it", async () => {
   const { run, sent } = standIn(() => zoho({}), gated);
   const told = async (made: Effect.Effect<unknown, unknown, IIIWorker>) => {
     const result = await run(made);
@@ -340,7 +340,8 @@ test("a misspelt name inside a day of leave or a time log is refused by that nam
     assert.match(
       // oxlint-disable-next-line no-await-in-loop -- each beside its name.
       await told(made),
-      new RegExp(`it takes no field ${name}, only`, "u")
+      /it takes no field …, only/u,
+      name
     );
   }
   assert.equal(sent.length, 0);

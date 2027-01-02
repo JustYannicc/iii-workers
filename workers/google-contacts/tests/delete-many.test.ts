@@ -404,7 +404,7 @@ test("none, too many and one twice are refused, and the person reads why", async
   }
 });
 
-test("a field it does not take is refused by its place, and the person reads so", async () => {
+test("the approval line names an unknown field and the failure withholds it", async () => {
   const given = { contacts: [{ ...ada, email: "ada@example.com" }] };
   const { result } = await runs(
     untyped(describeDeletePeople),
@@ -418,7 +418,7 @@ test("a field it does not take is refused by its place, and the person reads so"
   });
   const { failure, sent } = await runs(untyped(deletePeople), given, both);
   assert.equal(failure?._tag, "CallFailed");
-  assert.match(failure.message, /takes no field contacts\[0\]\.email/u);
+  assert.match(failure.message, /takes no field contacts\[0\]\.…/u);
   assert.deepEqual(sent, []);
 });
 

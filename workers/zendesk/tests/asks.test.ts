@@ -1040,14 +1040,14 @@ test("a placeholder Zendesk would fill in after the approval is refused", async 
   }
 });
 
-test("a field the function does not take is refused by its name, and the person is told so", async () => {
+test("the approval line names an unknown field and the failure withholds it", async () => {
   const input = { file_name: "a.txt", notify: "team@example.com" };
   const refused = await unasked(
     untyped(contracts.createUpload),
     { ...input, base64: "aGk=", content_type: "text/plain" },
     world()
   );
-  assert.match(refused.said, /it takes no field notify/u);
+  assert.match(refused.said, /takes no field …/u);
   assert.deepEqual(refused.paths, []);
   const line = await lineOfUntyped(contracts.describeCreateUpload, {
     ...input,

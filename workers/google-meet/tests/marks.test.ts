@@ -801,7 +801,7 @@ test("a change that leaves out what is now, changes nothing or resets what it se
   }
 });
 
-test("a field a write does not take is refused by its name, inside its settings too", async () => {
+test("a write refuses an unknown field without repeating it, inside its settings too", async () => {
   const made = await runs(
     untyped(createSpace),
     { config: { access_type: "OPEN", recording: "ON" } },
@@ -816,10 +816,10 @@ test("a field a write does not take is refused by its name, inside its settings 
     [made, "config.recording"],
     [added, "notify"],
   ] as const) {
-    // As it comes back over the wire: the caller reads which field it was.
     assert.ok(failure instanceof CallFailed);
     assert.equal(failure.code, "invalid_input");
-    assert.ok(failure.message.endsWith(`it takes no field ${field}`));
+    assert.match(failure.message, /it takes no field .*…$/u);
+    assert.ok(!failure.message.includes(field));
     assert.deepEqual(changes, []);
   }
 });

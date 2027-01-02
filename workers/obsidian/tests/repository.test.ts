@@ -159,7 +159,7 @@ test("an edit on an older revision keeps changes made since; the same lines wait
   assert.deepEqual(after.conflicts, []);
 });
 
-test("a misspelt date is refused by its name, and nothing lands in today's note", async () => {
+test("a misspelt date is refused without repeating the key, and nothing lands in today's note", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const before = await ok(root, call(read, { path: "Home" }));
   const loose = defineFunction({ ...appendDaily, input: Schema.Unknown });
@@ -167,7 +167,7 @@ test("a misspelt date is refused by its name, and nothing lands in today's note"
     root,
     call(loose, { day: "2026-01-02", text: "for that day" })
   );
-  assert.match(refused.message, /takes no field day/u);
+  assert.match(refused.message, /takes no field …/u);
   const after = await ok(root, call(read, { path: "Home" }));
   assert.equal(after.revision, before.revision);
 });

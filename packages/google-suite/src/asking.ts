@@ -37,6 +37,7 @@ interface Spec<I, O, E> {
   readonly description: string;
   readonly error: WireSchema<E>;
   readonly id: string;
+  readonly inputNames?: FunctionSpec<I, O, E>["inputNames"];
   readonly input: Schema.Codec<I, unknown>;
   readonly output: WireSchema<O>;
 }
@@ -111,7 +112,7 @@ type Asks<I extends object, O, E, W extends string, T extends string> = Lined<
   Spec<I, O, E>;
 
 const asksWith = <I extends object, O, E>(
-  spec: Pick<Spec<I, O, E>, "description" | "error" | "output">,
+  spec: Pick<Spec<I, O, E>, "description" | "error" | "inputNames" | "output">,
   { describing, parts }: ReturnType<typeof partsOf<I>>
 ) => {
   const contract = defineFunction<
@@ -120,6 +121,7 @@ const asksWith = <I extends object, O, E>(
     E | NeedsPersonApproval | NotWhatWasApproved
   >({
     ...parts,
+    inputNames: spec.inputNames,
     output: spec.output,
     description: `${spec.description} It runs only after the person approves exactly this call.`,
     error: Schema.Union([spec.error, NeedsPersonApproval, NotWhatWasApproved]),
@@ -159,6 +161,7 @@ export const refused = <I extends object, O, E>({
   const { describing, parts } = lined(spec);
   const contract = defineFunction<I, O, E | NeedsPersonApproval>({
     ...parts,
+    inputNames: spec.inputNames,
     description: spec.description,
     output: spec.output,
     error: Schema.Union([spec.error, NeedsPersonApproval]),

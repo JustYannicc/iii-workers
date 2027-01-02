@@ -442,7 +442,7 @@ test("what no line can hold, or that takes nothing out, is refused, and the line
   }
 });
 
-test("a field it does not take is refused by its name, and the one the engine adds is not", async () => {
+test("a stray field is refused and the one the engine adds is accepted", async () => {
   const gmail = gmailWith(draftOf(TWO));
   const any = untyped(updateAnyDraft);
   const engines = await allowed(
@@ -458,11 +458,14 @@ test("a field it does not take is refused by its name, and the one the engine ad
   );
   assert.equal(alone.failure, undefined);
   const plain = untyped(updateDraft);
-  for (const { changes, failure } of [
-    await runs(any, { ...READ, attachment: [] }, gmail),
-    await runs(plain, { attachment: [], id: "r1", subject: "New" }, gmail),
-  ]) {
-    assert.match(String(failure), /attachment/u);
+  for (const [{ changes, failure }, why] of [
+    [await runs(any, { ...READ, attachment: [] }, gmail), /takes no field …/u],
+    [
+      await runs(plain, { attachment: [], id: "r1", subject: "New" }, gmail),
+      /attachment/u,
+    ],
+  ] as const) {
+    assert.match(String(failure), why);
     assert.deepEqual(changes, []);
   }
 });

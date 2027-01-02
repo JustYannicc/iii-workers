@@ -76,10 +76,10 @@ test("a colleague's request is cancelled only when the person read whose it is",
   assert.deepEqual([wrong.failure, wrong.changes], ["reads_otherwise", []]);
 });
 
-test("a field the function does not take is refused by its name, and the person is told so", async () => {
+test("the approval line names an unknown field and the failure withholds it", async () => {
   const input = { ...leave, notify: "team@example.com" };
   const refused = await unasked(untyped(contracts.cancelLeave), input, world());
-  assert.match(refused.said, /it takes no field notify/u);
+  assert.match(refused.said, /takes no field …/u);
   assert.deepEqual(refused.paths, []);
   const line = await lineOfUntyped(contracts.describeCancelLeave, input);
   assert.match(line, /^This will be refused: it takes no field notify/u);
@@ -91,7 +91,7 @@ test("the person's own time functions refuse a field they do not take", async ()
     { date: "2026-03-05", job_id: "1", user: "grace@example.com" },
     world()
   );
-  assert.match(refused.said, /it takes no field user/u);
+  assert.match(refused.said, /takes no field …/u);
   assert.deepEqual(refused.paths, []);
 });
 

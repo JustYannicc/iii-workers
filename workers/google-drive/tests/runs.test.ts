@@ -660,7 +660,7 @@ test("what cannot act yet refuses though the person allowed it, and sends nothin
   }
 });
 
-test("a field a function does not take is refused by name, not dropped", async () => {
+test("a function refuses an unknown field without repeating it", async () => {
   for (const [contract, input] of [
     [updateFile, { id: "file1", name: "x" }],
     [copyFile, { id: "file1" }],
@@ -683,7 +683,7 @@ test("a field a function does not take is refused by name, not dropped", async (
       ...input,
       visibility: "public",
     });
-    assert.match(String(failure), /it takes no field visibility/u);
+    assert.match(String(failure), /takes no field …/u);
     assert.equal(sent.length, 0);
   }
 });

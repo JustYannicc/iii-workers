@@ -3,6 +3,7 @@
 // https://docs.googleapis.com/$discovery/rest?version=v1
 import { Schema } from "effect";
 import {
+  fieldNames,
   fieldTable,
   resetIn,
   resetsSaid,
@@ -145,6 +146,8 @@ const FIELDS = fieldTable(`
     UpdateTextStyleRequest: fields range=Range textStyle=TextStyle
     WeightedFontFamily: fontFamily weight
 `);
+
+export const googleNames = () => fieldNames(FIELDS);
 
 type Json = typeof Schema.Json.Type;
 const isText = Schema.is(Schema.String);

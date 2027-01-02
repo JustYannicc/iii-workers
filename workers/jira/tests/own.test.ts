@@ -137,10 +137,10 @@ test("only the preferences Atlassian's document names go out, in its own spellin
   );
   assert.equal(made.length, strange.length * 2);
   for (const { result, sent } of made) {
-    assert.equal(result._tag, "Failure");
+    assert.ok(result._tag === "Failure");
     assert.match(
-      JSON.stringify(result),
-      /is no preference Atlassian's document names.*user\.autowatch\.disabled/u
+      String(result.failure),
+      /"…" is no preference Atlassian's document names.*user\.autowatch\.disabled/u
     );
     assert.deepEqual(sent, []);
   }

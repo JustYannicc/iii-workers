@@ -97,8 +97,20 @@ interface Range {
 /** A query's range as the person reads it; undefined when Grafana would not read one of its ends. */
 export const rangeOf = ({ from = "now-1h", to = "now" }: Range) =>
   rangeRead(from, to);
+// An incomplete date or time in the call can also be a part of this fixed example.
+const DAY_EXAMPLE = "2026-12-24";
+const TIME_EXAMPLE = "08:00";
+const MINUTE_EXAMPLE = `${DAY_EXAMPLE}T${TIME_EXAMPLE}`;
+export const rangeExamples = () => [
+  DAY_EXAMPLE.slice(0, 4),
+  DAY_EXAMPLE.slice(0, 7),
+  DAY_EXAMPLE,
+  TIME_EXAMPLE,
+  MINUTE_EXAMPLE,
+];
+
 /** What is wrong with a query's range: which forms to send. */
 export const wrongRange = (range: Range) =>
   rangeOf(range) === undefined
-    ? "from and to are times as Grafana reads them: 2026-12-24T08:00:00Z (Z or +01:00, at most three decimals), 2026-12-24, epoch milliseconds in 13 digits, or now-1h, now/d"
+    ? `from and to are times as Grafana reads them: ${MINUTE_EXAMPLE}:00Z (Z or +01:00, at most three decimals), ${DAY_EXAMPLE}, epoch milliseconds in 13 digits, or now-1h, now/d`
     : undefined;

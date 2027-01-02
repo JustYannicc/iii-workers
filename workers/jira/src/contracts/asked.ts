@@ -111,10 +111,23 @@ export const createIssue = createIssueAsked.contract;
 export const describeCreateIssue = createIssueAsked.line;
 
 /** Labels that are changed one by one. Jira takes none with a space in it. */
-const labelsOf = (description: string) =>
+const labelsOf = (field: "add_labels" | "remove_labels", description: string) =>
   Schema.optionalKey(
-    Schema.Array(Schema.String.check(Schema.isPattern(/^\S{1,255}$/u)))
-      .check(Schema.isMinLength(1), Schema.isMaxLength(20))
+    Schema.Array(
+      Schema.String.check(
+        Schema.isPattern(/^\S{1,255}$/u, {
+          message: `Each label in ${field} needs 1 to 255 characters without spaces`,
+        })
+      )
+    )
+      .check(
+        Schema.isMinLength(1, {
+          message: `Give at least one label in ${field}`,
+        }),
+        Schema.isMaxLength(20, {
+          message: `Give at most 20 labels in ${field}`,
+        })
+      )
       .annotate({ description })
   );
 
@@ -133,6 +146,7 @@ export const updateIssueAsked = askedByHand(
     input: openInput({
       account,
       add_labels: labelsOf(
+        "add_labels",
         "Labels it gets beside those it has. Nobody else's change to its labels is lost by it."
       ),
       assignee_id: Schema.optionalKey(
@@ -163,7 +177,10 @@ export const updateIssueAsked = askedByHand(
         })
       ),
       priority: Schema.optionalKey(Schema.String),
-      remove_labels: labelsOf("Labels it loses; the others stay."),
+      remove_labels: labelsOf(
+        "remove_labels",
+        "Labels it loses; the others stay."
+      ),
       site,
       summary: Schema.optionalKey(
         Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))

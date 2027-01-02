@@ -920,7 +920,7 @@ test("a long title is shortened where it can be seen, and whose account it is st
   }
 });
 
-test("a field that is not taken refuses the call by its name, rather than running without it", async () => {
+test("a field that is not taken refuses the call without repeating its name", async () => {
   fresh();
   const columns = named("jira::api::set-user-columns");
   assert.match(
@@ -928,14 +928,14 @@ test("a field that is not taken refuses the call by its name, rather than runnin
     /Does not take accountId: it names somebody else\./u
   );
   const other = await run(call(columns, { accountId: "u-2" }));
-  assert.equal(other._tag, "Failure");
+  assert.ok(other._tag === "Failure");
   assert.match(
-    JSON.stringify(other),
-    /accountId.* is not taken here: it names somebody else/u
+    String(other.failure),
+    /"…" is not taken here: it names somebody else/u
   );
   const deeper = await run(call(columns, { form: { colums: ["summary"] } }));
-  assert.equal(deeper._tag, "Failure");
-  assert.match(JSON.stringify(deeper), /form\.colums.* is not taken here/u);
+  assert.ok(deeper._tag === "Failure");
+  assert.match(String(deeper.failure), /"form\.…" is not taken here/u);
   const own = await run(call(columns, { form: { columns: ["summary"] } }));
   assert.equal(own._tag, "Success", JSON.stringify(own));
   assert.equal(sent.length, 1);

@@ -524,7 +524,7 @@ test("an approved call with a field it does not take is refused, and its line sa
     input,
     there()
   );
-  assert.match(String(failure), /it takes no field …, comment/u);
+  assert.match(String(failure), /it takes no field …, …/u);
   assert.deepEqual(changes, []);
   // A failure is kept in traces, so it repeats no name that could be a person's words.
   assert.doesNotMatch(String(failure), /example|Sorry/u);

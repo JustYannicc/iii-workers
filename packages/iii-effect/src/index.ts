@@ -1,4 +1,6 @@
 // Write iii workers in Effect, with one evlog wide event per function invocation.
+import "./worker-places.ts";
+
 export { defineFunction, Facts, observerAsks } from "./contract.ts";
 export type {
   CallerBound,

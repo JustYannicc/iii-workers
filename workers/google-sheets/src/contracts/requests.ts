@@ -4,7 +4,7 @@
 // kinds and fields, and one nobody looked at must not run.
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request
 import { Schema } from "effect";
-import { whyNotTaken } from "google-suite/fields";
+import { fieldNames, whyNotTaken } from "google-suite/fields";
 import { staysInside } from "google-suite/formulas";
 import { fieldName } from "google-suite/words";
 
@@ -101,6 +101,12 @@ const ELSEWHERE: ReadonlyMap<string, string> = new Map([
 
 /** A copy of these brings no formula along. */
 const PASTES: ReadonlySet<string> = new Set(["PASTE_FORMAT", "PASTE_VALUES"]);
+
+export const requestNames = () => [
+  ...fieldNames(FIELDS),
+  ...ELSEWHERE.keys(),
+  ...PASTES,
+];
 
 type Json = typeof Schema.Json.Type;
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));

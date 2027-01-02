@@ -180,17 +180,29 @@ test("a changed dropdown list comes back in the answer, and can be set back from
   });
 });
 
-test("a field Google does not document is refused by name, at any depth", async () => {
+test("a refused request repeats neither the extra field nor the text to insert", async () => {
+  const { failure, sent } = await asked(untyped(batchUpdate), {
+    document_id: "doc1",
+    requests: [
+      { insertText: { text: "private paragraph", privateColumn: true } },
+    ],
+  });
+  assert.match(String(failure), /no field … in Google's InsertTextRequest/u);
+  assert.doesNotMatch(String(failure), /privateColumn|private paragraph/u);
+  assert.equal(sent.length, 0);
+});
+
+test("a field Google does not document is refused at any depth", async () => {
   for (const [request, why] of [
     [
       { insertText: { text: "x", notify: true } },
-      /no field notify in Google's InsertTextRequest/u,
+      /no field … in Google's InsertTextRequest/u,
     ],
     [
       { insertText: { location: { index: 1, share: "all" }, text: "x" } },
-      /no field share in Google's Location/u,
+      /no field … in Google's Location/u,
     ],
-    [{ insert_text: { text: "x" } }, /it takes no request insert_text/u],
+    [{ insert_text: { text: "x" } }, /it takes no request …/u],
     [
       {
         createDropdownDefinition: {
@@ -201,9 +213,9 @@ test("a field Google does not document is refused by name, at any depth", async 
           },
         },
       },
-      /no field ping in Google's DropdownOption/u,
+      /no field … in Google's DropdownOption/u,
     ],
-    [{ insertText: { text: { anything: 1 } } }, /no field anything there/u],
+    [{ insertText: { text: { anything: 1 } } }, /no field … there/u],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
     const { failure, sent } = await asked(untyped(batchUpdate), {
@@ -231,7 +243,7 @@ test("a field Google does not document is refused by name, at any depth", async 
     start_index: 1,
     style: { bold: true, link: { url: "https://example.com", ping: true } },
   });
-  assert.match(String(styled.failure), /no field ping in Google's Link/u);
+  assert.match(String(styled.failure), /no field … in Google's Link/u);
   assert.equal(styled.sent.length, 0);
 });
 
@@ -280,7 +292,7 @@ test("a batch takes only the kinds of edit that run, one to a request", async ()
       { deleteDropdownDefinition: {} },
       /use google-docs::dropdowns::delete-definition/u,
     ],
-    [{ shareWithEveryone: {} }, /it takes no request shareWithEveryone/u],
+    [{ shareWithEveryone: {} }, /it takes no request …/u],
     [{ insertComment: {}, insertText: {} }, /comments::create/u],
     [{ deleteTab: {}, insertText: {} }, /one key/u],
     [{}, /one key/u],

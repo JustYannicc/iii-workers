@@ -8,7 +8,7 @@ import { heldBy, heldByKeys, lineHolding } from "./query-words.ts";
 import { HOLDS_MARK, holdsMark } from "./secret-names.ts";
 import { grafana } from "./service.ts";
 import { QueryModel, QueryRange, QueryResult } from "./shapes.ts";
-import { rangeOf, wrongRange } from "./times.ts";
+import { rangeExamples, rangeOf, wrongRange } from "./times.ts";
 import { fitted, idBeside, isShown, json, quoted, whole } from "./words.ts";
 
 const { account } = grafana;
@@ -185,6 +185,7 @@ export const { contract: runQuery, describe: describeRunQuery } = asking({
     "Runs one query exactly as given, for data sources queried with something other than expr: SQL, InfluxQL, Graphite, or a panel query's model from grafana::dashboards::get. Some data sources can change or delete data this way (SQL with a database user that may write), and Grafana does not check, so the person is asked. One with a text over 256 characters runs only where the person was shown the whole call (not_shown_in_full otherwise). What the model says of datasource, refId and maxDataPoints is left out: the call says it.",
   error: AskFailure,
   id: "grafana::datasources::run",
+  inputNames: rangeExamples,
   input: RunQuery,
   line: runLine,
   output: QueryResult,

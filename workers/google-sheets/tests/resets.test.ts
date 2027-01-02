@@ -182,7 +182,7 @@ test("a mask that names no field, and a request in a list, are refused", async (
   for (const [request, why] of [
     [
       { updateTable: { fields: "colour", table: { name: "Costs" } } },
-      /updateTable: fields names no field colour of Google's Table, which has/u,
+      /updateTable: fields names no field … of Google's Table, which has/u,
     ],
     [
       { repeatCell: { cell: { note: "x" }, fields: "note(" } },
@@ -211,7 +211,7 @@ test("a mask that names no field, and a request in a list, are refused", async (
     ],
     [
       written([{}], "note,colour"),
-      /updateCells: fields names no field colour of Google's CellData/u,
+      /updateCells: fields names no field … of Google's CellData/u,
     ],
     [
       { updateSheetProperties: [{ fields: "title", properties: {} }] },

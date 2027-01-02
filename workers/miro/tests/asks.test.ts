@@ -229,11 +229,11 @@ test("the line has the words, the board and every field", async () => {
   );
 });
 
-test("a field it does not take is refused by its name, and nothing is sent", async () => {
+test("an unknown field is refused without repeating its name, and nothing is sent", async () => {
   const { run, sent } = withConnect(functions, answer);
   const loose = defineFunction({ ...createText, input: Schema.Unknown });
   const result = await run(call(loose, { ...text, colour: "red" }));
   assert.ok(result._tag === "Failure");
-  assert.match(result.failure.message, /takes no field colour/u);
+  assert.match(result.failure.message, /takes no field …/u);
   assert.deepEqual(sent, []);
 });

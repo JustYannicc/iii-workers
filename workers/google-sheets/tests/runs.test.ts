@@ -88,8 +88,8 @@ test("a batch takes every kind on its list, and none beside it", async () => {
     [{ autoFill: {} }, /a formula nobody has read/u],
     [{ findReplace: {} }, /a formula nobody has read/u],
     [{ textToColumns: {} }, /a formula nobody has read/u],
-    [{ shareWithEveryone: {} }, /it takes no request shareWithEveryone/u],
-    [{ add_sheet: {} }, /it takes no request add_sheet/u],
+    [{ shareWithEveryone: {} }, /it takes no request …/u],
+    [{ add_sheet: {} }, /it takes no request …/u],
     [{ addSheet: {}, insertComment: {} }, /comments::create/u],
     [{ addSheet: {}, mergeCells: {} }, /one key/u],
     [{}, /one key/u],
@@ -972,7 +972,24 @@ test("a formula or an address that is no text is refused, since nobody could rea
   }
 });
 
-test("a field nobody looked at is refused by name, at any depth", async () => {
+test("a refused request repeats neither the extra field nor the cell's text", async () => {
+  const { failure, sent } = await batch([
+    {
+      repeatCell: {
+        cell: {
+          userEnteredValue: { stringValue: "private cell text" },
+          privateColumn: true,
+        },
+        fields: "userEnteredValue",
+      },
+    },
+  ]);
+  assert.match(String(failure), /no field … in Google's CellData/u);
+  assert.doesNotMatch(String(failure), /privateColumn|private cell text/u);
+  assert.equal(sent.length, 0);
+});
+
+test("a field nobody looked at is refused at any depth", async () => {
   for (const [request, name] of [
     [
       {
@@ -1001,7 +1018,12 @@ test("a field nobody looked at is refused by name, at any depth", async () => {
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
     const { failure, sent } = await batch([request]);
-    assert.match(String(failure), new RegExp(`takes no field ${name}`, "u"));
+    assert.match(
+      String(failure),
+      name === "of that name"
+        ? /takes no field of that name/u
+        : /takes no field …/u
+    );
     assert.equal(sent.length, 0);
   }
 });
@@ -1070,7 +1092,7 @@ test("a renamed tab's old title comes back in the answer", async () => {
   });
 });
 
-test("a field a function does not take is refused by name, not dropped", async () => {
+test("a field a function does not take is refused without repeating it", async () => {
   for (const [contract, input] of [
     [appendValues, { range: "Costs", rows: [["a"]], spreadsheet_id: ID }],
     [importSpreadsheet, { base64: "YQ==", content_type: "text/csv" }],
@@ -1080,7 +1102,7 @@ test("a field a function does not take is refused by name, not dropped", async (
       ...input,
       notify: true,
     });
-    assert.match(String(failure), /it takes no field notify/u);
+    assert.match(String(failure), /it takes no field …/u);
     assert.equal(sent.length, 0);
   }
 });
