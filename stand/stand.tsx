@@ -63,7 +63,7 @@ const register = () => off()
 setup({
   pages: { register: (page: { render: typeof Page }) => { Page = page.render; return () => {} } },
   functionCalls: { register },
-  chat: { openConversation: () => {} }, iii: api.iii,
+  chat: { openConversation: () => {}, openDraft: () => {} }, iii: api.iii,
 })
 ReactDOMClient.createRoot(document.getElementById('root') as HTMLElement).render(
   <QueryClientProvider client={new QueryClient()}>
