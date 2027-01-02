@@ -1,0 +1,44 @@
+name: Connections, add an MCP server, the page's whole suite
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: efd4e364a9dbded6908e1c195d6c8720c67e95af
+  III_TELEMETRY_ENABLED: "false"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [page, functions]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: efd4e364a9dbded6908e1c195d6c8720c67e95af
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: git log --oneline -1 && pnpm install --frozen-lockfile --reporter=default
+      - name: The page's whole suite
+        if: matrix.part == 'page'
+        working-directory: workers/connect
+        run: ../../node_modules/.bin/vitest run --config vitest.connect.config.ts tests/page-dom
+      - name: Types and the page's build with its size limits
+        if: ${{ !cancelled() && matrix.part == 'page' }}
+        working-directory: workers/connect
+        run: pnpm typecheck && pnpm build:ui
+      - name: All other tests of connect
+        if: matrix.part == 'functions'
+        working-directory: workers/connect
+        run: ../../node_modules/.bin/vitest run --config vitest.connect.config.ts --exclude 'tests/page-dom/**'
