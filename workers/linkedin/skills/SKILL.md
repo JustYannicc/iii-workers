@@ -42,7 +42,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 
 ## Functions
 
-- `linkedin::profile::get` — the profile: name, headline, about, open to work, and the experience, education, skills and featured lists with the ids edits take. Each list is a page of its own at the person's pace: pass `sections` to read only the lists needed. The worker waits for each page, but lists in `possibly_more` can grow on scroll. Never infer a removal from a missing entry.
+- `linkedin::profile::get` — the profile: name, headline, about, open to work, and the experience, education, skills and featured lists with the ids edits take. Each list is a page of its own at the person's pace: pass `sections` to read only the lists needed. The worker waits for each page, but lists in `possibly_more` can grow on scroll. What `not_read` names could not be read off the page: never say that the person has none. Never infer a removal from a missing entry.
 - `linkedin::profile::set-headline::preview` — preview setting the headline under the name; saves nothing.
 - `linkedin::profile::set-headline` — save it, with the same input, on the person's allow.
 - `linkedin::profile::set-about::preview` — preview setting the About text.

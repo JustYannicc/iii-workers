@@ -58,6 +58,23 @@ export const PROFILE = {
   },
 } as const;
 
+/**
+ * The profile page LinkedIn serves some accounts since autumn 2026: no `h1`, class names that are
+ * build hashes, and lower cards drawn only once they are scrolled to. What is left to hold on to is
+ * where links lead and how the top card is laid out: the name's block, the paragraphs under it (the
+ * pronouns inside that block, the headline beside it), then a line that ends with "Contact info".
+ */
+const CONTACT_LINE = '~ div > p > a[href*="/overlay/contact-info/"]';
+const LONG_TEXT = '[data-testid="expandable-text-box"]';
+const ABOUT_CARD = `div:has(> h2):has(a[href*="/edit/forms/summary/"]) ~ div ${LONG_TEXT}`;
+export const NEW_PROFILE = {
+  about: ABOUT_CARD,
+  /** The button that opens the rest of a long text, whose words are in the text read. */
+  aboutMore: `${ABOUT_CARD} button`,
+  headline: `div:has(h2) ~ p:has(${CONTACT_LINE})`,
+  name: `div:has(~ p):has(${CONTACT_LINE}) h2`,
+} as const;
+
 /** One entry on a details page: a list item with its own edit link. */
 export const ENTRY = {
   edit: 'a[href*="/edit/forms/"]',
@@ -67,6 +84,31 @@ export const ENTRY = {
     first: '.t-bold span[aria-hidden="true"]',
     second: '.t-14.t-normal:not(.t-black--light) span[aria-hidden="true"]',
     third: '.t-14.t-normal.t-black--light span[aria-hidden="true"]',
+  },
+} as const;
+
+const editLink = (section: Section) =>
+  `a[href*="/details/${section}/edit/forms/"]`;
+const ROLE = '[componentkey^="entity-collection-item"]';
+
+/**
+ * The same on the new pages: an entry is found by the edit link in it, and its lines are the
+ * paragraphs of that link, the first two beside each other, the dates below them. Nobody has told
+ * what a featured item looks like there, so none is read.
+ */
+export const NEW_ENTRY = {
+  /** A role under a company that holds several: its title is its own, its company is not in it. */
+  grouped: `${ROLE} li:has(${editLink("experience")})`,
+  item: {
+    education: `[data-testid^="profile_EducationDetailsSection"] div:has(> ${editLink("education")})`,
+    experience: `${ROLE}:has(${editLink("experience")}):not(:has(li ${editLink("experience")}))`,
+    featured: undefined,
+    skills: `[componentkey^="com.linkedin.sdui.profile.skill"]:has(${editLink("skills")})`,
+  } satisfies Record<Section, string | undefined>,
+  lines: {
+    first: "p",
+    second: `${ENTRY.edit} p + p`,
+    third: `${ENTRY.edit} div + p`,
   },
 } as const;
 

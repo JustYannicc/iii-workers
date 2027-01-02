@@ -12,6 +12,9 @@ import { text } from "node:stream/consumers";
 import { Schema } from "effect";
 import type { Pages } from "web-sessions/testing";
 
+import { newPageAt } from "./new-page.ts";
+import type { NewPage } from "./new-page.ts";
+
 export const USER = "person@example.com";
 export const PASSWORD = "correct horse battery staple";
 const ME = "example-person-000";
@@ -59,7 +62,13 @@ export interface StandIn {
    * Switches LinkedIn's checks on and off while it runs; with `stuck`, a form saves what it is
    * sent and then stays open, as LinkedIn's dialog does when its script fails after the save.
    */
-  readonly mode: { checkpoint: boolean; captcha: boolean; stuck: boolean };
+  readonly mode: {
+    checkpoint: boolean;
+    captcha: boolean;
+    stuck: boolean;
+    /** The profile is shown on the page LinkedIn serves some accounts since autumn 2026. */
+    newPage?: NewPage | undefined;
+  };
   /** Every post that changed the profile, in order: where it went and what it carried. */
   readonly writes: Write[];
   readonly close: () => Promise<void>;
@@ -622,7 +631,11 @@ export const startStandIn = async (
 ): Promise<StandIn> => {
   const sessions = new Set<string>();
   const writes: Write[] = [];
-  const mode = { captcha: false, checkpoint: false, stuck: false };
+  const mode: StandIn["mode"] = {
+    captcha: false,
+    checkpoint: false,
+    stuck: false,
+  };
   const profile = newProfile();
   let next = 100;
   const newKey = () => {
@@ -712,7 +725,11 @@ export const startStandIn = async (
         to(res, mode.stuck ? path : posted.to);
       }
     } else {
-      const html = pageAt(profile, path);
+      const fresh =
+        mode.newPage === undefined
+          ? undefined
+          : newPageAt(BASE, path, profile, mode.newPage);
+      const html = fresh === undefined ? pageAt(profile, path) : page(fresh);
       send(
         res,
         html === undefined ? 404 : 200,

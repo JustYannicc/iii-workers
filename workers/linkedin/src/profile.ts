@@ -4,10 +4,22 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { PageChanged, UnexpectedPage } from "web-sessions/site";
-import type { Field, Step } from "web-sessions/site";
+import type { Field } from "web-sessions/site";
 
 import { getProfile } from "./contracts.ts";
-import { detailsPath, ENTRY, idOf, ME, PROFILE, vanityOf } from "./pages.ts";
+import { idOf, ME, vanityOf } from "./pages.ts";
+import {
+  Entries,
+  Grouped,
+  GROUPED,
+  PROFILE_LINK,
+  readList,
+  readTop,
+  rowOf,
+  Top,
+  topOf,
+} from "./profile-page.ts";
+import type { Row } from "./profile-page.ts";
 import { settings } from "./settings.ts";
 import type { Section } from "./shapes.ts";
 import { linkedin } from "./site.ts";
@@ -59,8 +71,6 @@ const learned = (
     return known;
   });
 
-const link = { link: { attr: "href", css: PROFILE.link } };
-
 /** The profile's address for the account, and the account web-sessions runs as. */
 export const vanity = (account: string | undefined) =>
   Effect.gen(function* lookUp() {
@@ -71,7 +81,7 @@ export const vanity = (account: string | undefined) =>
     const ran = yield* linkedin.run({
       ...asAccount(account),
       intent: "read",
-      steps: [go(ME), { as: "me", do: "read", fields: link }],
+      steps: [go(ME), { as: "me", do: "read", fields: { link: PROFILE_LINK } }],
     });
     const me = yield* linkedin.as(
       Shows,
@@ -130,69 +140,40 @@ const LISTS: readonly Section[] = [
   "featured",
 ];
 
-const Entries = Schema.Array(
-  Schema.Struct({ edit: Shown, first: Shown, second: Shown, third: Shown })
-);
-type Entry = (typeof Entries.Type)[number] & { readonly id: string | null };
-
-const Top = Schema.Struct({
-  about: Shown,
-  details: Shown,
-  headline: Shown,
-  link: Shown,
-  name: Shown,
-  open: Shown,
-  titles: Shown,
-});
-
-/** The top of the profile, read at `/in/me/`, with the profile's own address. */
-const readTop: Step[] = [
-  go(ME),
-  {
-    as: "top",
-    do: "read",
-    fields: {
-      ...link,
-      about: { css: PROFILE.about },
-      details: { css: PROFILE.openToWork.details },
-      headline: { css: PROFILE.headline },
-      name: { css: PROFILE.name },
-      open: { attr: "data-view-name", css: PROFILE.openToWork.card },
-      titles: { css: PROFILE.openToWork.titles },
-    },
-  },
-];
-
-const readList = (name: string, section: Section, ms: number): Step[] => [
-  go(detailsPath(name, section)),
-  appears(`${ENTRY.item}, ${ENTRY.empty}`, ms),
-  {
-    as: section,
-    do: "read",
-    each: ENTRY.item,
-    fields: {
-      edit: { attr: "href", css: ENTRY.edit },
-      first: { css: ENTRY.lines.first },
-      second: { css: ENTRY.lines.second },
-      third: { css: ENTRY.lines.third },
-    },
-  },
-];
+type Results = Effect.Success<ReturnType<typeof linkedin.run>>["results"];
 
 /**
- * Reads pages, waiting for each list. A wait that runs out is no failure: what an empty list shows
- * is not known for sure, so the same pages are read once more without waiting, as they are.
+ * Reads lists, waiting on each page for an entry or the empty list it knows. When one shows
+ * neither, its page is not as expected, and the others are read each on its own: the one is left
+ * out, since an empty list would say that the person has nothing there.
  */
-const readPages = (account: string | undefined, steps: readonly Step[]) => {
-  const run = (all: readonly Step[]) =>
-    linkedin.run({ ...asAccount(account), intent: "read", steps: [...all] });
-  return run(steps).pipe(
-    Effect.catchTag("PageChanged", (changed) =>
-      steps[changed.step - 1]?.do === "wait"
-        ? run(steps.filter((step) => step.do !== "wait"))
-        : Effect.fail(changed)
-    )
-  );
+const readLists = (
+  account: string | undefined,
+  name: string,
+  sections: readonly Section[],
+  ms: number
+) => {
+  const run = (some: readonly Section[]) => {
+    const steps = some.flatMap((section) => readList(name, section, ms));
+    return linkedin.run({ ...asAccount(account), intent: "read", steps }).pipe(
+      Effect.map(({ results }): Results | undefined => results),
+      Effect.catchTag("PageChanged", (changed) =>
+        steps[changed.step - 1]?.do === "wait"
+          ? Effect.succeed(undefined)
+          : Effect.fail(changed)
+      )
+    );
+  };
+  return Effect.gen(function* reading() {
+    const all = sections.length === 0 ? {} : yield* run(sections);
+    if (all !== undefined || sections.length === 1) {
+      return all ?? {};
+    }
+    const each = yield* Effect.all(sections.map((section) => run([section])));
+    return Object.fromEntries(
+      each.flatMap((found) => Object.entries(found ?? {}))
+    );
+  });
 };
 
 /** The profile as linkedin::profile::get reads it; a save reads it back with this too. */
@@ -202,46 +183,44 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
     const { save_wait_ms } = yield* settings.get;
     const lists = LISTS.filter((s) => input.sections?.includes(s) ?? true);
     log.set({ linkedin: { lists } });
-    const known = (yield* Vanities).get(keyOf(input.account))?.name;
-    // With the address known, one run reads everything; else the top first, which gives it.
-    const first = yield* readPages(input.account, [
-      ...readTop,
-      ...(known === undefined
-        ? []
-        : lists.flatMap((section) => readList(known, section, save_wait_ms))),
-    ]);
-    const top = yield* linkedin.as(
+    const first = yield* linkedin.run({
+      ...asAccount(input.account),
+      intent: "read",
+      steps: readTop,
+    });
+    const shown = yield* linkedin.as(
       Top,
       "the top of the profile"
     )(first.results.top);
-    const { name } = yield* learned(input.account, first.account, top.link);
+    const { name } = yield* learned(input.account, first.account, shown.link);
+    const top = topOf(shown);
     // LinkedIn lets nobody be without a name: none read means that nothing else was either, which
     // an empty profile would hide.
-    if (top.name === null || top.name.trim() === "") {
+    if (top === undefined) {
       return yield* new UnexpectedPage({
         site: linkedin.site.id,
         what: "the top of the profile (no name was found on it, so nothing of it was read)",
       });
     }
-    const results =
-      known === undefined && lists.length > 0
-        ? (yield* readPages(
-            input.account,
-            lists.flatMap((section) => readList(name, section, save_wait_ms))
-          )).results
-        : first.results;
-    const list = <Row>(section: Section, row: (entry: Entry) => Row) =>
-      lists.includes(section)
+    // Featured is read apart: what it shows when it is empty is the least known, and the new page
+    // has nothing to find it by.
+    const plain = lists.filter((section) => section !== "featured");
+    const featuredToo = lists.filter(
+      (section) => section === "featured" && !top.isNew
+    );
+    const results = {
+      ...(yield* readLists(input.account, name, plain, save_wait_ms)),
+      ...(yield* readLists(input.account, name, featuredToo, save_wait_ms)),
+    };
+    const isRead = (section: Section) => results[section] !== undefined;
+    const list = <Item>(section: Section, row: (entry: Row) => Item) =>
+      isRead(section)
         ? linkedin
             .as(
               Entries,
               `the ${section} list`
             )(results[section])
-            .pipe(
-              Effect.map((entries) =>
-                entries.map((e) => row({ ...e, id: idOf(e.edit) }))
-              )
-            )
+            .pipe(Effect.map((entries) => entries.map((e) => row(rowOf(e)))))
         : Effect.succeed(undefined);
     const experience = yield* list("experience", (e) => ({
       company: e.second,
@@ -249,6 +228,9 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
       id: e.id,
       title: e.first,
     }));
+    const grouped = isRead("experience")
+      ? yield* linkedin.as(Grouped, "the experience list")(results[GROUPED])
+      : [];
     const education = yield* list("education", (e) => ({
       dates: e.third,
       degree: e.second,
@@ -261,24 +243,30 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
       id: e.id,
       title: e.first,
     }));
-    log.set({ linkedin: { open_to_work: top.open !== null } });
+    const not_read = [
+      ...top.not_read,
+      ...lists.filter((section) => !isRead(section)),
+    ];
+    log.set({ linkedin: { new_page: top.isNew, not_read } });
     // A list not read stays out of the profile, never there as `undefined`.
     const profile: Types.Mutable<typeof getProfile.output.Type> = {
-      about: top.about,
+      ...top.shown,
       account: first.account,
-      headline: top.headline,
-      name: top.name,
-      open_to_work: {
-        details: top.details,
-        open: top.open !== null,
-        titles: top.titles,
-      },
+      not_read,
       // A loaded page gives no proof that scrolling would reveal nothing else.
-      possibly_more: lists,
+      possibly_more: lists.filter(isRead),
       profile: name,
     };
     if (experience !== undefined) {
-      profile.experience = experience;
+      profile.experience = [
+        ...experience,
+        ...grouped.map(({ edit, title }) => ({
+          company: null,
+          dates: null,
+          id: idOf(edit),
+          title,
+        })),
+      ];
     }
     if (education !== undefined) {
       profile.education = education;

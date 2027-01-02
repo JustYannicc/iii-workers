@@ -184,21 +184,45 @@ const heldWrite = (r: RunInput, what: string) => {
   return preview;
 };
 
+type Found = Readonly<Record<string, string | null>>;
+
+/** What a read step finds: each field it asks for, null where the page has none. */
+const fieldsOf = (step: Extract<Step, { readonly do: "read" }>, found: Found) =>
+  Object.fromEntries(
+    Object.keys(step.fields).map((key) => [key, found[key] ?? null])
+  );
+
+const isList = (
+  found: Found | readonly Found[] | undefined
+): found is readonly Found[] => Array.isArray(found);
+
 /** web-sessions reading pages: what each read step finds, by its `as`. */
 const pagesShow =
-  (found: Readonly<Record<string, Schema.Json>>) => (input: RunInput) =>
+  (found: Readonly<Record<string, Found | readonly Found[]>>) =>
+  (input: RunInput) =>
     Effect.succeed({
       account: "personal",
       results: Object.fromEntries(
-        input.steps.flatMap((s) =>
-          s.do === "read" && found[s.as] !== undefined
-            ? [[s.as, found[s.as] ?? null]]
-            : []
+        input.steps.flatMap(
+          (s): readonly (readonly [string, Schema.Json])[] => {
+            if (s.do !== "read") {
+              return [];
+            }
+            const { [s.as]: one } = found;
+            if (s.each !== undefined) {
+              return [
+                [s.as, (isList(one) ? one : []).map((row) => fieldsOf(s, row))],
+              ];
+            }
+            return one === undefined || isList(one)
+              ? []
+              : [[s.as, fieldsOf(s, one)]];
+          }
         )
       ),
     });
 
-test("reads the profile: its address once, then the top and every list in one run", async () => {
+test("reads the profile: the top, which gives its address, then its lists, Featured apart", async () => {
   const h = harness(
     pagesShow({
       education: [
@@ -245,9 +269,10 @@ test("reads the profile: its address once, then the top and every list in one ru
       "/in/example-person-000/details/experience/",
       "/in/example-person-000/details/education/",
       "/in/example-person-000/details/skills/",
-      "/in/example-person-000/details/featured/",
     ],
+    ["/in/example-person-000/details/featured/"],
   ]);
+  assert.deepEqual(profile.not_read, []);
   assert.ok(h.runs.every((r) => r.intent === "read"));
   assert.equal(profile.profile, "example-person-000");
   assert.equal(profile.headline, "Engineer at Acme");
@@ -273,17 +298,12 @@ test("reads the profile: its address once, then the top and every list in one ru
     "skills",
     "featured",
   ]);
-  const lists = only(h.runs[1]);
-  assert.deepEqual(
-    lists.steps.map((step) => step.do),
-    profile.possibly_more.flatMap(() => ["go", "wait", "read"])
-  );
-  // Reading a list never clicks.
+  // Each list waits for an entry or the empty list it knows; reading never clicks.
   for (const r of h.runs) {
     assert.equal(r.intent, "read");
     assert.deepEqual(
       [...new Set(r.steps.map((step) => step.do))],
-      r === lists ? ["go", "wait", "read"] : ["go", "read"]
+      r === h.runs[0] ? ["go", "read"] : ["go", "wait", "read"]
     );
   }
   // Nothing the profile says goes on the wide event.
@@ -347,7 +367,7 @@ test("reads only the lists asked for, the top from /in/me/, and learns the addre
   ]);
 });
 
-test("with the address known, the top and the lists are one run", async () => {
+test("waits for a list as long as the settings say", async () => {
   const pages = pagesShow({
     me: { link: PROFILE_LINK },
     skills: [],
@@ -371,31 +391,43 @@ test("with the address known, the top and the lists are one run", async () => {
   assert.match(wait.target.css, /paged-list-item/u);
   assert.match(wait.target.css, /empty-state/u);
   assert.deepEqual(h.runs.map(paths).at(-1), [
-    "/in/me/",
     "/in/example-person-000/details/skills/",
   ]);
 });
 
-test("a list that shows neither an entry nor a known empty page is read as it is", async () => {
-  const pages = pagesShow({ featured: [], top: blankTop });
+test("a list that shows neither an entry nor a known empty page is left out and named, and the others are read", async () => {
+  const pages = pagesShow({
+    education: [],
+    experience: [{ edit: null, first: "Engineer" }],
+    featured: [],
+    skills: [{ edit: null, first: "Effect" }],
+    top: blankTop,
+  });
+  // Education and Featured never show what is waited for.
   const h = harness((input) => {
-    const wait = input.steps.findIndex((step) => step.do === "wait");
-    return wait === -1
+    const at = input.steps.findIndex(
+      (step) =>
+        step.do === "go" &&
+        /\/details\/(?:education|featured)\//u.test(step.path)
+    );
+    return at === -1
       ? pages(input)
       : Effect.fail(
           new PageChanged({
             expected: "an element",
             site: "linkedin",
-            step: wait + 1,
+            step: at + 2,
           })
         );
   });
-  const profile = success(
-    await h.go(call(getProfile, { sections: ["featured"] }))
-  );
-  assert.deepEqual(profile.featured, []);
-  assert.deepEqual(profile.possibly_more, ["featured"]);
-  assert.equal(h.runs.length, 3);
+  const profile = success(await h.go(call(getProfile, {})));
+  assert.deepEqual(profile.not_read, ["education", "featured"]);
+  assert.ok(!("education" in profile) && !("featured" in profile));
+  assert.deepEqual(profile.possibly_more, ["experience", "skills"]);
+  assert.equal(profile.experience?.[0]?.title, "Engineer");
+  assert.deepEqual(profile.skills, [{ id: null, name: "Effect" }]);
+  // The top, the three lists at once, each of them on its own, and Featured.
+  assert.equal(h.runs.length, 6);
 });
 
 const ROLE = {
@@ -1331,20 +1363,7 @@ const afterSave =
       return Effect.fail(maybeDone);
     }
     if (input.steps.some((s) => s.do === "read" && s.as === "top")) {
-      return Effect.succeed({
-        account: "personal",
-        results: {
-          top: {
-            about: null,
-            details: null,
-            headline,
-            link: PROFILE_LINK,
-            name: "Example Person",
-            open: null,
-            titles: null,
-          },
-        },
-      });
+      return pagesShow({ top: { ...blankTop, headline } })(input);
     }
     return plain(input);
   };
