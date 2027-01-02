@@ -248,3 +248,21 @@ test("XML's own spellings of characters are read", () => {
   );
   assert.equal(listedWarnings(spelled)?.[0]?.area, 'Zürich & "See" &unknown;');
 });
+
+test.each([
+  ["Warning valid above 1200 m a.s.l.", 1200],
+  ["Warning valid above 300 m a.s.l.", 400],
+  ["Expected amounts: above 1500 m a.s.l. 30 cm", 400],
+])("the greater of a warning's two heights counts: %s", async (said, above) => {
+  const made = { level: 3, number: 1, polygon: KLOSTERS };
+  const text = page(made)
+    .replaceAll("<altitude>0.0<", "<altitude>400.0<")
+    .replace("Drive carefully (en)", `- ${said}`);
+  const { result } = await run(
+    call(warnings, { language: "de", near: AT_KLOSTERS }),
+    meteoAlarm([made], { page: { text } })
+  );
+  const [warning] = success(result).warnings;
+  assert.equal(warning?.description, "Drive carefully (de)");
+  assert.equal(warning.above_meters, above);
+});
