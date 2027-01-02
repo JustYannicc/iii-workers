@@ -70,13 +70,18 @@ export const waitForEnd = <R>(
         if (end === true) {
           return "pressed" as const;
         }
+        // Shorter browser waits leave the same request open. Only the last
+        // wait ends it, before status runs a script in the page.
+        const at = yield* Clock.currentTimeMillis;
+        const over = at >= deadline || (end === false && at - from < SHORT_MS);
+        if (over) {
+          yield* Effect.ignore(tab.confirm);
+        }
         const status = yield* tab.status;
         if (status !== "open") {
           return status;
         }
-        // The browser ends every wait at a limit of its own, which can be shorter than ours.
-        const at = yield* Clock.currentTimeMillis;
-        if (at >= deadline || (end === false && at - from < SHORT_MS)) {
+        if (over) {
           return "over" as const;
         }
       }

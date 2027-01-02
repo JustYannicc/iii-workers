@@ -1,5 +1,5 @@
 // The Browser service on iii's stock browser worker, through its `browser::*` calls.
-import { Effect, Layer, Option, Schedule, Schema } from "effect";
+import { Clock, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
@@ -19,6 +19,7 @@ import {
   start,
   stop,
 } from "./browser-contracts.ts";
+import { closeTab, requestsFor } from "./browser-handoff.ts";
 import { Browser, BrowserFailed, STEP_MS, TRADE_ENDS } from "./browser.ts";
 import type { Answer, Requested, Tab } from "./browser.ts";
 import * as script from "./page-scripts.ts";
@@ -60,6 +61,13 @@ const failed =
   (what: string) =>
   (failure: { readonly message: string }): BrowserFailed =>
     new BrowserFailed({ reason: `${what}: ${failure.message}` });
+
+const notHeld = <A extends { readonly held?: boolean }>(out: A) =>
+  out.held === true
+    ? Effect.fail(
+        new BrowserFailed({ held: true, reason: "a person has the page" })
+      )
+    : Effect.succeed(out);
 
 /** A script the browser did not let run, apart from one that ran and failed. */
 const notRun = (failure: CallFailed): BrowserFailed => {
@@ -104,11 +112,13 @@ const answerOf = (v: Schema.Json): Answer => {
   };
 };
 
-/** iii's stock browser worker, through its functions. */
-/** The part of a registry entry read here: whether its request schema has a `proxy` property. */
+/** The optional inputs supported by the running browser. */
 const Properties = Schema.Struct({
   properties: Schema.optionalKey(
-    Schema.Struct({ proxy: Schema.optionalKey(Schema.Json) })
+    Schema.Struct({
+      proxy: Schema.optionalKey(Schema.Json),
+      handoff_id: Schema.optionalKey(Schema.Json),
+    })
   ),
 });
 const Described = Schema.Struct({
@@ -117,21 +127,33 @@ const Described = Schema.Struct({
 });
 const describedAs = Schema.decodeUnknownOption(Described);
 
-/** Whether a registry entry's request schema has a `proxy` property. */
-const takesProxyField = (entry: Schema.Json) =>
-  Option.match(describedAs(entry), {
-    onNone: () => false,
-    onSome: (described) => {
-      const properties = (described.request_schema ?? described.request_format)
-        ?.properties;
-      return properties !== undefined && "proxy" in properties;
-    },
-  });
+const accepts = (
+  id: string,
+  field: "handoff_id" | "proxy",
+  fallback: boolean
+) =>
+  call(functionsInfo, { function_ids: [id] }, { timeout: "5 seconds" }).pipe(
+    Effect.map(({ functions }) => {
+      const [entry] = functions;
+      if (entry === undefined) {
+        return fallback;
+      }
+      return Option.match(describedAs(entry), {
+        onNone: () => fallback,
+        onSome: ({ request_format, request_schema }) => {
+          const properties = (request_schema ?? request_format)?.properties;
+          return properties === undefined ? fallback : field in properties;
+        },
+      });
+    }),
+    Effect.orElseSucceed(() => fallback)
+  );
 
 export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
   Layer.effect(
     Browser,
     Effect.gen(function* stock() {
+      const worker = yield* Effect.scope;
       const provide = Effect.provideContext(yield* Effect.context<IIIWorker>());
       const exec = (session_id: string, code: string, timeout_ms = STEP_MS) =>
         call(
@@ -140,6 +162,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           { timeout: timeout_ms + 10_000 }
         ).pipe(
           Effect.mapError(notRun),
+          Effect.flatMap(notHeld),
           Effect.flatMap((out) =>
             out.ok
               ? Effect.succeed(out.result ?? null)
@@ -152,7 +175,10 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           provide
         );
 
-      const tab = (session_id: string): Tab => ({
+      const tab = (
+        session_id: string,
+        requests: ReturnType<typeof requestsFor>
+      ): Tab => ({
         choose: (target, option) =>
           exec(session_id, script.choose(target, option)).pipe(
             Effect.map((v) => v === true)
@@ -160,6 +186,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         click: (at) =>
           call(act, { action: "click", session_id, x: at.x, y: at.y }).pipe(
             Effect.mapError(failed("clicking")),
+            Effect.flatMap(notHeld),
             Effect.asVoid,
             provide
           ),
@@ -183,6 +210,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             { timeout: STEP_MS + 10_000 }
           ).pipe(
             Effect.mapError(failed("loading the page")),
+            Effect.flatMap(notHeld),
             Effect.flatMap((out) =>
               out.ok && (mode !== "document" || out.timed_out !== true)
                 ? Effect.succeed(out.url)
@@ -197,31 +225,17 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         view: (checks) =>
           exec(session_id, script.probe(checks, "view")).pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(View)),
-            Effect.mapError(
-              () =>
+            Effect.catchTag("SchemaError", () =>
+              Effect.fail(
                 new BrowserFailed({
                   reason: "could not read the current document",
                 })
+              )
             )
           ),
         leave: exec(session_id, script.leave).pipe(Effect.asVoid),
-        handoff: (instructions, timeoutMs, label) => {
-          const asks = { instructions, session_id, timeout_ms: timeoutMs };
-          return call(
-            handoff,
-            label === undefined ? asks : { ...asks, confirm_label: label },
-            { timeout: timeoutMs + 10_000 }
-          ).pipe(
-            Effect.map((out) => out.confirmed),
-            Effect.mapError(failed("waiting for a person")),
-            provide
-          );
-        },
-        confirm: call(handoffConfirm, { session_id }).pipe(
-          Effect.map((out) => out.ok),
-          Effect.mapError(failed("pressing continue")),
-          provide
-        ),
+        handoff: requests.wait,
+        confirm: requests.confirm,
         id: session_id,
         listed: call(sessionsList, {}, { timeout: "3 seconds" }).pipe(
           Effect.mapError(failed("listing tabs")),
@@ -237,6 +251,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         press: (key) =>
           call(act, { action: "press", key, session_id }).pipe(
             Effect.mapError(failed("pressing a key")),
+            Effect.flatMap(notHeld),
             Effect.asVoid,
             provide
           ),
@@ -294,6 +309,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             ? Effect.void
             : call(cookiesSet, { cookies, session_id }).pipe(
                 Effect.mapError(failed("restoring cookies")),
+                Effect.flatMap(notHeld),
                 Effect.asVoid,
                 provide
               ),
@@ -328,10 +344,40 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         type: (text) =>
           call(act, { action: "type", session_id, text }).pipe(
             Effect.mapError(failed("typing")),
+            Effect.flatMap(notHeld),
             Effect.asVoid,
             provide
           ),
       });
+
+      const opened = (session_id: string, visible: boolean, ttlMs: number) =>
+        Effect.gen(function* opening() {
+          const short = { timeout: "3 seconds" } as const;
+          const requests = requestsFor(
+            session_id,
+            worker,
+            accepts(handoff.id, "handoff_id", true).pipe(provide),
+            (input) =>
+              call(handoff, input, { timeout: input.timeout_ms + 10_000 }).pipe(
+                provide
+              ),
+            (input) => call(handoffConfirm, input, short).pipe(provide)
+          );
+          const expires = (yield* Clock.currentTimeMillis) + ttlMs;
+          const release = visible
+            ? closeTab(
+                session_id,
+                requests.confirm,
+                call(stop, { session_id }, short).pipe(provide),
+                call(sessionsList, {}, short).pipe(provide),
+                expires
+              ).pipe(
+                Effect.forkIn(worker, { startImmediately: true }),
+                Effect.asVoid
+              )
+            : call(stop, { session_id }).pipe(Effect.ignore, provide);
+          return { tab: tab(session_id, requests), release };
+        });
 
       return Browser.of({
         // A Chromium it can run, from a browser that answers within seconds; anything else is not.
@@ -341,15 +387,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           provide
         ),
         // Read from the engine's registry: a browser without per-tab proxies has no `proxy` field.
-        takesProxy: call(
-          functionsInfo,
-          { function_ids: [start.id] },
-          { timeout: "5 seconds" }
-        ).pipe(
-          Effect.map((out) => out.functions.some(takesProxyField)),
-          Effect.orElseSucceed(() => false),
-          provide
-        ),
+        takesProxy: accepts(start.id, "proxy", false).pipe(provide),
         open: ({ visible, ttlMs, proxy }) =>
           Effect.acquireRelease(
             call(
@@ -363,10 +401,10 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
               { timeout: 90_000 }
             ).pipe(
               Effect.mapError(failed("opening a private tab")),
-              Effect.flatMap((out) =>
-                out.error === undefined || out.error === null
-                  ? Effect.succeed(tab(out.session_id))
-                  : Effect.fail(new BrowserFailed({ reason: out.error }))
+              Effect.flatMap(({ session_id, error }) =>
+                error === undefined || error === null
+                  ? opened(session_id, visible, ttlMs)
+                  : Effect.fail(new BrowserFailed({ reason: error }))
               ),
               // No tab was opened. A start that comes once Chromium is gone launches a new one.
               Effect.retry({
@@ -376,9 +414,8 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
               }),
               provide
             ),
-            (opened) =>
-              call(stop, { session_id: opened.id }).pipe(Effect.ignore, provide)
-          ),
+            ({ release }) => release
+          ).pipe(Effect.map((resource) => resource.tab)),
       });
     })
   );
