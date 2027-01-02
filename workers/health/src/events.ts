@@ -2,6 +2,10 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 
-import { changed } from "./contracts.ts";
+import { changed, sourceChanged } from "./contracts.ts";
 
 export const changedLive = implement(changed, (input) => Effect.succeed(input));
+
+export const sourceChangedLive = implement(sourceChanged, (input) =>
+  Effect.succeed(input)
+);

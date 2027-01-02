@@ -64,7 +64,7 @@ Entry `default-health` in the default Compose namespace (`health` when started d
 | `sleep_need_minutes` | `480` | How much sleep the person needs a night. `health::sleep::stats` counts debt against it; one place for every consumer (a score, briefings, an evening routine). |
 | `sleep_repay_ratio` | `0.7` | How much of a night's extra sleep repays debt. |
 | `sleep_repay_cap_minutes` | `60` | The most one night can repay. |
-| `page_size` | `1000` | How many samples or changes one page holds unless the caller says. |
+| `page_size` | `250` | How many samples or changes one page holds unless the caller says. |
 
 ## The shape of the data
 
@@ -74,6 +74,7 @@ Entry `default-health` in the default Compose namespace (`health` when started d
 - **Workouts** carry an activity in lowercase words, distance in metres, energy in kcal, steps and heart rate.
 - **Sources** are a provider, an account there, and a device or app inside it. Two devices are different sources, so a day never adds two devices' steps together.
 - **Days.** Each record keeps the instant in UTC and the offset where it was made, from the source's offset or IANA zone, else the `time_zone` setting. Its day follows from both. Sleep belongs to the day it ended on.
+- **Freshness.** Every data read includes `source_status` with each device's last delivery (`last_delivered_at`), its provider's last check (`last_checked_at`), `failed` and a plain `reason`. Unknown times and checks are null. A provider without a known device has a null `source`. A failed check or pages still waiting set `incomplete`. A successful check can deliver no records, so check the delivery time too.
 - **Reads are bounded.** `health::samples::list` and `health::changes::list` page; `health::daily::list`, `health::sleep::list` and `health::workouts::list` read at most 400 days at a time.
 - **Changes.** Every write gives the rows it changed a number from one counter. `health::changes::list` with the last cursor lists exactly what changed since, and handing the same records in again changes nothing. A record the source deleted keeps its key, day and kind so a consumer knows which day to read again; its value, times and stages are blanked.
 
@@ -112,6 +113,10 @@ The on-device stores (Health Connect on Android) have no server API: only an app
 - sends deletions it learns from the Changes API as `{ type: "deleted", of, key }`;
 - maps record types to kinds: `StepsRecord` steps, `DistanceRecord` distance, `FloorsClimbedRecord` floors, `ActiveCaloriesBurnedRecord` active_energy, `TotalCaloriesBurnedRecord` total_energy, `BasalMetabolicRateRecord` basal_energy, `HeartRateRecord` (each sample) heart_rate, `RestingHeartRateRecord` resting_heart_rate, `HeartRateVariabilityRmssdRecord` hrv_rmssd, `OxygenSaturationRecord` spo2, `RespiratoryRateRecord` respiratory_rate, `WeightRecord` weight, `HeightRecord` height, `BodyFatRecord` body_fat, `LeanBodyMassRecord` lean_mass, `BoneMassRecord` bone_mass, `BodyWaterMassRecord` body_water, `BloodPressureRecord` both blood_pressure kinds, `BloodGlucoseRecord` blood_glucose, `BodyTemperatureRecord` body_temperature, `SkinTemperatureRecord` skin_temperature_deviation, `Vo2MaxRecord` vo2_max, `MindfulnessSessionRecord` mindful_minutes, `SleepSessionRecord` a sleep record with its stages, `ExerciseSessionRecord` a workout;
 - hands in a tooth-brushing session as a `tooth_brushing` sample: start and end, the value in seconds, and the brush's own numbers (coverage, pressure, score) in `details`.
+
+## Events
+
+`health::on-source-changed` names the provider and whether it failed when checks start failing or resume. This signal may be lost. Deduplicate by `event_id` and read `health::sources::list` for current status.
 
 ## Observing changes
 

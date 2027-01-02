@@ -17,6 +17,7 @@ import {
   RecordsRefused,
 } from "./contracts.ts";
 import type { Change, Day, Kind, Sample, Workout } from "./contracts.ts";
+import { freshness } from "./freshness.ts";
 import { aggregateOf, describe, isKind, KIND_IDS, unitOf } from "./kinds.ts";
 import type { Building } from "./read.ts";
 import {
@@ -67,7 +68,7 @@ export const listSourcesLive = implement(listSources, ({ provider }) =>
   Effect.gen(function* listing() {
     const rows = yield* sources(provider).pipe(Effect.mapError(unavailable));
     yield* note({ sources: rows.length });
-    return { sources: rows };
+    return { ...(yield* freshness(undefined, provider)), sources: rows };
   })
 );
 
@@ -111,6 +112,7 @@ export const listSamplesLive = implement(
       const last = page.at(-1);
       yield* note({ kind, samples: page.length });
       const answer: Building<typeof listSamples.output.Type> = {
+        ...(yield* freshness(only)),
         samples: page.map((row) => {
           const sample: Building<Sample> = {
             date: row.date,
@@ -222,7 +224,7 @@ export const listDaysLive = implement(
         (a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind)
       );
       yield* note({ days: days.length, kinds: kinds.join(",") });
-      return { days };
+      return { ...(yield* freshness(only)), days };
     })
 );
 
@@ -236,6 +238,7 @@ export const listWorkoutsLive = implement(
       );
       yield* note({ workouts: rows.length });
       return {
+        ...(yield* freshness(only)),
         workouts: rows.map((row) => {
           const workout: Building<Workout> = {
             activity: row.activity,
@@ -276,6 +279,7 @@ export const coverageLive = implement(coverage, ({ provider }) =>
     );
     yield* note({ covered: covered.length, sources: known.length });
     return {
+      ...(yield* freshness(undefined, provider)),
       covered: covered.toSorted(
         (a, b) => a.source - b.source || a.of.localeCompare(b.of)
       ),
@@ -294,6 +298,7 @@ export const listChangesLive = implement(listChanges, ({ after = 0, limit }) =>
     const page = rows.slice(0, size);
     yield* note({ changes: page.length });
     return {
+      ...(yield* freshness()),
       changes: page.map((row) => {
         const change: Building<Change> = {
           date: row.date,

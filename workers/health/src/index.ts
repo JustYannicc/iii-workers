@@ -5,7 +5,7 @@ import { layer, runMain, serve } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 
 import manifest from "../package.json" with { type: "json" };
-import { changedLive } from "./events.ts";
+import { changedLive, sourceChangedLive } from "./events.ts";
 import {
   forgetEverythingLive,
   forgetSourceLive,
@@ -59,7 +59,8 @@ runMain(
       forgetEverythingLive,
       forgetSourceLive,
       syncLive,
-      changedLive
+      changedLive,
+      sourceChangedLive
     ),
     syncSchedule.layer
   ).pipe(

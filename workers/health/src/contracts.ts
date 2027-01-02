@@ -408,6 +408,31 @@ export const Source = Schema.Struct({
 });
 export type Source = typeof Source.Type;
 
+const freshness = {
+  incomplete: Schema.Boolean.annotate({
+    description:
+      "A provider failed its last check or still has more pages to deliver.",
+  }),
+  source_status: Schema.Array(
+    Schema.Struct({
+      failed: Schema.NullOr(Schema.Boolean).annotate({
+        description:
+          "Whether the provider's last check failed, or null without a check.",
+      }),
+      last_checked_at: Schema.NullOr(Instant),
+      last_delivered_at: Schema.NullOr(Instant).annotate({
+        description:
+          "When this source last handed in records, or null if unknown.",
+      }),
+      provider: Provider,
+      reason: Schema.NullOr(Schema.String),
+      source: Schema.NullOr(SourceId).annotate({
+        description: "Null when the provider has no known device or app yet.",
+      }),
+    })
+  ),
+};
+
 const Limit = Schema.Int.check(
   Schema.isBetween({ maximum: 10_000, minimum: 1 })
 );
@@ -416,6 +441,7 @@ export const listKinds = defineFunction({
   description:
     "The kinds of measurement the layer knows, each with its unit and how a day of it adds up (sum, average, latest).",
   id: "health::kinds::list",
+  title: "List health measurements",
   input: Schema.Struct({}),
   output: Schema.Struct({
     kinds: Schema.Array(
@@ -435,10 +461,11 @@ export const listSources = defineFunction({
     "Every source that has handed in data: the provider, the account, and the device or app inside it, with ids the other functions filter on.",
   error: StoreUnavailable,
   id: "health::sources::list",
+  title: "List health sources",
   input: Schema.Struct({
     provider: optional(Provider, "Only this provider's sources."),
   }),
-  output: Schema.Struct({ sources: Schema.Array(Source) }),
+  output: Schema.Struct({ ...freshness, sources: Schema.Array(Source) }),
   readOnly: true,
 });
 
@@ -471,6 +498,7 @@ export const listSamples = defineFunction({
     "Samples of one kind between two days, oldest first, in the kind's own unit, from every source unless narrowed. Pages with next.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::samples::list",
+  title: "List individual readings",
   input: Schema.Struct({
     ...range,
     after: optional(
@@ -488,6 +516,7 @@ export const listSamples = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...freshness,
     next: optional(
       Schema.String,
       "Pass as after for the next page; absent on the last."
@@ -534,6 +563,7 @@ export const listDays = defineFunction({
     "Daily summaries of some kinds between two days: per day one value from the preferred source, and every source's own. Sums add up, rates average, body measures take the day's last.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::daily::list",
+  title: "Read daily health summaries",
   input: Schema.Struct({
     ...range,
     kinds: Schema.Array(Kind).check(
@@ -545,7 +575,7 @@ export const listDays = defineFunction({
       "Only these sources."
     ),
   }),
-  output: Schema.Struct({ days: Schema.Array(Day) }),
+  output: Schema.Struct({ ...freshness, days: Schema.Array(Day) }),
   readOnly: true,
 });
 
@@ -598,6 +628,7 @@ export const listSleep = defineFunction({
     "Sleep sessions that ended between two days, with time in each stage, the source's score and its own numbers; the spans of stages when asked.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::sleep::list",
+  title: "List sleep sessions",
   input: Schema.Struct({
     ...range,
     sources: optional(
@@ -609,7 +640,7 @@ export const listSleep = defineFunction({
       "Include each night's spans of stages; false unless given."
     ),
   }),
-  output: Schema.Struct({ sessions: Schema.Array(Sleep) }),
+  output: Schema.Struct({ ...freshness, sessions: Schema.Array(Sleep) }),
   readOnly: true,
 });
 
@@ -669,6 +700,7 @@ export const sleepStats = defineFunction({
     "Readings derived from the nights before a day, over windows of days (14 and 90 unless given): sleep debt against the sleep_need_minutes setting, average time asleep and in bed, bed and wake times with their regularity, and score. Uses each day's chosen nights.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::sleep::stats",
+  title: "Read sleep trends",
   input: Schema.Struct({
     date: LocalDate.annotate({
       description: "The last day of every window, included.",
@@ -680,7 +712,7 @@ export const sleepStats = defineFunction({
       "Window lengths in days; 14 and 90 unless given."
     ),
   }),
-  output: Schema.Struct({ windows: Schema.Array(SleepWindow) }),
+  output: Schema.Struct({ ...freshness, windows: Schema.Array(SleepWindow) }),
   readOnly: true,
 });
 
@@ -706,6 +738,7 @@ export const listWorkouts = defineFunction({
     "Workouts that started between two days, with distance, energy and heart rate where known.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::workouts::list",
+  title: "List workouts",
   input: Schema.Struct({
     ...range,
     activity: optional(Schema.String, "Only this activity, such as running."),
@@ -714,7 +747,7 @@ export const listWorkouts = defineFunction({
       "Only these sources."
     ),
   }),
-  output: Schema.Struct({ workouts: Schema.Array(Workout) }),
+  output: Schema.Struct({ ...freshness, workouts: Schema.Array(Workout) }),
   readOnly: true,
 });
 
@@ -732,10 +765,12 @@ export const coverage = defineFunction({
     "Which source has data of which kind for which days: first and last day, days covered and count. Answers whether a history (an Apple Health transfer, a device change) arrived, and from where.",
   error: StoreUnavailable,
   id: "health::coverage",
+  title: "Check health data coverage",
   input: Schema.Struct({
     provider: optional(Provider, "Only this provider's sources."),
   }),
   output: Schema.Struct({
+    ...freshness,
     covered: Schema.Array(Covered),
     sources: Schema.Array(Source),
   }),
@@ -776,6 +811,7 @@ export const listChanges = defineFunction({
     "What changed since a cursor: each record added, changed or deleted, with its day and kind, oldest change first. Keep the returned cursor and pass it next time; a consumer that keeps a score reads the days named here again.",
   error: StoreUnavailable,
   id: "health::changes::list",
+  title: "List changes to health data",
   input: Schema.Struct({
     after: optional(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -787,6 +823,7 @@ export const listChanges = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...freshness,
     changes: Schema.Array(Change),
     cursor: Schema.Int.annotate({ description: "Pass as after next time." }),
     more: Schema.Boolean,
@@ -817,6 +854,7 @@ export const ingest = defineFunction({
     "Hands in records from a source that pushes, such as a phone client reading Health Connect or an Apple Health import. The provider is the calling worker, as the engine names it; a call from no worker is refused. Records are matched by key, so handing one in again updates it.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::ingest",
+  title: "Record health data",
   onBehalf: "nobody_else",
   input: Schema.Struct({
     account: optional(
@@ -844,6 +882,7 @@ export const forgetSource = defineFunction({
     "Deletes everything one provider (or one account of it) handed in: its records with their values, times and stages, its sources with their device names, and where it was pulled to. Consumers see one forgotten change per source. For an import that went wrong; a source still running hands its records in again at its next sync.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::sources::forget",
+  title: "Forget a health source",
   input: takesOnly(
     Schema.Struct({
       account: optional(
@@ -861,6 +900,7 @@ export const forgetEverything = defineFunction({
     "Deletes everything the layer keeps about the person: every record, source and pull position. Nothing of it stays in the store. Sources still running hand their records in again at their next sync, so stop them first to keep nothing.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::everything::forget",
+  title: "Forget all health data",
   input: takesOnly(
     Schema.Struct({
       confirm: Schema.Literal("forget everything").annotate({
@@ -900,6 +940,7 @@ export const sync = defineFunction({
     "Pulls every source now, from where each stopped, and keeps what changed: every worker on the engine that serves <provider>::health::pull. Runs on its own schedule too.",
   error: StoreUnavailable,
   id: "health::sync",
+  title: "Sync health sources",
   onBehalf: "nobody_else",
   input: takesOnly(
     Schema.Struct({
@@ -934,7 +975,24 @@ export const changed = defineFunction({
   description:
     "Raised by health at most once after records change; it may be lost, and health::changes::list from after is the record. It names the kinds, days and cursors, never a value. Only health raises it.",
   id: "health::on-changed",
+  title: "Health data changed",
   input: Changed,
   output: Changed,
   private: true,
+});
+
+const SourceChange = Schema.Struct({
+  event_id: Schema.String,
+  failed: Schema.Boolean,
+  provider: Provider,
+});
+
+export const sourceChanged = defineFunction({
+  description:
+    "Raised once when a provider starts failing or answers again. Read health::sources::list for its current status.",
+  id: "health::on-source-changed",
+  input: SourceChange,
+  output: SourceChange,
+  private: true,
+  title: "Health source failed or recovered",
 });
