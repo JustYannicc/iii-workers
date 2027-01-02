@@ -1,5 +1,6 @@
 // Import only what the page has. The worker entry registers more detail in its own process.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { Effect, Schema } from "effect";
 import { test } from "vitest";
@@ -34,6 +35,14 @@ test("a page omits paths and masks even declared names in a check's words", () =
     failed.message,
     "invalid input for test::read: give … without …, … or …"
   );
+});
+
+test("the package never says it has no side effects: a worker's bundle would lose the places", () => {
+  const manifest = readFileSync(
+    new URL("../package.json", import.meta.url),
+    "utf-8"
+  );
+  assert.doesNotMatch(manifest, /"sideEffects"/u);
 });
 
 test("a page keeps the library's expectation for a form", () => {

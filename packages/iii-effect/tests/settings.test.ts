@@ -73,6 +73,29 @@ test("a stored value wins, a missing field takes its default, an unknown field i
   assert.equal(refused.failure._tag, "SettingsRejected");
 });
 
+test("a refused value is reported by its setting, without the keys and values stored", () => {
+  const Limits = Schema.Struct({
+    limits: Schema.Record(
+      Schema.String,
+      Schema.Int.check(
+        Schema.makeFilter((limit) => limit < 1000 || `${limit} is too many`)
+      )
+    ),
+  });
+  const refused = (limit: number) => {
+    const failed = Effect.runSync(
+      Effect.flip(
+        decodeSettings(Limits, "test", {
+          limits: { "someone@example.com": limit },
+        })
+      )
+    );
+    return failed.reason;
+  };
+  assert.equal(refused(1.5), 'Expected an integer\n  at ["limits"]["…"]');
+  assert.equal(refused(41_799), '… is too many\n  at ["limits"]["…"]');
+});
+
 test("SecretRef takes the names the secrets worker takes, and nothing else", () => {
   const isRef = Schema.is(SecretRef);
   const taken = [
