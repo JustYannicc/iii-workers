@@ -32,6 +32,8 @@ jobs:
             run: pnpm --dir voice/ui build && pnpm --dir voice/ui test && pnpm --dir voice/ui exec vitest run src/lib/escape.test.ts -t 'ends the recording'
           - what: router and elevenlabs
             run: |
+              cargo build --locked --manifest-path state/Cargo.toml --bin state
+              export III_STATE_BIN="$PWD/state/target/debug/state"
               status=0
               for worker in llm-router provider-elevenlabs provider-sarvam; do
                 (cd "$worker" && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast) || status=$?
@@ -54,7 +56,7 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" voice llm-router provider-elevenlabs provider-sarvam
+          bash "$RUNNER_TEMP/pages.sh" voice state llm-router provider-elevenlabs provider-sarvam
       - name: Install page dependencies
         if: matrix.what == 'page'
         run: |
