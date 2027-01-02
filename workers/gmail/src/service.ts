@@ -113,8 +113,8 @@ export const service = defineService(
         counts: { search_threads: 10 },
         names: Object.keys(TOOL_MARKS),
         scopes: [
-          "https://www.googleapis.com/auth/gmail.compose",
           "https://www.googleapis.com/auth/gmail.readonly",
+          "https://www.googleapis.com/auth/gmail.send",
         ],
         url: "https://gmailmcp.googleapis.com/mcp/v1",
       }),
