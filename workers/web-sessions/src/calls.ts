@@ -19,7 +19,12 @@ import {
   siteFor,
   turnOf,
 } from "./account-of.ts";
-import { asAccount, saveChanges, savedOrLogged } from "./accounts.ts";
+import {
+  asAccount,
+  keepOnTheWay,
+  saveChanges,
+  savedOrLogged,
+} from "./accounts.ts";
 import { headersFor } from "./auth.ts";
 import { takesTokens, withTokens } from "./body-tokens.ts";
 import { BrowserFailed } from "./browser.ts";
@@ -282,8 +287,10 @@ const callSite = (input: Request, kind: Kind) =>
           // What the page and its tokens turned over before the call, for when the site refuses it.
           let sent: Saved | undefined;
           const undo: Undo = { failed: false };
+          const early: Saved[] = [];
           const kept = {
             answers: true,
+            early,
             before: () => sent,
             held,
             turnedAway,
@@ -298,6 +305,16 @@ const callSite = (input: Request, kind: Kind) =>
               const now = capture(tab, current, site).pipe(
                 Effect.orElseSucceed(constUndefined)
               );
+              const keep = (left: Saved | undefined) => {
+                if (left !== undefined) {
+                  held.push(left);
+                }
+                return guest
+                  ? Effect.void
+                  : keepOnTheWay(tab, site, rec.account, current, left, early);
+              };
+              // What the page's own load turned over.
+              yield* keep(guest ? undefined : yield* now);
               // The tokens the page would fetch, fetched from the page, with its cookies.
               const tokens = yield* tokensFromPage({
                 account: rec.account,
@@ -320,8 +337,9 @@ const callSite = (input: Request, kind: Kind) =>
               if (clash.length > 0) {
                 return yield* refuseClash(clash);
               }
-              yield* turnTaken;
               sent = guest ? undefined : yield* now;
+              yield* keep(sent);
+              yield* turnTaken;
               // Another host's answer the page may not read (a refusal without CORS) looks like none,
               // and can have set a visitor's cookies: until one is read, what was before it stays, and a
               // cookie the page itself renews meanwhile is lost with it. On the site's own hosts what the

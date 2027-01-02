@@ -52,6 +52,8 @@ interface Kept<A> {
   readonly before?: () => Saved | undefined;
   /** What a page's token fetch may have spoiled: the session before it is saved in its place. */
   readonly undo?: Undo;
+  /** What the work itself has saved on the way, oldest first: its own to replace at the end. */
+  readonly early?: readonly Saved[];
 }
 
 /** Whether the work ended needing a person, after a write's commit too. */
@@ -200,7 +202,13 @@ const inTab = <A, E, R>(
         : yield* toSave(tab, site, rec, result, after, options);
       let latest = saved;
       if (Option.isSome(next) && differs(saved, next.value)) {
-        const changes = saveChanges(site, rec.account, saved, next.value);
+        const changes = saveChanges(
+          site,
+          rec.account,
+          saved,
+          next.value,
+          options.early
+        );
         const unchecked = answers
           ? savedOrLogged(changes).pipe(Effect.as(next.value))
           : changes;
@@ -306,6 +314,36 @@ export const savedOrLogged = <R>(save: Effect.Effect<Saved, StoreFailed, R>) =>
       ).pipe(Effect.as(false))
     )
   );
+
+/**
+ * Saves on the way what a page call was given by then. A site can replace a cookie as its page loads or
+ * hands out a token, and the old one is spent: a call cut off after that would take the new one with
+ * it. `early` takes what was saved, for the save at the end.
+ */
+export const keepOnTheWay = (
+  tab: Tab,
+  site: Site,
+  account: string,
+  before: Saved,
+  now: Saved | undefined,
+  early: Saved[]
+) =>
+  Effect.gen(function* keeping() {
+    if (now === undefined || !differs(early.at(-1) ?? before, now)) {
+      return;
+    }
+    // A page that asks to sign in, or can't be looked at, leaves nothing worth keeping.
+    const away = yield* asksToSignIn(tab, site).pipe(
+      Effect.orElseSucceed(() => true)
+    );
+    if (away) {
+      return;
+    }
+    const tried = [...early];
+    // Noted first: a save whose answer is lost may have been made.
+    early.push(now);
+    yield* savedOrLogged(saveChanges(site, account, before, now, tried));
+  });
 
 /** Saves a sign-in onto the latest session, keeping concurrent origin and cookie changes. */
 export const saveSignIn = (
