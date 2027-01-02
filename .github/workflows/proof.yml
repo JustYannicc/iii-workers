@@ -1,182 +1,58 @@
-name: Chat handover
-on:
-  push:
-    branches: ["proof/**"]
-permissions:
-  contents: read
+name: proof
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
 env:
-  AT: "a75c845a86b8092199d59ddbce8a60e14a2d42f3"
-  BASE: "9c19f9ffa671463515879cc26db432960b5d08d7"
-  GATE: "1efea947303b3714f5b6606d33180b8f1498e6b8"
-  III_TELEMETRY_ENABLED: "false"
-  III_ENGINE_WS_URL: ws://127.0.0.1:9
-  III_URL: ws://127.0.0.1:9
-  III_ENGINE_URL: ws://127.0.0.1:9
-  III_CONSOLE_URL: http://127.0.0.1:9
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_INCREMENTAL: "0"
+  COMMIT: e33fce905b241bd8123e96a5c4ec98989f5b5834
+  BASE: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
 jobs:
-  console:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+  worker:
+    name: provider-claude-code, ${{ matrix.part }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { name: "First visit", cold: true }
-          - { name: "Move a chat in Chromium", browser: true }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          repository: JustYannicc/workers
-          ref: ${{ env.AT }}
-          persist-credentials: false
-          show-progress: false
-      - name: Put the gate's commit and one shared first file on top
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2675.diff" https://github.com/iii-hq/workers/pull/2675.diff
-          git apply --index --include=ade/web/vite.config.ts "$RUNNER_TEMP/2675.diff"
-          grep -n "initial" ade/web/vite.config.ts
-          git fetch -q --no-tags --depth=2 origin "$GATE"
-          git diff --binary "$GATE^" "$GATE" | git apply --index
-          git diff --cached --stat
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Install the page dependencies
-        if: matrix.shard || matrix.checks
-        run: |
-          npm install -g pnpm@11.13.1
-          pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
-      - name: Run the shard
-        if: matrix.shard
-        working-directory: ade/web
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
-      - name: Check types and design
-        if: matrix.checks
-        run: |
-          pnpm --filter chat-app typecheck
-          pnpm --filter chat-app typecheck:e2e
-          pnpm --filter chat-app lint:design
-      - name: Check the changed page files
-        if: matrix.checks
-        working-directory: ade/web
-        run: |
-          git fetch -q --no-tags --depth=1 https://github.com/JustYannicc/workers.git "$BASE"
-          git diff --relative --name-only --diff-filter=ACMRT -z "$BASE" "$AT" -- . > "$RUNNER_TEMP/changed"
-          xargs -0 -r pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched < "$RUNNER_TEMP/changed"
-      - name: Install the engine
-        if: matrix.cold || matrix.browser
-        working-directory: ${{ runner.temp }}
-        run: |
-          mkdir engine
-          cd engine
-          url=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz "$url.tar.gz"
-          curl -fsSL --retry 6 --retry-all-errors -o checksum "$url.sha256"
-          echo "$(cut -d' ' -f1 checksum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz
-          bin=$(find "$PWD" -type f -name iii -print -quit)
-          chmod +x "$bin"
-          "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-          dirname "$bin" >> "$GITHUB_PATH"
-          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bin-build" >> "$GITHUB_ENV"
-      - name: Build worker pages and install Chromium
-        if: matrix.cold || matrix.browser
-        run: |
-          workers=(ade session-manager)
-          if [[ "${{ matrix.browser }}" == true ]]; then
-            workers+=(approval-gate harness llm-router acp-client)
-          fi
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" "${workers[@]}"
-          test -s ade/web/dist/index.html
-          (cd ade/web && pnpm exec playwright install --with-deps chromium)
-      - name: Build the console and sessions
-        if: matrix.cold || matrix.browser
-        env:
-          SKIP_UI_BUILD: "1"
-          SKIP_WEB_BUILD: "1"
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --manifest-path ade/Cargo.toml --bin ade
-          cargo build --locked --manifest-path session-manager/Cargo.toml --bin session-manager
-          echo "COLD_START_ADE_BIN=$CARGO_TARGET_DIR/debug/ade" >> "$GITHUB_ENV"
-          echo "COLD_START_SESSION_MANAGER_BIN=$CARGO_TARGET_DIR/debug/session-manager" >> "$GITHUB_ENV"
-      - name: Check the first and repeat visits
-        if: matrix.cold
-        working-directory: ade/web
-        run: |
-          pnpm test:cold-start
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always() && matrix.cold
-        with:
-          name: first-visit
-          path: target/console-stress/cold-start.json
-          retention-days: 3
-      - name: Build the chat workers and scripted agent
-        if: matrix.browser
-        env:
-          SKIP_UI_BUILD: "1"
-        run: |
-          for worker in approval-gate llm-router harness acp-client; do
-            cargo build --locked --manifest-path "$worker/Cargo.toml" --bin "$worker"
-          done
-          cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bin fake-acp-agent
-      - name: Try both handovers
-        if: matrix.browser
-        working-directory: ade/web
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o handover.mjs "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/handover.mjs"
-          timeout 8m node handover.mjs
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always() && matrix.browser
-        with:
-          name: handover-chromium
-          path: ${{ runner.temp }}/pictures/*.png
-          if-no-files-found: error
-          retention-days: 3
-  gate:
-    name: approval-gate
+      matrix: { part: [style, tests, ten times, without the repair] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: The pull request
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$GATE" && git checkout -q FETCH_HEAD
+      - name: The commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - name: Without the repair, with its tests
+        if: ${{ matrix.part == 'without the repair' }}
+        run: git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/pane.rs && git diff --cached --stat
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" approval-gate state queue session-manager harness
+          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
+          rustup show active-toolchain || rustup toolchain install
+      - name: Format and Clippy
+        if: ${{ matrix.part == 'style' }}
+        run: cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: An engine for the tests
+        if: ${{ matrix.part == 'tests' }}
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: The workers its tests start
+      - name: All tests
+        if: ${{ matrix.part == 'tests' }}
+        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
+      - name: The prompt's tests, ten times
+        if: ${{ matrix.part == 'ten times' }}
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in state queue session-manager harness; do
-            (cd "$w" && cargo build --locked --bin "$w"); [ -x "$w/target/debug/$w" ]
-            echo "III_$(echo "$w" | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
-            find "$w/target/debug" -mindepth 1 -maxdepth 1 ! -name "$w" -exec rm -rf {} +
+          cd provider-claude-code; cargo test --locked --all-features --lib --no-run; red=0
+          for i in $(seq 10); do
+            L="$RUNNER_TEMP/$i.log"; cargo test --locked --all-features --lib put_back > "$L" 2>&1 || red=$((red+1))
+            [ "$(grep -cE 'prompt_(drawn_late|that_stays_away).* \.\.\. ' "$L")" = 6 ] || { echo "not all six ran"; exit 1; }
+            grep -hE "\.\.\. FAILED|^ +left:|^ +right:" "$L" | cut -c1-300 | sed "s/^/$i: /" || true
           done
-      - name: Format and Clippy
-        run: cd approval-gate && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Tests
-        if: ${{ !cancelled() }}
-        run: unset III_ENGINE_WS_URL III_URL III_ENGINE_URL III_CONSOLE_URL; cd approval-gate && cargo test --locked --all-features --no-fail-fast
-      - name: The new test is red without the change
-        if: ${{ !cancelled() }}
+          echo "RESULT with the repair: $red red of 10" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$red" = 0 ]
+      - name: The six tests are red without it
+        if: ${{ matrix.part == 'without the repair' }}
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
         run: |
-          unset III_ENGINE_WS_URL III_URL III_ENGINE_URL III_CONSOLE_URL; 
-          git checkout -q HEAD^ -- approval-gate/src
-          cd approval-gate && if cargo test --locked --all-features --test integration a_move_is_confirmed > "$RUNNER_TEMP/without.log" 2>&1; then tail -20 "$RUNNER_TEMP/without.log"; exit 1; fi
-          grep -E "a_move_is_confirmed.* FAILED" "$RUNNER_TEMP/without.log" && echo "RESULT red without it"
+          cd provider-claude-code; L="$RUNNER_TEMP/w.log"; cargo test --locked --all-features --lib --no-fail-fast prompt > "$L" 2>&1 || true
+          grep -hE "prompt_(drawn_late|that_stays_away).* \.\.\. |^ +left:|^ +right:" "$L" | cut -c1-400
+          n=$(grep -cE "prompt_(drawn_late|that_stays_away).* \.\.\. FAILED" "$L" || true)
+          echo "RESULT without the repair: $n of 6 red" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$n" = 6 ]
