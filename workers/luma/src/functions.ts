@@ -13,6 +13,7 @@ import {
   describeRegisterLive,
   describeUnfollowLive,
 } from "./describe.ts";
+import { eventWatching } from "./event-watch.ts";
 import { calendarEventsLive } from "./feeds.ts";
 import {
   addGuestsLive,
@@ -81,5 +82,6 @@ export const functions = Layer.mergeAll(
   observeAlerts.pipe(
     Layer.provide(serve(...handlers, onChangeLive, alertLive))
   ),
+  eventWatching.layer,
   tick.layer
 );

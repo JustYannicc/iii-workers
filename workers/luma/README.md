@@ -1,6 +1,6 @@
 # luma
 
-[Luma](https://luma.com) events from both sides, for automations: changes on Luma become iii events (`luma::on-change`) an automation starts from. For example, a new event on a calendar someone follows, registration opening, a place freeing on a full event, a new time or place, or a guest registering for an event they host. The worker sits beside Luma's own MCP server, which iii's [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) brings in: that server reads and changes events and guests; this worker does what it lacks (the changes, public calendar and Discover feeds, cancelling an event, adding guests) and holds the contracts for what neither offers yet. It holds no key: Luma's API and the person's own feed are reached through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), public feeds through iii's [`web`](https://github.com/iii-hq/workers/tree/main/web) worker.
+[Luma](https://luma.com) events from both sides, for automations: changes on Luma become iii events (`luma::on-change` and `luma::events::on-event`) an automation starts from. For example, a new event on a calendar someone follows, registration opening, a place freeing on a full event, a new time or place, or a guest registering for an event they host. The worker sits beside Luma's own MCP server, which iii's [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) brings in: that server reads and changes events and guests; this worker does what it lacks (the changes, public calendar and Discover feeds, cancelling an event, adding guests) and holds the contracts for what neither offers yet. It holds no key: Luma's API and the person's own feed are reached through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), public feeds through iii's [`web`](https://github.com/iii-hq/workers/tree/main/web) worker.
 
 ## Install
 
@@ -26,7 +26,7 @@ iii call luma::watch::add id=discplace-…
 
 The calendar list counts events it skipped in `unreadable_events`, once each, across the whole feed. An event without a readable start may fall in any date range.
 
-The first look remembers each feed. Later looks raise `luma::on-change` when an event appears, changes or disappears before it starts. Both feeds use `source.kind` of `calendar`. Filter on `source.id` to pick one.
+If nobody is listening, `luma::watch::add` returns a `notice` with instructions. Observe `luma::on-change` or turn on public event alerts with interests. A null `notice` means an observer exists. Its filters and the check interval still apply. The first look remembers each feed. Later looks raise `luma::on-change` when an event appears, changes or disappears before it starts. Both feeds use `source.kind` of `calendar`. Filter on `source.id` to pick one.
 
 ## Configuration
 
@@ -34,7 +34,7 @@ Entry `default-luma` in the default Compose namespace (`luma` when started direc
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `checkEveryMinutes` | `10` | Minutes between two looks for changes; `0` stops looking (`luma::watch::check` still looks when called) |
+| `checkEveryMinutes` | `10` | Minutes between checks. At `0` scheduled checks pause and new event watches are refused. Existing watches still expire. `luma::watch::check` still checks feeds and hosted calendars on request. |
 | `eventAttempts` | `5` | How many times a look raises a change whose raise may have landed (it timed out) before it gives up on it and says `gave_up`; one the engine refused is raised again without bound |
 | `hostAccounts` | `[]` | Which connected Luma calendars to watch for guests and event changes; empty: the default account, when one is connected |
 | `mostHostedEvents` | `20` | How many events of each hosted calendar, running or to come, a look reads the guests of, soonest first; at most 50 |
@@ -92,14 +92,13 @@ Luma runs an MCP server, `https://mcp.luma.com`, for any Luma account, without L
 
 ### Changes, and why not webhooks
 
-Luma sends webhooks only to a public address. This worker looks instead: the engine's cron calls `luma::watch::tick` every minute, which looks when `checkEveryMinutes` have passed and compares with what it saw last, kept in iii's `state` worker (scope `luma-watch`):
+Luma sends webhooks only to a public address. The engine calls `luma::watch::tick` every minute. It checks the following sources once `checkEveryMinutes` have passed and someone observes `luma::on-change`. The built-in alert observer counts only with alerts on and interests set. While nobody observes, scheduled checks make no requests to Luma and leave the last readings in iii's `state` worker (scope `luma-watch`) alone. When observation resumes, the next check compares with those readings. A manual `luma::watch::check` updates them even without observers.
 
 | Source | Read through | Raises |
 | --- | --- | --- |
 | Calendars (`cal-…`) added with `luma::watch::add` | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.canceled` |
 | Discover pages (`discplace-…`) added with `luma::watch::add` | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.left` (no longer listed there: cancelled, moved, taken off the page, or pushed out by newer events; never read as cancelled) |
-| Events added with `luma::watch::add` (`evt-…`) | Luma's API, with the default calendar's key | `registration.opened`, `registration.closed`, `spot.freed`, `event.changed`, `event.canceled`; the watch ends once the event has ended or is gone |
-| Hosted calendars (`hostAccounts`) | Luma's API | `event.added`, `event.changed`, `event.canceled` for its events, and `guest.registered`, `guest.updated` (status, check-in) for those running or to come, a new event's first guests included |
+| Hosted calendars (`hostAccounts`) | Luma's API | `event.added`, `event.changed`, `event.canceled`, `registration.opened`, `registration.closed` and `spot.freed` for its events, and `guest.registered`, `guest.updated` (status, check-in) for those running or to come, a new event's first guests included |
 | The person's feed, when connected | connect | `event.added` (a new registration or hosted event), `event.changed`, `event.left` (gone from their list: cancelled, or they cancelled or were declined) |
 
 - The first look at a source only remembers it. An event that leaves a feed or a list before it started counts as gone; a list longer than five pages of 100 only speaks for the events it reached.
@@ -107,7 +106,7 @@ Luma sends webhooks only to a public address. This worker looks instead: the eng
 - One look runs at a time across the engine (a lock in the same state scope), so `luma::watch::check` during a scheduled look waits for it rather than raising the same changes again.
 - What a look no longer reads (a removed watch, an account dropped from `hostAccounts`, a feed disconnected) is forgotten by it; a source it tried and could not read is kept, so a feed that was down is compared with what was seen before. A record is written only when it changed.
 - A hosted calendar's events are listed from a day back, so one that has started keeps its guests in view for check-ins. Between looks only each guest's status and check-in are kept, never who they are, and only for events still in view.
-- Luma allows 200 requests a minute per calendar; a look makes one per watched event, one to five per hosted calendar and one or more per hosted event's guest list. Luma answering "too many requests" ends that calendar's look; the next look starts afresh.
+- Luma allows 200 requests a minute per calendar; event watches make one request per event and account, and a feed check makes one to five per hosted calendar and one or more per hosted event's guest list. Luma answering "too many requests" ends that calendar's look; the next look starts afresh.
 
 ## Functions
 
@@ -119,10 +118,10 @@ What a person does in Luma's own app, and where each is done here. A host functi
 | `luma::events::cancel::preview`, `luma::events::cancel`: what cancelling an event would do; cancel it for good, with or without refunds (the server cancels only an event without guests) | `luma::prepare`: get an action ready and stop before the step that acts; returns a quote with what the page shows the person is to approve |  |
 | `luma::guests::add`: put people on the list as Going with a free ticket, no invitation to accept (the server invites; it does not add) | `luma::registration::register`: a free ticket (its price must read as free), or asking to join, with answers to the host's questions by their label |  |
 | `luma::calendars::events`: upcoming events from a public calendar or a city or community Discover feed, without an account | `luma::registration::buy`: a paid ticket, paid with the card or Link saved on Luma; checkout must show exactly the approved total right before the click that pays; a payment that waits for the person (3-D Secure) stops with `NeedsPerson` |  |
-| `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check`: watch calendars, Discover pages or events and check for changes now | `luma::registration::cancel`: not going any more |  |
+| `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check`: watch public feeds and check for changes now | `luma::registration::cancel`: not going any more |  |
 | `luma::on-change`: each change, as an iii event (the server has no changes to observe) | `luma::tickets::mine`: what the event's page says of their registration, and where the ticket is shown; never its QR code or key |  |
 | `luma::watch::tick`: the scheduled look; the engine's cron calls it | `luma::calendars::follow`, `luma::calendars::unfollow`: subscribe on Luma (`luma::watch::add` tells of new events without it) |  |
-|  | `luma::invitations::list`: events they are invited to |  |
+| `luma::events::watch`, `luma::events::watch-status`, `luma::events::unwatch` — follow one event, check its watch or stop it | `luma::invitations::list`: events they are invited to |  |
 |  | `luma::guests::check-in`: a host checks a guest in, found by email, on the event's check-in page; Luma's API reads check-ins but cannot make one |  |
 
 The middle column is the guest's side of someone else's event, which neither Luma's API nor its MCP server acts on, and check-in. It runs on luma.com's own pages, signed in as the person, through the [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) worker; Luma's private JSON is never called. Every action is two calls:
@@ -137,13 +136,25 @@ For a purchase, `done` requires the approved event's page to show “You're In�
 
 A quote holds for `quoteMinutes` and is used once; words other than the quote's are refused (`QuoteRefused`). Where each step reads and clicks is in `src/pages.ts`, marked by how it is known: the event's page, its ticket card and a calendar's page were seen on Luma's public pages; the registration dialog, checkout, the home page and the check-in page are seen only signed in, so a step there that does not match fails with `PageChanged`, naming the step, and nothing after it runs.
 
+The invitation list on the signed-in home page is inferred. `luma::invitations::list` returns an empty list only when it finds the expected container empty. A missing list or unreadable entry gives `UnexpectedPage`. Check the page directly in that case.
+
 For a free registration or cancellation, check `page_says` alongside `done`. A pending request or a waitlist entry still needs a place. An unfamiliar response leaves the action unconfirmed. Read `luma::tickets::mine` before trying again.
 
 ## Events
 
+### One event
+
+To follow one event with a connected Luma Plus key, choose a `watch_id`, observe `luma::events::on-event` filtered on `input.watch_id`, then call `luma::events::watch` with that ID, `thing` containing `event_id` and optionally `account`, and `expires_at` up to 30 days ahead. The answer gives the initial state. Replace old `evt-…` entries this way. They drop out of the feed list because they have no chat or expiry.
+
+Only a matching observer triggers a check. While it is away the watch keeps its news and compares again on return. A change that comes and goes between checks can be missed. Read `items` in order and deduplicate by each item's `event_id`. Kinds are `registration_opened`, `registration_closed`, `spot_freed`, `rescheduled`, `place_changed`, `ended` and `canceled`. The snapshot includes an event-specific place identifier so an address or meeting link never has to go out. Read the details through Luma's MCP server.
+
+A first 404 starts nothing. A later 404 means canceled. The watch ends when the event ends, on cancellation, at expiry, after an hour without an observer or after repeated unreadable answers. Downtime and rate limits back off. `luma::events::watch-status` returns the last state and `untold` without asking Luma. Calling `watch` again counts its answer as told. `luma::events::unwatch` stops silently. The worker runs `luma::events::watch-look` itself, and forgets the account's watches once Connect confirms that it was removed.
+
+### Feeds and hosted calendars
+
 Public watches skip iCal entries marked `CANCELLED`. A previously active entry that leaves the watch produces `event.left` on Discover or `event.canceled` on a calendar, replacing any pending addition or update for that entry. The direct feed read preserves the reported status.
 
-`luma::on-change` carries `kind`, `source` (`{ kind: calendar | event | hosted | mine, id }`), `account` (null for a public feed), `event` as seen now (id, name, start and end, place, registration open, places left, waitlist, link), `before` and `fields` for a change, `guest` and `guest_before` for a guest, and `seen_at`. The skill has an example observer.
+`luma::on-change` carries `kind`, `source` (`{ kind: calendar | hosted | mine, id }`), `account` (null for a public feed), `event` as seen now (id, name, start and end, place, registration open, places left, waitlist, link), `before` and `fields` for a change, `guest` and `guest_before` for a guest, and `seen_at`. The skill has an example observer.
 
 ## With Google Calendar
 

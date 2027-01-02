@@ -1,28 +1,26 @@
 // Changes as iii events: a first look only remembers; the next raises luma::on-change for each
-// difference, from a watched calendar's feed, a watched event, the hosted calendar's events and
+// difference, from a watched calendar's feed, the hosted calendar's events and
 // guests, and the person's own feed.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
-import { AccountNotFound, getAccount } from "connect/contracts";
 import type { Sent } from "connect/testing";
-import { Effect, Layer, Schema } from "effect";
-import { CallFailed, call, implement, serve, testLayer } from "iii-effect";
-import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { Effect, Result } from "effect";
+import { TestClock } from "effect/testing";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
-import {
-  addWatch,
-  check,
-  listWatches,
-  onChange,
-  removeWatch,
-} from "../src/contracts.ts";
-import type { Change } from "../src/contracts.ts";
-import { webFetch } from "../src/feeds.ts";
-import { handlers } from "../src/functions.ts";
+import { addWatch, check, listWatches, removeWatch } from "../src/contracts.ts";
 import { SCOPE } from "../src/record.ts";
-import { settings } from "../src/settings.ts";
+import { tick } from "../src/watch.ts";
 import { event, guest, ics, inDays, luma, ok, text } from "./fixtures.ts";
+import {
+  beginEvent,
+  following,
+  pass,
+  status,
+  watchingWhile,
+} from "./watch-worker.ts";
 
 /** Everything Luma would answer, changed between looks by the test. */
 const world = {
@@ -34,13 +32,7 @@ const world = {
       name: "Talk",
       start: "20990110T180000Z",
     },
-  ] as {
-    id: string;
-    name: string;
-    start: string;
-    end: string;
-    location?: string;
-  }[],
+  ],
   guests: [guest("ada", "pending_approval")],
   hosted: { ...event },
   mine: [
@@ -51,13 +43,6 @@ const world = {
       start: "20990301T180000Z",
     },
   ],
-  other: {
-    ...event,
-    access: "view",
-    id: "evt-Other1",
-    registration_open: true,
-    spots_remaining: 0,
-  } as Record<string, unknown> | undefined,
 };
 
 const answer = (sent: Sent) => {
@@ -67,11 +52,6 @@ const answer = (sent: Sent) => {
     }
     case "/v1/events/guests/list": {
       return ok({ entries: world.guests, has_more: false });
-    }
-    case "/v1/events/get": {
-      return world.other === undefined
-        ? { body: { message: "Event not found" }, status: 404 }
-        : ok(world.other);
     }
     case "/ics/get": {
       return text(ics(world.mine));
@@ -93,7 +73,6 @@ test("watching: the first look remembers, the next raises what changed", async (
   const result = await run(
     Effect.gen(function* watching() {
       yield* call(addWatch, { id: "cal-Club1", note: "the book club" });
-      yield* call(addWatch, { id: "evt-Other1" });
       const again = yield* call(addWatch, { id: "cal-Club1" });
       assert.equal(again.watch.note, "the book club");
 
@@ -101,7 +80,6 @@ test("watching: the first look remembers, the next raises what changed", async (
       assert.deepEqual(first.skipped, []);
       assert.deepEqual(first.first_look.toSorted(), [
         "calendar:cal-Club1",
-        "event:evt-Other1",
         "hosted:work",
         "mine:work",
       ]);
@@ -109,19 +87,19 @@ test("watching: the first look remembers, the next raises what changed", async (
 
       const [talk] = world.club;
       assert.ok(talk !== undefined);
-      // Between looks: the club adds an event and moves its talk; a place frees up on the full
-      // event; the hosted event moves, Ada is approved and Bob registers; the person registers for
+      // Between looks: the club adds an event and moves its talk; the
+      // hosted event moves, Ada is approved and Bob registers; the person registers for
       // one more.
       world.club = [
         { ...talk, location: "Room 2" },
         {
           end: "20990120T200000Z",
           id: "evt-Talk2",
+          location: "Room 3",
           name: "Second talk",
           start: "20990120T180000Z",
         },
       ];
-      world.other = { ...world.other, spots_remaining: 2 };
       world.hosted = { ...world.hosted, start_at: inDays(30, 1) };
       world.guests = [guest("ada", "approved"), guest("bob", "approved")];
       world.mine = [
@@ -135,22 +113,16 @@ test("watching: the first look remembers, the next raises what changed", async (
       ];
       const second = yield* call(check, {});
 
-      // A watched event Luma no longer has was cancelled.
-      const before = raised.length;
-      world.other = undefined;
-      yield* call(check, {});
-      const canceled = raised.slice(before);
-
       const listed = yield* call(listWatches, {});
       const removed = yield* call(removeWatch, { id: "cal-Club1" });
-      return { canceled, listed, removed, second };
+      return { listed, removed, second };
     })
   );
   assert.ok(
     result._tag === "Success",
     String(result._tag === "Failure" && result.failure)
   );
-  const { canceled, listed, removed, second } = result.success;
+  const { listed, removed, second } = result.success;
   const seen = raised
     .slice(0, second.changes.length)
     .map(
@@ -160,7 +132,6 @@ test("watching: the first look remembers, the next raises what changed", async (
   assert.deepEqual(seen.toSorted(), [
     "calendar:event.added:evt-Talk2",
     "calendar:event.changed:evt-Talk1",
-    "event:spot.freed:evt-Other1",
     "hosted:event.changed:evt-Meetup1",
     "hosted:guest.registered:evt-Meetup1:bob@example.com",
     "hosted:guest.updated:evt-Meetup1:ada@example.com",
@@ -175,12 +146,7 @@ test("watching: the first look remembers, the next raises what changed", async (
   const approved = raised.find((c) => c.kind === "guest.updated");
   assert.equal(approved?.guest_before?.status, "pending_approval");
   assert.equal(approved?.account, "work");
-  assert.equal(second.changes.length, 7);
-  assert.deepEqual(
-    canceled.map((c) => `${c.kind}:${c.event.id}`),
-    ["event.canceled:evt-Other1"]
-  );
-  // The cancelled event's watch ended with it.
+  assert.equal(second.changes.length, 6);
   assert.deepEqual(
     listed.watches.map((w) => w.id),
     ["cal-Club1"]
@@ -259,62 +225,6 @@ test("a look reads the worker's clock: past the hosted event's end, its guests a
     true
   );
 });
-
-/** Watch a public feed without an account. Each queued failure rejects one raise. */
-const watchingWhile = (feed: (url: string) => string) => {
-  const failures: string[] = [];
-  const dispatched: (string | undefined)[] = [];
-  const raised: Change[] = [];
-  const standIns = serve(
-    implement(onChange, (change) =>
-      Effect.sync(() => {
-        raised.push(change);
-        return change;
-      })
-    ),
-    implement(webFetch, ({ url }) =>
-      Effect.sync(() => ({ body: feed(url), ok: true, status: 200 }))
-    ),
-    implement(getAccount, (input) =>
-      Effect.fail(
-        new AccountNotFound({
-          available: [],
-          service: input.service,
-          sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
-        })
-      )
-    )
-  );
-  const worker = Layer.mergeAll(serve(...handlers), standIns).pipe(
-    Layer.provide([
-      settings.of(Schema.decodeUnknownSync(settings.schema)({})),
-      keyValueStore({ scope: SCOPE }),
-    ]),
-    Layer.provideMerge(
-      testLayer({
-        intercept: (made, proceed) => {
-          if (made.functionId !== onChange.id) {
-            return proceed;
-          }
-          dispatched.push(made.dispatch);
-          assert.equal(made.dispatch, "remote");
-          const code = failures.shift();
-          return code === undefined
-            ? proceed
-            : Effect.fail(
-                new CallFailed({
-                  code,
-                  functionId: made.functionId,
-                  message: `${code}: the engine did not take the event`,
-                })
-              );
-        },
-        name: "luma",
-      })
-    )
-  );
-  return { dispatched, failures, raised, worker };
-};
 
 test("a Discover watch raises public calendar changes without an account", async () => {
   const id = "discplace-City1";
@@ -410,5 +320,200 @@ test("a raise that times out or is refused fails no look; the change is raised o
   assert.deepEqual(
     raised.map((change) => `${change.kind}:${change.event.id}`),
     ["event.changed:evt-Talk9"]
+  );
+});
+
+const fire = (minute: number) => {
+  const at = new Date(minute * 60_000).toISOString();
+  return call(
+    tick.spec,
+    {
+      input: { scheduled_time: at, actual_time: at, expression: "* * * * *" },
+    },
+    { metadata: { __test_observer: "luma::watch::tick@cron::on-tick" } }
+  );
+};
+
+test("only active alerts or another observer spend a scheduled look", async () => {
+  let requests = 0;
+  let body = ics([]);
+  const { current, filters, raised, worker } = watchingWhile(() => {
+    requests += 1;
+    return body;
+  });
+  await Effect.runPromise(
+    Effect.gen(function* scheduled() {
+      yield* call(addWatch, { id: "cal-Club" });
+      assert.equal(filters.length, 1);
+      assert.ok((yield* fire(1)).ran);
+      current.alerts = { ...current.alerts, on: true, interests: [" "] };
+      yield* fire(2);
+      assert.equal(requests, 0);
+      assert.equal((yield* call(listWatches, {})).last_check, null);
+      current.alerts = { ...current.alerts, interests: ["Talk"] };
+      yield* fire(3);
+      assert.equal(requests, 1);
+      current.alerts = { ...current.alerts, on: false };
+      body = ics([
+        {
+          id: "evt-New",
+          name: "Talk",
+          start: "20990110T180000Z",
+          end: "20990110T200000Z",
+        },
+      ]);
+      yield* TestClock.adjust("11 minutes");
+      yield* fire(11);
+      assert.equal(requests, 1);
+      assert.equal(raised.length, 0);
+      filters.push({});
+      yield* fire(12);
+      assert.equal(requests, 2);
+      assert.deepEqual(
+        raised.map((change) => change.kind),
+        ["event.added"]
+      );
+    }).pipe(Effect.provide(worker))
+  );
+});
+
+test("old event rows are dropped and event ids point to the new watch", async () => {
+  const { state, worker } = watchingWhile(() => ics([]));
+  const feed = {
+    added_at: inDays(-1),
+    id: "cal-Club",
+    kind: "calendar",
+    note: "club",
+  };
+  const slot = { scope: SCOPE, key: "watches" };
+  state("state::set", {
+    ...slot,
+    value: JSON.stringify([feed, { ...feed, kind: "event", id: event.id }]),
+  });
+  await Effect.runPromise(
+    Effect.gen(function* upgrade() {
+      assert.deepEqual((yield* call(listWatches, {})).watches, [feed]);
+      const refusal = yield* Effect.flip(call(addWatch, { id: event.id }));
+      assert.match(refusal.message, /luma::events::watch/u);
+      yield* call(check, {});
+      assert.deepEqual(
+        state("state::get", slot)?.value,
+        JSON.stringify([feed])
+      );
+    }).pipe(Effect.provide(worker))
+  );
+});
+
+test("a free spot waits for the chat, is told once and carries no event text", async () => {
+  const { run, sent, told, world: one, returnToWatch } = following();
+  Result.getOrThrow(
+    await run(
+      Effect.gen(function* changes() {
+        const started = yield* beginEvent;
+        assert.equal(started.snapshot.account, "work");
+        assert.equal(started.snapshot.waitlist, true);
+        assert.equal(sent[0]?.query?.event_id, event.id);
+        // Nobody can check a guessed address against it: it is made with the worker's own key.
+        const address = event.geo_address_json?.full_address;
+        assert.notEqual(
+          started.snapshot.place_id,
+          createHash("sha256")
+            .update(JSON.stringify([event.id, address]))
+            .digest("hex")
+        );
+        assert.doesNotMatch(
+          JSON.stringify(started),
+          /Winter meetup|Main Hall|example.com/u
+        );
+        one.observed = false;
+        one.answer = ok(event);
+        yield* pass;
+        assert.equal(sent.length, 1);
+        assert.deepEqual(told, []);
+        one.observed = true;
+        yield* pass;
+        assert.deepEqual(told, [["spot_freed"]]);
+        yield* returnToWatch(ok(event));
+        assert.equal(sent.length, 3);
+        assert.deepEqual(told, [["spot_freed"]]);
+        assert.deepEqual((yield* status).untold, []);
+        yield* returnToWatch(ok({ ...event, registration_open: false }));
+        yield* returnToWatch(
+          ok({ ...event, start_at: inDays(29), geo_address_json: null })
+        );
+        assert.deepEqual(told.slice(1), [
+          ["registration_closed"],
+          ["registration_opened", "rescheduled", "place_changed"],
+        ]);
+      })
+    )
+  );
+});
+
+test.each(["ended", "canceled"])("the last event says %s", async (end) => {
+  const { run, told, returnToWatch } = following();
+  const result = await run(
+    Effect.gen(function* finishing() {
+      yield* beginEvent;
+      yield* returnToWatch(
+        end === "ended"
+          ? ok({ ...event, start_at: inDays(-2), end_at: inDays(-1) })
+          : { status: 404, body: {} }
+      );
+      yield* pass;
+      return yield* status;
+    })
+  );
+  const last = Result.getOrThrow(result);
+  assert.deepEqual(
+    [last.status, last.stopped_because, last.snapshot.state],
+    ["completed", "done", end]
+  );
+  assert.deepEqual(told, [[end]]);
+});
+
+test("a missing event cannot start a watch and downtime keeps a running one", async () => {
+  const { run, world: one, told, returnToWatch } = following();
+  const result = await run(
+    Effect.gen(function* unavailable() {
+      one.answer = { status: 404, body: {} };
+      assert.equal((yield* Effect.flip(beginEvent))._tag, "WatchUnreadable");
+      one.answer = ok(event);
+      yield* beginEvent;
+      yield* returnToWatch({ status: 503, body: {} });
+      return yield* status;
+    })
+  );
+  const active = Result.getOrThrow(result);
+  assert.equal(active.status, "active");
+  assert.notEqual(active.health.last_error, undefined);
+  assert.equal(active.health.failures, 0);
+  assert.deepEqual(told, []);
+});
+
+test("a zero interval refuses a new event watch before asking Luma", async () => {
+  const { run, sent } = following(0);
+  const failure = Result.getOrThrow(await run(Effect.flip(beginEvent)));
+  assert.equal(failure._tag, "WatchUnreadable");
+  assert.deepEqual(sent, []);
+});
+
+test("adding a feed says how to hear changes until somebody listens", async () => {
+  const { current, filters, worker } = watchingWhile(() => ics([]));
+  const add = call(addWatch, { id: "cal-Club" });
+  await Effect.runPromise(
+    Effect.gen(function* adding() {
+      const { notice } = yield* add;
+      assert.match(notice ?? "", /Nobody.*luma::on-change.*alerts.interests/u);
+      current.alerts = { ...current.alerts, on: true };
+      assert.equal((yield* add).notice, notice);
+      current.alerts = { ...current.alerts, interests: ["jazz"] };
+      assert.equal((yield* add).notice, null);
+      current.alerts = { ...current.alerts, on: false };
+      const [own] = filters;
+      assert.ok(own);
+      filters.push(own);
+      assert.equal((yield* add).notice, null);
+    }).pipe(Effect.provide(worker))
   );
 });

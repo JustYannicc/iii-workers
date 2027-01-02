@@ -86,9 +86,42 @@ const found = (
   ...rest,
 });
 
-/** A place counts as free when there is no limit, or at least one is left. */
-const hasRoom = (seen: Seen) =>
-  seen.spots_remaining === null || seen.spots_remaining > 0;
+type Times = Pick<Seen, "start_at" | "end_at">;
+export const rescheduled = (before: Times, after: Times) =>
+  Date.parse(before.start_at) !== Date.parse(after.start_at) ||
+  (before.end_at === null ? null : Date.parse(before.end_at)) !==
+    (after.end_at === null ? null : Date.parse(after.end_at));
+
+type Registration = Pick<Seen, "registration_open" | "spots_remaining">;
+type RegistrationKind =
+  | "registration.opened"
+  | "registration.closed"
+  | "spot.freed";
+
+export const registrationChanges = (
+  before: Registration,
+  after: Registration
+) => {
+  const out: RegistrationKind[] = [];
+  if (before.registration_open === false && after.registration_open === true) {
+    out.push("registration.opened");
+  } else if (
+    before.registration_open === true &&
+    after.registration_open === false
+  ) {
+    out.push("registration.closed");
+  }
+  // Full before, room now, with registration open: someone can take the place.
+  if (
+    before.spots_remaining !== null &&
+    before.spots_remaining <= 0 &&
+    (after.spots_remaining === null || after.spots_remaining > 0) &&
+    after.registration_open !== false
+  ) {
+    out.push("spot.freed");
+  }
+  return out;
+};
 
 /** What changed on one event seen twice. */
 export const eventChanges = (before: Seen, after: Seen): Found[] => {
@@ -97,11 +130,7 @@ export const eventChanges = (before: Seen, after: Seen): Found[] => {
   if (before.name !== after.name) {
     fields.push("name");
   }
-  if (
-    Date.parse(before.start_at) !== Date.parse(after.start_at) ||
-    (before.end_at === null ? null : Date.parse(before.end_at)) !==
-      (after.end_at === null ? null : Date.parse(after.end_at))
-  ) {
+  if (rescheduled(before, after)) {
     fields.push("time");
   }
   if ((before.place ?? "") !== (after.place ?? "")) {
@@ -110,22 +139,8 @@ export const eventChanges = (before: Seen, after: Seen): Found[] => {
   if (fields.length > 0) {
     out.push(found("event.changed", after, { before, fields }));
   }
-  if (before.registration_open === false && after.registration_open === true) {
-    out.push(found("registration.opened", after, { before }));
-  } else if (
-    before.registration_open === true &&
-    after.registration_open === false
-  ) {
-    out.push(found("registration.closed", after, { before }));
-  }
-  // Full before, room now, with registration open: someone can take the place.
-  if (
-    before.spots_remaining !== null &&
-    before.spots_remaining <= 0 &&
-    hasRoom(after) &&
-    after.registration_open !== false
-  ) {
-    out.push(found("spot.freed", after, { before }));
+  for (const kind of registrationChanges(before, after)) {
+    out.push(found(kind, after, { before }));
   }
   return out;
 };
@@ -177,20 +192,6 @@ export const sourceChanges = (
     }
   }
   return { found: out, next };
-};
-
-/** One watched event: what changed, or cancelled when Luma no longer has it. */
-export const watchedEventChanges = (
-  before: Seen | undefined,
-  after: Seen | undefined
-): Found[] => {
-  // Not there last time (it was not found then): nothing to compare it with.
-  if (before === undefined) {
-    return [];
-  }
-  return after === undefined
-    ? [found("event.canceled", before, { before })]
-    : eventChanges(before, after);
 };
 
 /** What changed on an event's guest list: someone registered, or a guest's status or check-in. */

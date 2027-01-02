@@ -84,7 +84,7 @@ test("only the observer, public watched feeds and allowed kinds qualify", async 
     Effect.gen(function* sources() {
       yield* call(alert, { input: { ...added(), source: city } });
       yield* deliver(added());
-      for (const kind of ["mine", "hosted", "event"] as const) {
+      for (const kind of ["mine", "hosted"] as const) {
         yield* deliver({ ...added(), source: { ...city, kind } });
       }
       for (const kind of [

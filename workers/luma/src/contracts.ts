@@ -1,5 +1,16 @@
 // What the worker offers, by area: ids, typed input and output, typed failures. Other workers
 // import these as `luma/contracts` to call luma's functions or observe luma::on-change.
+import { accountRemoved } from "removed-accounts/contract";
+
+export const onAccountRemoved = accountRemoved("luma");
+
+export {
+  eventNews,
+  eventWatchStatus,
+  lookAtEvents,
+  unwatchEvent,
+  watchEvent,
+} from "./contracts/event-watch.ts";
 export {
   calendarEvents,
   FeedEvent,

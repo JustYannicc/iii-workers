@@ -20,6 +20,7 @@
     "iii-effect-adapters": "workspace:*",
     "notify": "workspace:*",
     "person-approval": "workspace:*",
+    "removed-accounts": "workspace:*",
     "web-sessions": "workspace:*"
   },
   "devDependencies": {

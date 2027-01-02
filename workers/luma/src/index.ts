@@ -7,6 +7,7 @@ import { layer, runMain } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import manifest from "../package.json" with { type: "json" };
+import { forgetting } from "./event-watch.ts";
 import { functions } from "./functions.ts";
 import { SCOPE } from "./record.ts";
 import { feed, service, web } from "./service.ts";
@@ -28,6 +29,7 @@ runMain(
     functions.pipe(
       Layer.provide([settings.layer, keyValueStore({ scope: SCOPE })])
     ),
+    forgetting,
     service.registered,
     feed.registered,
     web.registered,
