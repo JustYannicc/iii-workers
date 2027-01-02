@@ -1,0 +1,38 @@
+name: A deleted chat ends its agent
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: dbc61da09705b4dc3c08946e6b71c4fde19c73c3
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  worker:
+    name: acp-client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format, lint, test
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast || result=1
+          exit "$result"
