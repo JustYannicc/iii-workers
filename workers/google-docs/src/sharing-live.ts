@@ -34,7 +34,7 @@ export const listVersionsLive = implement(listVersions, (input) =>
         modified_at: revision.modified_at,
         modified_by:
           revision.modified_by?.name ?? revision.modified_by?.email ?? null,
-        published: revision.published === true,
+        published: revision.published,
         revision_id: revision.id,
       })),
     };
@@ -95,9 +95,9 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
       const end = fitting(read.text, read.text.length, MOST_BYTES);
       const isCut = end < read.text.length;
       return {
-        ...given({ blanked: read.blanked }),
+        ...given({ blanked: read.blanked, left_out: read.left_out }),
         base64: null,
-        content_type: "text/markdown",
+        content_type: read.format === "text" ? "text/plain" : "text/markdown",
         next_char: isCut ? (input.from_char ?? 0) + end : read.next_char,
         text: read.text.slice(0, end),
         truncated: isCut || read.truncated,

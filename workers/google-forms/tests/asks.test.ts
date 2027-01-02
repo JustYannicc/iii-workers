@@ -24,9 +24,11 @@ import {
   NotWhatWasApproved,
   setPublishSettings,
   setSettings,
+  trashForm,
   trashAny,
   updateForm,
 } from "../src/contracts.ts";
+import { binChecks } from "../src/files.ts";
 import {
   allowed,
   ANYONE,
@@ -592,3 +594,19 @@ for (const [what, request] of [
     assert.equal(reached, 0);
   });
 }
+
+test("on Google's tools, creating, binning and publishing stop before Forms or Drive is asked", async () => {
+  const tools = { tools: true };
+  const create = await runs(createForm, { title: "Survey" }, tools);
+  const trash = await runs(trashForm, { account: "a3", id: "a3-draft" }, tools);
+  const publish = await allowed(setPublishSettings, publishing, tools);
+  for (const result of [create, trash, publish]) {
+    assert.equal(result.failure?._tag, "ServiceRefused");
+    assert.equal(result.reached, 0);
+  }
+});
+
+test("unknown ownership or sharing cannot pass a bin check", () => {
+  assert.ok(binChecks({ owned_by_me: null, shared: false }).notOwn);
+  assert.ok(binChecks({ owned_by_me: true, shared: null }).mayTakeAway);
+});

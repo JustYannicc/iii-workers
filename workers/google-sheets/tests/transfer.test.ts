@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 
 import { given, AnswerTooLarge, ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
+import { QuestionOpen } from "connect/tool-contract";
 import { Effect, Layer } from "effect";
 import {
   downloadFile,
   getFile,
+  createFile,
   readFile,
   uploadFile,
 } from "google-drive/contracts";
@@ -15,6 +17,7 @@ import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  createSpreadsheet,
   exportSpreadsheet,
   importSpreadsheet,
   NotOffered,
@@ -50,7 +53,12 @@ const DETAILS = {
 };
 
 const drive = (
-  options: { blanked?: true; mimeType?: string; tooLarge?: boolean } = {}
+  options: {
+    blanked?: true;
+    plain?: boolean;
+    mimeType?: string;
+    tooLarge?: boolean;
+  } = {}
 ) => {
   const asked: { id: string; input: unknown }[] = [];
   const stands = serve(
@@ -81,11 +89,16 @@ const drive = (
           });
     }),
     implement(readFile, (input) =>
-      Effect.sync(() => {
+      Effect.sync((): typeof readFile.output.Type => {
         asked.push({ id: readFile.id, input });
         return {
           ...given({ blanked: options.blanked }),
-          format: "csv" as const,
+          ...(options.plain === true
+            ? {
+                format: "text",
+                left_out: "Later tabs may be missing.",
+              }
+            : { format: "csv" }),
           id: ID,
           mime_type: SHEET,
           name: "Budget",
@@ -316,4 +329,62 @@ test("base64 with line breaks or a data: prefix is refused at input, before anyt
     );
   }
   assert.deepEqual(changes(), []);
+});
+
+test("Drive questions reach reads unchanged and writes stop before a request", async () => {
+  const question = new QuestionOpen({
+    number: "q_0123456789abcdef0123456789abcdef",
+    service: "Google Drive",
+  });
+  const asked: string[] = [];
+  const stands = serve(
+    implement(getFile, () => {
+      asked.push(getFile.id);
+      return Effect.fail(question);
+    }),
+    implement(createFile, () => {
+      asked.push(createFile.id);
+      return Effect.succeed(DETAILS);
+    })
+  );
+  const { run, sent } = withConnect(
+    Layer.mergeAll(functions(), stands),
+    { body: {}, status: 500 },
+    { account: { agents_use: "tools" } }
+  );
+  const file = { account: "work", spreadsheet_id: DETAILS.id };
+  const changed = await run(
+    call(importSpreadsheet, {
+      account: "work",
+      base64: "YQ==",
+      content_type: "text/csv",
+      into: { mode: "new-tab", spreadsheet_id: ID },
+    })
+  );
+  const created = await run(call(createSpreadsheet, { title: "Notes" }));
+  for (const result of [changed, created]) {
+    assert.ok(
+      result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+    );
+    assert.match(result.failure.message, /Google's tools/u);
+  }
+  assert.deepEqual(asked, []);
+  const exported = await run(
+    call(exportSpreadsheet, { ...file, format: "csv" })
+  );
+  assert.ok(exported._tag === "Failure");
+  assert.deepEqual(exported.failure, question);
+  assert.deepEqual(asked, [getFile.id]);
+  assert.deepEqual(sent, []);
+});
+
+test("plain text from Drive keeps its warning and does not claim to be CSV", async () => {
+  const { run } = drive({ plain: true });
+  const result = await run(
+    call(exportSpreadsheet, { spreadsheet_id: ID, format: "csv" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.content_type, "text/plain; charset=utf-8");
+  assert.equal(result.success.file_name, "Budget.txt");
+  assert.equal(result.success.left_out, "Later tabs may be missing.");
 });

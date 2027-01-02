@@ -1,9 +1,8 @@
 // Which documents rules::check stops an agent at before it writes into them.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
-import type { Schema } from "effect";
-import { fileReaders } from "google-drive/contracts";
+import { Effect, Schema } from "effect";
+import { fileReaders, ReadFailure } from "google-drive/contracts";
 import { eventText } from "iii-effect";
 import { test } from "vitest";
 
@@ -219,3 +218,21 @@ test("a link to a heading or to a mail address opens nothing", async () => {
     ["allow", "allow", "needs_approval"]
   );
 });
+
+test.each([
+  { _tag: "QuestionOpen", number: "q_0123456789abcdef0123456789abcdef" },
+  { _tag: "ToolRefused", by: "administrator" },
+  { _tag: "ToolNotListed" },
+])(
+  "a Drive $_tag leaves who can read the document unknown",
+  async (failure) => {
+    const driveFailure = Schema.decodeUnknownSync(ReadFailure)({
+      ...failure,
+      service: "Google Drive",
+    });
+    const { said } = await writing(OWN, { driveFailure });
+    assert.equal(said.decision, "needs_approval");
+    assert.equal(said.rule_id, "outside-documents");
+    assert.match(said.reason ?? "", /Google does not say/u);
+  }
+);

@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 
 import { AnswerTooLarge, given, ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
+import { QuestionOpen } from "connect/tool-contract";
 import { Effect, Layer } from "effect";
 import {
   copyFile,
   downloadFile,
   getFile,
+  createFile,
   readFile,
   updateFile,
 } from "google-drive/contracts";
@@ -18,6 +20,7 @@ import { test } from "vitest";
 
 import {
   copyPresentation,
+  createPresentation,
   exportPresentation,
   NeedsAnotherRoute,
   renamePresentation,
@@ -321,4 +324,47 @@ test("google-drive's own failures reach the caller as they are; a shortcut is na
     shortcut.failure.message,
     /shortcut: call again with the file it points to, deck1/u
   );
+});
+
+test("Drive questions reach reads unchanged and writes stop before a request", async () => {
+  const question = new QuestionOpen({
+    number: "q_0123456789abcdef0123456789abcdef",
+    service: "Google Drive",
+  });
+  const asked: string[] = [];
+  const stands = serve(
+    implement(getFile, () => {
+      asked.push(getFile.id);
+      return Effect.fail(question);
+    }),
+    implement(createFile, () => {
+      asked.push(createFile.id);
+      return Effect.succeed(DETAILS);
+    })
+  );
+  const { run, sent } = withConnect(
+    Layer.mergeAll(
+      functions.pipe(Layer.provide(settings.of({ ...DEFAULTS }))),
+      stands
+    ),
+    { body: {}, status: 500 },
+    { account: { agents_use: "tools" } }
+  );
+  const file = { account: "work", presentation_id: DETAILS.id };
+  const changed = await run(call(trashPresentation, file));
+  const created = await run(call(createPresentation, { title: "Notes" }));
+  for (const result of [changed, created]) {
+    assert.ok(
+      result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+    );
+    assert.match(result.failure.message, /Google's tools/u);
+  }
+  assert.deepEqual(asked, []);
+  const exported = await run(
+    call(exportPresentation, { ...file, format: "txt" })
+  );
+  assert.ok(exported._tag === "Failure");
+  assert.deepEqual(exported.failure, question);
+  assert.deepEqual(asked, [getFile.id]);
+  assert.deepEqual(sent, []);
 });

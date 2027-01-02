@@ -18,7 +18,7 @@ import {
   setPublishSettings,
 } from "./contracts.ts";
 import type { MayAnswer } from "./contracts.ts";
-import { mayAnswer } from "./drive.ts";
+import { accountForChange, mayAnswer } from "./drive.ts";
 import { SetPublishSettingsAnswer } from "./google.ts";
 import { changeAsRead, changeDraft, draftNow, formAsRead } from "./on-form.ts";
 import { service } from "./service.ts";
@@ -122,7 +122,8 @@ const isSame = (one: MayAnswer, other: MayAnswer) => {
 export const setPublishSettingsLive = implement(setPublishSettings, (input) =>
   Effect.gen(function* setPublishSettingsHandler() {
     yield* requirePersonApproval(setPublishSettings);
-    const { account, accepting_responses, id, published } = input;
+    const { accepting_responses, id, published } = input;
+    const account = yield* accountForChange(input);
     // Google wants both, and refuses accepting answers while unpublished.
     const accepting = published && (accepting_responses ?? true);
     (yield* EvlogLogger).set({
@@ -130,7 +131,7 @@ export const setPublishSettingsLive = implement(setPublishSettings, (input) =>
     });
     const form = yield* readForm(account, id);
     yield* heldTo("other_title", (form.info.title ?? "") === input.title_now);
-    const now = yield* mayAnswer(input);
+    const now = yield* mayAnswer({ account, id });
     yield* heldTo("other_responders", isSame(now, input.may_answer_now));
     return yield* publish(account, id, published, accepting);
   })

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ServiceUnavailable } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Answer } from "connect/testing";
+import { QuestionOpen } from "connect/tool-contract";
 import { Effect, Layer } from "effect";
 import { listFiles } from "google-drive/contracts";
 import { call, CallFailed, implement, serve } from "iii-effect";
@@ -57,18 +58,16 @@ const drive = serve(
   })
 );
 
-const functions = Layer.mergeAll(
-  served.pipe(
-    Layer.provide(
-      settings.of({
-        batchConcurrency: 10,
-        exportBucket: "photos",
-        exportEntryMaxMegabytes: 200,
-      })
-    )
-  ),
-  drive
+const configured = served.pipe(
+  Layer.provide(
+    settings.of({
+      batchConcurrency: 10,
+      exportBucket: "photos",
+      exportEntryMaxMegabytes: 200,
+    })
+  )
 );
+const functions = Layer.mergeAll(configured, drive);
 
 const ok = (body: Answer["body"]): Answer => ({ body, status: 200 });
 
@@ -478,4 +477,31 @@ test("a failure connect adds later is passed on for a read and may have happened
       )._tag
   );
   assert.deepEqual(mapped, ["BackendFailed", "OutcomeUnknown"]);
+});
+
+test("Takeout uses a sort Drive's tools accept and passes the question back unchanged", async () => {
+  const question = new QuestionOpen({
+    number: "q_0123456789abcdef0123456789abcdef",
+    service: "Google Drive",
+  });
+  const asked: (typeof listFiles.input.Type)[] = [];
+  const waiting = serve(
+    implement(listFiles, (input) => {
+      asked.push(input);
+      return Effect.fail(question);
+    })
+  );
+  const { run, sent } = withConnect(
+    Layer.mergeAll(configured, waiting),
+    ok({}),
+    { account: { account: "work", agents_use: "tools" } }
+  );
+  const result = await run(call(listExports, { cursor: "p2" }));
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(result.failure, question);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]?.account, "work");
+  assert.equal(asked[0]?.order, "modified");
+  assert.equal(asked[0]?.page_token, "p2");
+  assert.deepEqual(sent, []);
 });

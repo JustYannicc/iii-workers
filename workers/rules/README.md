@@ -121,6 +121,8 @@ It reads the conversation with `session::messages`, asks the engine which of the
 - it is not the person's own and this account never edited it. The question says that agents may write there afterwards, since an edit by an agent counts as one by the account. A shared drive makes no difference: anybody can add an account to theirs;
 - Google says too little about it, or the `google-drive` worker does not answer in time.
 
+If Google's own tools leave a question open, refuse the lookup or cannot say who can read the document, the write waits for a person's approval.
+
 Reads are not its business. The reason the person reads names the document; events do not.
 
 ### How often they stop a call

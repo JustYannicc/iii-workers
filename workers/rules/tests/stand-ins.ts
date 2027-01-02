@@ -4,6 +4,7 @@
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { fileReaders } from "google-drive/contracts";
+import type { ReadFailure } from "google-drive/contracts";
 import {
   call,
   CallFailed,
@@ -82,6 +83,7 @@ export const OWN: Readers = {
 
 export interface World {
   readonly chats?: Readonly<Record<string, Chat>>;
+  readonly driveFailure?: typeof ReadFailure.Type;
   readonly documents?: Readonly<Record<string, Readers>>;
   readonly caller?: string;
   readonly lookupMilliseconds?: number;
@@ -187,8 +189,11 @@ export const withRules = async <A>(
   const drive = implement(
     defineFunction({ ...fileReaders, ...standIn }),
     ({ account, id }) =>
-      Effect.sync(() => {
+      Effect.gen(function* lookup() {
         asked.push(`${account ?? "default"}/${id}`);
+        if (world.driveFailure !== undefined) {
+          return yield* Effect.fail(world.driveFailure);
+        }
         return world.documents?.[id] ?? OWN;
       })
   );

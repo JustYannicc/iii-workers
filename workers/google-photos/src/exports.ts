@@ -1,7 +1,7 @@
 // Finding a person's Takeout archives through google-drive; reading inside one is
 // export-read.ts. The contracts are in export-contracts.ts.
-import { ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused } from "connect/service";
+import { getAccount, ServiceUnavailable } from "connect/contracts";
+import { given, ServiceRefused } from "connect/service";
 import { Effect } from "effect";
 import { listFiles } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
@@ -50,19 +50,44 @@ export const driveFailure = (failure: CallFailed) => {
 
 /** The search google-drive is asked for the person's Takeout archives. */
 interface ArchiveSearch {
-  account?: string;
+  account: string;
   limit?: number;
-  order: "created";
+  order: "created" | "modified";
   page_token?: string;
   query: string;
 }
 
+const unavailable = () =>
+  Effect.fail(
+    new ServiceUnavailable({
+      reason: "Could not tell how agents use this Drive account",
+      service: "google-drive",
+    })
+  );
+
 export const listExportsLive = implement(listExports, (input) =>
   Effect.gen(function* listed() {
-    const request: ArchiveSearch = { order: "created", query: TAKEOUT };
-    if (input.account !== undefined) {
-      request.account = input.account;
+    // Drive and Photos can have different defaults. Drive's tool only sorts
+    // by modification or opening time, so use its account for this choice.
+    const row = yield* call(getAccount, {
+      service: "google-drive",
+      ...given({ account: input.account }),
+    }).pipe(
+      Effect.catchTags({
+        AccountNotFound: (error) =>
+          "sign_in_url" in error ? Effect.fail(error) : unavailable(),
+        CallFailed: unavailable,
+        UnknownService: unavailable,
+      })
+    );
+    if (row.services === undefined || row.agents_use === "unknown") {
+      return yield* unavailable();
     }
+    const request: ArchiveSearch = {
+      account: row.account,
+      order: row.agents_use === "tools" ? "modified" : "created",
+      query: TAKEOUT,
+    };
     if (input.limit !== undefined) {
       request.limit = input.limit;
     }

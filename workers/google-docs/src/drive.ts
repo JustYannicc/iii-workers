@@ -3,7 +3,7 @@ import { ServiceRefused } from "connect/service";
 // that is not a Google Doc is refused as Docs would refuse it.
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
-import { callDrive } from "google-suite";
+import { callDrive, driveChangeAccount, driveChangedRoute } from "google-suite";
 import { EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -33,7 +33,7 @@ export const notADoc = (mimeType: string) =>
  * The account to act as, always by name: the one given, or this service's own default. google-drive
  * keeps a default of its own, which may be another account.
  */
-export const accountFor = (input: { readonly account?: string | undefined }) =>
+const accountFor = (input: { readonly account?: string | undefined }) =>
   input.account === undefined
     ? service.find().pipe(Effect.map((found) => found.account))
     : Effect.succeed(input.account);
@@ -58,4 +58,13 @@ export const theDocument = (input: {
       return yield* notADoc(details.mime_type);
     }
     return { details, file };
+  });
+
+/** Check the account before Drive can ask a question about a file we cannot change. */
+export const documentForChange = (input: Parameters<typeof theDocument>[0]) =>
+  Effect.gen(function* checked() {
+    const { account } = yield* driveChangeAccount(service, input.account);
+    return yield* theDocument({ ...input, account }).pipe(
+      Effect.catchTags(driveChangedRoute)
+    );
   });

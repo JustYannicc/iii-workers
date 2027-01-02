@@ -49,6 +49,8 @@ For the Docs API it asks Google for one scope beside who signed in: `https://www
 
 ## Google's own tools
 
+Details, version history and exports pass Drive's questions back as `QuestionOpen`, keep unknown publication status as null and label a plain-text `md` result with `text/plain` and `left_out`. On these accounts, creating, copying, renaming, moving, starring or trashing a document stops before a Drive request.
+
 When the account uses Google's tools, `google-docs::documents::get`, `google-docs::documents::text`, `google-docs::documents::count`, `google-docs::text::find`, `google-docs::comments::list` and `google-docs::suggestions::list` each call [`read_doc`](https://developers.google.com/workspace/docs/api/reference/mcp/tools_list/read_doc) once per part. Enable the [Docs MCP API](https://developers.google.com/workspace/docs/api/guides/configure-mcp-server) for that sign-in. Other accounts use `documents.get`. A refusal or a missing answer ends the read. The worker never tries the API after a tool call.
 
 The inputs, answer fields and paging are the same. Google gets the document id and any `suggestions_view_mode`. Both thread lists ask for comments with suggestions inline. The worker picks tabs and segments, finds and counts words, filters threads and cuts parts locally. Reads made as part of an edit still use the API.

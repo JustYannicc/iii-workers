@@ -52,6 +52,10 @@ The worker asks for two scopes besides who signed in, each the narrowest Google 
 
 `forms.body.readonly` would cover reading only; a Drive scope would reach every file. Connect decides at sign-in whether an account has the service on, and does not look at its scopes again: an account that turned Google Forms on before `forms.responses.readonly` was asked for keeps it on without that scope, and Google refuses its answers and response watches with `ServiceRefused` 403 (insufficient scopes). Sign it in again: `pnpm call connect::accounts::sign-in '{"service":"google-forms","account":"work"}'` gives the link.
 
+### Google's own tools
+
+When the account's agents use Google's tools, Forms refuses to create, copy, rename, bin, restore or change publication settings before contacting Google or asking Drive a question.
+
 ## Functions
 
 Every function takes `account`, the name of a connected Google account, and uses the default account without it. A form's id is the one in its edit link, `docs.google.com/forms/d/<id>/edit`, not the one in a link people answer it at.

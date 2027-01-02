@@ -70,6 +70,10 @@ Besides Google's own scopes for who signed in:
 | `google-photos-library` | `https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata` | Read the albums and items this app made |
 | `google-photos-library` | `https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata` | Rename albums, set covers, take items out, describe items this app made |
 
+### Google's own tools
+
+`exports::list` follows the Drive account's choice and lists the most recently modified archives first through Google's tools, which cannot sort by creation time. If Drive returns `QuestionOpen`, repeat the same call after the person answers.
+
 ## Functions
 
 Every function but `google-photos::photos::version` takes `account`, the name of a connected Google account, and uses the default account without it.
@@ -94,7 +98,7 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 | `google-photos::library-items::list`: the items this app uploaded |  |  |
 | `google-photos::library-items::search`: items in one of its albums, or by type, days taken and content such as `FOOD` |  |  |
 | `google-photos::library-items::update`: sets an item's description |  |  |
-| `google-photos::exports::list`: the person's own Google Takeout archives in their Drive (Drive's API, through `google-drive`) |  |  |
+| `google-photos::exports::list`: the person's own Google Takeout archives in their Drive (through `google-drive`) |  |  |
 | `google-photos::exports::read`: inside one Takeout archive, a page at a time by folder (an album or a year), or one of its files copied into storage; the archive is read in byte ranges through `google-drive`, so a part of any size is never downloaded whole |  |  |
 | `google-photos::photos::version`: the backend contract it serves, `photos-backend/2` (for the layer) |  |  |
 | `google-photos::photos::list`: this app's photos, or an album's (for the layer) |  |  |
