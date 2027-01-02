@@ -571,7 +571,13 @@ export const AccountLine = ({
               </PageButton>
             </span>
           )}
-          <AgentsWayNotice check={check} locked={locked} />
+          <AgentsWayNotice
+            check={check}
+            locked={locked}
+            onUses={() => {
+              onMenu("uses");
+            }}
+          />
           <KeptLine account={account} called={called} onCheck={onKept} />
           <AheadLines
             asked={account.asked}

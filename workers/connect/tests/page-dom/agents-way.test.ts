@@ -2,13 +2,12 @@
 // What the person sees, and what Save sends to connect, from the account's own menu.
 import assert from "node:assert/strict";
 
-import { act } from "react";
 import { test, vi } from "vitest";
 
 import { chooseAgentsWay, leaveOutServices } from "../../src/contracts.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
 import type { Way } from "./agents-way-world.ts";
-import { open, OWN, SIGN_IN } from "./agents-way-world.ts";
+import { field, open, OWN, SIGN_IN, tick } from "./agents-way-world.ts";
 import { broadcast, heldNow } from "./named-world.ts";
 import { dialog, dialogText, pressInDialog } from "./one-dialog.ts";
 
@@ -30,23 +29,6 @@ const TOOLS: Way = { ...NORMAL, agents_way: KEPT };
 const SWITCH = "Agents use Google's own tools";
 const ALLOW = "Use the normal way";
 const REFUSE = "Don't do it";
-
-const field = (name: string) => {
-  const label = [...dialog().querySelectorAll("label")].find(
-    ({ textContent }) => textContent === name
-  );
-  assert.ok(label, name);
-  const input = dialog().querySelector(`[id="${label.htmlFor}"]`);
-  assert.ok(input instanceof HTMLInputElement);
-  return input;
-};
-
-const tick = async (name: string) => {
-  await act(async () => {
-    field(name).click();
-    await Promise.resolve();
-  });
-};
 
 const save = () => {
   const button = [...dialog().querySelectorAll("button")].find(
@@ -105,18 +87,65 @@ test("a saved answer can change without changing what happens after unticking", 
   });
 });
 
-test("an account without a choice offers nothing, an unreadable one says so", async () => {
-  const page = await open(undefined);
+test("without an id the unavailable choice waits for a fresh list", async () => {
+  const page = await open({ agents_way: "unknown" });
+  assert.ok(
+    dialogText().includes(
+      "iii can't read how agents use this account right now. Try again in a moment."
+    )
+  );
   assert.ok(!dialogText().includes(SWITCH));
   await page.elsewhere({ ...NORMAL, agents_way: "unknown" });
   await vi.waitFor(() => {
-    assert.ok(
-      dialogText().includes(
-        "Can't check how agents use this account right now."
-      )
-    );
+    assert.ok(dialogText().includes(SWITCH));
   });
-  assert.ok(!dialogText().includes(SWITCH));
+  assert.deepEqual(page.writes, []);
+});
+
+test("an unreadable choice starts blank and asks about the tools only once they are chosen", async () => {
+  const page = await open({ ...NORMAL, agents_way: "unknown" });
+  assert.ok(
+    dialogText().includes("iii can't read the earlier choice for agents.")
+  );
+  assert.equal(
+    dialog().querySelectorAll("input[type=radio]:checked").length,
+    0
+  );
+  await tick(SWITCH);
+  assert.ok(save().disabled);
+  await tick(REFUSE);
+  assert.ok(save().disabled);
+  await tick("Stop using this account");
+  assert.ok(!save().disabled);
+  await pressInDialog("Save");
+  await vi.waitFor(() => {
+    assert.deepEqual(page.writes, [
+      { ...CHOICE, agents_after_untick: "refuse" },
+    ]);
+  });
+});
+
+test("without a sign-in an unreadable choice can still be set to the normal way", async () => {
+  const page = await open({
+    ...NORMAL,
+    agents_tools: { ready: false },
+    agents_way: "unknown",
+  });
+  assert.ok(field(SWITCH).disabled);
+  await tick("Agents use the normal way");
+  // Nothing about the tools is asked for a way that has none.
+  assert.equal(dialog().querySelectorAll("fieldset").length, 1);
+  await pressInDialog("Save");
+  await vi.waitFor(() => {
+    assert.deepEqual(page.writes, [
+      {
+        ...CHOICE,
+        agents_after_untick: "by_date",
+        agents_use: "api",
+        without_tool: "undecided",
+      },
+    ]);
+  });
 });
 
 test("no working sign-in still lets the person turn the switch off, never on", async () => {

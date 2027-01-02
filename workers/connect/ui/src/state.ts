@@ -95,6 +95,7 @@ import {
 } from "../../src/contracts.ts";
 import { serverName } from "../../src/mcp-names.ts";
 import { accountNames, accountsAtApp, appNamesOf } from "./account-name.ts";
+import { restoreChoice } from "./agents-way-changes.ts";
 import { stillOut } from "./agents-way-words.ts";
 import { agentRevoked, ownKeyMade } from "./agents.ts";
 import { asShown } from "./as-shown.ts";
@@ -3523,7 +3524,7 @@ export const seeAgentsWayHere = consoleRuntime.fn<{
 }>()(
   ({ account, again, suite, way }) =>
     Effect.gen(function* acknowledge() {
-      const { account_id, agents_after_untick, went_back } = way;
+      const { account_id, went_back } = way;
       const newest = went_back?.at(-1);
       if (went_back === undefined || newest === undefined) {
         return;
@@ -3536,17 +3537,18 @@ export const seeAgentsWayHere = consoleRuntime.fn<{
         suite,
         Effect.gen(function* saveAndMark() {
           if (again) {
-            const refuse = went_back.some(
-              ({ without_tool }) => without_tool === "refuse"
+            const choice = restoreChoice(way);
+            if (choice === undefined || !way.ready) {
+              return;
+            }
+            yield* asShown(
+              snapshot,
+              accountIn(suite, account, chosen),
+              "nothing was saved"
             );
             const answer = yield* call(
               chooseAgentsWay,
-              {
-                ...target,
-                agents_use: "tools",
-                agents_after_untick,
-                without_tool: refuse ? "refuse" : "api",
-              },
+              { ...target, ...choice },
               options
             );
             remaining = stillOut(answer.still_out);

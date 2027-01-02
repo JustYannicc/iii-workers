@@ -5,6 +5,8 @@ import type { ReactElement } from "react";
 import { switchName, untickedWords } from "../agents-way-words.ts";
 import type { UsesChange } from "../manage.ts";
 import type { AccountRow, ServiceChoice, SuiteRow } from "../suites.ts";
+import { chooseAgain } from "./agents-way-unknown.tsx";
+import type { Answers } from "./agents-way-unknown.tsx";
 
 type Listed = NonNullable<AccountRow["agentsWay"]>;
 type Way = NonNullable<UsesChange["way"]>;
@@ -159,24 +161,29 @@ export const useAgentsWay = (
   leftOut: readonly string[]
 ): Edit => {
   const listed = row.agentsWay;
+  const id = listed?.account_id;
   // A change in another window replaces the draft, never the account this dialog opened for.
   const current = JSON.stringify(listed);
   const [edit, setEdit] = useState<{
     readonly opened: string | undefined;
     readonly before: string | undefined;
     readonly draft?: Way;
-  }>({ opened: listed?.account_id, before: current });
+    readonly answers?: Answers;
+  }>({ opened: id, before: current });
   const { before, draft, opened } = edit;
   if (before !== current) {
-    setEdit({ opened, before: current });
+    setEdit({ opened: opened ?? id, before: current });
   }
   if (listed === undefined) {
-    return { blocked: false, control: null };
-  }
-  if (listed.agents_use === "unknown") {
     return {
       blocked: false,
-      control: <p>Can&apos;t check how agents use this account right now.</p>,
+      control:
+        row.agentsWayUnavailable === true ? (
+          <p>
+            iii can&apos;t read how agents use this account right now. Try again
+            in a moment.
+          </p>
+        ) : null,
     };
   }
   if (opened !== listed.account_id) {
@@ -186,6 +193,17 @@ export const useAgentsWay = (
         <p>This account changed. Close this dialog and open it again.</p>
       ),
     };
+  }
+  if (listed.agents_use === "unknown") {
+    return chooseAgain(
+      opened,
+      suite.name,
+      listed.ready,
+      edit.answers ?? {},
+      (answers) => {
+        setEdit({ ...edit, answers });
+      }
+    );
   }
   const kept = {
     account_id: opened,

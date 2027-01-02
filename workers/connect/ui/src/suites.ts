@@ -4,8 +4,6 @@
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import type {
-  KeptAgentsWay,
-  ServiceAccountRow,
   listAccounts,
   listClients,
   listServices,
@@ -22,11 +20,11 @@ import {
 } from "./account-name.ts";
 import type { AccountEnd } from "./ends-words.ts";
 import { appOf } from "./oauth-client-rows.ts";
-import type { Installation, ToolInUse } from "./page-lists.ts";
+import type { Installation, PageAccount, ToolInUse } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
 /** An account as connect lists it, or as the page kept it from the person's last visit. */
-export type Account = Omit<ServiceAccountRow, "sign_in_url"> & {
+export type Account = Omit<PageAccount, "sign_in_url"> & {
   /** Never kept: the page signs in by its own calls and reads no address from here. */
   readonly sign_in_url?: string;
   /**
@@ -158,26 +156,40 @@ export interface OpenSignInRow {
   readonly over?: Action;
 }
 
+type SavedWay = Exclude<Account["agents_way"], "unknown" | undefined>;
 type ListedWay = NonNullable<Account["agents_tools"]> &
   Pick<
-    KeptAgentsWay,
+    SavedWay,
     | "account_id"
     | "agents_after_untick"
     | "without_tool"
     | "went_back"
     | "older"
   > & {
-    readonly agents_use: KeptAgentsWay["agents_use"] | "unknown";
+    readonly agents_use: SavedWay["agents_use"] | "unknown";
   };
 
 const agentsChoice = (
   { account_id, agents_tools, agents_way, service }: Account,
   services: readonly ServiceEntry[]
-): Pick<AccountRow, "agentsWay"> => {
+): Pick<AccountRow, "agentsWay" | "agentsWayUnavailable"> => {
+  if (agents_way === "unknown") {
+    return account_id === undefined
+      ? { agentsWayUnavailable: true }
+      : {
+          agentsWay: {
+            account_id,
+            agents_use: "unknown",
+            ready: agents_tools?.ready === true,
+            agents_after_untick: "by_date",
+            without_tool: "undecided",
+          },
+        };
+  }
   if (account_id === undefined || agents_tools === undefined) {
     return {};
   }
-  const saved = agents_way === "unknown" ? undefined : agents_way;
+  const saved = agents_way;
   // Only an account still on tools has a switched_off flag. For a return to the
   // ordinary sign-in the service list says whether signing in again is offered.
   const off =
@@ -191,8 +203,7 @@ const agentsChoice = (
       ...agents_tools,
       ...(off && { switched_off: true as const }),
       account_id,
-      agents_use:
-        agents_way === "unknown" ? "unknown" : (saved?.agents_use ?? "api"),
+      agents_use: saved?.agents_use ?? "api",
       agents_after_untick: saved?.agents_after_untick ?? "by_date",
       without_tool: saved?.without_tool ?? "undecided",
       ...(saved?.went_back !== undefined && { went_back: saved.went_back }),
@@ -204,6 +215,7 @@ const agentsChoice = (
 export interface AccountRow {
   /** The choice the page may show for this account, even after its sign-in for agents ends. */
   readonly agentsWay?: ListedWay;
+  readonly agentsWayUnavailable?: true;
   /** For a suite with a checklist: its services by id, on, left out by the person, or withheld. */
   readonly choice?: {
     readonly on: readonly string[];

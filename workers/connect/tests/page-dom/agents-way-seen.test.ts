@@ -2,32 +2,31 @@
 // Only the switches back the person has seen leave the account's line.
 import assert from "node:assert/strict";
 
-import { act } from "react";
 import { test, vi } from "vitest";
 
 import { agentsWaySeen, chooseAgentsWay } from "../../src/contracts.ts";
-import type { KeptAgentsWay } from "../../src/contracts.ts";
 import { GENERIC } from "../../ui/src/failure-words.ts";
-import { open } from "./agents-way-world.ts";
+import type { Way } from "./agents-way-world.ts";
+import { open, tick } from "./agents-way-world.ts";
 import { broadcast, heldNow } from "./named-world.ts";
-import { dialog, dialogText, pressInDialog } from "./one-dialog.ts";
+import { dialogText, pressInDialog } from "./one-dialog.ts";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const FIRST = {
-  at: new Date(2027, 0, 3, 11, 55).toISOString(),
-  by: "tab-1234",
   agents_after_untick: "api",
   what: ["agents_use"],
+  at: new Date(2027, 0, 3, 11, 55).toISOString(),
+  by: "tab-1234",
   without_tool: "refuse",
 } as const;
 const LAST = {
-  at: new Date(2027, 0, 4, 14, 5).toISOString(),
-  by: "tab-1a2b",
   agents_after_untick: "api",
   what: ["agents_use"],
+  at: new Date(2027, 0, 4, 14, 5).toISOString(),
+  by: "tab-1a2b",
   without_tool: "api",
 } as const;
-const KEPT: Omit<KeptAgentsWay, "connected_at" | "identity"> = {
+const KEPT: Exclude<Way["agents_way"], "unknown" | undefined> = {
   suite: "google",
   chosen_at: LAST.at,
   account_id: ID,
@@ -203,19 +202,6 @@ test.each([true, false])(
   }
 );
 
-const tick = async (name: string) => {
-  const label = [...dialog().querySelectorAll("label")].find(
-    ({ textContent }) => textContent === name
-  );
-  assert.ok(label);
-  const input = dialog().querySelector(`[id="${label.htmlFor}"]`);
-  assert.ok(input instanceof HTMLInputElement);
-  await act(async () => {
-    input.click();
-    await Promise.resolve();
-  });
-};
-
 test("choosing tools in the dialog leaves Got it on the row", async () => {
   const page = await open(WAY);
   await tick("Agents use Google's own tools");
@@ -227,4 +213,139 @@ test("choosing tools in the dialog leaves Got it on the row", async () => {
   assert.deepEqual(page.writes, [CHOICE]);
   assert.ok(page.row().includes(OK));
   assert.ok(!page.row().includes(AGAIN));
+});
+
+test("one line explains all changes from one page, including unfamiliar names once", async () => {
+  const change = {
+    ...LAST,
+    what: ["without_tool", "agents_after_untick", "new", "later"],
+  };
+  const page = await open({
+    ...WAY,
+    agents_way: { ...KEPT, agents_use: "tools", went_back: [change] },
+  });
+  await pressInDialog("Done");
+  const line = page.row();
+  assert.ok(
+    line.includes(
+      "On 4 January, 14:05, agents were allowed to use the normal way where Google has no tool for something."
+    )
+  );
+  assert.ok(
+    line.includes(
+      "Agents were allowed to go on using this account the normal way while Google's tools are turned off."
+    )
+  );
+  assert.equal(
+    line.split("Agents may use the API more than before.").length,
+    2
+  );
+  assert.equal(line.split("4 January, 14:05").length, 2);
+  assert.equal(line.split("from a page of iii's console (tab-1a2b)").length, 2);
+  assert.ok(!line.includes(AGAIN));
+});
+
+test("on tools a present refusal beats the earlier cutoff while the other answer is restored", async () => {
+  const change = {
+    ...LAST,
+    what: ["without_tool"],
+    without_tool: "refuse",
+    agents_after_untick: "by_date",
+  } as const;
+  const page = await open({
+    ...WAY,
+    agents_way: {
+      ...KEPT,
+      agents_use: "tools",
+      agents_after_untick: "refuse",
+      went_back: [change],
+    },
+  });
+  await pressInDialog("Done");
+  await page.press(AGAIN);
+  await vi.waitFor(() => {
+    assert.deepEqual(page.writes, [
+      { ...CHOICE, agents_after_untick: "refuse", without_tool: "refuse" },
+      SEEN,
+    ]);
+  });
+});
+
+test("a looser answer after unticking can be restored without easing the missing-tool answer", async () => {
+  const change = {
+    ...LAST,
+    what: ["agents_after_untick"],
+    agents_after_untick: "by_date",
+  } as const;
+  const page = await open({
+    ...WAY,
+    agents_way: {
+      ...KEPT,
+      agents_use: "tools",
+      without_tool: "refuse",
+      went_back: [change],
+    },
+  });
+  await pressInDialog("Done");
+  await page.press(AGAIN);
+  await vi.waitFor(() => {
+    assert.deepEqual(page.writes, [
+      { ...CHOICE, agents_after_untick: "by_date", without_tool: "refuse" },
+      SEEN,
+    ]);
+  });
+});
+
+test("on the normal way only earlier answers count, including undecided as the normal way", async () => {
+  const change = {
+    ...LAST,
+    without_tool: "undecided",
+    agents_after_untick: "by_date",
+  } as const;
+  const page = await open({
+    ...WAY,
+    agents_way: {
+      ...KEPT,
+      without_tool: "refuse",
+      agents_after_untick: "refuse",
+      went_back: [change],
+    },
+  });
+  await pressInDialog("Done");
+  await page.press(AGAIN);
+  await vi.waitFor(() => {
+    assert.deepEqual(page.writes, [
+      { ...CHOICE, agents_after_untick: "by_date" },
+      SEEN,
+    ]);
+  });
+});
+
+test("turning off tools anywhere in the list points to What it may do without changing anything", async () => {
+  const off = { ...FIRST, what: ["tools_off"] };
+  const page = await open(
+    {
+      ...WAY,
+      agents_way: { ...KEPT, went_back: [off, LAST] },
+    },
+    { unticked: true }
+  );
+  await pressInDialog("Done");
+  assert.ok(!page.row().includes(AGAIN));
+  assert.ok(
+    page
+      .row()
+      .includes("Tick Google's tools there and sign in to turn them on again.")
+  );
+  await page.press("and 1 earlier");
+  assert.ok(
+    page
+      .row()
+      .includes(
+        "On 3 January, 11:55, Google's tools were turned off for agents, who go on using this account the normal way."
+      )
+  );
+  await page.press("What it may do");
+  assert.ok(dialogText().includes("Google's tools for agents"));
+  assert.deepEqual(page.writes, []);
 });

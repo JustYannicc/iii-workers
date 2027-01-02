@@ -6,7 +6,8 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import {
   KeptMcpClient,
   ListedAccount,
-  isServiceAccount,
+  WentBack,
+  MAX_WENT_BACK,
   listAccounts,
   McpDoorEndpoint,
   mcpClientsShown,
@@ -72,15 +73,37 @@ export const withStepNames = ({ listed, names }: typeof stepAnswers.Type) => ({
 
 // Decode both kinds before selecting ordinary accounts. The steps list owns
 // worker-driven sign-ins and their actions.
-const [ordinary] = ListedAccount.members;
+const [ordinary, step] = ListedAccount.members;
+// A newer service may explain a change by a name this page doesn't know yet.
+// Keep the rest of the entry, including the two answers and the exact time.
+const [saved, unreadable] = ordinary.fields.agents_way.schema.members;
+const pageChange = Schema.Struct({
+  ...WentBack.fields,
+  what: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)),
+});
+const pageChoice = Schema.Struct({
+  ...saved.fields,
+  went_back: Schema.optionalKey(
+    Schema.Array(pageChange).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_WENT_BACK)
+    )
+  ),
+});
 const pageAccount = Schema.Struct({
   ...ordinary.fields,
+  agents_way: Schema.optionalKey(Schema.Union([pageChoice, unreadable])),
   display_name: Schema.optionalKey(Schema.String),
 });
-const accounts = listAccounts.json.output.pipe(
+export type PageAccount = typeof pageAccount.Type;
+const accounts = Schema.Struct({
+  accounts: Schema.Array(Schema.Union([pageAccount, step])),
+}).pipe(
   Schema.decodeTo(Schema.Struct({ accounts: Schema.Array(pageAccount) }), {
     decode: SchemaGetter.transform((listed) => ({
-      accounts: listed.accounts.filter(isServiceAccount),
+      accounts: listed.accounts.filter(
+        (row): row is PageAccount => row.services !== undefined
+      ),
     })),
     encode: SchemaGetter.passthroughSubtype(),
   })

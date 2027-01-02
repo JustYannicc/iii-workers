@@ -15,7 +15,7 @@ import { sample } from "../../ui/fixtures/sample.ts";
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
 import { answers } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
-import { pressInMenu } from "./one-dialog.ts";
+import { dialog, pressInMenu } from "./one-dialog.ts";
 
 export type Way = Pick<Account, "account_id" | "agents_tools" | "agents_way">;
 const changed = (id: string) =>
@@ -175,4 +175,21 @@ export const open = async (
       });
     },
   };
+};
+
+export const field = (name: string) => {
+  const label = [...dialog().querySelectorAll("label")].find(
+    ({ textContent }) => textContent === name
+  );
+  assert.ok(label, name);
+  const input = dialog().querySelector(`[id="${label.htmlFor}"]`);
+  assert.ok(input instanceof HTMLInputElement);
+  return input;
+};
+
+export const tick = async (name: string) => {
+  await act(async () => {
+    field(name).click();
+    await Promise.resolve();
+  });
 };
