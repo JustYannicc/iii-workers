@@ -6,7 +6,7 @@
 import { Clock, Effect, Option, Schema, Semaphore, Struct } from "effect";
 import type { Types } from "effect";
 import { withLogger } from "evlog/effect";
-import { call, EvlogLogger, implement, raise } from "iii-effect";
+import { call, EvlogLogger, implement, raise, sayingChanges } from "iii-effect";
 
 import { mcpServersCheck } from "./callees.ts";
 import { SECOND_NO_MS, SERVICE_WAITS } from "./check-retry.ts";
@@ -593,7 +593,12 @@ export const mcpRound = Effect.fn("connect.mcpRound")(function* mcpRound(
     return "nothing" as const;
   }
   if (found.view !== undefined && (found.book?.open.length ?? 0) > 0) {
-    yield* retire(takenAddresses(found.view)).pipe(Effect.ignore);
+    yield* retire(takenAddresses(found.view)).pipe(
+      sayingChanges("taking listed MCP servers off the suggestions", {
+        say: "kind",
+      }),
+      Effect.ignore
+    );
   }
   const checks = yield* mcpChecks.list;
   const { at } = found;

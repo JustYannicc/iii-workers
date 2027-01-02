@@ -20,6 +20,7 @@ import {
 import { mcpAccountsList, mcpAccountsManage } from "../../src/contracts.ts";
 import { mcpAccountsListLive } from "../../src/mcp-account-rows.ts";
 import { mcpAccountsManageLive } from "../../src/mcp-manual.ts";
+import { operatorLayer } from "../../src/operator.ts";
 import { answers } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
 import { choose, dialog, fix, has, pressIn } from "./flow-dom.ts";
@@ -115,7 +116,8 @@ const manualWorld = (servers: Server[]) => {
   });
   const runtime = ManagedRuntime.make(
     serve(mcpAccountsListLive, mcpAccountsManageLive).pipe(
-      Layer.provideMerge(worker)
+      Layer.provideMerge(worker),
+      Layer.provide(operatorLayer({}))
     )
   );
   onTestFinished(async () => {

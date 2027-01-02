@@ -3,8 +3,8 @@
 import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
-import { CallFailed } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import {
   configurationGet,

@@ -377,7 +377,10 @@ export const inventory = Effect.gen(function* inventory() {
         ),
         mcpAccounts.list,
         services.list,
-        registry.pipe(Effect.option),
+        registry.pipe(
+          sayingChanges("reading the MCP servers added here", { say: "kind" }),
+          Effect.option
+        ),
       ],
       { concurrency: "unbounded" }
     );

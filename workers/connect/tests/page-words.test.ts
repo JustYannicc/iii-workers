@@ -123,6 +123,25 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
 /** Phrases of tables that do reach the page, which never do themselves, grouped by why. */
 const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
   [
+    "McpServerRefused: the page says each code in words of its own and never shows the phrase.",
+    [
+      "mcp-servers.address_invalid",
+      "mcp-servers.already_there",
+      "mcp-servers.cant_check",
+      "mcp-servers.changed",
+      "mcp-servers.guard_missing",
+      "mcp-servers.guard_refused",
+      "mcp-servers.incomplete",
+      "mcp-servers.key_in_address",
+      "mcp-servers.known_service",
+      "mcp-servers.name_taken",
+      "mcp-servers.not_added",
+      "mcp-servers.not_https",
+      "mcp-servers.not_yet",
+      "mcp-servers.private_address",
+    ],
+  ],
+  [
     "The scheduled check's account reason, shown as text in the list.",
     [
       "check.answered",

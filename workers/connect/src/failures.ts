@@ -5,6 +5,7 @@
 // (tests/said-boundary.test.ts).
 import {
   InputRefused,
+  McpServerRefused,
   NotAKeeper,
   NotOwner,
   RequestRefused,
@@ -347,6 +348,20 @@ export const serviceKept = (reason: Said) =>
 /** A caller that keeps no web sessions, and why. */
 export const notAKeeper = (reason: Said) =>
   kept(new NotAKeeper(carried(reason)));
+
+/** An MCP server connect does not add, remove or take a suggestion of, and why. */
+export const mcpServerRefused = (
+  code: McpServerRefused["code"],
+  reason: Said,
+  service?: string
+) =>
+  kept(
+    new McpServerRefused({
+      code,
+      ...carried(reason),
+      ...(service !== undefined && { service }),
+    })
+  );
 
 /** A call only the worker that registered the service may make, from another or from nobody. */
 export const notOwner = (service: string) => new NotOwner({ service });

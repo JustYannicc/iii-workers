@@ -362,6 +362,15 @@ const PLAIN = new Map<string, string>([
     "mcp-clients.store-refused",
     "The agent's key couldn't be kept on this server, so nothing was made. Try again.",
   ],
+  // The sign-in of an MCP server added on the page.
+  [
+    "mcp-servers.declined",
+    "The sign-in was declined. Use Sign in on the server's row to try again.",
+  ],
+  [
+    "mcp-servers.unconfirmed",
+    "Couldn't tell whether the sign-in worked. Look at the server's row in a moment.",
+  ],
 ]);
 
 /** What connect says of a sign-in by code in words the row does not use. */
