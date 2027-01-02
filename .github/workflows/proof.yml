@@ -12,7 +12,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 350503fa44ac6f837800b8e5153d7af4df48cfed && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 30897c2cc4df051b874fa26ee049f350a75e7bd7 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Write the schemas and the format
         working-directory: code/crates/device-contract
         run: |
@@ -61,7 +61,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 350503fa44ac6f837800b8e5153d7af4df48cfed && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 30897c2cc4df051b874fa26ee049f350a75e7bd7 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Install iii 0.28.2
