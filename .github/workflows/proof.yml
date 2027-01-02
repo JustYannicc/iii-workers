@@ -6,11 +6,17 @@ permissions:
   contents: read
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: both and the unknown holder, commit: db61f4f94e9182285757b35927604bf1400a7b3a }
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2c2a5a5814747ec360e77ce8880cd205f179d1b5
+      COMMIT: ${{ matrix.commit }}
       III_ENGINE_WS_URL: ws://127.0.0.1:9
       III_URL: ws://127.0.0.1:9
       III_CONSOLE_URL: http://127.0.0.1:9
@@ -34,6 +40,5 @@ jobs:
         if: "!cancelled()"
         run: |
           sudo apt-get update -qq && sudo apt-get install -yq --no-install-recommends ripgrep
-          scripts/check-terminology.sh browser/README.md browser/ui/styles.css \
-            browser/ui/src/lib/{browser,events,events.test}.ts \
-            browser/ui/src/page/{SessionView.tsx,Viewport.tsx,TypingField.tsx,stream-input.ts,typing.ts,typing.test.ts}
+          git fetch -q --depth 1 "https://github.com/iii-hq/workers.git" fb931819dc326953c7d49b62fd730d5d1566d763
+          git diff --name-only --diff-filter=d FETCH_HEAD HEAD | xargs -d '\n' scripts/check-terminology.sh
