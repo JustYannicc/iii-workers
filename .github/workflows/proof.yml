@@ -74,12 +74,18 @@ jobs:
       - run: cargo test --locked every_function_of_the_repository_has_its_line_written_down
         working-directory: cockpit
   rights:
-    name: what reads iii-permissions.yaml
+    name: what reads iii-permissions.yaml, ${{ matrix.half }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { half: settings, sha: 3e0c5d4198035160f729f8eefa18514aeb51f75b }
+          - { half: writing help, sha: af7440819438438b0a9fb86a067199193d731c39 }
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3e0c5d4198035160f729f8eefa18514aeb51f75b && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
