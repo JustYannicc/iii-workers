@@ -67,13 +67,13 @@ export const Scheduled = Schema.Struct({
   draft_unseen: opt(
     Schema.Boolean.annotate({
       description:
-        "When failed by_tools: true when the draft could not be looked at in the last try, was not found, or the send was cut short, so it may be gone.",
+        "When failed by_tools: true when the draft could not be looked at in the last try, was not found, or the send was cut short, so it may be gone. Always true with the failure NotBegun.",
     })
   ),
   failure: opt(
     Schema.String.annotate({
       description:
-        "When failed: the failure's tag, such as ServiceRefused; AccountChanged when the name is another Google account's by now, so nothing was sent, or OutcomeUnknown when the worker was stopped in the middle of it.",
+        "When failed: the failure's tag, such as ServiceRefused; AccountChanged when the name is another Google account's by now, so nothing was sent, OutcomeUnknown when the worker was stopped in the middle of it, or NotBegun when it was stopped while the mail was being scheduled and found it only after its time.",
     })
   ),
   finished_at: opt(Schema.String),
