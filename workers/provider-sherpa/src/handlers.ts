@@ -23,7 +23,7 @@ import {
 import { Engine } from "./engine.ts";
 import type { CatalogEntry } from "./families.ts";
 import { Installs } from "./install.ts";
-import { listener } from "./listening.ts";
+import { listener, withTerms } from "./listening.ts";
 import { Router } from "./router.ts";
 import { settings } from "./settings.ts";
 import { isInstalled, Models } from "./store.ts";
@@ -164,13 +164,15 @@ export const transcribeLive = implement(transcribe, (input) =>
     const { threads } = yield* settings.get;
     const answer = yield* (yield* Engine).run(
       "transcribe",
-      {
-        audio: input.audio_base64,
-        files: installed.layoutFor().files,
-        key: `${model}|${threads}`,
-        ...(input.terms?.length ? { terms: input.terms } : {}),
-        threads,
-      },
+      withTerms(
+        {
+          audio: input.audio_base64,
+          files: installed.layoutFor().files,
+          key: `${model}|${threads}`,
+          threads,
+        },
+        input.terms
+      ),
       model
     );
     const heard = yield* Schema.decodeUnknownEffect(Heard)(answer).pipe(

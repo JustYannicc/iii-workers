@@ -26,7 +26,7 @@ class Scoring(unittest.TestCase):
         texts[0] = texts[0].lower()
         texts[1] = "Visit harbor."
         texts[3] = "A harbormaster."
-        texts[5] = texts[5].rstrip(".")
+        texts[5] = texts[5].rstrip("?")
         result = score(rows, texts, plain)
         self.assertEqual((result["right"], result["invented"], result["changed"]), (39, 1, 3))
         row = dict(text="Open Brisk Thimble again.", target="Brisk Thimble")
