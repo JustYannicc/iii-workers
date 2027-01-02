@@ -6,15 +6,27 @@ permissions:
   contents: read
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [repair, main]
+        copy: [1, 2]
+        include:
+          - { which: repair, commit: 6870ce5b4e4ece38959ecceab482b836abe3a3c7 }
+          - { which: main, commit: d6ad7fa58653d87aa83c8ef80af7a8bbd71e2aa3 }
+    name: ${{ matrix.which }} ${{ matrix.copy }}, red if any round was
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2c2a5a5814747ec360e77ce8880cd205f179d1b5
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
       III_ENGINE_WS_URL: ws://127.0.0.1:9
       III_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
       III_TELEMETRY_ENABLED: "false"
+      III_NATIVE_UI_BUDGET_SCALE: "4"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
@@ -22,18 +34,42 @@ jobs:
           git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Install the browser page dependencies
+      - name: Build the browser pages
         run: |
-          npm install --global pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/browser-ui --filter @iii-workers/icons --filter @iii-dev/console-ui
-      - name: Test the browser page
-        run: pnpm --dir browser/ui test
-      - name: Check types, build the page and check design rules
-        run: pnpm --dir browser/ui build
-      - name: Check terminology
-        if: "!cancelled()"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" browser
+      - name: Get the engine some tests start
         run: |
-          sudo apt-get update -qq && sudo apt-get install -yq --no-install-recommends ripgrep
-          scripts/check-terminology.sh browser/README.md browser/ui/styles.css \
-            browser/ui/src/lib/{browser,events,events.test}.ts \
-            browser/ui/src/page/{SessionView.tsx,Viewport.tsx,TypingField.tsx,stream-input.ts,typing.ts,typing.test.ts}
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get what the browser's tests need
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          google-chrome --version
+          cat /proc/sys/kernel/core_pattern; ulimit -c
+          sudo apt-get update -q
+          # Ubuntu's server can be very slow (94 MB took 40 minutes once): a new connection goes on where the last one stopped.
+          for i in 1 2 3 4 5 6; do timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break; echo "slow, try $((i + 1))"; done
+          sudo apt-get install -yq --no-install-recommends ffmpeg && ffmpeg -version | head -1
+          echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: Build the tests
+        working-directory: browser
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --no-run --test native_viewer --test recording
+      - name: The tests that press, one round after the other
+        working-directory: browser
+        run: |
+          nproc; red=0
+          for round in {1..8}; do
+            for one in "native_viewer a_picture_leaves_a_press_over_the_video_alone" "native_viewer a_picture_leaves_clicks_and_the_live_view_alone" "recording a_press_is_in_the_film_where_and_when_it_was"; do
+              set -- $one; from=$SECONDS
+              if cargo test --locked --test "$1" "$2" > out.txt 2>&1; then echo "ROUND $round green $2 $((SECONDS - from)) s"
+              else red=$((red + 1)); echo "ROUND $round RED $2 $((SECONDS - from)) s"; grep -A6 "panicked at" out.txt | cut -c1-900 | head -20; fi
+            done
+          done
+          echo "RED IN ALL: $red of 24"; [ "$red" = 0 ]
