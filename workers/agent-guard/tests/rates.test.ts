@@ -7,9 +7,9 @@ import type { IIIWorker, MemoryState } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall } from "../src/contracts.ts";
-import type { Choice, Registry } from "../src/decide.ts";
+import type { Registry } from "../src/decide.ts";
 import { preCallLive } from "../src/guard.ts";
 import { admit, countIn, RATE_PREFIX, windowsOf } from "../src/rates.ts";
 import type { RateLimit } from "../src/rates.ts";
@@ -143,10 +143,11 @@ const hookRun = async (
   } = NONE_HELD
 ) => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = serve(preCallLive(registry, classes)).pipe(
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         changesNeedGate: false,
         ownSessionReads: [],
         asks: [],

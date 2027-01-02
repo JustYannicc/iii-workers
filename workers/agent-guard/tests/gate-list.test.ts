@@ -2,16 +2,18 @@
 // guard cannot read are left alone.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Predicate, Ref, Schema, Semaphore } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { Effect, Layer, Ref, Semaphore } from "effect";
+import type { Schema } from "effect";
+import { call, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { classify } from "../src/contracts.ts";
 import { keyOf } from "../src/decide.ts";
-import type { Choice, Registry } from "../src/decide.ts";
+import type { Registry } from "../src/decide.ts";
 import { classifyLive } from "../src/surface.ts";
+import { settingsOf } from "./gate-entry.ts";
 
 const SEND = "mail::send";
 
@@ -29,45 +31,10 @@ const REGISTRY: Registry = new Map([
   ],
 ]);
 
-/** The gate's entry as iii stores it: any JSON. One with `refused` in it takes no new value. */
-const settingsOf = (entry: Ref.Ref<typeof Schema.Json.Type>) =>
-  [
-    implement(
-      defineFunction({
-        description: "Stand-in for approval-gate::configuration-id.",
-        id: "approval-gate::configuration-id",
-        input: Schema.Struct({}),
-        output: Schema.Struct({ id: Schema.String }),
-      }),
-      () => Effect.succeed({ id: "default-approval-gate" })
-    ),
-    implement(
-      defineFunction({
-        description: "Stand-in for configuration::get.",
-        id: "configuration::get",
-        input: Schema.Struct({ id: Schema.String, raw: Schema.Boolean }),
-        output: Schema.Struct({ value: Schema.Json }),
-      }),
-      () => Ref.get(entry).pipe(Effect.map((value) => ({ value })))
-    ),
-    implement(
-      defineFunction({
-        description: "Stand-in for configuration::set.",
-        id: "configuration::set",
-        input: Schema.Struct({ id: Schema.String, value: Schema.Json }),
-        output: Schema.Struct({}),
-      }),
-      ({ value }) =>
-        Predicate.hasProperty(value, "refused")
-          ? Effect.die("the value does not fit the schema")
-          : Ref.set(entry, value).pipe(Effect.as({}))
-    ),
-  ] as const;
-
 /** Chooses `asks` for the mail function: what became of it, of the choice and of the entry. */
 const askFor = async (stored: typeof Schema.Json.Type) => {
   const entry = Ref.makeUnsafe(stored);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = serve(
     classifyLive(
       Ref.makeUnsafe<Registry | undefined>(REGISTRY),
@@ -89,7 +56,7 @@ const askFor = async (stored: typeof Schema.Json.Type) => {
       );
       return {
         became,
-        chosen: (yield* Ref.get(classes)).size,
+        chosen: (yield* Ref.get(classes)).functions.size,
         entry: yield* Ref.get(entry),
       };
     }).pipe(

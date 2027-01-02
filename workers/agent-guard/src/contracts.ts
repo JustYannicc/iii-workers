@@ -3,6 +3,10 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { ServerNotHeld } from "./server-not-held.ts";
+
+export { ServerNotHeld } from "./server-not-held.ts";
+
 /**
  * The part of the harness's pre-call hook input the guard reads. Of a call's arguments, only a
  * `session_id` and an `attachment_id`, for keeping a session's reads to that session; taken as
@@ -77,6 +81,7 @@ export const status = defineFunction({
     limitedToTurns: Schema.optionalKey(Schema.Array(Schema.String)),
     limitedNever: Schema.optionalKey(Schema.Array(Schema.String)),
     unlimitedHarnesses: Schema.optionalKey(Schema.Array(Schema.String)),
+    held_servers: Schema.optionalKey(Schema.Array(Schema.String)),
     mode: Mode,
     /**
      * Whether approval-gate's hook asks about every call: `standing`, `settling` for its first
@@ -121,6 +126,37 @@ export const dailyUsage = defineFunction({
   }),
   error: UsageUnavailable,
   readOnly: true,
+});
+
+export const holdServer = defineFunction({
+  answersUnnamed: true,
+  callerBound: true,
+  description:
+    "Connect asks for approval of each call to an MCP server's tools.",
+  id: "agent-guard::servers::hold",
+  input: Schema.Struct({ server: Schema.String }),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({
+    server: Schema.String,
+    held: Schema.Literal(true),
+    added_to_gate: Schema.Boolean,
+  }),
+  error: ServerNotHeld,
+  onBehalf: "nobody_else",
+});
+
+export const releaseServer = defineFunction({
+  answersUnnamed: true,
+  callerBound: true,
+  description: "Connect takes back the hold on one MCP server's tools.",
+  id: "agent-guard::servers::release",
+  input: Schema.Struct({ server: Schema.String }),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({ server: Schema.String, held: Schema.Literal(false) }),
+  error: ServerNotHeld,
+  onBehalf: "nobody_else",
 });
 
 const Class = Schema.Literals(["reads", "asks", "never"]);
@@ -185,6 +221,7 @@ export const functions = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    held_servers: Schema.optionalKey(Schema.Array(Schema.String)),
     mode: Mode,
     registry_loaded: Schema.Boolean,
     functions: Schema.Array(FunctionRow),

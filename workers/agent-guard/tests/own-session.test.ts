@@ -6,9 +6,9 @@ import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall, status } from "../src/contracts.ts";
-import type { Choice, Registry } from "../src/decide.ts";
+import type { Registry } from "../src/decide.ts";
 import { preCallLive, statusLive } from "../src/guard.ts";
 import { OWN_SESSION_READS, scopeOf } from "../src/own-session.ts";
 import type { CallArguments, OwnSessionRead } from "../src/own-session.ts";
@@ -58,13 +58,14 @@ const asMine = async (
 ) => {
   const events: WideEvent[] = [];
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = serve(
     preCallLive(registry, classes),
     listAttachments(options.down ?? false)
   ).pipe(
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         changesNeedGate: false,
         asks: [],
         deny: options.deny ?? [],
@@ -226,12 +227,13 @@ test("scopeOf: own only when the named session is the caller's; no caller is nev
 
 test("status reports the ownSessionReads the guard runs with, so verify compares what it enforces", async () => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = serve(
     statusLive(Ref.makeUnsafe(false), registry, classes)
   ).pipe(
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         changesNeedGate: false,
         asks: [],
         deny: [],

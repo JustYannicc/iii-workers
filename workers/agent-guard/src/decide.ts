@@ -6,7 +6,7 @@
 import { firstMatch } from "./globs.ts";
 import { refusedByLimit } from "./limited-harnesses.ts";
 import type { Asked, HarnessLimits } from "./limited-harnesses.ts";
-import { accountsEntry, wholeServiceNamed } from "./mcp-names.ts";
+import { accountsEntry, heldTool, wholeServiceNamed } from "./mcp-names.ts";
 import { lacking, UNSAID } from "./person-chats.ts";
 import type { Origin, PersonChats } from "./person-chats.ts";
 
@@ -56,6 +56,8 @@ export const SEVERAL_VERSIONS = "(several versions)";
 export const OWN_WRITES: readonly string[] = [
   "agent-guard::classify",
   "agent-guard::registry::refresh",
+  "agent-guard::servers::hold",
+  "agent-guard::servers::release",
 ];
 
 /** `worker@version`, or the worker alone when it reports no version. */
@@ -85,6 +87,7 @@ export interface Known extends HarnessLimits, PersonChats {
    */
   readonly reads: readonly string[];
   readonly asks: readonly string[];
+  readonly heldServers?: ReadonlySet<string>;
   /** The person's choices, by `namespace/id`. They win over the definition's while they hold. */
   readonly classes: ReadonlyMap<string, Choice>;
   /** The engine's functions; undefined until the guard has read them. */
@@ -137,6 +140,7 @@ export type Verdict =
        * the read-only mark `readOnlyOnly` wants.
        */
       readonly asksByName?: true;
+      readonly eachTime?: true;
     }
   | {
       readonly decision: "deny";
@@ -190,6 +194,7 @@ export const classOf = (
 ):
   | {
       readonly cls: Class;
+      readonly eachTime?: true;
       readonly basis: "person" | "definition";
       /** The `reads` entry for every account of a service, when only that names it. */
       readonly onlyMarked?: string;
@@ -212,8 +217,11 @@ export const classOf = (
   if (onlyMarked !== undefined) {
     return { basis: "definition", cls: "reads", onlyMarked };
   }
-  return wholeServiceNamed(known.asks, fn)
-    ? { basis: "definition", cls: "asks" }
+  if (wholeServiceNamed(known.asks, fn)) {
+    return { basis: "definition", cls: "asks" };
+  }
+  return heldTool(known.heldServers, fn)
+    ? { basis: "person", cls: "asks", eachTime: true }
     : undefined;
 };
 
@@ -284,6 +292,7 @@ const decideByOrigin = (
     changes: true,
     decision: "continue",
     ...(asks && { asksByName: true }),
+    ...(classified?.eachTime && { eachTime: true }),
     ...(classified?.onlyMarked !== undefined && {
       onlyMarked: classified.onlyMarked,
     }),
@@ -322,6 +331,7 @@ export const decideRegistered = (
             classified.cls !== "reads" || isListedChange(known, fn, classified),
           decision: "continue",
           ...(classified.cls === "asks" && { asksByName: true }),
+          ...(classified.eachTime && { eachTime: true }),
           ...(classified.onlyMarked !== undefined && {
             onlyMarked: classified.onlyMarked,
           }),
@@ -431,6 +441,11 @@ export const decide = (known: Known, call: Call): Verdict => {
       (v) => v.decision === "continue" && v.asksByName === true
     ) && {
       asksByName: true,
+    }),
+    ...(verdicts.some(
+      (v) => v.decision === "continue" && v.eachTime === true
+    ) && {
+      eachTime: true,
     }),
     ...(onlyMarked !== undefined && { onlyMarked }),
   };

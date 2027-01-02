@@ -392,6 +392,18 @@
     "why": "An MCP server's accounts: adding one approves it in mcp-client, and signing out, naming and removing one are the person's."
   },
   {
+    "glob": "connect::mcp-servers::add",
+    "why": "Adding an MCP server on Connections lets its tools onto the engine: the person's press alone. An agent suggests one with connect::mcp-servers::propose."
+  },
+  {
+    "glob": "connect::mcp-servers::remove",
+    "why": "Removing an MCP server signs it out and takes its entry away: the person's, on Connections."
+  },
+  {
+    "glob": "connect::mcp-servers::dismiss",
+    "why": "The person's answer to an MCP server an agent suggested, on Connections."
+  },
+  {
     "glob": "connect::engine-clients::*",
     "why": "The signed-in listener's clients: a bearer is made, and the digests and functions that let one in are listed."
   },
@@ -1054,6 +1066,10 @@
   {
     "glob": "watching::archives::remove",
     "why": "Deletes for good everything an import brought into the watch history. A person undoes an import with watching's own command; no agent does."
+  },
+  {
+    "glob": "agent-guard::servers::*",
+    "why": "Only Connect may ask the guard to hold or release an MCP server's tools."
   },
   {
     "glob": "agent-guard::classify",

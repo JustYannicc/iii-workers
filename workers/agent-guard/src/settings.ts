@@ -43,6 +43,17 @@ const ids = (title: string, description: string) =>
     .annotate({ description, title })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed<readonly string[]>([])));
 
+const forbidden = ["rules", "never"];
+export const forbiddenHoldList = (list: string) => forbidden.includes(list);
+
+// The configuration worker rejects these on save. Still read an older entry whole so its
+// other restrictions take effect. Hold checks the names itself before touching the gate.
+const holdList = Schema.String.check(
+  Schema.makeFilter(() => true, {
+    toJsonSchema: () => ({ not: { enum: forbidden } }),
+  })
+);
+
 export const settings = defineSettings({
   description:
     "Choose which functions agents can call and when a person must approve each call.",
@@ -54,7 +65,7 @@ export const settings = defineSettings({
     },
     {
       title: "Rules for default_deny mode",
-      fields: ["reviewedWorkers", "reads", "asks"],
+      fields: ["reviewedWorkers", "reads", "asks", "holdServersAlsoIn"],
     },
     {
       title: "Only in chats a person started",
@@ -162,6 +173,15 @@ export const settings = defineSettings({
       "Functions that need approval",
       "In default_deny mode, run these functions only once you approve the call or choose Approve always in that chat, and block them while the approval gate does not ask for them."
     ),
+    holdServersAlsoIn: Schema.Array(holdList)
+      .annotate({
+        title: "Other lists for held MCP servers",
+        description:
+          "Where the gate has more than one list of functions that ask, the others to add the pattern to.",
+      })
+      .pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed<readonly string[]>([]))
+      ),
     personChats: ids(
       "Functions for chats a person started",
       "In default_deny mode, let agents call these functions only in a chat a person started, each written as a function ID or namespace/ID."

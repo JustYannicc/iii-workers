@@ -4,10 +4,11 @@ import { Effect, Layer, Ref, Semaphore } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "./classes.ts";
+import { makeClasses, store } from "./classes.ts";
 import { dailyUsageLive } from "./daily-usage.ts";
-import type { Choice, Registry } from "./decide.ts";
+import type { Registry } from "./decide.ts";
 import { hook, preCallLive, statusLive } from "./guard.ts";
+import { holdServerLive, releaseServerLive } from "./held-servers.ts";
 import { following, refreshLive } from "./registry.ts";
 import { settings } from "./settings.ts";
 import { classifyLive, functionsLive } from "./surface.ts";
@@ -27,7 +28,7 @@ runMain(
       const hooked = yield* Ref.make(false);
       // The engine's functions and the person's choices: unset until both are read once.
       const registry = yield* Ref.make<Registry | undefined>(undefined);
-      const classes = yield* Ref.make<ReadonlyMap<string, Choice>>(new Map());
+      const classes = makeClasses();
       // One at a time: a load of the registry and the choices, or a person's choice.
       const lock = yield* Semaphore.make(1);
       return Layer.mergeAll(
@@ -41,6 +42,8 @@ runMain(
             dailyUsageLive(registry),
             functionsLive(registry, classes),
             classifyLive(registry, classes, lock),
+            holdServerLive(classes, lock),
+            releaseServerLive(classes, lock),
             refreshLive(registry, classes, lock)
           )
         )

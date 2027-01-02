@@ -207,6 +207,7 @@ export const functionsLive = (registry: RegistryRef, classes: ClassesRef) =>
       log.set({ functions: { only: want, rows: rows.length } });
       return {
         functions: rows,
+        held_servers: [...known.heldServers].toSorted(),
         mode: known.mode,
         registry_loaded: known.registry !== undefined,
       };
@@ -260,7 +261,7 @@ export const classifyLive = (
           held_by_gate: held.length,
           not_registered: missing.length,
           several_versions: unbound.length,
-          now: (yield* Ref.get(classes)).size,
+          now: (yield* Ref.get(classes)).functions.size,
         },
       });
       return {
