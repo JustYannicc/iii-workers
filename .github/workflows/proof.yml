@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: efd4e364a9dbded6908e1c195d6c8720c67e95af
+  SOURCE: 64b6cf62ac553c82a66f2930e05ce6bcf8380d75
   III_TELEMETRY_ENABLED: "false"
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          ref: efd4e364a9dbded6908e1c195d6c8720c67e95af
+          ref: 64b6cf62ac553c82a66f2930e05ce6bcf8380d75
           fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
