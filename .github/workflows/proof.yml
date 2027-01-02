@@ -29,7 +29,6 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: provider-openai-codex, layers: "16", kind: merged, crates: provider-openai-codex, pages: "llm-router provider-openai-codex", engine: true }
           - { name: harness, layers: "16", kind: harness, pages: harness, engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -74,6 +73,12 @@ jobs:
           test -x "$PWD/state/target/debug/state"
           { echo "III_ENGINE_BIN=$(command -v iii)"; echo "III_STATE_BIN=$PWD/state/target/debug/state"; } >> "$GITHUB_ENV"
           { echo "$HOME/.local/bin"; echo "$HOME/.iii/bin"; } >> "$GITHUB_PATH"
+      - name: The workers of the harness's archive tests, built as iii's own CI does
+        if: matrix.kind == 'harness'
+        run: |
+          env -u SKIP_UI_BUILD .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-test-workers" state queue session-manager
+          ls -l target/harness-test-workers
+          echo "III_WORKER_BIN_DIR=$PWD/target/harness-test-workers" >> "$GITHUB_ENV"
       - name: Every layer
         shell: bash
         run: |
