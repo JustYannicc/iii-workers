@@ -53,6 +53,12 @@ import {
 const invalid = Effect.fail(new InvalidAttempt());
 const retention = 30 * day;
 
+/** A write that has to change exactly one row. */
+const one = (write: Parameters<typeof statement>[0]) =>
+  question(write, Schema.Unknown, (rows) =>
+    rows.length === 1 ? Effect.void : invalid
+  );
+
 // Ledger tables belong to one pool. Recover only once per generation, even
 // if two processes try to open with the same token.
 const recover = (token: Generation) =>
@@ -219,9 +225,10 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
           }
           yield* atEnd(
             token,
-            statement(
+            one(
               () => sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
-          VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`
+          VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)
+          RETURNING delivery`
             )
           );
           yield* sql.afterCommit(confirm);
@@ -252,10 +259,11 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
           );
           yield* atEnd(
             token,
-            statement(
+            one(
+              // Its own look, too: it may go out after a second settlement has read.
               () =>
                 sql`UPDATE gateway_outbox SET ready=${stage !== "reselecting"},turn=${JSON.stringify(delivery.turn)}::jsonb
-        WHERE delivery=${id}`
+        WHERE delivery=${id} AND NOT ready RETURNING delivery`
             )
           );
           if (stage === "terminal" && caller !== undefined) {

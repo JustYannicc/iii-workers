@@ -98,14 +98,19 @@ export const managedExclusions = (
     : Effect.fail(unavailable());
 
 // The same answers for each admission and last check, in one round trip.
-const managedQuestions = (
-  { pool }: Generation,
-  grants: GrantWiring["questions"]
-) =>
-  answering(
-    both(readCommitted, both(unresolvedAccounts({ pool }), grants)),
-    ([, feeds]) => union(feeds)
+// A store that must not be there is looked for first, one that is there comes last.
+const managedQuestions = ({ pool }: Generation, grants: GrantWiring) => {
+  const journal = answering(
+    both(readCommitted, unresolvedAccounts({ pool })),
+    ([, accounts]) => accounts
   );
+  return answering(
+    grants.feed
+      ? both(journal, grants.questions)
+      : both(grants.questions, journal),
+    union
+  );
+};
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
@@ -434,7 +439,7 @@ export const recover = (
       onDecided: progress.decided,
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
-      exclusions: managedQuestions(token, grants.questions),
+      exclusions: managedQuestions(token, grants),
       inactiveAccounts: config.inactiveAccounts,
       ...routerOptions,
       check: guard,

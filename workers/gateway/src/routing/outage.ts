@@ -3,8 +3,7 @@
 // that could reach a provider belongs in such a write.
 import { Cause, Effect, Schedule, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
-import { whenFresh } from "iii-effect-adapters/generation";
-import type { Generation, LeaseLost } from "iii-effect-adapters/generation";
+import { isLate } from "iii-effect-adapters/generation";
 import { databaseAway } from "iii-effect-adapters/pool-database-away";
 
 import { RoutingError } from "./types.ts";
@@ -95,16 +94,8 @@ const decided = (cause: Cause.Cause<unknown>) =>
       Cause.isFailReason(reason) && reason.error instanceof RoutingError
   );
 
-/** One write: its transaction, and whether its last failure was an outage. With
- * `lease` that transaction is one `leased` opens. */
-export const outage = <A>(
-  patience: Patience<A> | undefined,
-  lease?: Generation
-) => {
-  const fresh = <B, E, R>(
-    write: Effect.Effect<B, E, R>
-  ): Effect.Effect<B, E | LeaseLost, R | SqlClient.SqlClient> =>
-    lease ? whenFresh(lease, write) : write;
+/** One write: its transaction, and whether its last failure was an outage. */
+export const outage = <A>(patience: Patience<A> | undefined) => {
   let reached: "nothing" | "body" | "commit" = "nothing";
   let lost = false;
   let result: { readonly value: A } | undefined;
@@ -123,41 +114,49 @@ export const outage = <A>(
     patience.unsure(result.value);
     return patience.open();
   };
+  /** Before each BEGIN. What an earlier try reached says nothing about this one. */
+  const starting = () => {
+    reached = "nothing";
+    lost = false;
+  };
+  /** Around everything between BEGIN and COMMIT. */
+  const around = <E, R>(body: Effect.Effect<A, E, R>) =>
+    patience
+      ? Effect.suspend(() => {
+          reached = "body";
+          return body;
+        }).pipe(
+          Effect.onError((cause) =>
+            Cause.hasInterrupts(cause) ||
+            decided(cause) ||
+            isLate(cause) ||
+            !patience.open()
+              ? Effect.void
+              : sessionLost.pipe(
+                  Effect.flatMap((gone) =>
+                    Effect.sync(() => {
+                      lost = gone;
+                    })
+                  )
+                )
+          ),
+          // The last action before the body is handed to COMMIT.
+          Effect.tap((value) =>
+            Effect.sync(() => {
+              result = { value };
+              reached = "commit";
+            })
+          )
+        )
+      : body;
   return {
+    starting,
+    around,
     transaction: <E, R>(body: Effect.Effect<A, E, R>) =>
       Effect.gen(function* attempt() {
         const sql = yield* SqlClient.SqlClient;
-        if (!patience) {
-          return yield* fresh(sql.withTransaction(body));
-        }
-        reached = "nothing";
-        lost = false;
-        const write = sql.withTransaction(
-          Effect.suspend(() => {
-            reached = "body";
-            return body;
-          }).pipe(
-            Effect.onError((cause) =>
-              Cause.hasInterrupts(cause) || decided(cause) || !patience.open()
-                ? Effect.void
-                : sessionLost.pipe(
-                    Effect.flatMap((gone) =>
-                      Effect.sync(() => {
-                        lost = gone;
-                      })
-                    )
-                  )
-            ),
-            // The last action before the body is handed to COMMIT.
-            Effect.tap((value) =>
-              Effect.sync(() => {
-                result = { value };
-                reached = "commit";
-              })
-            )
-          )
-        );
-        return yield* fresh(write);
+        starting();
+        return yield* sql.withTransaction(around(body));
       }),
     /** Takes a sandboxed write, so that a defect of a dead connection counts. */
     repeat: <E, R>(write: Effect.Effect<A, Cause.Cause<E>, R>) =>

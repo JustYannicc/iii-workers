@@ -11,27 +11,43 @@ import {
 } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
+import { issue, verify } from "../src/keys.ts";
 import { store } from "../src/store.ts";
 import { postgresWithLoss } from "./postgres.ts";
-import { policy } from "./write-fixture.ts";
+import { policy, prepared } from "./write-fixture.ts";
 
-test("a key check waits for the database five times", async () => {
-  let trips = 0;
-  const database = postgresWithLoss(() => {
-    trips += 1;
-    return false;
-  });
-  await Effect.runPromise(
-    Effect.gen(function* checkKey() {
-      yield* createLeaseTable;
-      const token = yield* acquire("example", randomUUID(), 60_000);
-      const directory = store(policy, check(token));
-      yield* directory.initialize;
-      const from = trips;
-      yield* directory.transact(({ state }) => state.revision, "read");
-      // BEGIN, the lease, the directory with its version, the lease, COMMIT.
-      console.log(`a key check: ${trips - from} round trips`);
-      assert.ok(trips - from <= 5, `${trips - from} round trips`);
-    }).pipe(Effect.provide(database))
-  );
-});
+// BEGIN, the lease, the directory with its version, the lease, COMMIT. A key that
+// lasts is counted each minute, and that count is written.
+test.each([
+  ["short", 5],
+  ["static", 6],
+] as const)(
+  "a check of a %s key waits for the database %i times",
+  async (kind, most) => {
+    let trips = 0;
+    const database = postgresWithLoss(() => {
+      trips += 1;
+      return false;
+    });
+    await Effect.runPromise(
+      Effect.gen(function* checkKey() {
+        const { session } = yield* prepared;
+        yield* createLeaseTable;
+        const token = yield* acquire("example", randomUUID(), 60_000);
+        const directory = store(policy, check(token));
+        const { key } = yield* directory.transact((tx) =>
+          issue(tx, session, kind, false)
+        );
+        const from = trips;
+        const principal = yield* directory.transact(
+          (tx) => verify(tx, key, "verify"),
+          "read"
+        );
+        const waited = trips - from;
+        console.log(`a check of a ${kind} key: ${waited} round trips`);
+        assert.equal(principal.team, "blue");
+        assert.ok(waited <= most, `${waited} round trips, at most ${most}`);
+      }).pipe(Effect.provide(database))
+    );
+  }
+);

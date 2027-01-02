@@ -257,7 +257,8 @@ const onItsOwnServer = async (
   proof: (
     server: Server,
     where: Site
-  ) => Effect.Effect<void, unknown, SqlClient.SqlClient | Scope.Scope>
+  ) => Effect.Effect<void, unknown, SqlClient.SqlClient | Scope.Scope>,
+  packets: boolean
 ) => {
   const disposable = await disposableServer();
   if (!disposable) {
@@ -267,7 +268,7 @@ const onItsOwnServer = async (
   try {
     await Effect.runPromise(
       Effect.gen(function* struck() {
-        const where = yield* site(server, port);
+        const where = yield* site(server, port, packets);
         yield* createLeaseTable.pipe(
           Effect.andThen(proof(server, where)),
           Effect.provide(where.writer)
@@ -279,12 +280,18 @@ const onItsOwnServer = async (
   }
 };
 
-export const proveBookingRestarts = async () => {
+const proveEach = async (packets: boolean) => {
+  console.log(packets ? "Lease checks in packets:" : "Lease checks alone:");
   await Promise.all([
-    onItsOwnServer((_, where) => everyPoint(where)),
-    onItsOwnServer(manyAnswers),
-    onItsOwnServer((_, where) => theEnd(where)),
+    onItsOwnServer((_, where) => everyPoint(where), packets),
+    onItsOwnServer(manyAnswers, packets),
+    onItsOwnServer((_, where) => theEnd(where), packets),
   ]);
+};
+
+export const proveBookingRestarts = async () => {
+  await proveEach(false);
+  await proveEach(true);
 };
 
 if (import.meta.main) {

@@ -126,6 +126,10 @@ export const confirmation = (options: Options) => {
         wait,
         fault: lost,
         completedPauses: () => pauses,
+        // Without suspending anything: the proof so far still counts.
+        renewSoon: () => {
+          Deferred.doneUnsafe(wake, Effect.undefined);
+        },
       })
     : acquired;
   const missed = (version: number) =>

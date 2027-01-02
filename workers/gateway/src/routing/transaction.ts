@@ -1,6 +1,9 @@
 import { Cause, Context, Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
-import { betweenChecks, leased } from "iii-effect-adapters/generation";
+import {
+  betweenChecks,
+  leaseTransaction,
+} from "iii-effect-adapters/generation";
 import type { Ending } from "iii-effect-adapters/generation";
 import { nothing } from "iii-effect-adapters/questions";
 import type { Questions } from "iii-effect-adapters/questions";
@@ -87,7 +90,7 @@ export const transactionWith = <Q, A>(
     // Local to this execution, even when the same Effect is run again.
     const releases: (() => void)[] = [];
     let committing = false;
-    const attempts = outage(patience, lease);
+    const attempts = outage(patience);
     // Runs once the first check was answered.
     const begin = (answer: Work<Q>) =>
       Effect.gen(function* afterCheck() {
@@ -111,23 +114,29 @@ export const transactionWith = <Q, A>(
             : null;
         return yield* Effect.provideService(work(answer), current, attempt);
       });
-    const fenced = Effect.gen(function* fenced() {
-      const result = yield* lease
-        ? leased(lease, questions, begin)
-        : betweenChecks(check, questions, begin);
-      if (observer) {
-        yield* sql.afterCommit(
-          Effect.sync(() => {
-            observer.committed(result);
-          })
-        );
-        // Last action before handing the successful body to COMMIT.
-        committing = true;
-        observer.pending(result);
-      }
-      return result;
-    });
-    const write = attempts.transaction(fenced);
+    const noticed = <E, R>(attempted: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* noticeCommit() {
+        const result = yield* attempted;
+        if (observer) {
+          yield* sql.afterCommit(
+            Effect.sync(() => {
+              observer.committed(result);
+            })
+          );
+          // Last action before handing the successful body to COMMIT.
+          committing = true;
+          observer.pending(result);
+        }
+        return result;
+      });
+    const write = lease
+      ? leaseTransaction(lease, questions, begin, {
+          // Selection, hooks and the state's write follow one another.
+          sequential: true,
+          starting: attempts.starting,
+          around: (attempted) => attempts.around(noticed(attempted)),
+        })
+      : attempts.transaction(noticed(betweenChecks(check, questions, begin)));
     // Cancellation must still stop acquisition and the body. Once COMMIT
     // starts, let this attempt finish cleanup and read its own exit before
     // delivering cancellation. Otherwise interruption can hide a rejection.

@@ -12,7 +12,7 @@
 //   with the version of the row its statement saw if only its other columns have
 //   changed since. FOR UPDATE marks the change as one it must not overlook, or old
 //   work could pass its check on a lease that has a new owner.
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Match, Option, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import {
@@ -33,6 +33,8 @@ interface Confirmation {
   readonly fresh: () => boolean;
   readonly wait: Effect.Effect<boolean>;
   readonly fault: Effect.Effect<void>;
+  /** Asks the heartbeat to renew now, which also finds out that the lease is lost. */
+  readonly renewSoon?: () => void;
 }
 type Transaction = SqlClient.TransactionConnection.Service;
 
@@ -319,8 +321,9 @@ export const heldFor = (token: Generation, ms: number) =>
 // Known by this one object: to anybody else it is a lease that could not be confirmed.
 const late = new LeaseLost();
 
-// A transaction in which `leased` has passed its first check, and will make its last
-// one. The key is the one transaction, never its connection, which serves others next.
+// A transaction that has passed its first check, and will not reach COMMIT without the
+// last one. The key is the one transaction, never its connection, which serves others
+// next.
 interface Bound {
   readonly token: Generation;
   last: Questions<unknown, SqlError.SqlError>;
@@ -362,11 +365,12 @@ const refusing =
     };
   };
 
-// Sent last, read first: who lost the lease hears that and nothing else.
-const checkedFirst =
-  <A, E, R, B, E2, R2>(
+// Whatever the writes answered, the check's own answer is read as well: a lost lease has
+// to be told, even where the caller hears of something else first.
+const thenCheck =
+  <A, E, R, E2, R2>(
     writes: Questions<A, E, R>,
-    verdict: Questions<B, E2, R2>
+    verdict: Questions<void, E2, R2>
   ): Questions<void, E | E2, R | R2> =>
   (sql) => {
     const before = writes(sql);
@@ -375,13 +379,36 @@ const checkedFirst =
     return {
       failed: before.failed,
       statements: [...before.statements, ...last.statements],
-      answer: (answers) =>
-        Effect.andThen(
-          last.answer(answers.slice(split)),
-          before.answer(answers.slice(0, split))
-        ).pipe(Effect.asVoid),
+      answer: (answers) => {
+        const held = last.answer(answers.slice(split));
+        return before.answer(answers.slice(0, split)).pipe(
+          Effect.onError(() => Effect.ignoreCause(held)),
+          Effect.andThen(held)
+        );
+      },
     };
   };
+
+// PostgreSQL's own words can quote a value of the writes it refused. Keep only what
+// somebody acts on: whether another try helps, and whether the connection is gone.
+const wordless = ({ reason }: SqlError.SqlError) => {
+  const fixed = {
+    cause: undefined,
+    message: "The last writes of a transaction were refused",
+    operation: "query",
+  };
+  return new SqlError.SqlError({
+    reason: Match.value(reason).pipe(
+      Match.tag("ConnectionError", () => new SqlError.ConnectionError(fixed)),
+      Match.tag("DeadlockError", () => new SqlError.DeadlockError(fixed)),
+      Match.tag(
+        "SerializationError",
+        () => new SqlError.SerializationError(fixed)
+      ),
+      Match.orElse(() => new SqlError.UnknownError(fixed))
+    ),
+  });
+};
 
 /** What a transaction ends with. */
 export interface Ending<A, E = never, R = never> {
@@ -420,21 +447,30 @@ export const betweenChecks = <
     return value;
   });
 
-/**
- * `body` under the lease, inside the transaction that is open. The first packet locks
- * the lease and then asks `questions`, which may lock but never write: until its
- * answer was read nobody knows whether this generation may. The last packet makes the last
- * writes and then checks the lease, and COMMIT waits for both answers. In between the
- * locked row lets nobody take over, and a lease that runs out cannot be renewed, so
- * the last check refuses whatever a check in between would have.
- * Inside a savepoint it checks as `check` does, before and after.
- */
-export const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
+/** What a caller adds to a transaction under the lease. */
+interface Surroundings<A> {
+  /** Called before each try, and before the wait for one. */
+  readonly starting?: () => void;
+  /** Around everything between BEGIN and COMMIT. */
+  readonly around?: <E, R>(
+    work: Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E, R | SqlClient.SqlClient>;
+  /**
+   * The body does one thing after the other. Only then may `within` and `atEnd` join
+   * it: beside another fiber's savepoint their work would go back with that one.
+   */
+  readonly sequential?: boolean;
+}
+
+// Everything between BEGIN and COMMIT. `passed` is told once the last check was good.
+const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
   token: Generation,
   questions: Questions<Q, QE, QR>,
   body: (
     answer: Effect.Effect<Q, QE, QR>
-  ) => Effect.Effect<Ending<A, E2, R2>, E, R>
+  ) => Effect.Effect<Ending<A, E2, R2>, E, R>,
+  sequential: boolean,
+  passed: () => void
 ) =>
   Effect.gen(function* holdLease() {
     const sql = yield* SqlClient.SqlClient;
@@ -444,7 +480,9 @@ export const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
     }
     const level = active.value;
     if (level[1] > 0) {
-      return yield* betweenChecks(check(token), questions, body);
+      const value = yield* betweenChecks(check(token), questions, body);
+      passed();
+      return value;
     }
     const guard = token[local];
     const held = question(
@@ -466,7 +504,9 @@ export const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
       guard.held.set(level[0], level);
     }
     const binding: Bound = { token, last: nothing, broken: false };
-    bound.set(level, binding);
+    if (sequential) {
+      bound.set(level, binding);
+    }
     const { last, value } = yield* body(answer).pipe(
       Effect.ensuring(Effect.sync(() => bound.delete(level)))
     );
@@ -474,13 +514,22 @@ export const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
     if (binding.broken) {
       return yield* Effect.fail(halfDone());
     }
-    // The check is the last statement, and its answer the first one read.
-    yield* ask(checkedFirst(both(binding.last, last ?? nothing), held));
+    // The check is the last statement. Every answer is read before COMMIT.
+    yield* ask(thenCheck(both(binding.last, last ?? nothing), held)).pipe(
+      Effect.mapError((error) =>
+        SqlError.isSqlError(error) ? wordless(error) : error
+      )
+    );
+    passed();
     return value;
   });
 
-const isLate = (reason: Cause.Reason<unknown>) =>
-  Cause.isFailReason(reason) && reason.error === late;
+/** Whether a try only came too late, so that the next one begins anew. */
+export const isLate = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.length > 0 &&
+  cause.reasons.every(
+    (reason) => Cause.isFailReason(reason) && reason.error === late
+  );
 
 // A failed statement, or a defect of the driver. Without a connection there is nobody
 // to ask, and the renewals notice that by themselves.
@@ -493,7 +542,6 @@ const mayHideLoss = (cause: Cause.Cause<unknown>) => {
   });
   return (
     found.length > 0 &&
-    !Cause.hasInterrupts(cause) &&
     !found.some(
       (error) =>
         SqlError.isSqlError(error) && error.reason._tag === "ConnectionError"
@@ -501,36 +549,70 @@ const mayHideLoss = (cause: Cause.Cause<unknown>) => {
   );
 };
 
-/** Runs a transaction that `leased` opens, and begins it anew after a late answer.
- * It waits for the proof with no transaction open. */
-export const whenFresh = <A, E, R>(
+/**
+ * A transaction under the lease, from BEGIN to COMMIT. Its first packet locks the lease
+ * and then asks `questions`, which may lock but never write: until its answer was read
+ * nobody knows whether this generation may. Its last packet makes the last writes and
+ * then checks the lease, and COMMIT waits for every answer. In between the locked row
+ * lets nobody take over, and a lease that runs out cannot be renewed, so the last check
+ * refuses whatever a check in between would have.
+ *
+ * An answer that comes during a pause ends the try. It waits for the proof with no
+ * transaction open and begins anew. Without a last check there is no COMMIT, whatever
+ * `around` makes of a failure. Inside another transaction it is a savepoint that
+ * checks as `check` does, before and after.
+ */
+export const leaseTransaction = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
   token: Generation,
-  transaction: Effect.Effect<A, E, R>
-): Effect.Effect<A, E | LeaseLost, R | SqlClient.SqlClient> =>
+  questions: Questions<Q, QE, QR>,
+  body: (
+    answer: Effect.Effect<Q, QE, QR>
+  ) => Effect.Effect<Ending<A, E2, R2>, E, R>,
+  { around, sequential = false, starting }: Surroundings<A> = {}
+) =>
   Effect.gen(function* beginFresh() {
     const sql = yield* SqlClient.SqlClient;
     const guard = token[local];
+    const attempt = Effect.suspend(() => {
+      let checked = false;
+      const work = leased(token, questions, body, sequential, () => {
+        checked = true;
+      });
+      return sql.withTransaction(
+        (around ? around(work) : work).pipe(
+          Effect.tap(() => (checked ? Effect.void : Effect.fail(halfDone())))
+        )
+      );
+    });
+    starting?.();
+    // Without a proof to wait for, or inside a transaction, nothing is late.
     if (
       !guard ||
       Option.isSome(yield* Effect.serviceOption(sql.transactionService))
     ) {
-      // Without a proof to wait for, or inside a transaction, nothing is late.
-      return yield* transaction;
+      return yield* attempt;
     }
     while (yield* guard.wait) {
-      const exit = yield* Effect.exit(transaction);
+      const exit = yield* attempt.pipe(
+        // Somebody left, perhaps before a check's answer came. The heartbeat asks for
+        // itself, on its own connection and with its own deadline, so nothing is left
+        // behind here that could outlive the writer or hold up its end.
+        Effect.onInterrupt(() => Effect.sync(() => guard.renewSoon?.())),
+        Effect.exit
+      );
       if (Exit.isSuccess(exit)) {
         return exit.value;
       }
       const { cause } = exit;
-      if (!cause.reasons.every(isLate)) {
-        // PostgreSQL refused a statement, perhaps one beside a check, whose own
-        // answer is lost then. Who has no lease any more has to hear of it.
+      if (!isLate(cause)) {
+        // PostgreSQL refused a statement beside a check, so the check's own answer is
+        // lost. Who has no lease any more has to hear of it all the same.
         if (mayHideLoss(cause)) {
           yield* Effect.ignoreCause(inspectOwner(token));
         }
         return yield* Effect.failCause(cause);
       }
+      starting?.();
     }
     return yield* lost;
   });
@@ -545,21 +627,16 @@ export const fenced = <A, E, R>(
   );
 
 /** `fenced`, with questions that go out with the first check. */
-export const fencedWith = <Q, QE, QR, A, E, R>(
+export const fencedWith = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
   token: Generation,
   questions: Questions<Q, QE, QR>,
-  body: (answer: Effect.Effect<Q, QE, QR>) => Effect.Effect<Ending<A>, E, R>
-) =>
-  Effect.gen(function* guardTransaction() {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* whenFresh(
-      token,
-      sql.withTransaction(leased(token, questions, body))
-    );
-  });
+  body: (
+    answer: Effect.Effect<Q, QE, QR>
+  ) => Effect.Effect<Ending<A, E2, R2>, E, R>
+) => leaseTransaction(token, questions, body);
 
 /**
- * Work for a transaction that `leased` may have opened. There it needs no check and
+ * Work that may run in a sequential `leaseTransaction`. There it needs no check and
  * no savepoint of its own, and its failure ends the whole transaction, even if somebody
  * catches it. Anywhere else, also behind a bare `check` or in a savepoint, it is
  * fenced by itself.
@@ -582,7 +659,7 @@ export const within = <A, E, R>(
 
 /** A write that nothing in this transaction reads any more: whoever asks for that row
  * later in it still finds the old one. It goes out, in the order given, with the
- * last ones where `leased` opened the transaction, and at once anywhere else. Its
+ * last ones in a sequential `leaseTransaction`, and at once anywhere else. Its
  * answer can refuse, which ends the transaction. */
 export const atEnd = <E>(token: Generation, write: Questions<unknown, E>) =>
   Effect.flatMap(boundTo(token), (found) =>

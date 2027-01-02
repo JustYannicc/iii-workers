@@ -138,7 +138,9 @@ const answers = SqlClient.SqlClient.use((sql) => sql`SELECT 1`).pipe(
   Effect.isSuccess
 );
 
-export const site = (server: Server, port: number) =>
+/** With `packets` the lease checks travel with the route's own statements, as in the
+ * managed writer. */
+export const site = (server: Server, port: number, packets = false) =>
   Effect.gen(function* struckSite() {
     const line: Line = { closed: false, saved: undefined };
     const { port: relayed } = yield* relayTo(port, line);
@@ -225,6 +227,7 @@ export const site = (server: Server, port: number) =>
         key,
         generation: token.generation,
         check: check(token),
+        ...(packets && { lease: token }),
         inventory: Effect.sync(() => inventory(observedAt, next.remaining)),
         maxQueue: 512,
         maxWaitMs: 5000,

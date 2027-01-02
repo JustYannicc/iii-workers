@@ -25,7 +25,7 @@ interface Asked<A, E, R> {
   /** What the rows mean. Reading them can come later, or never. */
   readonly answer: (answers: Answers) => Effect.Effect<A, E, R>;
   /** Told when the packet failed, for a question that guessed something. */
-  readonly failed?: (() => void) | undefined;
+  readonly failed?: ((error: SqlError.SqlError) => void) | undefined;
 }
 
 /** Made anew each time it is asked, so askers side by side share nothing. */
@@ -69,9 +69,9 @@ export const both =
           const a = yield* one.answer(answers.slice(0, split));
           return [a, yield* two.answer(answers.slice(split))] as const;
         }),
-      failed: () => {
-        one.failed?.();
-        two.failed?.();
+      failed: (error) => {
+        one.failed?.(error);
+        two.failed?.(error);
       },
     };
   };
@@ -143,10 +143,10 @@ export const named = <E, R, A, E2, R2>(
         }),
       // What it named may be gone, and a statement that asks there fails the packet.
       // That one transaction is refused, and the next one finds out anew.
-      failed: () => {
+      failed: (error) => {
         place.known = undefined;
-        one.failed?.();
-        two?.failed?.();
+        one.failed?.(error);
+        two?.failed?.(error);
       },
     };
   };
@@ -160,6 +160,6 @@ export const ask = <A, E, R>(questions: Questions<A, E, R>) =>
     return yield* answer(
       yield* sql
         .batch(statements)
-        .pipe(Effect.tapError(() => Effect.sync(() => failed?.())))
+        .pipe(Effect.tapError((error) => Effect.sync(() => failed?.(error))))
     );
   });

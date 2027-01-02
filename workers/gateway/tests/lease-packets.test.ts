@@ -2,9 +2,11 @@
 // last one travels behind its last writes. Each case breaks one of them.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 
-import { Effect, Exit, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { waitFor } from "iii-effect";
 import {
   acquire,
   atEnd,
@@ -13,6 +15,7 @@ import {
   fenced,
   fencedWith,
   LeaseLost,
+  leaseTransaction,
   withConfirmation,
   within,
 } from "iii-effect-adapters/generation";
@@ -26,10 +29,12 @@ import {
 } from "iii-effect-adapters/questions";
 import { test } from "vitest";
 
+import { makeStore } from "../src/routing/store.ts";
 import { onRouteRetry, transactionWith } from "../src/routing/transaction.ts";
 import type { Hook } from "../src/routing/types.ts";
 import { openOutbox } from "../src/team/outbox.ts";
 import { packetReader } from "./postgres-packets.ts";
+import { start } from "./team-pause-fixture.ts";
 import { postgresWithFaults } from "./team-postgres.ts";
 
 const isLeaseCheck = (text: string) => text.includes("FROM pool_leases");
@@ -63,6 +68,11 @@ const expire = SqlClient.SqlClient.use(
   (sql) =>
     sql`UPDATE pool_leases SET expires_at=clock_timestamp() - interval '1 second'`
 );
+/** Until the lease has run out by the clock, which no rollback turns back. */
+const outlive = SqlClient.SqlClient.use(
+  (sql) => sql`SELECT pg_sleep(extract(epoch FROM
+    expires_at - clock_timestamp()) + 0.01) FROM pool_leases`
+);
 const values = SqlClient.SqlClient.use((sql) =>
   sql<{ value: string }>`SELECT value FROM written ORDER BY value`.pipe(
     Effect.map((rows) => rows.map(({ value }) => value))
@@ -78,6 +88,14 @@ const ticket = () => ({
   peakStreams: 1,
 });
 const noWork = () => Effect.succeed({ value: undefined });
+/** As routing opens its own: what joins it has no check and no savepoint. */
+const joined = <A, E, R>(token: Generation, work: Effect.Effect<A, E, R>) =>
+  leaseTransaction(
+    token,
+    nothing,
+    () => work.pipe(Effect.map((value) => ({ value }))),
+    { sequential: true }
+  );
 const isLost = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) &&
   exit.cause.reasons.some(
@@ -156,8 +174,7 @@ test("a lost lease is told once if the last packet fails beside its check", asyn
           Effect.gen(function* outliveLease() {
             yield* sql`INSERT INTO written VALUES ('before')`;
             // By the clock, which the rollback cannot turn back.
-            yield* sql`SELECT pg_sleep(extract(epoch FROM
-              expires_at - clock_timestamp()) + 0.01) FROM pool_leases`;
+            yield* outlive;
             return {
               value: undefined,
               last: statement(() => sql`SELECT 1 / (SELECT 0)`),
@@ -178,7 +195,7 @@ test("work that fails without a savepoint is never saved, even if somebody catch
       const { token } = yield* setup;
       const half = Effect.andThen(write("half"), Effect.fail("no more"));
       const exit = yield* Effect.exit(
-        fenced(token, Effect.ignore(within(token, half)))
+        joined(token, Effect.ignore(within(token, half)))
       );
       assert.ok(Exit.isFailure(exit));
       assert.deepEqual(yield* values, []);
@@ -273,6 +290,286 @@ test("a second choice saves the first delivery and then its own, together", asyn
   );
 });
 
+test("a refused last write never quotes its values", async () => {
+  await run(() =>
+    Effect.gen(function* quoteNothing() {
+      const { token } = yield* setup;
+      const outbox = yield* openOutbox(token);
+      const twice = ticket();
+      const book = joined(token, outbox.begin(twice, "blue", "caller", 0));
+      yield* book;
+      const exit = yield* Effect.exit(book);
+      assert.ok(Exit.isFailure(exit));
+      const said = inspect(exit.cause, { depth: null, showHidden: true });
+      assert.ok(
+        !said.includes(twice.id),
+        "PostgreSQL names the key it refused"
+      );
+    })
+  );
+});
+
+test("exclusions that PostgreSQL refuses fail only who needs them", async () => {
+  await run(() =>
+    Effect.gen(function* needed() {
+      const { token } = yield* setup;
+      let together = 0;
+      let alone = 0;
+      const options = {
+        ...token,
+        check: check(token),
+        lease: token,
+        key: Redacted.make("k".repeat(32)),
+        inventory: Effect.succeed([]),
+        maxAgeMs: 60_000,
+        maxQueue: 1,
+        maxWaitMs: 1000,
+        pinMs: 60_000,
+        grantExclusions: Effect.sync(() => {
+          alone += 1;
+          return [];
+        }),
+      };
+      yield* makeStore(options).initialize;
+      alone = 0;
+      const routes = makeStore({
+        ...options,
+        exclusions: question(
+          (sql) => {
+            together += 1;
+            return sql`SELECT 1 / (SELECT 0) AS one`;
+          },
+          Schema.Unknown,
+          () => Effect.succeed([])
+        ),
+      });
+      assert.equal(
+        yield* routes.inspect((state) => Effect.succeed(state.revision)),
+        0
+      );
+      assert.deepEqual({ alone, together }, { alone: 0, together: 1 });
+      assert.deepEqual(
+        yield* routes.inspect(
+          (_state, blocked) => blocked ?? Effect.fail("not asked")
+        ),
+        []
+      );
+      assert.deepEqual({ alone, together }, { alone: 1, together: 2 });
+    })
+  );
+});
+
+test("whoever catches the failure around the checks saves nothing", async () => {
+  await run(() =>
+    Effect.gen(function* caughtOutside() {
+      const { sql, token } = yield* setup;
+      const swallow = {
+        around: <E, R>(work: Effect.Effect<string, E, R>) =>
+          work.pipe(Effect.orElseSucceed(() => "caught")),
+      };
+      const half = Effect.andThen(write("half"), Effect.fail("no more"));
+      assert.ok(
+        Exit.isFailure(
+          yield* Effect.exit(leaseTransaction(token, one, () => half, swallow))
+        )
+      );
+      // And after the writes, when only the last check refuses.
+      assert.ok(
+        Exit.isFailure(
+          yield* Effect.exit(
+            leaseTransaction(
+              token,
+              one,
+              () =>
+                Effect.as(expire, {
+                  value: "done",
+                  last: statement(
+                    () => sql`INSERT INTO written VALUES ('unchecked')`
+                  ),
+                }),
+              swallow
+            )
+          )
+        )
+      );
+      assert.deepEqual(yield* values, []);
+    })
+  );
+});
+
+test("work beside another fiber's savepoint keeps a savepoint of its own", async () => {
+  await run(() =>
+    Effect.gen(function* sideBySide() {
+      const { sql, token } = yield* setup;
+      const opened = yield* Deferred.make<undefined>();
+      const rolledBack = sql.withTransaction(
+        Deferred.succeed(opened, undefined).pipe(
+          Effect.andThen(write("gone")),
+          Effect.andThen(Effect.yieldNow),
+          Effect.andThen(Effect.fail("rolled back"))
+        )
+      );
+      yield* fenced(
+        token,
+        Effect.all(
+          [
+            Effect.ignore(rolledBack),
+            Effect.andThen(
+              Deferred.await(opened),
+              within(token, write("kept"))
+            ),
+          ],
+          { concurrency: 2 }
+        )
+      );
+      assert.deepEqual(yield* values, ["kept"]);
+    })
+  );
+});
+
+test("a delivery is settled once, also twice in one transaction", async () => {
+  await run(() =>
+    Effect.gen(function* settleTwice() {
+      const { sql, token } = yield* setup;
+      const outbox = yield* openOutbox(token);
+      const booked = ticket();
+      yield* joined(token, outbox.begin(booked, "blue", "caller", 0));
+      const exit = yield* Effect.exit(
+        joined(
+          token,
+          Effect.andThen(
+            outbox.finish(booked.id, "ok"),
+            outbox.finish(booked.id, "failed")
+          )
+        )
+      );
+      assert.ok(Exit.isFailure(exit));
+      assert.deepEqual(yield* sql`SELECT ready FROM gateway_outbox`, [
+        { ready: false },
+      ]);
+      yield* joined(token, outbox.finish(booked.id, "ok"));
+      assert.deepEqual(
+        yield* sql`SELECT ready, turn->>'status' AS status FROM gateway_outbox`,
+        [{ ready: true, status: "ok" }]
+      );
+    })
+  );
+});
+
+test("somebody who leaves in the middle only wakes the heartbeat, and it tells a lost lease", async () => {
+  await run((trips) =>
+    Effect.gen(function* leaveEarly() {
+      const sql = yield* SqlClient.SqlClient;
+      const { faults, runtime } = yield* start();
+      const { token } = runtime;
+      const leave = (
+        work: Effect.Effect<unknown, unknown, SqlClient.SqlClient>
+      ) =>
+        Effect.gen(function* interruptInside() {
+          const inside = yield* Deferred.make<undefined>();
+          const fiber = yield* Effect.forkChild(
+            fencedWith(token, one, () =>
+              work.pipe(
+                Effect.andThen(Deferred.succeed(inside, undefined)),
+                Effect.andThen(Effect.never)
+              )
+            )
+          );
+          yield* Deferred.await(inside);
+          const from = trips.length;
+          yield* Fiber.interrupt(fiber);
+          return from;
+        });
+      // With the lease still there it is renewed, and nobody hears of anything.
+      const from = yield* leave(Effect.void);
+      yield* waitFor("the renewal", () =>
+        trips
+          .slice(from)
+          .flat()
+          .some((text) => text.includes("UPDATE pool_leases"))
+      );
+      assert.deepEqual(faults, []);
+      assert.equal(runtime.fresh(), true);
+      yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp() + interval '1 second'`;
+      yield* leave(outlive);
+      yield* runtime.stopped;
+      assert.deepEqual(faults, ["lease_lost"]);
+    }).pipe(Effect.scoped)
+  );
+});
+
+test("a conflict is told as one, and a lost lease beside it all the same", async () => {
+  await run(() =>
+    Effect.gen(function* bothAtOnce() {
+      const { sql, token } = yield* setup;
+      const { guarded, seen } = confirmed(token);
+      const failure = yield* Effect.flip(
+        fencedWith(guarded, one, () =>
+          Effect.as(expire, {
+            value: undefined,
+            last: question(
+              () => sql`UPDATE written SET value='x' RETURNING value`,
+              Schema.Unknown,
+              () => Effect.fail("conflict")
+            ),
+          })
+        )
+      );
+      assert.equal(failure, "conflict");
+      assert.equal(seen.faults, 1);
+    })
+  );
+});
+
+test("a late answer asks nothing more, and the next try can still wait out an outage", async () => {
+  await run((trips) =>
+    Effect.gen(function* lateThenAway() {
+      const { sql, token } = yield* setup;
+      const { guarded, seen } = confirmed(token);
+      let begins = 0;
+      const away = new SqlError.SqlError({
+        reason: new SqlError.ConnectionError({
+          cause: "away",
+          operation: "acquireConnection",
+        }),
+      });
+      // The second BEGIN finds no database, the third one does.
+      const withTransaction: typeof sql.withTransaction = (body) =>
+        Effect.suspend(() => {
+          begins += 1;
+          return begins === 2 ? Effect.fail(away) : sql.withTransaction(body);
+        });
+      const client = Object.assign(sql.bind(undefined), sql, {
+        withTransaction,
+      });
+      seen.onWait = () => {
+        seen.fresh = true;
+      };
+      const pausing = statement((asked) => {
+        seen.fresh = begins !== 1;
+        return asked`SELECT 1 AS one`;
+      });
+      const from = trips.length;
+      yield* transactionWith(
+        { ...token, check: check(guarded), lease: guarded },
+        pausing,
+        () => Effect.as(write("once"), { value: undefined }),
+        undefined,
+        { open: () => true }
+      ).pipe(Effect.provideService(SqlClient.SqlClient, client));
+      assert.equal(begins, 3);
+      assert.equal(seen.faults, 0);
+      const sent = trips.slice(from);
+      const ended = sent.findIndex((trip) => trip[0] === "ROLLBACK");
+      assert.ok(
+        sent[ended - 1]?.some(isLeaseCheck) === true,
+        "nothing was asked between the late answer and the rollback"
+      );
+      assert.deepEqual(yield* values, ["once"]);
+    })
+  );
+});
+
 test("a late first answer ends the whole transaction and waits with none open", async () => {
   await run((trips) =>
     Effect.gen(function* late() {
@@ -325,18 +622,22 @@ test("a lease that runs out after the writes were decided saves none of them", a
     Effect.gen(function* tooLate() {
       const { sql, token } = yield* setup;
       const exit = yield* Effect.exit(
-        fencedWith(token, one, () =>
-          Effect.gen(function* decide() {
-            yield* atEnd(
-              token,
-              statement(() => sql`INSERT INTO written VALUES ('hook')`)
-            );
-            yield* expire;
-            return {
-              value: undefined,
-              last: statement(() => sql`INSERT INTO written VALUES ('own')`),
-            };
-          })
+        leaseTransaction(
+          token,
+          one,
+          () =>
+            Effect.gen(function* decide() {
+              yield* atEnd(
+                token,
+                statement(() => sql`INSERT INTO written VALUES ('hook')`)
+              );
+              yield* expire;
+              return {
+                value: undefined,
+                last: statement(() => sql`INSERT INTO written VALUES ('own')`),
+              };
+            }),
+          { sequential: true }
         )
       );
       assert.ok(isLost(exit));
@@ -352,11 +653,11 @@ test("the next transaction on the same connection checks for itself", async () =
   await run((trips) =>
     Effect.gen(function* again() {
       const { sql, token } = yield* setup;
-      yield* fenced(token, within(token, write("first")));
+      yield* joined(token, within(token, write("first")));
       const from = trips.length;
       yield* expire;
       assert.ok(
-        isLost(yield* Effect.exit(fenced(token, within(token, write("no")))))
+        isLost(yield* Effect.exit(joined(token, within(token, write("no")))))
       );
       assert.equal(trips.slice(from).flat().filter(isLeaseCheck).length, 1);
       // Ended by a rollback this time, and the proof did not outlive it either.
@@ -418,7 +719,7 @@ test("another generation's token is never covered by this one's check", async ()
       const { token } = yield* setup;
       const old = { ...token, generation: token.generation + 1 };
       assert.ok(
-        isLost(yield* Effect.exit(fenced(token, within(old, write("no")))))
+        isLost(yield* Effect.exit(joined(token, within(old, write("no")))))
       );
       assert.deepEqual(yield* values, []);
     })
@@ -459,7 +760,7 @@ test("a last write that changes too few rows ends the transaction", async () => 
     Effect.gen(function* few() {
       const { sql, token } = yield* setup;
       const exit = yield* Effect.exit(
-        fenced(
+        joined(
           token,
           Effect.gen(function* book() {
             yield* write("first");

@@ -11,7 +11,6 @@ import {
   both,
   nothing,
   question,
-  statement,
   unread,
 } from "iii-effect-adapters/questions";
 import type { Questions } from "iii-effect-adapters/questions";
@@ -189,9 +188,40 @@ export const makeStore = (options: RouterOptions) => {
       }),
   });
   // Asked behind the row lock, or one that commits meanwhile could be missed.
-  const exclusions: Questions<Blocked> = unread(
-    options.exclusions ?? separately
-  );
+  // A statement that PostgreSQL refuses ends its whole packet, before anybody has
+  // decided whether the exclusions are needed at all. Then they are asked alone, and
+  // fail only who needs them: an unknown model is still told as one.
+  const withExclusions = <A>(
+    work: (
+      exclusions: Questions<Blocked>
+    ) => Effect.Effect<A, RoutingError, SqlClient.SqlClient>
+  ) =>
+    Effect.suspend(() => {
+      const { exclusions } = options;
+      const alone = unread(separately);
+      if (!exclusions) {
+        return work(alone);
+      }
+      let refused = false;
+      const together: Questions<Blocked> = (sql) => {
+        refused = false;
+        const { answer, failed, statements } = unread(exclusions)(sql);
+        return {
+          answer,
+          statements,
+          failed: (packet) => {
+            refused = packet.reason._tag !== "ConnectionError";
+            failed?.(packet);
+          },
+        };
+      };
+      return work(together).pipe(
+        Effect.catchIf(
+          () => refused,
+          () => work(alone)
+        )
+      );
+    });
 
   const createTables = transaction(
     Effect.gen(function* prepare() {
@@ -247,7 +277,7 @@ export const makeStore = (options: RouterOptions) => {
         return yield* refusal("unavailable");
       }
       // The first admission then knows already where to ask.
-      yield* yield* ask(exclusions);
+      yield* ask(options.exclusions ?? separately);
       if (grantExclusions && state.keyId !== keyId) {
         // The preflight, transition and final generation check commit together.
         const marked = JSON.stringify({ ...state, keyId });
@@ -281,12 +311,14 @@ export const makeStore = (options: RouterOptions) => {
 
   /** Decides on one account, so it asks for the exclusions as well. */
   const inspect = <A>(work: (state: State, blocked?: Blocked) => Work<A>) =>
-    asking(both(stored("write"), exclusions), (answer) =>
-      Effect.gen(function* underLock() {
-        const [state, blocked] = yield* answer;
-        yield* owned(state, false);
-        return { value: yield* work(state, blocked) };
-      })
+    withExclusions((exclusions) =>
+      asking(both(stored("write"), exclusions), (answer) =>
+        Effect.gen(function* underLock() {
+          const [state, blocked] = yield* answer;
+          yield* owned(state, false);
+          return { value: yield* work(state, blocked) };
+        })
+      )
     );
   const update = <A>(
     change: (
@@ -297,42 +329,48 @@ export const makeStore = (options: RouterOptions) => {
     recovering = false,
     observer?: CommitObserver<A>,
     patience?: Patience<A>,
+    // Whether the change picks an account, and so needs the exclusions.
     choosing = false
-  ) =>
-    asking(
-      both(
-        both(stored("write"), clock),
-        choosing ? exclusions : unread(separately)
-      ),
-      (answer) =>
-        Effect.gen(function* write() {
-          const [[state, now], blocked] = yield* answer;
-          yield* owned(state, recovering);
-          const [next, value] = yield* change(
-            prune(state, now, options.maxAgeMs),
-            now,
-            blocked
-          );
-          const body = JSON.stringify(next);
-          const save = observer
-            ? question(
-                (sql) => sql`UPDATE gateway_route_state SET body = ${body}
+  ) => {
+    const save = (body: string) =>
+      observer
+        ? question(
+            (sql) => sql`UPDATE gateway_route_state SET body = ${body}
               WHERE pool = ${pool} RETURNING body`,
-                Schema.Struct({ body: Schema.String }),
-                ([saved]) =>
-                  saved?.body === body
-                    ? Effect.void
-                    : Effect.fail(refusal("conflict"))
-              )
-            : statement(
-                (sql) =>
-                  sql`UPDATE gateway_route_state SET body = ${body} WHERE pool = ${pool}`
-              );
-          return { last: save, value };
-        }),
-      observer,
-      patience
-    );
+            Schema.Struct({ body: Schema.String }),
+            ([saved]) =>
+              saved?.body === body
+                ? Effect.void
+                : Effect.fail(refusal("conflict"))
+          )
+        : question(
+            (sql) => sql`UPDATE gateway_route_state SET body = ${body}
+              WHERE pool = ${pool} RETURNING pool`,
+            Schema.Unknown,
+            (rows) =>
+              rows.length === 1
+                ? Effect.void
+                : Effect.fail(refusal("unavailable"))
+          );
+    const write = (exclusions: Questions<Blocked>) =>
+      asking(
+        both(both(stored("write"), clock), exclusions),
+        (answer) =>
+          Effect.gen(function* changeState() {
+            const [[state, now], blocked] = yield* answer;
+            yield* owned(state, recovering);
+            const [next, value] = yield* change(
+              prune(state, now, options.maxAgeMs),
+              now,
+              blocked
+            );
+            return { last: save(JSON.stringify(next)), value };
+          }),
+        observer,
+        patience
+      );
+    return choosing ? withExclusions(write) : write(unread(separately));
+  };
   const readCurrent = Effect.gen(function* readUnderLease() {
     yield* check;
     const state = yield* ask(stored("read"));
