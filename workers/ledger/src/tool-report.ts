@@ -11,6 +11,7 @@ import { callerIs, EvlogLogger, implement } from "iii-effect";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { toolsReport, ToolsUnavailable } from "./contracts.ts";
+import { leftAtStop } from "./database.ts";
 import { retentionTime } from "./ingest.ts";
 
 const read = Effect.gen(function* readToolReport() {
@@ -43,6 +44,7 @@ export const toolsReportLive = <E>(
         Effect.provide(database, { local: true }),
         Effect.timeout("20 seconds"),
         privateSql,
+        leftAtStop,
         reading.withPermitsIfAvailable(1)
       );
       return Option.isSome(result)

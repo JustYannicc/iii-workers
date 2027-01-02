@@ -1,54 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
-import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { call, testLayer, waitFor } from "iii-effect";
-import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
-import { schedule } from "iii-effect-adapters/schedule";
 import { fire } from "iii-effect-adapters/testing/schedule";
 import { IIIWorker } from "iii-effect/client";
-import { onTestFinished, test, vi } from "vitest";
+import { test } from "vitest";
 
 import { status } from "../src/contracts.ts";
-import { initialize } from "../src/ingest.ts";
 import { ledger } from "../src/worker.ts";
-import { databaseServer } from "./database-server.ts";
-
-const job = schedule(
-  { id: "ledger::maintain", description: "", cron: "0 */15 * * * *" },
-  () => Effect.void
-);
-
-const pool = async () => {
-  const server = await databaseServer();
-  const folder = await mkdtemp(path.join(tmpdir(), "ledger-outage-"));
-  onTestFinished(async () => {
-    vi.unstubAllEnvs();
-    await server.close();
-    await rm(folder, { recursive: true });
-  });
-  const url = path.join(folder, "ledger.dsn");
-  const owner = path.join(folder, "owner");
-  await writeFile(url, server.url, { mode: 0o600 });
-  await writeFile(owner, "task", { mode: 0o600 });
-  vi.stubEnv("POOL_NAME", "pool");
-  vi.stubEnv("POOL_OWNER_FILE", owner);
-  vi.stubEnv("POOL_DATABASE_URL_FILE", url);
-  vi.stubEnv("LEDGER_PRICING", "offline");
-  await Effect.runPromise(
-    createLeaseTable.pipe(
-      Effect.andThen(initialize),
-      Effect.andThen(acquire("pool", "task", 600_000)),
-      Effect.provide(
-        PgClient.layer({ url: Redacted.make(server.url), maxConnections: 1 })
-      )
-    )
-  );
-  return server;
-};
+import { job, pool } from "./ledger-pool.ts";
 
 const state = call(status, {}).pipe(Effect.map((answer) => answer.state));
 const readyAgain = Effect.gen(function* settle() {

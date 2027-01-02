@@ -3,6 +3,8 @@ import { SqlError } from "effect/sql";
 import { sayOnChange } from "iii-effect";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import { leftAtStop } from "./database.ts";
+
 // The wait before each new try after a failed run. A pool stops once Ledger
 // has been unavailable for 20 seconds, so the first tries come close together.
 // Later ones leave a struggling database alone. The last wait repeats.
@@ -43,7 +45,7 @@ type Settle = (outcome: Outcome) => void;
 
 // Nothing the driver said about a failure passes this point.
 const attempt = <A, E>(run: Effect.Effect<A, E>, settle: Settle) =>
-  Effect.matchCause(run, {
+  Effect.matchCause(leftAtStop(run), {
     onFailure: (cause): Outcome =>
       cause.reasons.every(canPass) ? "retry" : "failed",
     onSuccess: (): Outcome => "ready",

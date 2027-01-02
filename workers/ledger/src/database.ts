@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted, Schedule } from "effect";
+import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
 import type { SqlError } from "effect/sql";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
 
@@ -40,6 +40,26 @@ export const readDatabase = (url: Redacted.Redacted) =>
       idle_in_transaction_session_timeout: "20000",
     },
   });
+
+/**
+ * Work on the database that a stop interrupts without waiting for its end.
+ * While a database stands still, the driver holds an interrupted statement for
+ * up to five seconds, and the begin or end of a transaction for longer. The
+ * process exits meanwhile, which closes the session, and PostgreSQL rolls back
+ * what was not committed.
+ */
+export const leftAtStop = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.flatMap(Effect.forkDetach(work), (fiber) =>
+      restore(Fiber.join(fiber)).pipe(
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            fiber.interruptUnsafe();
+          })
+        )
+      )
+    )
+  );
 
 // A scheduled sweep opens a new session. Keep the retry around that
 // acquisition alone, before the first fence, statement or price request.

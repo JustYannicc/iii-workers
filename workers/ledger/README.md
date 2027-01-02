@@ -53,6 +53,8 @@ A signed capture of the pool holds PostgreSQL's advisory lock `(173045, -1)` exc
 
   A failure that can pass is tried again in the background, after 1, 2, 2, 3, 3, 3, 10, 20, 40, 80 and 160 seconds and then every five minutes: a refused or lost connection, a server that is starting or stopping, a timeout, a lock or a deadlock, and any database error not named next. Each try is a whole new run with its own session and lease check, and downloads prices only if they are still due. A lost lease, a refused login, a missing grant, table or column, a violated constraint, an invalid setting and a failed price download wait for the next quarter hour.
 
+  A stop cuts off a run, a report and a capture at once, also while the database does not answer, and their callers get an error. PostgreSQL rolls back what was not committed, and the next start sweeps again. A capture sent again with the same id and bytes is stored once.
+
   A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
 
 - `ledger::usage::report` is an internal read for the gateway. It compares the last 1, 7, 30 or 90 complete local days with the preceding period of the same length.

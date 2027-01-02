@@ -16,6 +16,10 @@ export const databaseServer = async () => {
   const sockets = new Set<Socket>();
   // Decides over each message whether the connection is lost before it runs.
   let lose: (message: Buffer) => boolean = never;
+  // Decides over each message whether the database stands still from it on:
+  // it takes connections and messages and answers none, like a frozen host.
+  let freeze: (message: Buffer) => boolean = never;
+  let still = false;
   let connections = 0;
   const serve = (socket: Socket) => {
     connections += 1;
@@ -28,6 +32,10 @@ export const databaseServer = async () => {
       sockets.delete(socket);
     });
     socket.on("data", (message: Buffer) => {
+      still ||= freeze(message);
+      if (still) {
+        return;
+      }
       if (startup) {
         startup = false;
         // A session the last client left inside a transaction starts clean.
@@ -69,6 +77,18 @@ export const databaseServer = async () => {
     connections: () => connections,
     loseWhen: (condition: (message: Buffer) => boolean) => {
       lose = condition;
+    },
+    standStillWhen: (condition: (message: Buffer) => boolean) => {
+      freeze = condition;
+    },
+    standsStill: () => still,
+    // Runs again, without the sessions of whoever gave up meanwhile.
+    goOn: () => {
+      freeze = never;
+      still = false;
+      for (const socket of sockets) {
+        socket.destroy();
+      }
     },
     away,
     back: async () => {
