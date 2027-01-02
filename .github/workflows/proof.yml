@@ -1,0 +1,94 @@
+name: Grok Build gateway models
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: b960b6ea8f9b92d09bb09e0d3d0d9722ea8f783f
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  worker:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [lint, rust, profile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          path: workers
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Build console pages
+        working-directory: workers
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: workers/acp-client
+        run: |
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Rust tests
+        if: matrix.test == 'rust'
+        working-directory: workers/acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Build the profile test
+        if: matrix.test == 'profile'
+        working-directory: workers/acp-client
+        run: |
+          cargo test --locked --all-features --test real_agents --no-run --message-format=json > "$RUNNER_TEMP/build.jsonl"
+          binary=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="real_agents" and .executable!=null) | .executable' "$RUNNER_TEMP/build.jsonl")
+          mkdir "$RUNNER_TEMP/profile"
+          install -m755 "$binary" "$RUNNER_TEMP/profile/real_agents"
+      - name: Grok 2.0.31 through the worker on loopback
+        if: matrix.test == 'profile'
+        run: |
+          docker build -t grok-trial .
+          docker run --rm --network none -v "$RUNNER_TEMP/profile:/trial-test:ro" grok-trial profile
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: docker build -t grok-trial .
+      - name: Protocols, request counts and ACP permission cards
+        run: |
+          status=0
+          run_trial() {
+            echo "::group::$*"
+            if docker run --rm --network none grok-trial "$@"; then
+              echo "$* passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$* failed" >> "$GITHUB_STEP_SUMMARY"
+              status=1
+            fi
+            echo "::endgroup::"
+          }
+          for api in chat_completions responses messages; do
+            run_trial "$api" profile
+            run_trial "$api" effort
+          done
+          for variant in baseline no-retries no-suggestions label-summary command file; do
+            run_trial chat_completions "$variant"
+          done
+          exit "$status"

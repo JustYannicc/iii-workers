@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Only the CLI and its descendants are traced. The worker also talks
+# directly to its own synthetic gateway, on a different ephemeral port.
+set -euo pipefail
+trace=$(mktemp "$HOME/traces/call.XXXXXXXX")
+[[ "${GROK_XAI_API_BASE_URL:-}" =~ ^http://127\.0\.0\.1:([0-9]+)/v1$ ]] || exit 33
+port=${BASH_REMATCH[1]}
+if [[ "$1" == --version ]]; then
+  [[ -z "${XAI_API_KEY+x}${III_GATEWAY_WORD+x}" ]] || exit 34
+  kind=version
+elif [[ -n "${III_GATEWAY_WORD:-}" ]]; then
+  [[ "$XAI_API_KEY" == "$III_GATEWAY_WORD" && "$XAI_API_KEY" != test-gateway-only ]] || exit 35
+  kind=profile
+else
+  kind=ordinary
+fi
+printf '%s %s\n' "$port" "$kind" > "$trace.meta"
+exec strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -s 0 -o "$trace" /trial/grok "$@"
