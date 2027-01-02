@@ -6,7 +6,7 @@ Open once after acquiring the generation, before accepting requests. Opening, fl
 
 ## Recording attempts
 
-Use the original client and the router's generation checks through the enclosing commit. Let any hook failure abort the transaction. Never include a provider call in it.
+Use the original client and the router's generation checks through the enclosing commit. Let any hook failure abort the transaction. Never include a provider call in it. In the router's own transaction `begin` and `finish` add their writes to its last round trip, in front of its last lease check, so a second look at the same delivery in that transaction still sees the old row. Anywhere else they are fenced by themselves.
 
 - In the admission transaction call `begin(ticket, team, caller, waitMs, evidence)`. Use a fresh delivery UUID per attempt and the resolved provider and model. Take the team, opaque owner ID and paired directory revision and history from the same fresh verification. Omit evidence if unavailable. The writer cannot verify the origin of those values.
 - In the settlement transaction call `finish(id, status, usage, stage)`. The default stage is terminal. A rejected attempt, or one whose account began to renew right before the send, stays pending with `reselecting` while it awaits reselection. Mark it `retried` when admitting its successor or terminal if reselection ends. A replacement makes unfinished rows ready with their last committed outcome. An untouched placeholder counts as interrupted with unknown usage.

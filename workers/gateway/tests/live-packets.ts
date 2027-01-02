@@ -208,7 +208,7 @@ const routeState = Effect.gen(function* proveRoute() {
     9
   );
   // Whoever holds the row may also take an account out. The journal is asked
-  // behind the lock, in the same packet, and has to show it.
+  // behind the lock, in a packet of its own, and has to show it.
   yield* accountAudit(token, {
     accounts: ["one"],
     drainMs: 1000,

@@ -52,7 +52,12 @@ export const statement =
   (ask: (sql: SqlClient.SqlClient) => Statements[number]): Questions<void> =>
   (sql) => ({ statements: [ask(sql)], answer: () => Effect.void });
 
-/** Both in one packet. The first answer is read first, so its refusal counts first. */
+/**
+ * Both in one packet. The first answer is read first, so its refusal counts first. But
+ * if PostgreSQL refuses any statement, every answer of the packet is lost. So a statement
+ * may only travel along if it can't be refused for a reason an earlier one would have
+ * answered.
+ */
 export const both =
   <A, E, R, B, E2, R2>(
     first: Questions<A, E, R>,
@@ -108,25 +113,24 @@ export const unread =
     };
   };
 
-/** The name `named` found last time. */
-export interface Named {
-  known: string | undefined;
-}
-
 /**
  * `second` needs a name that only `first` finds out. Both go out together with the
  * name found last time, and that answer counts only if `first` finds the same name
- * again. Otherwise `second` is asked once more, with the right one. Keep the questions,
- * or the `kept` place they look for the name in, or there never is a last time.
+ * again. Otherwise `second` is asked once more, with the right one. Keep the
+ * questions, or there never is a last time.
+ *
+ * A statement may only travel along if it can't be refused for a reason an earlier one
+ * would have answered, and `second` breaks that rule: what it names may be gone, which
+ * `first` would have said. So use this only where every refusal is the same to whoever
+ * hears of it, and ask one after the other anywhere else.
  */
 export const named = <E, R, A, E2, R2>(
   first: Questions<string, E, R>,
-  second: (name: string) => Questions<A, E2, R2>,
-  kept?: Named
+  second: (name: string) => Questions<A, E2, R2>
 ): Questions<A, E | E2 | SqlError.SqlError, R | R2 | SqlClient.SqlClient> => {
-  const place = kept ?? { known: undefined };
+  let known: string | undefined;
   return (sql) => {
-    const guess = place.known;
+    const guess = known;
     const one = first(sql);
     const two = guess === undefined ? undefined : second(guess)(sql);
     const split = one.statements.length;
@@ -138,13 +142,13 @@ export const named = <E, R, A, E2, R2>(
           if (two && name === guess) {
             return yield* two.answer(answers.slice(split));
           }
-          place.known = name;
+          known = name;
           return yield* ask(second(name));
         }),
       // What it named may be gone, and a statement that asks there fails the packet.
       // That one transaction is refused, and the next one finds out anew.
       failed: (error) => {
-        place.known = undefined;
+        known = undefined;
         one.failed?.(error);
         two?.failed?.(error);
       },

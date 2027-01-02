@@ -28,7 +28,7 @@ import {
   nothing,
   question,
 } from "iii-effect-adapters/questions";
-import type { Named, Questions } from "iii-effect-adapters/questions";
+import type { Questions } from "iii-effect-adapters/questions";
 
 import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
@@ -135,18 +135,18 @@ const prepareJournal = ({ table, regclass }: Journal) =>
       WHERE outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)`;
   });
 
-const producer = ({ regclass }: Pick<Journal, "regclass">) =>
-  question(
-    (sql) => sql`SELECT
+const checkProducer = ({ regclass }: Journal) =>
+  Effect.gen(function* verifyProducer() {
+    const sql = yield* SqlClient.SqlClient;
+    const [access] = yield* sql<{ ready: boolean }>`SELECT
     has_column_privilege('events_admin_outbox','operation','INSERT')
     AND has_column_privilege('events_admin_outbox','outcome','INSERT')
     AND NOT row_security_active('events_admin_outbox')
-    AND NOT pg_catalog.row_security_active(${regclass}) AS ready`,
-    Schema.Struct({ ready: Schema.NullOr(Schema.Boolean) }),
-    ([access]) => (access?.ready === true ? Effect.void : blocked)
-  );
-const checkProducer = (journal: Pick<Journal, "regclass">) =>
-  ask(producer(journal));
+    AND NOT pg_catalog.row_security_active(${regclass}) AS ready`;
+    if (access?.ready !== true) {
+      return yield* blocked;
+    }
+  });
 
 const initialize = (token: Generation, managed: boolean) =>
   Effect.gen(function* recoverAccounts() {
@@ -303,40 +303,34 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
     const mode = drain ? "route" : "lease";
     yield* transaction(initialize(token, drain !== undefined));
 
-    // An inventory asks this for every account at once.
-    const openRows = (account: string) => (qualified: string) =>
-      both(
-        producer(journalNamed(sql, qualified)),
-        question(
-          (
-            client
-          ) => client`SELECT phase, outcome IS NULL AS open FROM ${client.literal(qualified)}
+    const access = (account: string) =>
+      // One after the other behind the journal's place: an account without its
+      // journal is blocked, and a statement PostgreSQL refuses would hide that.
+      asking(journalPlace(mode), (qualified) =>
+        Effect.gen(function* checkAccount() {
+          const journal = journalNamed(sql, qualified);
+          yield* checkProducer(journal);
+          const rows = yield* sql<{
+            phase: string;
+            open: boolean;
+          }>`SELECT phase, outcome IS NULL AS open FROM ${journal.table}
           WHERE pool=${token.pool} AND account=${account}
           AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
-        OR (outcome='uncertain' AND reconciled_at IS NULL))`,
-          Schema.Struct({ phase: Schema.String, open: Schema.Boolean }),
-          (rows) => Effect.succeed(rows)
-        )
-      );
-    const place: Named = { known: undefined };
-    const access = (account: string) =>
-      asking(
-        named(journalPlace(mode), openRows(account), place),
-        ([, rows]) => {
+        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
           const held = rows.filter((row) => row.phase !== "disconnected");
           if (held.length > 0) {
             // A sign-out, or a write nobody can vouch for, is final here. A
             // change still under way is not.
-            return Effect.succeed(
-              held.every((row) => row.open && row.phase !== "disconnecting")
-                ? ("busy" as const)
-                : ("blocked" as const)
-            );
+            return held.every(
+              (row) => row.open && row.phase !== "disconnecting"
+            )
+              ? ("busy" as const)
+              : ("blocked" as const);
           }
-          return Effect.succeed(
-            rows.length ? ("disconnected" as const) : ("available" as const)
-          );
-        }
+          return rows.length
+            ? ("disconnected" as const)
+            : ("available" as const);
+        })
       );
 
     const isAvailable = (account: string) =>

@@ -840,7 +840,7 @@ test("a last write that changes too few rows ends the transaction", async () => 
           token,
           Effect.gen(function* book() {
             yield* write("first");
-            yield* within(token, (atEnd) =>
+            yield* within(token, (atEnd: AtEnd<string>) =>
               atEnd(
                 lastWrite(
                   () =>
