@@ -42,6 +42,8 @@ test("a short local day rolls over at midnight and a late turn cannot spend the 
       yield* finish(turn);
       assert.deepEqual(yield* admit(cap), {
         code: "cap_reached",
+        limit: "requests",
+        resetsAt: Date.parse("2026-03-09T04:00:00Z"),
         retryAfter: 23 * 3600,
         status: 429,
       });

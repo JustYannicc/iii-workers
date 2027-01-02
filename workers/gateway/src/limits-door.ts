@@ -57,6 +57,10 @@ const refusal = (
   reply(res, status, { error: `front door: ${why}` }, headers);
 };
 
+const missing = (res: ServerResponse) => {
+  refusal(res, 404, "nothing is served here under /v1/iii");
+};
+
 /**
  * The route, with its reading kept fresh on the gateway's own timer for as long as the front door
  * runs. `answer` takes any request in the reserved segment.
@@ -87,6 +91,11 @@ export const limitsDoor = (
           401,
           "a client key is required (Authorization: Bearer … or x-api-key)"
         );
+        return;
+      }
+      const entry = caps.get(key.digest);
+      if (entry !== undefined && entry.showPoolLimits !== true) {
+        missing(res);
         return;
       }
       if (target === undefined) {
@@ -120,7 +129,6 @@ export const limitsDoor = (
         });
         return;
       }
-      const entry = caps.get(key.digest);
       const cap =
         entry === undefined
           ? undefined
@@ -162,7 +170,7 @@ export const limitsDoor = (
         // No body is read: whatever came is drained.
         req.resume();
         if (pathOf(req.url) !== LIMITS_PATH) {
-          refusal(res, 404, "nothing is served here under /v1/iii");
+          missing(res);
           return;
         }
         if (req.method !== "GET") {

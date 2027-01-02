@@ -227,9 +227,17 @@ export const frontDoorWith = (
             return;
           }
           cleanup.route(req, res, live, () => {
-            capped.relay(req, res, (done, body) => {
+            capped.relay(req, res, (done, body, models) => {
               arrived(live.instance);
-              relayHttp(req, res, live, framing, done, body, lists);
+              relayHttp(
+                req,
+                res,
+                live,
+                framing,
+                done,
+                body,
+                lists.forKey(models)
+              );
             });
           });
         });

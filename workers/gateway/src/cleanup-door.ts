@@ -7,6 +7,7 @@ import { Effect, FiberSet, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { notAllowed } from "./cap-answer.ts";
 import type { capDoor } from "./cap-door.ts";
 import { matchCap } from "./cap-keys.ts";
 import { refuse, reply } from "./cleanup-answer.ts";
@@ -46,12 +47,6 @@ const TOO_LARGE: Refusal = {
   code: "request_too_large",
   message: "The request is too large. Send less context with the dictation.",
   status: 413,
-};
-const UNCOUNTED: Refusal = {
-  code: "cap_not_allowed",
-  message:
-    "This key has a daily token or cost limit, and Voice does not say what a clean-up used. Use a key without one.",
-  status: 403,
 };
 const NO_KEY: Refusal = {
   code: "missing_client_key",
@@ -262,7 +257,7 @@ export const cleanupDoor = (
             cap !== "invalid" &&
             (cap.tokens !== undefined || cap.costUsd !== undefined)
           ) {
-            refuse(res, UNCOUNTED);
+            notAllowed(res, "cleanup");
             return;
           }
           capped.relay(req, res, (done) => {

@@ -394,6 +394,46 @@ test("the gateway's own segment is no model route, in any spelling of its letter
   }
 });
 
+test("a capped key gets the unknown path answer without a pool or proxy read by default", async () => {
+  const cap = {
+    period: "day",
+    models: [OPUS],
+    endpoints: ["/v1/messages"],
+    timeZone: "UTC",
+    requests: 1,
+    label: "Test",
+    sha256: createHash("sha256").update(KEYS.narrow).digest("hex"),
+  } as const;
+  await withDoor({ timing: IDLE, caps: [cap] }, (door) =>
+    Effect.gen(function* hidden() {
+      const unknown = yield* ask(
+        door.port,
+        "/v1/iii/unknown",
+        bearer(KEYS.narrow)
+      );
+      assert.equal(unknown.status, 404);
+      const result = yield* ask(door.port, PATH, [`x-api-key: ${KEYS.narrow}`]);
+      assert.equal(result.status, unknown.status);
+      assert.equal(result.text, unknown.text);
+      for (const name of [
+        "content-type",
+        "content-length",
+        "cache-control",
+        "retry-after",
+      ]) {
+        assert.equal(result.headers[name], unknown.headers[name]);
+      }
+      assert.deepEqual(door.reached, []);
+      assert.deepEqual(door.managementAsked, []);
+      assert.equal(
+        (yield* ask(door.port, PATH, bearer(KEYS.wide))).status,
+        503
+      );
+      assert.equal(door.reached.length, 1);
+    })
+  );
+});
+
 test("a verified caller sees its own cap split, never the label, digest or a second key's limits", async () => {
   const cap = {
     period: "day",
@@ -402,6 +442,7 @@ test("a verified caller sees its own cap split, never the label, digest or a sec
     timeZone: "UTC",
     requests: 1,
     label: "private client",
+    showPoolLimits: true,
     sha256: createHash("sha256").update(KEYS.narrow).digest("hex"),
   } as const;
   await withDoor({ timing: BRISK, caps: [cap] }, (door) =>

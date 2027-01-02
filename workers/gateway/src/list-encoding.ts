@@ -1,7 +1,9 @@
 // The encodings the proxy compresses a model list with, for a caller that accepts them.
 import { isUtf8 } from "node:buffer";
 import {
+  brotliDecompressSync,
   gunzipSync,
+  inflateSync,
   gzipSync,
   zstdCompressSync,
   zstdDecompressSync,
@@ -31,11 +33,23 @@ const encodings = new Map([
 export const isListEncoding = (encoding: string) =>
   encoding === "" || encoding === "identity" || encodings.has(encoding);
 
+// Capped lists are always returned as plain JSON. The uncapped relay only
+// edits formats it can also pack, as selected by isListEncoding.
+const unpack = (body: Buffer, encoding: string, most: number) => {
+  if (encoding === "br") {
+    return brotliDecompressSync(body, { maxOutputLength: most });
+  }
+  if (encoding === "deflate") {
+    return inflateSync(body, { maxOutputLength: most });
+  }
+  return encodings.get(encoding)?.unpack(body, most) ?? body;
+};
+
 /** The text of a list; undefined when it cannot be unpacked, is over `most` bytes or is no UTF-8. */
 export const unpackList = (body: Buffer, encoding: string, most: number) =>
   Option.getOrUndefined(
     Option.liftThrowable(() => {
-      const plain = encodings.get(encoding)?.unpack(body, most) ?? body;
+      const plain = unpack(body, encoding, most);
       return isUtf8(plain) ? plain.toString("utf-8") : undefined;
     })()
   );

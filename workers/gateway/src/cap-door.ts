@@ -1,10 +1,11 @@
-import { STATUS_CODES } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
 import { Effect, FiberSet } from "effect";
+import { constVoid } from "effect/Function";
 import type { IIIWorker } from "iii-effect";
 
+import { notAllowed, refuse, refuseAdmission } from "./cap-answer.ts";
 import { matchCap } from "./cap-keys.ts";
 import { applyModelSuffix } from "./cap-reasoning.ts";
 import { requestBound } from "./cap-request.ts";
@@ -29,29 +30,6 @@ const unsupported = JSON.stringify({
   },
 });
 
-const refuse = (
-  reply: Reply,
-  status: number,
-  code: string,
-  retryAfter?: number
-) => {
-  const body = JSON.stringify({ error: { code } });
-  if ("writeHead" in reply) {
-    if (retryAfter !== undefined) {
-      reply.setHeader("retry-after", String(retryAfter));
-    }
-    reply.writeHead(status, {
-      "cache-control": "no-store",
-      connection: "close",
-      "content-type": "application/json",
-      "content-length": Buffer.byteLength(body),
-    });
-    reply.end(body);
-    return;
-  }
-  refuseSocket(reply, `${status} ${STATUS_CODES[status]}`, body);
-};
-
 export const capDoor = (record: RecordTurn) =>
   Effect.gen(function* keyCaps() {
     const turns = yield* turnDrain("HTTP turns");
@@ -70,7 +48,11 @@ export const capDoor = (record: RecordTurn) =>
       relay: (
         req: IncomingMessage,
         reply: Reply,
-        start: (done: RecordTurn, body?: Buffer) => void
+        start: (
+          done: RecordTurn,
+          body?: Buffer,
+          models?: readonly string[]
+        ) => void
       ) => {
         const cap = caps.size === 0 ? undefined : matchCap(req, caps);
         if (cap === undefined) {
@@ -99,8 +81,13 @@ export const capDoor = (record: RecordTurn) =>
           refuseSocket(reply, "403 Forbidden", unsupported);
           return;
         }
-        if (!cap.endpoints.includes(pathOf(req.url))) {
-          refuse(reply, 403, "cap_not_allowed");
+        const path = pathOf(req.url);
+        if (req.method === "GET" && path === "/v1/models") {
+          start(constVoid, undefined, cap.models);
+          return;
+        }
+        if (!cap.endpoints.includes(path)) {
+          notAllowed(reply, "path");
           return;
         }
         run(
@@ -128,7 +115,7 @@ export const capDoor = (record: RecordTurn) =>
               bound.model === undefined ||
               !cap.models.includes(bound.model)
             ) {
-              refuse(reply, 403, "cap_not_allowed");
+              notAllowed(reply, "model");
               return;
             }
             bound.catalogueModel = applyModelSuffix(bound.model, bound);
@@ -140,7 +127,7 @@ export const capDoor = (record: RecordTurn) =>
               return;
             }
             if ("status" in result) {
-              refuse(reply, result.status, result.code, result.retryAfter);
+              refuseAdmission(reply, result, cap.timeZone);
               return;
             }
             const turn = yield* Effect.callback<TurnFacts>((resume) => {

@@ -31,8 +31,15 @@ const Cap = Schema.Struct({
   ).annotate({
     title: "Allowed endpoint paths",
     description:
-      "List the exact paths this key can call, without a query string.",
+      "List the exact paths for model requests without query strings, leaving out the automatic model list.",
   }),
+  showPoolLimits: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      title: "Pool limit access",
+      description:
+        "Let this key read pool usage, reset times and its own daily spending.",
+    })
+  ),
   period: Schema.Literal("day").annotate({
     title: "Period",
     description: "Limits reset each calendar day.",

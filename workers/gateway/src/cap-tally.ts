@@ -55,19 +55,34 @@ const plus = (left: Totals, right: Totals): Totals => ({
       : BigDecimal.sum(left.costUsd, right.costUsd),
 });
 
-export const reached = (cap: KeyCap, tally: Breakdown, pending: number) => {
+export type CapLimit = "requests" | "tokens" | "costUsd";
+
+export const reached = (
+  cap: KeyCap,
+  tally: Breakdown,
+  pending: number
+): CapLimit | undefined => {
   const total = plus(tally.measured, tally.estimated);
-  return (
-    (cap.requests !== undefined && total.requests + pending >= cap.requests) ||
-    (cap.tokens !== undefined &&
-      (total.tokens === null || total.tokens >= cap.tokens)) ||
-    (cap.costUsd !== undefined &&
-      (total.costUsd === null ||
-        BigDecimal.isGreaterThanOrEqualTo(
-          total.costUsd,
-          BigDecimal.fromNumberUnsafe(cap.costUsd)
-        )))
-  );
+  if (cap.requests !== undefined && total.requests + pending >= cap.requests) {
+    return "requests";
+  }
+  if (
+    cap.tokens !== undefined &&
+    (total.tokens === null || total.tokens >= cap.tokens)
+  ) {
+    return "tokens";
+  }
+  if (
+    cap.costUsd !== undefined &&
+    (total.costUsd === null ||
+      BigDecimal.isGreaterThanOrEqualTo(
+        total.costUsd,
+        BigDecimal.fromNumberUnsafe(cap.costUsd)
+      ))
+  ) {
+    return "costUsd";
+  }
+  return undefined;
 };
 
 // Persist only the amounts that enter the daily tally, never the request or model.
