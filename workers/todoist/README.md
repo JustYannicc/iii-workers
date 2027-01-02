@@ -4,6 +4,8 @@ Todoist's tasks, projects, sections, labels, comments, reminders and filters as 
 
 The worker holds no token. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
 
+Todoist also offers [its own MCP server](https://ai.todoist.net/mcp). Use this worker for account-specific task events, one-task watches and approval cards that check the destination before a shared move.
+
 ## Install
 
 ```sh
@@ -24,14 +26,13 @@ iii call todoist::tasks::create content='Water the plants' due_string=tomorrow
 
 ## Configuration
 
-Four settings, all for the task event (changed with `configuration::set` on the entry `default-todoist` in the default Compose namespace (`todoist` when started directly)):
+Three settings, all for the task event (changed with `configuration::set` on the entry `default-todoist` in the default Compose namespace (`todoist` when started directly)):
 
 | Setting | Default | Means |
 | --- | --- | --- |
 | `poll_seconds` | `60` | Seconds between two questions to Todoist while something observes `todoist::on-task-changed` (10 to 3600). Todoist allows 1000 a quarter hour per person. |
 | `event_attempts` | `5` | Looks a task change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event; a call the engine refused does not count (1 to 100) |
 | `due_limit` | `1000` | How many task changes may wait to be sent before a look is held: the cursor stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
-| `events_account` | `""` | The connected account whose tasks the event reports; empty for the default account. |
 
 Todoist accounts are connected through `connect`.
 
@@ -47,13 +48,16 @@ iii call connect::accounts::sign-in service=todoist account=work   # the link to
 
 Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`. A write refuses a call with a field it does not take, names the field and changes nothing, so a misspelt one is never dropped in silence.
 
+Tasks include a link (`url`) and, when Todoist supplies them, the assignee (`responsible_uid`), `deadline` and `duration`. Match the assignee to `todoist::collaborators::list`. A null assignee means nobody has the task. A missing field means Todoist did not say.
+
 What may tell somebody else is a function of its own. In a shared project (or a team's, a public one, or any Todoist says too little about) everyone sees what is done, but Todoist tells people only of some of it:
 
 - **Adding and changing a task** tells nobody, so it runs there as anywhere. Neither can assign the task to anyone. Todoist documents `+name` in a title for its Quick Add only, which this worker doesn't use; should it give a task to someone all the same, the answer says whom in `given_to` and the wide event has `todoist.given_to_someone`.
 - **Completing and reopening** a task may tell whoever made it, assigned it or has it. `::close` and `::reopen` run when all of those are the person. Otherwise they refuse with `ServiceRefused`, status 403, having done nothing; so they do when Todoist does not say, when completing would take sub-tasks along, and when a sub-task to reopen has a task above it. Reopening a task in an archived section brings the section back, in a shared project for everyone.
 - **A comment** can be read by everyone who sees the project, and Todoist may tell everyone in it, so `todoist::comments::create` refuses a shared one.
+- **Moving** a task moves its sub-tasks too. Give exactly one of `project_id`, `section_id` or `parent_id`. The worker looks up the project of a section or parent. Only a move between private personal locations runs without approval.
 
-The `-shared` function beside each of those three does it there, once per call the person approved: they read the project's name and the task's title, and of a comment who sees the project (`visibility_now`), which the call gives and the worker checks against Todoist before it does anything.
+The `-shared` functions check the approved title and project name against Todoist before acting. For comments and moves they check who sees the destination (`visibility_now`). For a move they also check the destination project name (`to_project_name`) and, for a section or parent, its name or title (`to_name`). If the function is unavailable, make the change in Todoist.
 
 What reaches a person, lets others see something, or takes something others share away for good, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and sends nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now: `name_now`, `task_now`, the names of every project below one (`sub_projects`), how many open tasks are below one (`sub_tasks`) or in a section (`open_tasks`), who sees a project, or will (`visibility_now`), or how a comment begins, how much follows and the file attached to it (`starts_with`, `more_characters` and `file_name`, as `todoist::comments::get` gives them). The person reads it, and the worker checks it against Todoist before it changes anything. The gate shows 256 characters of a line, so a long text is shortened there, with what the call does first; the name and email of who gets a task are never shortened, and `todoist::tasks::assign` refuses the few that are too long to show. Put these functions in approval-gate's `always_ask`.
 
@@ -86,6 +90,9 @@ Three functions look first, and fail with `AsksFirst` before anything is changed
 | `todoist::tasks::update` | Change a task's fields |
 | `todoist::tasks::close`, `todoist::tasks::reopen` | Complete a task, or undo that |
 | `todoist::tasks::close-shared`, `::reopen-shared` | The same in a shared project where Todoist may tell somebody else (**asks**) |
+| `todoist::tasks::move` | Move a task to a private project, section or parent from a private project |
+| `todoist::tasks::move-shared` | Move a task when either project may be shared (**asks**) |
+| `todoist::tasks::move-shared::describe` | Show the person what moves and who can see it |
 | `todoist::tasks::assign` | Give a task in a shared project to someone, or to nobody (**asks**) |
 | `todoist::tasks::delete` | Remove a task for good, with those below it, open and completed, in any project (**asks**) |
 | `todoist::projects::list`, `todoist::projects::get`, `todoist::projects::list-archived` | Projects, and the archived ones |
@@ -135,10 +142,10 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 
 | Event | Reports |
 | --- | --- |
-| `todoist::on-task-changed` | A task created, changed, completed or deleted in the account `events_account` names: `kind`, `task_id`, `project_id`, `account`, `at` and `event_id`. Never the task's content: read it with `todoist::tasks::get`. |
+| `todoist::on-task-changed` | A task created, changed, completed or deleted in any connected account: `kind`, `task_id`, `project_id`, `account`, `at` and `event_id`. Never the task's content: read it with `todoist::tasks::get`. |
 | `todoist::tasks::on-event` | A task one chat watches (`todoist::tasks::watch`) changed, or its watch ended: `watch_id`, `items`, `final_event`, `stopped_because`, `snapshot` (ids, day, priority, state) and `event_id`. Each item has its own `event_id` and a `kind`: `rescheduled`, `moved`, `priority_changed`, `completed_once` (a repeating task), and at the end `completed` or `gone`. Never the task's words |
 
-Observe `todoist::on-task-changed`, filtering on `input.kind` or `input.project_id`:
+Observe `todoist::on-task-changed`, filtering on `input.account` to follow just one account. You can also filter on `input.kind` or `input.project_id`.
 
 ```ts
 worker.registerFunction("inbox::on-task-done", async ({ input }) => {
@@ -148,23 +155,26 @@ worker.registerFunction("inbox::on-task-done", async ({ input }) => {
 worker.observe(
   {
     function_id: "todoist::on-task-changed",
-    filters: { "input.kind": { $eq: "completed" } },
+    filters: {
+      "input.account": { $eq: "work" },
+      "input.kind": { $eq: "completed" },
+    },
     capture: ["input"],
   },
   "inbox::on-task-done"
 );
 ```
 
-Todoist cannot reach an engine on a private network, so the worker asks Todoist's sync endpoint what changed since its last sync token, every `poll_seconds`, but only while something observes the event: one request per tick however many observe it, and none while nobody does. `todoist::on-task-changed::poll` is that tick; call it to look now. Its wide event names the task ids and kinds it found, never their content. A refusal from Todoist (429, 5xx) doubles the wait, up to 30 minutes.
+Todoist cannot reach an engine on a private network, so the worker asks Todoist's sync endpoint what changed since its last sync token, every `poll_seconds`, but only while something observes the event: one request per connected account per tick however many observe it, and none while nobody does. `todoist::on-task-changed::poll` is that tick; call it to look now. Its wide event names the task ids and kinds it found, never their content. A refusal from Todoist (429, 5xx) doubles that account’s wait, up to 30 minutes.
 
 What a subscriber may rely on:
 
-- **At least once.** The sync token in `state` (`changes` / `todoist::on-task-changed`) moves only after every change of a poll was sent, so a crash in between sends them again: act once per `event_id`. It is the account, the task and Todoist's own time of the task's last change (`<account>/<task>/deleted/<time>` for a deletion, so a task deleted, restored and deleted again is sent twice), so it is the same in every copy of the worker and whichever sync token the change came after. A task Todoist answers without any time is not sent; the poll's wide event names it under `unreadable`.
-- **Oldest first** within one poll. Several changes to one task between two polls arrive as one, named by the most final of them: `deleted`, then `completed`, then `created`, then `changed`.
+- **At least once.** The sync token in `state` (`changes` / `todoist::on-task-changed/<account>`) moves only after every change of a poll was sent, so a crash in between sends them again: act once per `event_id`. It is the account, the task and Todoist's own time of the task's last change (`<account>/<task>/deleted/<time>` for a deletion, so a task deleted, restored and deleted again is sent twice), so it is the same in every copy of the worker and whichever sync token the change came after. A task Todoist answers without any time is not sent; the poll's wide event names it under `unreadable`.
+- **Oldest first** within one account’s poll. Several changes to one task between two polls arrive as one, named by the most final of them: `deleted`, then `completed`, then `created`, then `changed`.
 - **While nothing observes, nothing is lost.** The token stays where it was, and the first subscriber back gets what changed meanwhile. While others observe, one that is away misses what they got (iii delivers at most once to each observer).
-- **Across restarts** of the worker, a subscriber or the engine it resumes from the stored token. The very first poll only marks where now is; older tasks are read with `todoist::tasks::list`. So does a poll after `events_account` names another account (`account_changed` on the poll's wide event), and one that Todoist answers with everything because it dropped the token (`token_dropped`): what changed in between is not reported.
+- **Across restarts** of the worker, a subscriber or the engine it resumes from the stored token. The very first poll only marks where now is; older tasks are read with `todoist::tasks::list`. Each account starts from its first poll, including after upgrading from the single-account setting. The old `events_account` setting no longer limits events. A full sync after Todoist drops a token (`token_dropped`) also starts from now and skips intervening changes.
 - **Bounded.** A change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `event_attempts` looks, then passed over with `gave_up` on the poll's wide event. While `due_limit` or more changes wait, the look is held: the cursor stays, the poll says `due_full`, and they go out from there once the engine takes them.
-- **Gone with the account.** The cursor and what is due behind it name the account they were read from, and are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a rename or a new sign-in deletes nothing, though a look after a rename starts again from now (`account_changed`). What is kept of a watch goes the same way, after a last event (`stopped_because: "unreadable"`) to whoever still observes it.
+- **Gone with the account.** The cursor and what is due behind it name the account they were read from, and are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a rename or a new sign-in deletes nothing, though a new account name starts with its own token. What is kept of a watch goes the same way, after a last event (`stopped_because: "unreadable"`) to whoever still observes it.
 - `kind` is `created` when Todoist added the task after the newest time it had recorded at the previous poll, `completed` when it was completed after it, `deleted`, and otherwise `changed` (edited, moved, rescheduled, reopened). Todoist's own times are compared; only when a first answer carries no time of Todoist's does the worker's clock stand in.
 
 ## Failures

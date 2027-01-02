@@ -1,16 +1,11 @@
 // What a person can change in iii while the worker runs, with `configuration::set`: how often it
-// asks Todoist what changed, and for which account, while something observes the task event.
+// asks each connected account what changed while something observes the task event.
 import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description: "How Todoist is checked for changed tasks.",
   schema: Schema.Struct({
-    events_account: Schema.String.annotate({
-      title: "Account to watch",
-      description:
-        "The account whose tasks are checked for changes, or empty for the default account.",
-    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     poll_seconds: Schema.Int.check(
       Schema.isBetween({ maximum: 3600, minimum: 10 })
     )

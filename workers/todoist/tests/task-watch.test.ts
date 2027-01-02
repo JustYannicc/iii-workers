@@ -55,7 +55,6 @@ const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
         settings.of({
           due_limit: 1000,
           event_attempts: 5,
-          events_account: "",
           poll_seconds: 60,
         })
       )

@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 import { NotWhatWasApproved } from "./fields.ts";
 import { isPersonal, refuse } from "./places.ts";
 import { todoist } from "./service.ts";
-import { page, Section, Task } from "./shapes.ts";
+import { page, Section, TaskAnswer } from "./shapes.ts";
 
 const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
 
@@ -192,7 +192,7 @@ export const openIn = (account: string | undefined, project_id: string) =>
         path: "/api/v1/tasks",
         query: { cursor, limit: PAGE, project_id },
       })
-      .pipe(todoist.as(page(Task)))
+      .pipe(todoist.as(page(TaskAnswer)))
   );
 
 /** Everything below `id`, however deep. */

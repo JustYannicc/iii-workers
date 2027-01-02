@@ -12,10 +12,10 @@ import {
   describeAssignTask,
   describeDeleteTask,
   page,
-  Task,
 } from "./contracts.ts";
 import { taskAt } from "./places.ts";
 import { todoist } from "./service.ts";
+import { linkedTask, TaskAnswer } from "./shapes.ts";
 import { isReadable } from "./task-contracts.ts";
 import { addressSaid, fitted, quoted, whole } from "./words.ts";
 import type { Way } from "./words.ts";
@@ -56,7 +56,7 @@ export const assignTaskLive = implement(
           params: { task: id },
           path: "/api/v1/tasks/{task}",
         })
-        .pipe(todoist.as(Task));
+        .pipe(todoist.as(TaskAnswer), Effect.map(linkedTask));
     })
 );
 

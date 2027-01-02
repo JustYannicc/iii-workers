@@ -25,13 +25,24 @@ export const Due = Schema.Struct({
   timezone: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
-export const Task = Schema.Struct({
+export const TaskAnswer = Schema.Struct({
   added_at: Schema.NullOr(Schema.String),
   checked: Schema.Boolean.annotate({ description: "Whether it is completed." }),
   completed_at: Schema.NullOr(Schema.String),
   content: Schema.String.annotate({ description: "The task's title." }),
+  deadline: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        date: Schema.String,
+        lang: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      })
+    )
+  ),
   description: Schema.String,
   due: Schema.NullOr(Due),
+  duration: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ amount: Schema.Int, unit: Schema.String }))
+  ),
   id: Id,
   labels: Schema.Array(Schema.String),
   parent_id: Schema.NullOr(Id),
@@ -39,14 +50,25 @@ export const Task = Schema.Struct({
     description: "1 (normal) to 4 (urgent).",
   }),
   project_id: Id,
+  responsible_uid: Schema.optionalKey(
+    Schema.NullOr(Schema.String).annotate({
+      description:
+        "The assignee's id in collaborators, null for nobody. Absent when Todoist does not say.",
+    })
+  ),
   section_id: Schema.NullOr(Id),
   updated_at: Schema.NullOr(Schema.String),
 });
 
-/** A task with who has it, which this worker reads of its own changes and hands on only when it is news. */
-export const HeldTask = Schema.Struct({
-  ...Task.fields,
-  responsible_uid: Schema.optionalKey(Schema.NullOr(Schema.String)),
+export const Task = Schema.Struct({
+  ...TaskAnswer.fields,
+  url: Schema.String.annotate({ description: "Open this task in Todoist." }),
+});
+
+// Todoist's API omits the link. Its SDK uses this form without a title.
+export const linkedTask = (task: typeof TaskAnswer.Type) => ({
+  ...task,
+  url: `https://app.todoist.com/app/task/${task.id}`,
 });
 
 /** What creating or changing a task answers besides when Todoist gave it to somebody by itself. */

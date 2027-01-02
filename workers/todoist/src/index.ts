@@ -9,6 +9,7 @@ import { commentChangesLive } from "./comment-changes.ts";
 import { taskEvents, forgetting } from "./events.ts";
 import { filtersLive } from "./filters.ts";
 import { labelChangesLive } from "./label-changes.ts";
+import { moves } from "./move.ts";
 import { projectChangesLive } from "./project-changes.ts";
 import {
   createCommentLive,
@@ -58,6 +59,7 @@ const functions = serve(
   listCommentsLive,
   createCommentLive,
   ...taskChangesLive,
+  ...moves,
   ...projectChangesLive,
   ...sectionChangesLive,
   ...labelChangesLive,

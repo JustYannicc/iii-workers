@@ -140,12 +140,10 @@ const restartReason = (
     : "token_dropped";
 };
 
-/** One poll: one sync request for the account the settings name, from the stored token. */
-export const pollTasks = (stored: string | undefined) =>
+/** One sync request for this account, from its own stored token. */
+export const pollTasks = (stored: string | undefined, name: string) =>
   Effect.gen(function* syncTodoist() {
     const log = yield* EvlogLogger;
-    const { events_account } = yield* settings.get;
-    const name = events_account === "" ? undefined : events_account;
     const connected = yield* todoist
       .find(name)
       .pipe(Effect.mapError(refusedPoll));
@@ -220,6 +218,8 @@ export const taskEvents = changes({
   every: settings.get.pipe(
     Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
   ),
+  // Read through the settings, so the type keeps both services the looks need.
+  keys: settings.get.pipe(Effect.andThen(todoist.connected)),
   poll: pollTasks,
 });
 
