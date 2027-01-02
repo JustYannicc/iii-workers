@@ -1,0 +1,109 @@
+name: identity-oidc, a made-up Okta, Keycloak and Authentik
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_RELEASE_TAG: iii/v0.27.0 # as iii's CI pins it
+  OURS: 57c621f54e2a3be67169ed9affa5c94e75911b2f
+  # iii-hq/workers#3360, whose oauth worker signs people in for identity-oidc.
+  OAUTH: cf2d8f42c5693d4041145c7ff50a1483013d429a
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [identity-oidc, identity, secrets, http, oauth]
+    name: build ${{ matrix.worker }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", SKIP_UI_BUILD: "1" }
+    steps:
+      - name: Get the commit
+        run: |
+          commit=$OURS; [[ "${{ matrix.worker }}" != oauth ]] || commit=$OAUTH
+          git init -q .
+          for i in 1 2 3 4 5; do git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$commit" && break; sleep $((i * 5)); done
+          git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build
+        working-directory: ${{ matrix.worker }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin ${{ matrix.worker }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "program-${{ matrix.worker }}", path: "${{ matrix.worker }}/target/debug/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
+  suite:
+    needs: build
+    name: format, clippy, tests and two teams on real engines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          for i in 1 2 3 4 5; do git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$OURS" && break; sleep $((i * 5)); done
+          git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "program-*", path: programs, merge-multiple: true }
+      - name: Install the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do curl -fsSL https://install.iii.dev/iii/main/install.sh -o "$RUNNER_TEMP/install-iii.sh" && sh "$RUNNER_TEMP/install-iii.sh" && break; sleep $((i * 5)); done
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          iii --version
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          chmod +x programs/*
+      - name: As iii's CI runs them
+        working-directory: identity-oidc
+        env: { III_E2E_REQUIRE: "1" }
+        run: |
+          set -euo pipefail
+          for name in identity secrets oauth http; do export "III_${name^^}_BIN=$GITHUB_WORKSPACE/programs/$name"; done
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          for _ in 1 2 3 4; do cargo test --locked --all-features --test e2e; done
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [keycloak, authentik]
+    name: people of ${{ matrix.provider }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          for i in 1 2 3 4 5; do git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$OURS" && break; sleep $((i * 5)); done
+          git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "program-*", path: programs, merge-multiple: true }
+      - name: Install the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do curl -fsSL https://install.iii.dev/iii/main/install.sh -o "$RUNNER_TEMP/install-iii.sh" && sh "$RUNNER_TEMP/install-iii.sh" && break; sleep $((i * 5)); done
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          iii --version
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          chmod +x programs/*
+      - name: Made-up passwords, new on each run
+        run: |
+          for name in ADMIN_PASSWORD ADMIN_TOKEN DATABASE_PASSWORD SERVER_KEY; do
+            value=$(openssl rand -hex 32); echo "::add-mask::$value"; echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          node --version
+          for i in 1 2 3 4 5; do npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/sdk" iii-sdk@0.27.0 && break; sleep $((i * 5)); done
+      - name: Start the provider
+        run: identity-oidc/tests/providers/start.sh ${{ matrix.provider }}
+      - name: Try it
+        run: PROVIDER=${{ matrix.provider }} ENGINE_BIN=$III_ENGINE_BIN WORKERS=$PWD/programs SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1800 node identity-oidc/tests/providers/try.mjs
+      - name: What the provider said
+        if: failure()
+        run: docker logs provider 2>&1 | grep -iE "error|warn|exception" | cut -c1-1500 | tail -40 || true
