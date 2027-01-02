@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: d954d996ddf75a95ec9fd5719e668aafe526d2e3
+  COMMIT: 1e5ef2db8797a45fd940fdad8028fc4fe5f690f8
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -75,3 +75,27 @@ jobs:
         run: |
           cd code
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The page, and an engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          (cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" code-runner)
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: What holds the names a script may not use, and code-runner with it
+        run: |
+          cd code; failed=
+          (cd crates/node-core && cargo test --locked --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings) || failed="$failed node-core"
+          (cd code-runner && cargo test --locked --no-fail-fast) || failed="$failed code-runner"
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
