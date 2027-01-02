@@ -195,6 +195,19 @@ export const currentWarnings = (whole: boolean) =>
       )
   ).pipe(Effect.tap(({ readAt }) => noteRead("warnings", readAt)));
 
+const VALID_ABOVE = /\bvalid above (?<meters>\d{3,4}) ?m\b/iu;
+
+/**
+ * Above which height a warning holds. MeteoSwiss's text often names a greater height than the feed's
+ * own field does ("Warning valid above 1200 m a.s.l." beside 400), and the text is what people are
+ * told, so the greater one counts. The English text, whatever language is asked.
+ */
+const validAbove = (alert: Alert, altitude: number | null): number | null => {
+  const text = infoIn(alert, "en")?.description ?? "";
+  const said = VALID_ABOVE.exec(text)?.groups?.meters;
+  return said === undefined ? altitude : Math.max(Number(said), altitude ?? 0);
+};
+
 const warningOf = (
   alert: Alert,
   region: RegionWarning,
@@ -208,7 +221,7 @@ const warningOf = (
   const { color, level } = awareness(info);
   const ceiling = area.ceiling ?? NO_CEILING;
   return {
-    above_meters: area.altitude ?? null,
+    above_meters: validAbove(alert, area.altitude ?? null),
     area: area.areaDesc,
     below_meters: ceiling >= NO_CEILING ? null : ceiling,
     certainty: info.certainty ?? "",
