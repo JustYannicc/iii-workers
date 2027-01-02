@@ -15,6 +15,7 @@ import {
   PageChanged,
   SiteUnavailable,
   TooFast,
+  UnexpectedPage,
 } from "web-sessions/site";
 
 import {
@@ -283,10 +284,30 @@ const blankTop = {
   details: null,
   headline: null,
   link: PROFILE_LINK,
-  name: null,
+  name: "Example Person",
   open: null,
   titles: null,
 };
+
+test.each([null, " "])(
+  "a profile page without a name (%j) was not read: a failure, never an empty profile",
+  async (name) => {
+    const h = harness(
+      pagesShow({
+        education: [],
+        experience: [],
+        featured: [],
+        skills: [],
+        top: { ...blankTop, name },
+      })
+    );
+    const failed = failure(await h.go(call(getProfile, {})));
+    assert.ok(failed instanceof UnexpectedPage, JSON.stringify(failed));
+    assert.match(failed.what, /no name was found/u);
+    // Nor are its lists opened: one page was enough to know.
+    assert.equal(h.runs.length, 1);
+  }
+);
 
 test("reads only the lists asked for, the top from /in/me/, and learns the address once", async () => {
   const h = harness(pagesShow({ skills: [], top: blankTop }));
@@ -1259,7 +1280,7 @@ const afterSave =
             details: null,
             headline,
             link: PROFILE_LINK,
-            name: null,
+            name: "Example Person",
             open: null,
             titles: null,
           },
