@@ -11,17 +11,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Build harness", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: harness, what: build }
-          - { name: "Build iii-directory", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: iii-directory, what: build }
-          - { name: "Build llm-router", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: llm-router, what: build }
-          - { name: "Build session-manager", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: session-manager, what: build }
-          - { name: "Build state", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: state, what: build }
-          - { name: "Build queue", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: queue, what: build }
-          - { name: "Build database", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: database, what: build }
-          - { name: "Build fp", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: fp, what: build }
-          - { name: "Build context-manager", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: context-manager, what: build }
-          - { name: "Build cron", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: cron, what: build }
-          - { name: "Build provider-anthropic", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: provider-anthropic, what: build }
+          - { name: "A session's end, harness", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: harness, what: tests }
+          - { name: "A session's end, harness, Clippy and format", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: harness, what: lint }
+          - { name: "The live scenarios' own tests", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: harness, what: scenarios }
+          - { name: "A session's end, session-manager", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: session-manager, what: tests }
+          - { name: "A session's end, session-manager, Clippy and format", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: session-manager, what: lint }
+          - { name: "Build harness", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: harness, what: build }
+          - { name: "Build iii-directory", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: iii-directory, what: build }
+          - { name: "Build llm-router", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: llm-router, what: build }
+          - { name: "Build session-manager", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: session-manager, what: build }
+          - { name: "Build state", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: state, what: build }
+          - { name: "Build queue", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: queue, what: build }
+          - { name: "Build database", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: database, what: build }
+          - { name: "Build fp", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: fp, what: build }
+          - { name: "Build context-manager", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: context-manager, what: build }
+          - { name: "Build cron", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: cron, what: build }
+          - { name: "Build provider-anthropic", commit: eeca3800fb47ceffa3f4c03e8360d9dd440c99b7, dir: provider-anthropic, what: build }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
