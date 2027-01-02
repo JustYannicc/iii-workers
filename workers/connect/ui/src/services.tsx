@@ -356,7 +356,10 @@ export const Services = ({
     return (
       <>
         {above}
-        {empty}
+        <>
+          {empty}
+          {renderMcpProblems?.([])}
+        </>
         {below}
       </>
     );

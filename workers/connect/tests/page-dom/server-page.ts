@@ -7,7 +7,7 @@ import { mcpAccountsList } from "../../src/contracts.ts";
 import type { ManualAccount, Proposal } from "../../ui/src/mcp-accounts.ts";
 import { answers, service } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
-import { dialog, send, type } from "./flow-dom.ts";
+import { dialog, pressIn, type } from "./flow-dom.ts";
 
 export const ADD = "connect::mcp-servers::add";
 export const DISMISS = "connect::mcp-servers::dismiss";
@@ -36,8 +36,16 @@ export const row: ManualAccount = {
   revision: "a".repeat(64),
   state: "connected",
 };
+export const pending: ManualAccount = {
+  ...row,
+  auth: "oauth",
+  pending: true,
+  actions: ["sign_out"],
+  state: "sign_in_again",
+  pending_until: "2099-12-01T00:00:00.000Z",
+};
 export const signIn = {
-  next: "sign_in",
+  next: "sign_in" as const,
   attempt: "6db99910-e8ea-4268-99f6-975429eddb03",
   authorize_url: "https://mcp.example.com/authorize?state=private",
   server,
@@ -50,6 +58,7 @@ export interface World {
   disabled?: boolean;
   empty?: boolean;
   held?: Promise<unknown>;
+  mcpRead?: Promise<unknown>;
   write?: Parameters<typeof fakeConsole>[0];
 }
 
@@ -57,7 +66,9 @@ export const draw = async (world: World = {}) => {
   const client = fakeConsole(async (id, payload) => {
     switch (id) {
       case mcpAccountsList.id: {
-        if (world.unavailable === true) {
+        const { unavailable } = world;
+        if (unavailable === true) {
+          await world.mcpRead;
           return { manual_status: "cant_check", services: [] };
         }
         const list = {
@@ -66,6 +77,7 @@ export const draw = async (world: World = {}) => {
           proposed: world.proposed ?? [],
           services: [],
         };
+        await world.mcpRead;
         return world.disabled === true ? list : { ...list, can_add: true };
       }
       case "connect::keeper::status": {
@@ -117,7 +129,7 @@ export const draw = async (world: World = {}) => {
       /Agents will ask you every time they use it\./u
     );
     type(field, address);
-    await send("Connect");
+    await pressIn(dialog(), "Connect");
     return field;
   };
   return { ...page, callsFor: calls, client, enter };

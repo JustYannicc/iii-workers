@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { RowLogo } from "./connection-logo.tsx";
 import { useSettledPress } from "./double-press.ts";
 import type { Proposal } from "./mcp-accounts.ts";
+import { serverChanges } from "./mcp-server-state.ts";
+import type { ServerProblem } from "./mcp-server-state.ts";
 import { agentWords } from "./mcp-server-words.ts";
 import type { Reach } from "./needs-you.tsx";
-import { changeServer, serverChanges } from "./state.ts";
-import type { ServerProblem } from "./state.ts";
+import { changeServer } from "./state.ts";
 
 export const Refusal = ({
   problem,

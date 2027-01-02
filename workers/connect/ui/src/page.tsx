@@ -61,7 +61,8 @@ import type { SignInWay } from "./here.ts";
 import { QUIET, renameInput, unconfirmedAt, whoAloud } from "./look.ts";
 import type { Manage } from "./manage.ts";
 import type { McpRow } from "./mcp-accounts.ts";
-import { useMcpProblems } from "./mcp-problems.tsx";
+import { MissingRemovals, useMcpProblems } from "./mcp-problems.tsx";
+import { serverInventory } from "./mcp-server-state.ts";
 import { NeedsYou } from "./needs-you.tsx";
 import { AccountsAndApps } from "./one-flow/apps-view.tsx";
 import type { Entrance } from "./one-flow/entrance.ts";
@@ -105,7 +106,6 @@ import {
   renameHere,
   unnameHere,
   pastedOnce,
-  serverChanges,
   saveApp,
   removeApp,
   shown,
@@ -335,11 +335,8 @@ const useMcpInventory = () => {
   const refreshMcp = useAtomRefresh(mcpAccountRows);
   const notRead = AsyncResult.isFailure(mcp);
   const last = Option.getOrUndefined(AsyncResult.value(mcp));
-  const [inventory, setInventory] = useState<McpInventory>();
+  const inventory = useAtomValue(serverInventory);
   const servers = inventory?.manual ?? NO_SERVERS;
-  if (!notRead && last?.manual_status !== "cant_check" && inventory !== last) {
-    setInventory(last);
-  }
   const mcpFailed = notRead || last?.manual_status === "cant_check";
   const manual = useMemo(
     () =>
@@ -353,24 +350,6 @@ const useMcpInventory = () => {
     [mcpFailed, servers]
   );
   useReadWhenOver(manual, refreshMcp);
-  const setChanges = useAtomSet(serverChanges);
-  // Keep a link for a closed dialog only while its server is waiting.
-  useEffect(() => {
-    if (inventory?.manual_status === "ready") {
-      setChanges((before) => {
-        const after = new Map(before);
-        for (const [key, { added }] of before) {
-          if (
-            added !== undefined &&
-            !servers.some((row) => row.server === added.server && row.pending)
-          ) {
-            after.delete(key);
-          }
-        }
-        return after.size === before.size ? before : after;
-      });
-    }
-  }, [inventory, servers, setChanges]);
   const services = useMemo(
     () =>
       notRead
@@ -716,7 +695,12 @@ const Body = ({
               active={
                 new Set([...waiting, ...undo].map((entry) => entry.suite))
               }
-              renderMcpProblems={mcpProblems.renderMissing}
+              renderMcpProblems={(visible) => (
+                <>
+                  {mcpProblems.renderMissing(visible)}
+                  <MissingRemovals visible={visible} />
+                </>
+              )}
               renderMcp={(service, onMcpStart) =>
                 service.manual === undefined ? (
                   <McpFlow

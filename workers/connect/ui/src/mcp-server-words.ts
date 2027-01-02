@@ -14,7 +14,6 @@ export const NO_ANSWER =
 export const FAILED_START =
   "The sign-in couldn't be started. Try again in a moment.";
 export const NOT_THROUGH = "That didn't go through. Try again in a moment.";
-const NOT_YET = "Servers can't be added here yet.";
 
 const REFUSALS: Readonly<Record<McpServerRefused["code"], string>> = {
   address_invalid: `That isn't an address. It looks like ${EXAMPLE}.`,
@@ -27,8 +26,8 @@ const REFUSALS: Readonly<Record<McpServerRefused["code"], string>> = {
     "This service has its own place on this page. Connect it there.",
   already_there: "This server is already in the list.",
   name_taken: "Another server already uses the name this one would get.",
-  guard_missing: NOT_YET,
-  not_yet: NOT_YET,
+  guard_missing: "Servers can't be added here yet.",
+  not_yet: "Adding servers isn't switched on here.",
   guard_refused:
     "There's already a rule for this server, so it can't be added here.",
   cant_check: CANT_CHECK,
