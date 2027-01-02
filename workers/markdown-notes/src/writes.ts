@@ -27,7 +27,14 @@ import { dailyPath, today } from "./daily.ts";
 import { announce, announcingLanded } from "./devices.ts";
 import { absorbFolder, land } from "./folder.ts";
 import { gitText } from "./git.ts";
-import { edited, isKnowledge, marked, finishing, mustFit } from "./keeping.ts";
+import {
+  edited,
+  finishing,
+  isKnowledge,
+  marked,
+  mayWrite,
+  mustFit,
+} from "./keeping.ts";
 import { dayNote } from "./knowledge.ts";
 import { indexNotes } from "./links.ts";
 import { commitEdits, exclusively, fileAt, isAncestor } from "./repository.ts";
@@ -104,7 +111,16 @@ export const write = <E>(
             textFrom: plannedHere.textFrom,
           });
           return {
-            landing: yield* land(context.dir, commit, author),
+            // What the person changes in the folder at this moment is put together with it too.
+            landing: yield* land(
+              context.dir,
+              commit,
+              author,
+              false,
+              by === undefined && plannedHere.isWritten === true
+                ? finishing(context.dir, context.values)
+                : undefined
+            ),
             planned: {
               ...plannedHere,
               size:
@@ -190,6 +206,7 @@ export const createLive = implement(create, ({ content, path: given }) =>
     Effect.gen(function* planCreate() {
       const path = yield* spelled(context.folder, yield* notePath(given));
       yield* mayMake(context.folder.agents, path);
+      yield* mayWrite(context.values, path);
       if ((yield* textAt(context.dir, context.head, path)) !== undefined) {
         return yield* new NoteExists({ path });
       }

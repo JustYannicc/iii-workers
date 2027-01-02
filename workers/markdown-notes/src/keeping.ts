@@ -15,6 +15,7 @@ import {
 import { changedBetween, fileAt, treeWith } from "./repository.ts";
 import type { Edit, Finish } from "./repository.ts";
 import type { Settings } from "./settings.ts";
+import { together } from "./together.ts";
 
 export const isKnowledge = ({ format }: Settings) => format === "knowledge";
 
@@ -40,8 +41,8 @@ const textAt = (dir: string, commit: string | undefined, path: string) =>
       );
 
 /** Fails for a file the format keeps for itself. */
-const mayWrite = (path: string) =>
-  isReserved(path)
+export const mayWrite = (values: Settings, path: string) =>
+  isKnowledge(values) && isReserved(path)
     ? Effect.fail(
         new BadPath({
           path,
@@ -78,7 +79,7 @@ export const marked = (
     const mark = markOf(values);
     const kept: Edit[] = [];
     for (const { content, path } of edits) {
-      yield* mayWrite(path);
+      yield* mayWrite(values, path);
       const text =
         content === null || !isWritten || !isNote(path)
           ? undefined
@@ -102,14 +103,41 @@ export const mustFit = (values: Settings, text: string, path: string) =>
     : Effect.void;
 
 /**
- * An agent's whole new text for a note it read at `revision`, and what the change stands on. Where
- * the note is still what it was then, that is `head`, and the text has its marks at once. Where it
- * has changed since, git puts the two together and `finishing` sets the marks on what comes out. Until
- * then the text has the mark the note has now, so that line is no clash, and no check: one that waits
- * as a conflict was checked by nobody.
+ * What an agent's whole new text for a note it read at `revision` makes of the note as it is now,
+ * marked, or undefined when that is not to be had here: the note has gone or moved, has no header, or
+ * both changed the same lines. Its marks are made the same on all three sides first, or they would
+ * clash where the texts do not.
+ */
+const onTop = (
+  { dir, values }: Kept,
+  content: string,
+  before: string | undefined,
+  now: string | undefined
+) =>
+  Effect.gen(function* onTopEffect() {
+    const mark = markOf(values);
+    if (now === undefined || before === undefined || now === before) {
+      return now === undefined ? undefined : byAgent(content, mark, now);
+    }
+    const last = aboutOf(now)?.written ?? mark;
+    const [mine, old, theirs] = [now, before, content].map((text) =>
+      byAgent(text, last, now)
+    );
+    if (mine === undefined || old === undefined || theirs === undefined) {
+      return;
+    }
+    const merged = yield* together(dir, { before: old, mine, theirs });
+    return merged === undefined ? undefined : byAgent(merged, mark, now);
+  });
+
+/**
+ * An agent's whole new text for a note it read at `revision`, and what the change stands on. Mostly
+ * that is `head`, and the text has its marks at once, also where the note has changed since and both
+ * fit together. Else git decides what becomes of it, and `finishing` sets the marks on what lands. It
+ * goes there with no check: one that waits as a conflict was checked by nobody.
  */
 export const edited = (
-  { dir, head, values }: Kept,
+  kept: Kept,
   {
     content,
     path,
@@ -121,23 +149,22 @@ export const edited = (
   }
 ) =>
   Effect.gen(function* editedEffect() {
+    const { dir, head, values } = kept;
     if (!isKnowledge(values)) {
       return { base: revision, text: content };
     }
-    yield* mayWrite(path);
+    yield* mayWrite(values, path);
     yield* mustFit(values, content, path);
     const now = yield* textAt(dir, head, path);
-    const isSame =
-      now !== undefined && now === (yield* textAt(dir, revision, path));
-    const mark = isSame
-      ? markOf(values)
-      : ((now === undefined ? undefined : aboutOf(now)?.written) ?? {
-          at: new Date(0).toISOString(),
-          by: agentActor(values.agentName),
-        });
+    const before = yield* textAt(dir, revision, path);
+    const text = yield* onTop(kept, content, before, now);
+    if (text !== undefined && head !== undefined) {
+      return { base: head, text };
+    }
+    const last = aboutOf(now ?? before ?? "")?.written ?? markOf(values);
     return {
-      base: isSame && head !== undefined ? head : revision,
-      text: byAgent(content, mark, isSame ? now : undefined) ?? content,
+      base: revision,
+      text: byAgent(content, last, undefined) ?? content,
     };
   });
 
