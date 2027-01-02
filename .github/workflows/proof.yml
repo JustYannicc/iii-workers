@@ -11,10 +11,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 7 tests 1", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "part names 7 tests 2", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "part names 7 types, style, question card", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 9623729cb9704b9c2d0510ee0f3dd8db3a2e9c2e && pnpm --dir harness/ui build && pnpm --dir harness/ui test" }
-          - { name: "part names 7 colours of rows", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "cp ../proof/pictures/zz-* ade/web/e2e/ && cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test zz-row" }
+          - { name: "wheel over a hint, main and with the repair", commit: e247fb683070fe294c381576dd2a72a7829e059a, run: "cp ../proof/wheel/zz-* ade/web/e2e/ && (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null; WHICH=main pnpm exec playwright test zz-wheel) && git apply ../proof/wheel/repair.diff && (cd ade/web && WHICH=repaired pnpm exec playwright test zz-wheel) && rm ade/web/e2e/zz-* && pnpm --dir ade/web typecheck" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
