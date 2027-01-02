@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 7235c58380be455a0e4b15d20a1fcfdf00666ec8
+  COMMIT: 44233b2f22ec3fd7c04e5e6a51429126569e31c6
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -14,19 +14,88 @@ defaults:
   run:
     shell: bash
 jobs:
-  shared:
-    strategy: { fail-fast: false, matrix: { on: [ubuntu-24.04, macos-15] } }
+  workers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-24.04, crates: "crates/device-control devices android ios-simulator" }
+          - { on: macos-15, crates: "crates/device-control ios-simulator devices android" }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Get the commit
         run: |
           git init -q code && cd code
           git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
-      - name: The shared crate with everything in it
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The pages
         run: |
-          cd code/crates/device-control; failed=
-          cargo test --locked --all-features --no-fail-fast || failed="$failed tests"
-          cargo clippy --locked --all-targets --all-features -- -D warnings || failed="$failed clippy"
+          cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/devices-ui... --filter @iii-workers/ios-simulator-ui... --filter @iii-workers/android-ui...
+          pnpm --dir devices/ui build && pnpm --dir ios-simulator/ui build && pnpm --dir android/ui build && pnpm --dir devices/ui test && pnpm --dir packages/device-ui exec vitest run && pnpm --dir packages/device-ui exec tsc --noEmit && pnpm --dir devices/ui exec tsc --noEmit
+      - name: The workers and the shared crate
+        run: |
+          cd code; failed=
+          for w in ${{ matrix.crates }}; do
+            (cd $w && cargo test --locked --all-features --no-fail-fast) || failed="$failed $w-tests"
+            (cd $w && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings) || failed="$failed $w-clippy"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+      - name: The live picture's tests, 20 times, all at once each time
+        if: always()
+        run: |
+          cd code/android && T=$(cargo test --locked --lib --no-run 2>&1 | grep -o 'target/debug/deps/[a-z_]*-[0-9a-f]*' | tail -1); [ -x "$T" ] || { echo "::error::no test program"; exit 1; }
+          red=0; for i in $(seq 20); do "$T" video > one.txt 2>&1 || { red=$((red+1)); grep -A12 "^failures:" one.txt | head -30; }; done
+          grep "^test result" one.txt; echo "20 times, red: $red"; [ $red = 0 ]
+      - name: The emulators' tests, 20 times, all at once each time
+        if: always()
+        run: |
+          cd code/android && T=$(cargo test --locked --test emulators --no-run 2>&1 | grep -o 'target/debug/deps/emulators-[0-9a-f]*' | tail -1); [ -x "$T" ] || { echo "::error::no test program"; exit 1; }
+          red=0; for i in $(seq 20); do "$T" > one.txt 2>&1 || { red=$((red+1)); grep -A12 "^failures:" one.txt | head -30; }; done
+          echo "20 times, red: $red"; [ $red = 0 ]
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Workers with a page, as the release builds them
+        run: cd code && python3 -m venv ../py && ../py/bin/pip -q install pytest pyyaml && ../py/bin/python -m pytest -q .github/scripts/tests
+      - name: What pipes and agents are denied
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd code
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The page, and an engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          (cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" code-runner)
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: What holds the names a script may not use, and code-runner with it
+        run: |
+          cd code; failed=
+          (cd crates/node-core && cargo test --locked --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings) || failed="$failed node-core"
+          (cd code-runner && cargo test --locked --no-fail-fast) || failed="$failed code-runner"
           [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
