@@ -96,9 +96,10 @@ def apple(app, programs):
         details = run("codesign", "-d", "--verbose=4", app / name)
         team = re.search(rb"^TeamIdentifier=(.+)$", details.stderr, re.M)
         teams[name] = team[1].decode() if team and not details.returncode else None
-        ent = run("codesign", "-d", "--entitlements", "-", app / name)
+        ent = run("codesign", "-d", "--entitlements", "-", "--xml", app / name)
         ent.check_returncode()
-        rights[name] = plistlib.loads(ent.stdout) if ent.stdout else {}
+        xml = ent.stdout.strip(b"\0 \n")
+        rights[name] = plistlib.loads(xml) if xml else {}
     return {"teams": teams, "entitlements": rights, "signed": signature.returncode == 0,
             "notarized": gate.returncode == ticket.returncode == 0
             and b"source=Notarized Developer ID" in gate.stderr + gate.stdout}

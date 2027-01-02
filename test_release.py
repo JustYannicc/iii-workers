@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import subprocess
 import tempfile
 import tarfile
 import unittest
@@ -159,6 +160,33 @@ class Comparison(unittest.TestCase):
                     dict(old, signed=False)):
             self.assertTrue(compare.bundle_changes(old, new))
             self.assertFalse(bundle.trusted(new))
+
+    def test_reads_rights_as_xml(self):
+        def run(args, **_):
+            plist = plistlib.dumps({"com.apple.security.device.audio-input": True})
+            # Without --xml newer Macs print a list for people, which is no property list.
+            out = (plist + b"\0" if "--xml" in args else b"[Dict]\n") if "--entitlements" in args else b""
+            err = b"TeamIdentifier=" + bundle.TEAM.encode() + b"\nsource=Notarized Developer ID\n"
+            return subprocess.CompletedProcess(args, 0, out, err)
+
+        with patch("bundle.subprocess.run", run):
+            info = bundle.apple(Path("Hex.app"), {bundle.MAIN: "Mach-O", "Contents/x.sh": "executable"})
+        self.assertEqual(info["entitlements"], {bundle.MAIN: {"com.apple.security.device.audio-input": True}})
+        self.assertTrue(bundle.trusted(info))
+
+    def test_token_goes_to_the_api_alone(self):
+        asked = []
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "made-up"}), \
+                patch("pick.urlopen", lambda request, timeout: asked.append(request) or io.BytesIO(
+                    json.dumps(release("3.9.1")).encode())), \
+                patch("bundle.urlopen", lambda url, timeout: asked.append(url) or io.BytesIO(b"x")), \
+                tempfile.TemporaryDirectory() as directory:
+            pick.by_tag("3.9.1")
+            with self.assertRaises(ValueError):
+                bundle.download("3.9.1", SHA, Path(directory))
+        self.assertEqual(asked[0].host, "api.github.com")
+        self.assertEqual(asked[0].get_header("Authorization"), "Bearer made-up")
+        self.assertIsInstance(asked[1], str)   # the download itself carries nothing
 
 
 class Contracts(unittest.TestCase):

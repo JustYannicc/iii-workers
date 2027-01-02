@@ -4,11 +4,17 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 REPO = "anomalyco/hex"
 API = f"https://api.github.com/repos/{REPO}/releases"
 VERSION = re.compile(r"v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
+
+
+def ask(url):
+    """Ask GitHub's API. Runners share addresses, so without the job's own token its limit is soon used up."""
+    token = os.environ.get("GITHUB_TOKEN")
+    return urlopen(Request(url, headers={"Authorization": f"Bearer {token}"} if token else {}), timeout=45)
 
 
 def version(value):
@@ -30,7 +36,7 @@ def stable(release):
 def releases():
     page = 1
     while True:
-        with urlopen(f"{API}?per_page=100&page={page}", timeout=45) as response:
+        with ask(f"{API}?per_page=100&page={page}") as response:
             yield from json.load(response)
             if 'rel="next"' not in response.headers.get("Link", ""):
                 return
@@ -38,7 +44,7 @@ def releases():
 
 
 def by_tag(tag):
-    with urlopen(f"{API}/tags/v{version(tag)}", timeout=45) as response:
+    with ask(f"{API}/tags/v{version(tag)}") as response:
         release = json.load(response)
     if not stable(release) or version(release["tag_name"]) != version(tag):
         raise ValueError("not the requested stable release")

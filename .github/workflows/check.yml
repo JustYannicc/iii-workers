@@ -37,6 +37,7 @@ jobs:
           # A push tries the workflow itself, on the version already accepted.
           REQUESTED: ${{ github.event_name == 'push' && env.BASELINE || inputs.version }}
           URGENT: ${{ inputs.security_repair }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=()
           if [[ -n "$REQUESTED" ]]; then args+=(--version "$REQUESTED"); fi
@@ -122,6 +123,8 @@ jobs:
     steps:
       - *checkout
       - id: diff
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 compare.py "$BASELINE" "$VERSION"
 
   result:
