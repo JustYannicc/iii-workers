@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 6ab382bbc4def3a53b66f4d03a816af7ef103aeb
+  COMMIT: 9ee94a47cfa11dbe77ccdc128c951b2c566e52a6
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -14,7 +14,29 @@ defaults:
   run:
     shell: bash
 jobs:
+  late:
+    strategy: { fail-fast: false, matrix: { on: [macos-15, ubuntu-24.04] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The pages
+        run: |
+          cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/devices-ui... --filter @iii-workers/ios-simulator-ui... --filter @iii-workers/android-ui...
+          pnpm --dir android/ui build
+      - name: The test of late answers, 50 times in a row, before all the rest
+        run: |
+          cd code/android && T=$(cargo test --locked --lib --no-run 2>&1 | grep -o 'target/debug/deps/[a-z_]*-[0-9a-f]*' | tail -1); [ -x "$T" ] || { echo "::error::no test program"; exit 1; }
+          red=0; for i in $(seq 50); do "$T" a_late_answer > one.txt 2>&1 || { red=$((red+1)); grep -A12 "^failures:" one.txt | head -30; }; done
+          grep "^test result" one.txt; echo "50 times, red: $red"; [ $red = 0 ]
   workers:
+    needs: late
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +78,7 @@ jobs:
           red=0; for i in $(seq 20); do "$T" > one.txt 2>&1 || { red=$((red+1)); grep -A12 "^failures:" one.txt | head -30; }; done
           echo "20 times, red: $red"; [ $red = 0 ]
   rules:
+    needs: late
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -76,6 +99,7 @@ jobs:
           cd code
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
   scripts:
+    needs: late
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
