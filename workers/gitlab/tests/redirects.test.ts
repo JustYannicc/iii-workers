@@ -12,7 +12,14 @@ import { test } from "vitest";
 import { api, apiGet, NotOffered } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
-import { fromSession, gate, gitlab, ok, SESSION } from "./fixtures.ts";
+import {
+  fromSession,
+  gate,
+  gitlab,
+  ok,
+  oneByOne,
+  SESSION,
+} from "./fixtures.ts";
 
 const FROM = "/api/v4/projects/old%2Fname/wikis";
 const moved = (location: string, status = 302) => ({
@@ -145,61 +152,63 @@ const PAGE = "/api/v4/projects/team%2Fengine/wikis/home";
 const deletion: typeof api.input.Type = { method: "DELETE", path: PAGE };
 
 test("a write is never sent on, nor is what is read before one", async () => {
-  await Promise.all(
+  await oneByOne(
     [301, 302, 303, 307, 308].flatMap((status) =>
-      ["GET", "DELETE"].map(async (redirected) => {
-        gate.allow(api, deletion, SESSION);
-        const { run, sent } = gitlab((request) =>
-          request.method === redirected
-            ? moved("/api/v4/projects/42/wikis/home", status)
-            : ok({ content: "# Home", slug: "home", title: "Home" })
-        );
-        const result = await run(call(api, deletion, fromSession));
-        const which = `${redirected} ${status}`;
-        assert.ok(result._tag === "Failure", which);
-        assert.ok(result.failure instanceof ServiceRefused, which);
-        assert.equal(result.failure.status, status);
-        assert.match(result.failure.reason, /another address now/u);
-        assert.ok(
-          sent.every(({ path }) => path === PAGE),
-          which
-        );
-        assert.equal(sent.at(-1)?.method, redirected);
-      })
-    )
+      ["GET", "DELETE"].map((redirected) => ({ redirected, status }))
+    ),
+    async ({ redirected, status }) => {
+      gate.allow(api, deletion, SESSION);
+      const { run, sent } = gitlab((request) =>
+        request.method === redirected
+          ? moved("/api/v4/projects/42/wikis/home", status)
+          : ok({ content: "# Home", slug: "home", title: "Home" })
+      );
+      const result = await run(call(api, deletion, fromSession));
+      const which = `${redirected} ${status}`;
+      assert.ok(result._tag === "Failure", which);
+      assert.ok(result.failure instanceof ServiceRefused, which);
+      assert.equal(result.failure.status, status);
+      assert.match(result.failure.reason, /another address now/u);
+      assert.ok(
+        sent.every(({ path }) => path === PAGE),
+        which
+      );
+      assert.equal(sent.at(-1)?.method, redirected);
+    }
   );
 });
 
 test("a write that GitLab redirects to another host fails, and so does a read before one", async () => {
-  await Promise.all(
+  await oneByOne(
     [301, 302, 303, 307, 308].flatMap((status) =>
-      ["GET", "DELETE"].map(async (redirected) => {
-        gate.allow(api, deletion, SESSION);
-        const { run, sent } = gitlab((request) =>
-          request.method === redirected
-            ? moved("https://login.example.com/sign-in", status)
-            : ok({ content: "# Home", slug: "home", title: "Home" })
-        );
-        const result = await run(call(api, deletion, fromSession));
-        const which = `${redirected} ${status}`;
-        assert.ok(result._tag === "Failure", which);
-        assert.ok(result.failure instanceof ServiceRefused, which);
-        assert.equal(result.failure.status, status);
-        // Only of the write itself can nobody tell whether it was done.
-        assert.equal(
-          /Nobody can tell whether the change was made/u.test(
-            result.failure.reason
-          ),
-          redirected === "DELETE",
-          which
-        );
-        assert.equal(sent.at(-1)?.method, redirected);
-        assert.ok(
-          sent.every(({ redirects }) => redirects === "none"),
-          which
-        );
-      })
-    )
+      ["GET", "DELETE"].map((redirected) => ({ redirected, status }))
+    ),
+    async ({ redirected, status }) => {
+      gate.allow(api, deletion, SESSION);
+      const { run, sent } = gitlab((request) =>
+        request.method === redirected
+          ? moved("https://login.example.com/sign-in", status)
+          : ok({ content: "# Home", slug: "home", title: "Home" })
+      );
+      const result = await run(call(api, deletion, fromSession));
+      const which = `${redirected} ${status}`;
+      assert.ok(result._tag === "Failure", which);
+      assert.ok(result.failure instanceof ServiceRefused, which);
+      assert.equal(result.failure.status, status);
+      // Only of the write itself can nobody tell whether it was done.
+      assert.equal(
+        /Nobody can tell whether the change was made/u.test(
+          result.failure.reason
+        ),
+        redirected === "DELETE",
+        which
+      );
+      assert.equal(sent.at(-1)?.method, redirected);
+      assert.ok(
+        sent.every(({ redirects }) => redirects === "none"),
+        which
+      );
+    }
   );
 });
 

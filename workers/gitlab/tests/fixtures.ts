@@ -46,6 +46,22 @@ export const signingGate = () => {
   });
 };
 
+/**
+ * One after another, for the same call several times: the gate keeps one allow of it, so two at once would
+ * take each other's.
+ */
+export const oneByOne = async <A, B>(
+  all: readonly A[],
+  run: (one: A) => Promise<B>
+) => {
+  const done: B[] = [];
+  for (const one of all) {
+    // oxlint-disable-next-line no-await-in-loop -- that is what it is for.
+    done.push(await run(one));
+  }
+  return done;
+};
+
 /** A person allows this call where they were shown all of it, which a commit needs. */
 export const allowShownWhole = <I>(
   contract: FunctionSpec<I, unknown, unknown>,

@@ -19,7 +19,7 @@ import {
 import { alone } from "../src/one-at-a-time.ts";
 import { BETWEEN, LOOKS, onceRebased, outcomeOf } from "../src/rebasing.ts";
 import type { Rebasing } from "../src/rebasing.ts";
-import { gitlab, headOf, mergeRequest, ok } from "./fixtures.ts";
+import { gitlab, headOf, mergeRequest, ok, oneByOne } from "./fixtures.ts";
 import {
   asksInstead,
   mine,
@@ -80,15 +80,13 @@ test("one that was not set, or is merged, is left alone", async () => {
     [{ merge_when_pipeline_succeeds: false }, /was not set/u],
     [{ ...SET, state: "merged" }, /merged already/u],
   ] as const;
-  await Promise.all(
-    cases.map(async ([mr, why]) => {
-      const { result, went } = await stop(world(() => {}, mr));
-      const { note, unchanged } = answerOf({ result });
-      assert.equal(unchanged, true);
-      assert.match(note ?? "", why);
-      assert.deepEqual(went, ["GET "]);
-    })
-  );
+  await oneByOne(cases, async ([mr, why]) => {
+    const { result, went } = await stop(world(() => {}, mr));
+    const { note, unchanged } = answerOf({ result });
+    assert.equal(unchanged, true);
+    assert.match(note ?? "", why);
+    assert.deepEqual(went, ["GET "]);
+  });
 });
 
 test("a merge somebody else made a second earlier is done, and nothing is sent", async () => {

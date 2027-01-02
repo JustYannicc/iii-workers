@@ -206,7 +206,12 @@ test("a comment that may be a command, or names what may be no person, needs an 
     for (const bot of [true, undefined]) {
       const gitlab = page({
         ...HELPER,
-        "/api/v4/users/9": ok({ ...user, id: 9, username: "helper", bot }),
+        "/api/v4/users/9": ok({
+          ...user,
+          id: 9,
+          username: "helper",
+          ...(bot !== undefined && { bot }),
+        }),
       });
       // oxlint-disable-next-line no-await-in-loop -- one after another.
       await refusedAs(gitlab, "needs_approval", { ...CALL, body });
@@ -308,12 +313,14 @@ test("what cannot be written down is not done, and what GitLab refuses is said t
     await refusedAs(gitlab, "unavailable");
   }
   const gitlab = page({
-    [`POST ${P}/merge_requests/12/discussions`]: {
-      body: { message: "no" },
-      status: 403,
-    },
+    [`PUT ${P}/merge_requests/12`]: { body: { message: "no" }, status: 403 },
   });
-  const refused = await change(gitlab);
+  const { body: _, ...rest } = CALL;
+  const refused = await change(gitlab, {
+    ...rest,
+    add_labels: ["urgent"],
+    do: "mr_labels",
+  });
   assert.equal(refused._tag, "Failure");
   const { clicks } = await listed(gitlab);
   assert.deepEqual(

@@ -408,7 +408,7 @@ test.each(["harness", "mcp-apps", "approval-gate", "gitlab", "browser", ""])(
 );
 
 test("the worker itself and a tab without a name are refused", async () => {
-  for (const caller of ["browser:", "test-worker"]) {
+  for (const caller of ["browser:", "jira"]) {
     // oxlint-disable-next-line no-await-in-loop -- one after another.
     await refusedAs(await clicking({ caller }), "forbidden");
   }

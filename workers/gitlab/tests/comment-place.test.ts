@@ -24,6 +24,7 @@ import {
   headOf,
   mergeRequest,
   ok,
+  oneByOne,
   SESSION,
   user,
   versionOf,
@@ -207,7 +208,7 @@ test("a comment GitLab left on the older diff is placed there, and said to be ou
 });
 
 test("a comment on another line or file of the same diff, or on none, is not placed", async () => {
-  const wrong = await Promise.all(
+  const wrong = await oneByOne(
     [
       null,
       undefined,
@@ -215,7 +216,8 @@ test("a comment on another line or file of the same diff, or on none, is not pla
       { ...RIGHT, ...refsOf(2), old_line: 18 },
       { ...RIGHT, ...refsOf(2), new_path: "src/b.ts" },
       { ...RIGHT, ...refsOf(3), new_line: null },
-    ].map(async (position) => await placedAt(position))
+    ],
+    async (position) => await placedAt(position)
   );
   assert.deepEqual(
     wrong.map(({ outdated, placed }) => [placed, outdated]),

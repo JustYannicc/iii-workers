@@ -791,7 +791,7 @@ test.each([
 });
 
 test("a tab without a name of its own, and the worker itself, are refused", async () => {
-  for (const caller of ["browser:", "test-worker"]) {
+  for (const caller of ["browser:", "gitlab"]) {
     // oxlint-disable-next-line no-await-in-loop -- one after another.
     await refusedAs(clicking(detail(), SHARED, { caller }), "forbidden");
   }
