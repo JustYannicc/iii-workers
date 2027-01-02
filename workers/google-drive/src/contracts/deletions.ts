@@ -25,6 +25,7 @@ import {
 } from "./common.ts";
 
 export const { contract: deleteFile, describe: describeDeleteFile } = asking({
+  title: "Delete a file for good",
   description:
     "Deletes a file of a Google Drive account for good, without the bin. A folder takes along what is in it and belongs to the account, or to its shared drive; what others own in it stays. To be able to undo it, use google-drive::files::update with trashed true instead.",
   error: Failure,
@@ -103,6 +104,7 @@ export const previewEmptyTrash = defineFunction({
 
 export const { contract: emptyTrash, describe: describeEmptyTrash } =
   askingWithTotals({
+    title: "Empty the trash",
     description:
       "Deletes everything in the bin of a Google Drive account, or of one shared drive, for good. Give files, latest and fingerprint as google-drive::files::empty-trash::preview answers them: when other files are in the bin once the person approved, nothing is deleted. A file put there in the moment between that look and Google's deletion goes too. A bin of more than 10,000 files is refused.",
     error: Failure,

@@ -29,6 +29,7 @@ const aShortcutHasATarget = Schema.makeFilter(
 );
 
 export const createFile = change({
+  title: "Create a file",
   description:
     "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder that is not shared. Only the account can open it, even where an organisation has new files start open to everyone in it. A shared folder is refused: google-drive::files::create-any asks the person. A file with bytes is google-drive::files::upload.",
   error: Failure,
@@ -60,6 +61,7 @@ const NEW = {
 
 export const { contract: createAnyFile, describe: describeCreateAnyFile } =
   asking({
+    title: "Create a file in a shared place",
     description:
       "Creates what google-drive::files::create does in a shared folder or a shared drive, where everyone who has the folder gets it. A shortcut's title is seen by all of them, whether or not they can open the file it points to.",
     error: Failure,
@@ -91,6 +93,7 @@ export const { contract: createAnyFile, describe: describeCreateAnyFile } =
   });
 
 export const copyFile = change({
+  title: "Copy a file",
   callerBound: {
     no: "google-forms alone may copy a form here; everyone else is told the function that asks the person.",
   },

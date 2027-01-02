@@ -52,6 +52,7 @@ export const PASSWORD: Impossible = {
 };
 export const { contract: changePassword, describe: describeChangePassword } =
   refused({
+    title: "Change your password (not offered)",
     ...account_itself,
     description: never("Changes the GitLab account's password.", PASSWORD),
     id: "gitlab::user::password",
@@ -71,6 +72,7 @@ const TWO_FACTOR_DOES = {
   "recovery-codes": "Show the recovery codes of the GitLab account itself",
 } as const;
 export const { contract: twoFactor, describe: describeTwoFactor } = refused({
+  title: "Change two-factor sign-in (not offered)",
   ...account_itself,
   description: never(
     "Turns two-factor sign-in on or off for the GitLab account, or shows its recovery codes.",
@@ -90,6 +92,7 @@ export const SIGN_IN: Impossible = {
   reason: `${IN_GITLAB} Connecting the account to this engine is done on connect's page, once, by the person.`,
 };
 export const { contract: signIn, describe: describeSignIn } = refused({
+  title: "Change how you sign in (not offered)",
   ...account_itself,
   description: never(
     "Signs in to GitLab as the account, or links or unlinks a single sign-on identity.",

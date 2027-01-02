@@ -22,6 +22,7 @@ const inGitLab = () =>
 
 export const { contract: deleteProject, describe: describeDeleteProject } =
   asking({
+    title: "Delete a project",
     description:
       "Marks a project for deletion: from then on nobody can change anything in it, and after some days (30 on GitLab.com, elsewhere 1 to 90 as its administrator set) GitLab deletes it for good with all that is in it. Until then gitlab::project::restore brings it back. It is done only when the answer's marked is true. Its address changes at once: keep address_now, and tell the person. Links and clones are led on from the old one, but CI files other projects include from it, and images pulled from it, break. On a GitLab before 18.3, or one that does not say its version, it refuses with NotOffered, since an older one may delete at once, or take more than it gives back.",
     error: Schema.Union([AskFailure, NotOffered]),
@@ -71,6 +72,7 @@ const itsAddress = (project: string): Phrase | undefined => {
 
 export const { contract: restoreProject, describe: describeRestoreProject } =
   asking({
+    title: "Restore a deleted project",
     description:
       "Brings a project back that is marked for deletion: it can be changed again, and its pipeline schedules and pull mirrors go on by themselves. It gets its old name and address, or both with five more characters where another project has the address by now. One that goes with its group comes back only with the group.",
     error: AskFailure,

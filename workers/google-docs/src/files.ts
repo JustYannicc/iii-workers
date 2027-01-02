@@ -29,6 +29,7 @@ const calls = (func: string) =>
   ` It calls google-drive::${func}, so the google-drive worker must run and Drive be turned on for the account.`;
 
 export const copyDocument = change({
+  title: "Copy a document",
   description: `Copies a Google Doc, as File > Make a copy does, optionally under a new title or into another folder; copying a template makes a new document from it.${calls("files::copy")}`,
   error: Failure,
   id: "google-docs::documents::copy",
@@ -49,6 +50,7 @@ export const copyDocument = change({
 });
 
 export const renameDocument = change({
+  title: "Rename a document",
   description: `Renames a Google Doc, as File > Rename does, and answers the title it had in before.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::rename",
@@ -63,6 +65,7 @@ export const renameDocument = change({
 });
 
 export const moveDocument = change({
+  title: "Move a document to a folder",
   description: `Moves a Google Doc to a folder, as File > Move does, or with shortcut adds a shortcut to it there, as File > Add shortcut to Drive does. It moves the account's own document between folders nobody else has, and answers the folders it was in; the rest is refused, naming the google-drive function that asks the person.${calls("files::update and google-drive::files::create")}`,
   error: Failure,
   id: "google-docs::documents::move",
@@ -82,6 +85,7 @@ export const moveDocument = change({
 });
 
 export const starDocument = change({
+  title: "Star or unstar a document",
   description: `Stars a Google Doc, or takes its star away.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::star",
@@ -90,6 +94,7 @@ export const starDocument = change({
 });
 
 export const trashDocument = change({
+  title: "Move a document to the trash",
   description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again. Drive keeps it there for 30 days; where others have it too, it is published to the web, the account may not take it out again, or Drive does not say, google-drive::files::update-any asks the person.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::trash",
@@ -160,6 +165,7 @@ export const listVersions = defineFunction({
 
 export const { contract: shareDocument, describe: describeShareDocument } =
   refused({
+    title: "Share a document (not offered)",
     description:
       "Shares a Google Doc, as Share does: with a person or group by email, a domain, or anyone with the link. Not done here: google-drive::permissions::create does it, so that the person is asked in one place. Fails with NotOffered, naming it.",
     error: Schema.Union([Failure, NotOffered]),
@@ -237,6 +243,7 @@ export const { contract: shareDocument, describe: describeShareDocument } =
 
 export const { contract: publishDocument, describe: describePublishDocument } =
   refused({
+    title: "Publish a document (not offered)",
     description:
       "Publishes a Google Doc to the web, as File > Share > Publish to web does, or stops publishing it. Not done here: google-drive::revisions::update-any does it, so that the person is asked in one place. Fails with NotOffered, naming it.",
     error: Schema.Union([Failure, NotOffered]),
@@ -259,6 +266,7 @@ export const { contract: publishDocument, describe: describePublishDocument } =
 
 export const { contract: requestApproval, describe: describeRequestApproval } =
   refused({
+    title: "Ask for an approval (not offered)",
     description:
       "Asks people to approve a Google Doc, as File > Approvals does; Drive emails them. Not done here: google-drive::approvals::start does it, so that the person is asked in one place. Fails with NotOffered, naming it.",
     error: Schema.Union([Failure, NotOffered]),

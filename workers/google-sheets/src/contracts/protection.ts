@@ -142,6 +142,7 @@ export const {
   contract: changeProtection,
   describe: describeChangeProtection,
 } = asking({
+  title: "Change who may edit a range",
   description:
     "Changes who may edit some cells of a spreadsheet: protects a range (after alone), changes a protected range (protected_range_id, now and after) or takes its protection off (protected_range_id and now). now is the protected range as google-sheets::spreadsheets::structure lists it. A protected tab that leaves some cells open is refused: a person changes that one in Google Sheets.",
   error: Failure,

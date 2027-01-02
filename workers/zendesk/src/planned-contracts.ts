@@ -99,6 +99,7 @@ export const {
   contract: replyToConversation,
   describe: describeReplyToConversation,
 } = refused({
+  title: "Reply in a live chat (not offered)",
   ...sending(
     "Answers in a messaging or live chat conversation, as the person."
   ),
@@ -151,6 +152,7 @@ export const readApp = defineFunction({
 });
 
 export const { contract: placeCall, describe: describePlaceCall } = refused({
+  title: "Place a call (not offered)",
   ...sending("Places or answers a Zendesk Talk call."),
   id: "zendesk::calls::place",
   input: Schema.Struct({
@@ -170,6 +172,7 @@ export const { contract: placeCall, describe: describePlaceCall } = refused({
 
 export const { contract: setUpTwoFactor, describe: describeSetUpTwoFactor } =
   refused({
+    title: "Set up two-factor sign-in (not offered)",
     ...sending(
       "Turns on two-factor sign-in for the person's own Zendesk user."
     ),
@@ -185,6 +188,7 @@ export const { contract: setUpTwoFactor, describe: describeSetUpTwoFactor } =
 
 export const { contract: changePassword, describe: describeChangePassword } =
   refused({
+    title: "Change your password (not offered)",
     ...sending(
       "Changes the person's Zendesk password to one kept in the secret store, named by reference."
     ),
@@ -211,6 +215,7 @@ export const { contract: changePassword, describe: describeChangePassword } =
 
 export const { contract: createApiToken, describe: describeCreateApiToken } =
   refused({
+    title: "Create an API token (not offered)",
     ...sending(
       "Would create a Zendesk API token kept in the secret store under store_as. Zendesk stopped creating API tokens on 2026-10-27 and turns every remaining one off on 2027-04-30: use an OAuth client."
     ),
@@ -235,6 +240,7 @@ export const {
   contract: createOAuthClient,
   describe: describeCreateOAuthClient,
 } = refused({
+  title: "Create an app for sign-in (not offered)",
   ...sending(
     "Creates a Zendesk OAuth client and keeps its secret in the secret store under store_as; returns only where it is kept."
   ),
@@ -262,6 +268,7 @@ export const {
   contract: renewOAuthClientSecret,
   describe: describeRenewOAuthClientSecret,
 } = refused({
+  title: "Renew an app's secret (not offered)",
   ...sending(
     "Gives a Zendesk OAuth client a new secret and keeps it in the secret store under store_as; returns only where it is kept. The old secret stops working."
   ),

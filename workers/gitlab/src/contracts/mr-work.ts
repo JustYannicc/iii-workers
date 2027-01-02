@@ -16,6 +16,7 @@ export const {
   describe: describeStopAutoMergeAny,
   own: stopAutoMerge,
 } = split({
+  title: "Stop an automatic merge",
   when: "the project has no merge trains",
   description:
     "Stops a GitLab merge request from merging by itself once its checks pass. It stays open. unchanged is true when it was not set to, or merged before.",
@@ -36,6 +37,7 @@ export const {
   describe: describeRebaseMrAny,
   own: rebaseMr,
 } = split({
+  title: "Rebase a merge request",
   when: `it comes from another branch of this project than the default one, ${STARTS_NOTHING}, and no open merge request is set to merge by itself`,
   description:
     "Rebases a GitLab merge request: puts its commits onto its target branch as that is now, which rewrites its branch. GitLab does it in the background, so this waits for it some ten seconds; rebasing true means that it still runs, or that GitLab does not say yet what became of it. A refusal says why.",

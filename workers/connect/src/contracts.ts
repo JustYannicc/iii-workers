@@ -2460,6 +2460,7 @@ export const serviceRegistration = {
 } as const;
 
 export const registerService = defineFunction({
+  title: "Register a service",
   callerBound: true,
   description:
     "Registers or updates a service: how people sign in to it and where its API lives, or, with auth.type worker_steps, that the registering worker signs its accounts in itself, step by step, and keeps their sessions. Service workers call it when they start. Not for agents.",

@@ -173,6 +173,7 @@ export {
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 export const createDocument = change({
+  title: "Create a document",
   description:
     "Creates a blank Google Doc with a title, in the account's Drive. Fill it with google-docs::text::insert or google-docs::text::append. The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
@@ -195,6 +196,7 @@ export const createDocument = change({
 });
 
 export const batchUpdate = change({
+  title: "Make several changes at once",
   description:
     "Applies several edits to a Google Doc at once, all or none and in order, as Google's own batchUpdate requests: each an object with one key, such as { insertText: { text, location: { index } } }. It takes the kinds that change content or formatting, with the fields Google documents for them; any other is refused, naming the function that does it. A style changes what its request names in fields, where * is every field; one named there without a value, or with an empty one, goes back to the default, which the call has to say in resets. A person can bring back an earlier version under File > Version history. A document published to the web shows the edits there by itself, unless whoever published it turned that off. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
   error: Failure,

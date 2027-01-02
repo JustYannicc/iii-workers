@@ -176,6 +176,7 @@ export const {
   contract: createPermission,
   describe: describeCreatePermission,
 } = asking({
+  title: "Share a file",
   description:
     "Shares a file or shared drive of a Google Drive account: with a person or group by email, with a domain, or with anyone who has the link. Drive emails people and groups unless notify is false. Making someone owner needs transfer_ownership true, and only they can give it back.",
   error: Failure,
@@ -305,6 +306,7 @@ export const {
   contract: updatePermission,
   describe: describeUpdatePermission,
 } = asking({
+  title: "Change someone's access",
   description:
     "Changes a permission of a file or shared drive: its role or when it ends. Making someone owner needs transfer_ownership true, and only they can give it back.",
   error: Failure,
@@ -399,6 +401,7 @@ export const {
   contract: deletePermission,
   describe: describeDeletePermission,
 } = asking({
+  title: "Take away someone's access",
   description:
     "Stops sharing a file or shared drive with one person, group, domain or link. Whoever leaves a shared drive also loses what was shared with them in it; whoever a folder is no longer shared with keeps what they were given in it directly.",
   error: Failure,
@@ -461,6 +464,7 @@ export const {
   contract: resolveAccessProposal,
   describe: describeResolveAccessProposal,
 } = asking({
+  title: "Answer a request for access",
   description:
     "Accepts or denies a request for access to a file. Accepting gives the roles named. Say with notify whether Drive emails the requester.",
   error: Failure,

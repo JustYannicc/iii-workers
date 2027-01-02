@@ -81,6 +81,7 @@ const Changed = Schema.Struct({
 });
 
 export const updateFile = change({
+  title: "Rename, move or change a file",
   callerBound: {
     no: "google-forms alone may put a form in the bin here; everyone else is told its function, which looks who answers it.",
   },
@@ -213,6 +214,7 @@ const flagged = (
 
 export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
   asking({
+    title: "Change a file others see",
     description:
       "Changes a file of a Google Drive account where google-drive::files::update refuses, since it changes what others may do or takes something from them: moves it out of or into a shared folder or shared drive, or somebody else's file; locks or unlocks a file others have; sets whether its editors may share it and its viewers may download, print and copy it; puts a file in the bin that others have too, that may be published, or that the account may not take out again. A file that is locked already is not locked again where Drive does not say whose lock it has: the person does that in Google Drive.",
     error: Failure,

@@ -94,6 +94,7 @@ export const accessChange = asked(
 );
 
 export const setPlaylistAccess = defineFunction({
+  title: "Change who sees a playlist",
   approvalDescribe: describeId({ id: SET_ACCESS }),
   description:
     "Sets who can open one of the person's own playlists and who can change it: private, public or collaborative. A public one becomes collaborative, and a collaborative one public, by way of private. It runs only after the person approves exactly this call. When it fails with ServiceUnavailable or UnexpectedAnswer it may have changed all the same: look with spotify::playlists::get before asking again.",
@@ -137,6 +138,7 @@ export const followedRemoval = asked(
 );
 
 export const removeFollowedPlaylist = defineFunction({
+  title: "Unfollow a playlist",
   approvalDescribe: describeId({ id: REMOVE_FOLLOWED }),
   description:
     "Takes a playlist that belongs to somebody else out of a Spotify account's library, or one Spotify does not name to apps, such as some it makes itself. Spotify says of the person's own alone that it gives them back, and one that is private may not open for them again, so it runs only after the person approves exactly this call.",

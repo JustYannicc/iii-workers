@@ -67,6 +67,7 @@ const flags = (
 };
 
 export const { contract: setVariable, describe: describeSetVariable } = asking({
+  title: "Set a CI/CD variable",
   description:
     "Creates or changes a GitLab project's CI/CD variable that is not a secret, such as a feature switch or a version. Setting a masked one, or changing one that is masked or hidden, fails with NotOffered: its value must come from the secret store.",
   error: Schema.Union([AskFailure, NotOffered]),
@@ -128,6 +129,7 @@ export const { contract: setVariable, describe: describeSetVariable } = asking({
 
 export const { contract: deleteVariable, describe: describeDeleteVariable } =
   asking({
+    title: "Delete a CI/CD variable",
     description:
       "Deletes a GitLab project's CI/CD variable for good, its value with it.",
     error: AskFailure,

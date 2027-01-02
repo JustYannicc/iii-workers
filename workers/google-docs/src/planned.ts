@@ -30,6 +30,8 @@ interface Planned<I, O> extends Gap {
   readonly id: string;
   readonly input: Schema.Codec<I, unknown>;
   readonly output: WireSchema<O>;
+  /** What a person calls it. */
+  readonly title: string;
 }
 
 /** What every one of them says of itself, and its gap kept for its refusal. */
@@ -41,6 +43,7 @@ const said = <I, O>(spec: Planned<I, O>) => {
     id: spec.id,
     input: spec.input,
     output: spec.output,
+    title: spec.title,
   };
 };
 

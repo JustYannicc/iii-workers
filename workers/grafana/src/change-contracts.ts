@@ -30,6 +30,7 @@ export const {
   contract: createAnnotation,
   describe: describeCreateAnnotation,
 } = asking({
+  title: "Add a note to graphs",
   description:
     "Writes an annotation: a note on a Grafana's graphs at a time or over a range, such as a deploy. Everyone who sees the graphs reads it, on a dashboard shared by link possibly anyone. Without a dashboard it shows wherever its tags are asked for.",
   error: AskFailure,
@@ -181,6 +182,7 @@ const runLine = (input: typeof RunQuery.Type) => {
 };
 
 export const { contract: runQuery, describe: describeRunQuery } = asking({
+  title: "Run any query",
   description:
     "Runs one query exactly as given, for data sources queried with something other than expr: SQL, InfluxQL, Graphite, or a panel query's model from grafana::dashboards::get. Some data sources can change or delete data this way (SQL with a database user that may write), and Grafana does not check, so the person is asked. One with a text over 256 characters runs only where the person was shown the whole call (not_shown_in_full otherwise). What the model says of datasource, refId and maxDataPoints is left out: the call says it.",
   error: AskFailure,

@@ -192,6 +192,7 @@ const requesterOf = (
 
 export const { contract: createTicket, describe: describeCreateTicket } =
   asking({
+    title: "Create a ticket",
     description:
       "Opens a Zendesk ticket. The first comment is public unless public is false; without a requester, the person is the requester. Zendesk mails whoever the account's triggers say, the requester among them.",
     error: AskFailure,
@@ -243,6 +244,7 @@ export const { contract: createTicket, describe: describeCreateTicket } =
 
 export const { contract: updateTicket, describe: describeUpdateTicket } =
   asking({
+    title: "Change a ticket",
     description:
       "Changes a Zendesk ticket's fields: status, priority, type, assignee, group, tags, subject, due date and custom fields. Any change can make Zendesk mail the requester, those copied in, the assignee or a group. Solving a problem ticket solves its incidents too: give incidents_now. What the ticket was comes back in before. To reply or add a note, use zendesk::comments::create.",
     error: AskFailure,
@@ -321,6 +323,7 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
 
 export const { contract: createComment, describe: describeCreateComment } =
   asking({
+    title: "Reply to a ticket",
     description:
       "Replies on a Zendesk ticket, or adds an internal note: public true sends the requester and those copied in an email, public false is seen by agents only, who may be mailed. It may set the status in the same update, as Submit as Solved does; solving a problem ticket solves its incidents too, with this comment on each: give incidents_now.",
     error: AskFailure,

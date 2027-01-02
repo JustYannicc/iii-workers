@@ -54,6 +54,7 @@ const ROLES = {
 
 export const { contract: createInvite, describe: describeCreateInvite } =
   asking({
+    title: "Invite someone",
     description:
       "Invites someone to the organisation with a role: Grafana emails them a link to join, or adds a Grafana user with that address at once. Grafana does that before it sends the email, and needs to be able to send one: when the email fails, this fails too, although they may be in the organisation with the role, or the invitation be kept unsent. The failure then says where to look.",
     error: AskFailure,
@@ -84,6 +85,7 @@ export const { contract: createInvite, describe: describeCreateInvite } =
 
 export const { contract: revokeInvite, describe: describeRevokeInvite } =
   asking({
+    title: "Withdraw an invitation",
     description:
       "Withdraws every open invitation of an email address, so that its links let nobody join any more. Grafana tells nobody, and they can be invited again. Whoever has joined already stays: that is changed on Grafana's page. When it fails midway, calling it again withdraws what is left.",
     error: AskFailure,
@@ -188,6 +190,7 @@ export const keepContactPointSecrets = defineFunction({
 
 export const { contract: createToken, describe: describeCreateToken } = refused(
   {
+    title: "Create an access token (not offered)",
     ...waiting(
       "grafana::service-accounts::tokens::create",
       "Makes a token for a service account, keeps it in iii's secret store and returns its secret:// name, which connect can link as another account."

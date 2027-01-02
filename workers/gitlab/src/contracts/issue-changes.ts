@@ -73,6 +73,7 @@ export const {
   describe: describeCreateIssueAny,
   own: createIssue,
 } = split({
+  title: "Create an issue",
   when: "the call has a description that is not blank, and names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   createsLinkedItem: true,
   description: "Opens a GitLab issue in a project.",
@@ -176,6 +177,7 @@ export const {
   describe: describeEditIssueAny,
   own: editIssue,
 } = split({
+  title: "Edit an issue",
   when: "the person opened the issue, confidential is left out, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off",
   description:
     "Changes a GitLab issue: its title, description, labels, assignees, due date or milestone; closes or reopens it. Fields left out stay as they are; before in the answer is the issue as it was.",
@@ -257,6 +259,7 @@ export const {
   describe: describeCloseIssueAny,
   own: closeIssue,
 } = split({
+  title: "Close an issue",
   when: "the person opened the issue, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description: "Closes a GitLab issue, with a comment first if one is given.",
   id: "gitlab::issue::close",
@@ -284,6 +287,7 @@ export const {
   describe: describeCommentIssueAny,
   own: commentIssue,
 } = split({
+  title: "Comment on an issue",
   when: "the person opened the issue, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description: "Comments on a GitLab issue as the account.",
   id: "gitlab::issue::comment",

@@ -209,10 +209,12 @@ export const checkingIn = asked(ActionCall, checkInLine);
 
 const acting = (
   id: string,
+  title: string,
   description: string,
   onBehalf: "spends" | "sends",
   input: typeof registering.input
 ) => ({
+  title,
   approvalDescribe: describeId({ id }),
   description: `${description} Takes the quote luma::prepare gave for it, so the person approves exactly what the page showed; acts only on the person's recorded allow of this very call (NeedsPersonApproval otherwise), and refuses with NotAsAgreed, before acting, when the page no longer shows the same. OutcomeUnknown when it acted and what happened could not be read back: look before preparing it again.`,
   error: Schema.Union([
@@ -230,6 +232,7 @@ const acting = (
 export const register = defineFunction(
   acting(
     "luma::registration::register",
+    "Register for an event",
     "Registers the person for an event with a free ticket, or asks to join, answering the host's questions: the host sees it.",
     "sends",
     registering.input
@@ -239,6 +242,7 @@ export const register = defineFunction(
 export const buy = defineFunction(
   acting(
     "luma::registration::buy",
+    "Buy a ticket",
     "Buys a ticket in Luma's checkout and registers the person: spends their money with the card or Link saved on Luma. A payment that waits for the person (3-D Secure, an app) stops with NeedsPerson payment_confirmation.",
     "spends",
     buying.input
@@ -248,6 +252,7 @@ export const buy = defineFunction(
 export const cancelRegistration = defineFunction(
   acting(
     "luma::registration::cancel",
+    "Cancel your registration",
     "Cancels the person's registration for an event (Not going). A paid one is not refunded by that: refunds are the host's to give.",
     "sends",
     cancelling.input
@@ -257,6 +262,7 @@ export const cancelRegistration = defineFunction(
 export const follow = defineFunction(
   acting(
     "luma::calendars::follow",
+    "Follow a calendar",
     "Subscribes the person to a Luma calendar, so Luma emails them its new events; it can tell the calendar's admins of the new follower. luma::watch::add tells of them through iii without subscribing.",
     "sends",
     following.input
@@ -266,6 +272,7 @@ export const follow = defineFunction(
 export const unfollow = defineFunction(
   acting(
     "luma::calendars::unfollow",
+    "Unfollow a calendar",
     "Unsubscribes the person from a Luma calendar.",
     "sends",
     unfollowing.input
@@ -275,6 +282,7 @@ export const unfollow = defineFunction(
 export const checkIn = defineFunction(
   acting(
     "luma::guests::check-in",
+    "Check a guest in",
     "Checks a guest in at the person's own event, on its check-in page.",
     "sends",
     checkingIn.input

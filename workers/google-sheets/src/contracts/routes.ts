@@ -48,6 +48,7 @@ export const refusing = (description: string) => ({
 
 export const { contract: restoreVersion, describe: describeRestoreVersion } =
   refused({
+    title: "Restore a version (not offered)",
     ...refusing(
       "Restores an earlier version of a spreadsheet from its version history."
     ),
@@ -69,6 +70,7 @@ export const { contract: restoreVersion, describe: describeRestoreVersion } =
   });
 
 export const nameVersion = change({
+  title: "Name a version (not offered)",
   ...refusing(
     "Names the current version in the spreadsheet's version history."
   ),
@@ -127,6 +129,7 @@ export const listNamedFunctions = defineFunction({
 });
 
 export const createNamedFunction = change({
+  title: "Create a named function (not offered)",
   ...refusing("Adds a named function to the spreadsheet."),
   id: "google-sheets::named-functions::create",
   input: Schema.Struct({
@@ -139,6 +142,7 @@ export const createNamedFunction = change({
 });
 
 export const insertImage = change({
+  title: "Insert a picture (not offered)",
   ...refusing(
     "Places an image over the cells of a tab. An image inside a cell needs no route: google-sheets::values::update-any-formula types =IMAGE(url), once the person approved it."
   ),
@@ -156,6 +160,7 @@ export const insertImage = change({
 });
 
 export const insertDrawing = change({
+  title: "Insert a drawing (not offered)",
   ...refusing("Places a drawing over the cells of a tab."),
   id: "google-sheets::drawings::insert",
   input: Schema.Struct({
@@ -172,6 +177,7 @@ export const insertDrawing = change({
 });
 
 export const createScript = change({
+  title: "Create a script (not offered)",
   ...refusing(
     "Adds an Apps Script project to the spreadsheet (Extensions > Apps Script), for macros and custom functions."
   ),
@@ -183,6 +189,7 @@ export const createScript = change({
 });
 
 export const { contract: linkForm, describe: describeLinkForm } = refused({
+  title: "Link a form (not offered)",
   ...refusing(
     "Makes a Google Form whose responses land in the spreadsheet (Tools > Create a new form), or links an existing form to it."
   ),
@@ -204,6 +211,7 @@ export const { contract: linkForm, describe: describeLinkForm } = refused({
 });
 
 export const setNotifications = change({
+  title: "Set notifications (not offered)",
   ...refusing(
     "Sets when Google emails the person about the spreadsheet: on any change, or on form submissions (Tools > Notification settings)."
   ),
@@ -242,6 +250,7 @@ export const checkSpelling = defineFunction({
 });
 
 export const { contract: askGemini, describe: describeAskGemini } = refused({
+  title: "Ask Gemini (not offered)",
   ...refusing(
     "Asks Gemini in Sheets about the spreadsheet, or to organize, chart or summarize it, as the side panel does."
   ),
@@ -259,6 +268,7 @@ export const { contract: askGemini, describe: describeAskGemini } = refused({
 });
 
 export const extractChips = change({
+  title: "Read details from a chip (not offered)",
   ...refusing(
     "Fills a column with details taken from smart chips (Data > Data extraction), such as a person chip's email or a file chip's owner."
   ),
@@ -315,6 +325,7 @@ export const {
   contract: publishSpreadsheet,
   describe: describePublishSpreadsheet,
 } = refused({
+  title: "Publish a spreadsheet (not offered)",
   ...refusing(
     "Publishes the spreadsheet to the web for anyone with the link (File > Share > Publish to web), or stops publishing it."
   ),
@@ -347,6 +358,7 @@ export const getActivity = defineFunction({
 });
 
 export const createTimeline = change({
+  title: "Create a timeline (not offered)",
   ...refusing(
     "Adds a timeline view of a range's dated rows (Insert > Timeline)."
   ),
@@ -358,6 +370,7 @@ export const createTimeline = change({
 
 export const { contract: installAddOn, describe: describeInstallAddOn } =
   refused({
+    title: "Install an add-on (not offered)",
     ...refusing(
       "Installs a Google Workspace Marketplace add-on for Sheets (Extensions > Add-ons)."
     ),

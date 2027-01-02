@@ -99,6 +99,7 @@ const publishing = lined({
     "publish it while it is shared with fewer domains, after which they share it with the others in Google Forms, or let them do all of it there",
 });
 export const setPublishSettings = defineFunction({
+  title: "Open or close a form",
   ...publishing.parts,
   description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever it is shared with can then open and answer it, or can no longer answer it; on a closed one they are told that it takes no answers. When the form's results summary is on, which Google's API does not show, everybody who can answer sees everybody's answers. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
   error: SendFailure,
@@ -108,6 +109,7 @@ export const setPublishSettings = defineFunction({
 export const describePublish = publishing.describing(setPublishSettings);
 
 export const createForm = change({
+  title: "Create a form",
   description: `Creates a Google Form with a title and nothing else, in the account's Drive, that nobody else can open; add questions with google-forms::questions::create or google-forms::forms::batch-update. It is a draft: ${ASKING.publish} publishes it once the person approved that. Where an organisation opens new files to others, it is a private copy of an empty form, which goes to the bin. Without a form it fails with NotCreated, which names each one it made and what became of it. It needs the google-drive worker and Google Drive turned on for the account.`,
   error: Schema.Union([RunFailure, NotCreated]),
   id: "google-forms::forms::create",
@@ -149,6 +151,7 @@ const BeforeEach = Schema.Array(Before).annotate({
 });
 
 export const batchUpdate = change({
+  title: "Make several changes at once",
   description: `Changes a Google Form with Google's own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …} or {"moveItem": …}. All are applied, or none. ${ON_A_DRAFT} So do an image, whose address Google fetches; turning a quiz off, also to undo turning it on; a question that would be of another kind, checkboxes instead of multiple choice or a long text instead of a short one included; moving a section that choices lead to; and whatever could not be put back. ${UNSEEN} deleteItem fails too, and ${ASKING.delete} deletes an item. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::batch-update",
@@ -195,6 +198,7 @@ const changing = lined({
     "change less in one call, say it shorter, say in long_list what is new in a long list of choices, or let them do it in Google Forms",
 });
 export const batchUpdateAny = defineFunction({
+  title: "Make several changes to an open form",
   ...changing.parts,
   inputNames: maskNames,
   description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good, and takes grades given by hand off the form; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to; a title or description that has text, which may lose its formatting and links; a short answer, paragraph or checkboxes question given anew, which may lose its answer rule. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. Google replaces choices, a grading, a scale, a date or a video whole, so an update of one says in gone what it leaves out of it. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call; one that does not fit is refused, and nothing changes. They may still be shown such a call; its line then says that it will be refused, and their yes changes nothing.`,

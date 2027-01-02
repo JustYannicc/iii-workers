@@ -40,6 +40,7 @@ const fileOf = (base64: string, most: number) => {
 
 export const { contract: createUpload, describe: describeCreateUpload } =
   asking({
+    title: "Upload a file",
     description:
       "Uploads a file to Zendesk for a comment, and returns the token to pass to zendesk::comments::create, valid for 60 minutes. Until it is on a comment, anybody signed in to this Zendesk can open the file by its address.",
     error: AskFailure,

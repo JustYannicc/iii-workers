@@ -277,6 +277,7 @@ const wrongThrough = (input: typeof Through.Type) => {
 
 export const { contract: apiGetThrough, describe: describeApiGetThrough } =
   asking({
+    title: "Read through a data source",
     description:
       "Reads one of the few answers another system has a part in and whose fields are known, once the person approved it: whether a data source works, the labels, series and metrics of a Prometheus or Loki one, the rules, alerts and silences of a ruler or an Alertmanager outside Grafana, a data source's permissions and cache, the external Alertmanagers, and SLOs. The README lists the paths. Only known fields come back; any other path refuses, approved or not. One with a text over 256 characters runs only where the person was shown the whole call (not_shown_in_full otherwise).",
     error: AskFailure,
@@ -288,6 +289,7 @@ export const { contract: apiGetThrough, describe: describeApiGetThrough } =
   });
 
 export const { contract: apiSend, describe: describeApiSend } = asking({
+  title: "Change anything else in Grafana",
   description:
     "Sends one write to a Grafana's HTTP API that no other function covers: folders, deleting or restoring a dashboard, annotations, library panels, playlists, the organisation's preferences, pausing or deleting an alert rule, contact points that mail, mute timings. Only the writes its README lists go out, since a person can only agree to an effect somebody knows; any other fails, saying what to do instead.",
   error: AskFailure,
@@ -374,8 +376,11 @@ const refusing = (spec: {
 };
 
 /** One that would act: it would ask the person first. */
-const acting = (spec: Parameters<typeof refusing>[0]) => ({
+const acting = (
+  spec: Parameters<typeof refusing>[0] & { readonly title: string }
+) => ({
   ...refusing(spec),
+  title: spec.title,
   error: Schema.Union([Failure, NeedsAnotherRoute, NeedsPersonApproval]),
   refuses: `Grafana's HTTP API does not offer ${spec.capability}.`,
 });
@@ -412,6 +417,7 @@ export const whoIsOnCall = defineFunction({
 export const { contract: askAssistant, describe: describeAskAssistant } =
   refused({
     ...acting({
+      title: "Ask Grafana Assistant (not offered)",
       capability: "Grafana Assistant, the AI chat in Grafana Cloud",
       does: "Asks Grafana Assistant a question and returns its answer.",
       id: "grafana::assistant::ask",
@@ -446,6 +452,7 @@ export const listServerUsers = defineFunction({
 export const { contract: installPlugin, describe: describeInstallPlugin } =
   refused({
     ...acting({
+      title: "Install a plugin (not offered)",
       capability: "installing, updating or removing a plugin",
       does: "Installs a plugin from Grafana's catalog, or updates or removes one.",
       id: "grafana::plugins::install",

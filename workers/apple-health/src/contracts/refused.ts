@@ -16,6 +16,7 @@ export const NOT_OFFERED = new Map<string, NotOffered>();
 const offered = <O>(spec: {
   readonly id: string;
   readonly does: string;
+  readonly title: string;
   readonly output: WireSchema<O>;
   readonly capability: string;
   readonly reason: string;
@@ -29,6 +30,7 @@ const offered = <O>(spec: {
   });
   NOT_OFFERED.set(spec.id, failure);
   return defineFunction({
+    title: spec.title,
     description: `${spec.does} Always fails with NotOffered: ${failure.message}`,
     error: NotOffered,
     id: spec.id,
@@ -44,6 +46,7 @@ const Files = (description: string) =>
   });
 
 export const listWorkoutRoutes = offered({
+  title: "List workout routes (not offered)",
   capability: "workout routes",
   does: "The GPS tracks of an export's workouts (workout-routes/*.gpx).",
   id: "apple-health::workout-routes::list",
@@ -55,6 +58,7 @@ export const listWorkoutRoutes = offered({
 });
 
 export const listClinicalRecords = offered({
+  title: "List health records (not offered)",
   capability: "clinical records",
   does: "The health records a provider shared into Apple Health (ClinicalRecord, clinical-records/*.json, export_cda.xml).",
   id: "apple-health::clinical-records::list",
@@ -65,6 +69,7 @@ export const listClinicalRecords = offered({
 });
 
 export const listNestedRecords = offered({
+  title: "List nested records (not offered)",
   capability: "the records inside a Correlation or a Workout",
   does: "The Records nested in an export's Correlations (blood pressure, food) and Workouts (heart rate during it).",
   id: "apple-health::nested-records::list",

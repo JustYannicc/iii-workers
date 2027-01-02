@@ -216,6 +216,7 @@ export const notDone = optional(
 );
 
 export const { contract: addMember, describe: describeAddMember } = asking({
+  title: "Add someone to a project",
   description:
     "Adds one person who has a GitLab account to a project, in a role. It is done only when the answer's added is true: some GitLabs hold it back until an administrator agrees. Somebody who has a role of their own there already is refused with 409: change it with gitlab::member::update. Nobody is given a role below the one a group above the project gives them.",
   error: AskFailure,
@@ -264,6 +265,7 @@ const changes = (call: Changed) => [
 
 export const { contract: changeMember, describe: describeChangeMember } =
   asking({
+    title: "Change someone's role",
     description:
       "Changes the role of a member of a GitLab project, or the day their access ends; give both, the one that stays as it is. Only for somebody added to the project itself: whom a group lets in is changed in that group. It is done only when the answer's changed is true.",
     error: MemberFailure,
@@ -328,6 +330,7 @@ const stays = (
 
 export const { contract: removeMember, describe: describeRemoveMember } =
   asking({
+    title: "Remove someone from a project",
     description:
       "Takes one person out of a GitLab project. Only their own membership goes: whom a group lets in as well stays in through it. Issues and merge requests stay assigned to them. The answer's before is what gitlab::member::add takes to let them in again.",
     error: MemberFailure,

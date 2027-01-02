@@ -30,6 +30,7 @@ const TOLD = "managers may be told";
 
 const punching = (way: "in" | "out") =>
   asking({
+    title: `Check ${way}`,
     description: `Checks the person ${way} now, as the Check-${way} button in Zoho People does. Where Zoho does not let the person's role check ${way} through its API, it presses that button on the web app instead, through iii's browser worker, once the person has signed in there with zoho-people::pages::sign-in; a note cannot be sent that way, and note_left_out then says so, and Zoho may record a location with it.`,
     error: WebAskFailure,
     id: `zoho-people::attendance::check-${way}`,
@@ -60,6 +61,7 @@ export const { contract: checkOut, describe: describeCheckOut } =
 
 export const { contract: addAttendance, describe: describeAddAttendance } =
   asking({
+    title: "Add a check-in and check-out",
     description:
       "Adds a check-in, and its check-out when given, for any day, past days included. Zoho lets only attendance admins add entries this way; anyone else corrects a past day with zoho-people::attendance::regularize.",
     error: AskFailure,
@@ -168,6 +170,7 @@ export const {
   contract: updateAttendance,
   describe: describeUpdateAttendance,
 } = asking({
+  title: "Change a check-in or check-out",
   description:
     "Changes one attendance entry's check-in or check-out time, or its notes. A time the call leaves out is sent to Zoho again as it was, to the minute. A note cannot stay that way: Zoho gives none back, and does not say whether it keeps one the call leaves out, so ask the person for it and give it again. The times it replaced come back in before.",
   error: AskFailure,
@@ -227,6 +230,7 @@ export const {
   contract: deleteAttendance,
   describe: describeDeleteAttendance,
 } = asking({
+  title: "Delete a check-in and check-out",
   description:
     "Deletes one attendance entry, for good. What its check-in and check-out were comes back in before.",
   error: AskFailure,
@@ -248,6 +252,7 @@ export const {
 });
 
 export const { contract: regularize, describe: describeRegularize } = asking({
+  title: "Ask to correct attendance",
   description:
     "Asks for a past day's attendance to be corrected to the times given, as Regularization in Zoho People does: the request goes to the person's approver, and the day changes once it is approved; where the organisation has no approver for it, it may change at once. As the organisation set, the times are added beside the day's entries or replace its first check-in and last check-out.",
   error: AskFailure,

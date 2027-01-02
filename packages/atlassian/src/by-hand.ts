@@ -59,6 +59,8 @@ export const askedByHand = <I, O, E, S, F, R>(
     readonly output: WireSchema<O>;
     readonly error: WireSchema<E>;
     readonly createsLinkedItem?: true;
+    /** What a person calls it. */
+    readonly title: string;
   },
   mark: Asks<S, F, R>
 ) => {
@@ -71,6 +73,7 @@ export const askedByHand = <I, O, E, S, F, R>(
       Option.getOrElse((): Given => ({}))
     );
   const contract = defineFunction({
+    title: spec.title,
     approvalDescribe: describeId(spec),
     createsLinkedItem: spec.createsLinkedItem,
     description: `${spec.description} Runs only once the person approved exactly this call.`,

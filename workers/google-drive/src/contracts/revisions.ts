@@ -63,6 +63,7 @@ export const getRevision = defineFunction({
 });
 
 export const updateRevision = change({
+  title: "Keep a version",
   description:
     "Keeps a version of a file with bytes for good, where Drive would delete it 30 days after a newer one. Letting it go again, and publishing a Google Doc, Sheet or Slides or stopping that, is google-drive::revisions::update-any, which asks the person.",
   error: Failure,
@@ -107,6 +108,7 @@ export const {
   contract: updateAnyRevision,
   describe: describeUpdateAnyRevision,
 } = asking({
+  title: "Publish a version",
   description:
     "Publishes a version of a Google Doc, Sheet or Slides to the web, or stops publishing it; or no longer keeps a version of a file with bytes, which Drive may then delete for good. Publishing says with publish_auto whether later edits are published too; Google always does that for Slides and Drawings, so there it has to be true.",
   error: Failure,
@@ -167,6 +169,7 @@ export const {
 
 export const { contract: restoreRevision, describe: describeRestoreRevision } =
   asking({
+    title: "Restore a version",
     description:
       "Makes an earlier version of a file with bytes the current one, by uploading it again as a new version, for everyone who can open the file. Drive keeps the version before for 30 days, or until there are 100 newer ones. A Google Doc, Sheet or Slides fails with NotOffered: Google's API cannot restore their versions.",
     error: Schema.Union([Failure, NotOffered]),
@@ -182,6 +185,7 @@ export const { contract: restoreRevision, describe: describeRestoreRevision } =
 
 export const { contract: deleteRevision, describe: describeDeleteRevision } =
   asking({
+    title: "Delete a version",
     description:
       "Deletes a version of a file for good. Only versions of files with bytes (not Google Docs, Sheets or Slides), and never the last one.",
     error: Failure,

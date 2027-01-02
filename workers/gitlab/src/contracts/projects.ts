@@ -67,6 +67,7 @@ const endsAddress = (project: string): Phrase => ({
 
 export const { contract: createInGroup, describe: describeCreateInGroup } =
   asking({
+    title: "Create a project in a group",
     description:
       "Makes a private project in a group. Everybody in the group, in those above it and in groups invited to them can open it, each in their role there. Where the account cannot see the project that is at the address or was moved from it, that is not noticed. Where another project had the address before, a deleted one too, GitLab 19.1 and later give jobs here no ID token by the path; an older one lets them pass for that project.",
     error: AskFailure,
@@ -115,6 +116,7 @@ export const {
   describe: describeArchiveProjectAny,
   own: archiveProject,
 } = split({
+  title: "Archive a project",
   description:
     "Puts a project away: it stays readable, and nobody can change anything in it until it is brought back (gitlab::project::unarchive). Its pipeline schedules and pull mirrors stop until then: tell the person.",
   id: "gitlab::project::archive",
@@ -133,6 +135,7 @@ export const {
   contract: unarchiveProject,
   describe: describeUnarchiveProject,
 } = asking({
+  title: "Unarchive a project",
   description:
     "Brings an archived project back: it can be changed again, and its pipeline schedules and pull mirrors go on by themselves. Its website does not come back until a pipeline makes it. One archived with its group comes back only with the group.",
   error: AskFailure,
@@ -217,6 +220,7 @@ export const {
   describe: describeEditProjectAny,
   own: editProject,
 } = split({
+  title: "Edit a project",
   description:
     "Changes what a project is called, its description or its topics. Its address stays as it is.",
   id: "gitlab::project::edit",

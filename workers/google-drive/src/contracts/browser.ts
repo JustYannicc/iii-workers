@@ -24,6 +24,7 @@ import { BROWSER, Done, planned } from "./planned.ts";
 
 export const { contract: requestAccess, describe: describeRequestAccess } =
   refused({
+    title: "Ask for access (not offered)",
     ...planned(
       "google-drive::access::request",
       "Asks the owner of a file the account cannot open for access to it, with a role and a message.",
@@ -54,6 +55,7 @@ export const { contract: requestAccess, describe: describeRequestAccess } =
   });
 
 export const { contract: blockUser, describe: describeBlockUser } = refused({
+  title: "Block a person (not offered)",
   ...planned(
     "google-drive::users::block",
     "Blocks a person: their files no longer reach the account and they cannot share with it.",
@@ -94,6 +96,7 @@ export const listSpam = defineFunction({
 });
 
 export const { contract: reportFile, describe: describeReportFile } = refused({
+  title: "Report a file (not offered)",
   ...planned(
     "google-drive::files::report",
     "Reports a file shared with the account as spam or abuse, as Drive's Report does.",
@@ -155,6 +158,7 @@ export const getSettings = defineFunction({
 });
 
 export const updateSettings = change({
+  title: "Change Drive settings (not offered)",
   ...planned(
     "google-drive::settings::update",
     "Changes the account's Drive settings; leaves out what is not given.",
@@ -212,6 +216,7 @@ export const {
   contract: requestSignature,
   describe: describeRequestSignature,
 } = refused({
+  title: "Ask for a signature (not offered)",
   ...planned(
     "google-drive::signatures::request",
     "Asks people to sign a PDF or a Google Doc with Drive's eSignature, in the order given.",
@@ -239,6 +244,7 @@ export const {
 });
 
 export const { contract: installApp, describe: describeInstallApp } = refused({
+  title: "Install an app (not offered)",
   ...planned(
     "google-drive::apps::install",
     "Connects an app from the Google Workspace Marketplace to the account's Drive.",

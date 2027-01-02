@@ -175,6 +175,7 @@ const labelChange = (one: typeof LabelChange.Type, words: Words) => {
 
 export const { contract: modifyLabels, describe: describeModifyLabels } =
   asking({
+    title: "Change a file's labels",
     description:
       "Adds, changes or removes Google Workspace labels on a file of a Google Drive account, all or none. What is given for a field takes the place of everything it says: to add a person to a field, give those it has too, and say in goes what the field no longer says. Answers the labels added or changed, and in before those the call names as they were. What a label sets off is the organisation's own rule, which Drive does not say.",
     error: Failure,

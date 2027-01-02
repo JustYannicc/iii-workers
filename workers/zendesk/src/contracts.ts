@@ -349,6 +349,7 @@ export const apiRead = defineFunction({
 });
 
 export const { contract: apiWrite, describe: describeApiWrite } = asking({
+  title: "Change anything else in Zendesk",
   description:
     "Sends one write to Zendesk's Support API v2 that no other function covers: merging and deleting tickets, bringing a deleted one back, side conversations, organizations, groups' names, macros' and views' titles, suspended tickets. Only the writes its README lists go out, since a person can only agree to an effect somebody knows; any other fails, saying what to do instead.",
   error: Schema.Union([...AskFailure.members, WhoMayUseIt]),

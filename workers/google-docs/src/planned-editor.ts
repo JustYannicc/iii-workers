@@ -31,6 +31,7 @@ const doc = { account, document_id: documentId };
 const madeObject = Schema.Struct({ ...editedFields, object_id: Schema.String });
 
 export const restoreVersion = runsLater({
+  title: "Restore a version (not offered)",
   capability: "File > Version history > Restore this version",
   id: "google-docs::versions::restore",
   input: Schema.Struct({
@@ -46,6 +47,7 @@ export const restoreVersion = runsLater({
 });
 
 export const nameVersion = runsLater({
+  title: "Name a version (not offered)",
   capability: "File > Version history > Name current version",
   id: "google-docs::versions::name",
   input: Schema.Struct({
@@ -63,6 +65,7 @@ export const nameVersion = runsLater({
 });
 
 export const setDocumentLanguage = runsLater({
+  title: "Set the language (not offered)",
   capability: "File > Language",
   id: "google-docs::documents::set-language",
   input: Schema.Struct({
@@ -77,6 +80,7 @@ export const setDocumentLanguage = runsLater({
 });
 
 export const insertTableOfContents = runsLater({
+  title: "Insert a contents list (not offered)",
   capability: "Insert > Table of contents",
   id: "google-docs::tables-of-contents::insert",
   input: Schema.Struct({
@@ -96,6 +100,7 @@ export const insertTableOfContents = runsLater({
 });
 
 export const insertPageNumbers = runsLater({
+  title: "Insert page numbers (not offered)",
   capability: "Insert > Page numbers, Page count",
   id: "google-docs::page-numbers::insert",
   input: Schema.Struct({
@@ -114,6 +119,7 @@ export const insertPageNumbers = runsLater({
 });
 
 export const createBookmark = runsLater({
+  title: "Add a bookmark (not offered)",
   capability: "Insert > Bookmark",
   id: "google-docs::bookmarks::create",
   input: Schema.Struct({ ...plain, index: Position }),
@@ -123,6 +129,7 @@ export const createBookmark = runsLater({
 });
 
 export const insertEquation = runsLater({
+  title: "Insert an equation (not offered)",
   capability: "Insert > Equation",
   id: "google-docs::equations::insert",
   input: Schema.Struct({
@@ -138,6 +145,7 @@ export const insertEquation = runsLater({
 });
 
 export const insertDrawing = runsLater({
+  title: "Insert a drawing (not offered)",
   capability: "Insert > Drawing",
   id: "google-docs::drawings::insert",
   input: Schema.Struct({
@@ -153,6 +161,7 @@ export const insertDrawing = runsLater({
 });
 
 export const insertChart = runsLater({
+  title: "Insert a chart (not offered)",
   capability: "Insert > Chart from Sheets, and updating linked objects",
   id: "google-docs::charts::insert",
   input: Schema.Struct({
@@ -173,6 +182,7 @@ export const insertChart = runsLater({
 });
 
 export const insertHorizontalLine = runsLater({
+  title: "Insert a line (not offered)",
   capability: "Insert > Horizontal line",
   id: "google-docs::horizontal-lines::insert",
   input: Schema.Struct({ ...target, index: insertAt }),
@@ -182,6 +192,7 @@ export const insertHorizontalLine = runsLater({
 });
 
 export const insertColumnBreak = runsLater({
+  title: "Insert a column break (not offered)",
   capability: "Insert > Break > Column break",
   id: "google-docs::column-breaks::insert",
   input: Schema.Struct({ ...target, index: insertAt }),
@@ -191,6 +202,7 @@ export const insertColumnBreak = runsLater({
 });
 
 export const setWatermark = runsLater({
+  title: "Set a watermark (not offered)",
   capability: "Insert > Watermark",
   id: "google-docs::watermarks::set",
   input: Schema.Struct({
@@ -224,6 +236,7 @@ export const {
   contract: insertBuildingBlock,
   describe: describeInsertBuildingBlock,
 } = asksLater({
+  title: "Insert a building block (not offered)",
   capability:
     "Insert > Building blocks, and place, finance, stopwatch, timer and variable chips",
   id: "google-docs::building-blocks::insert",

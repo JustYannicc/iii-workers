@@ -20,7 +20,7 @@ import type {
   Refusal as Refused,
 } from "person-approval";
 
-import { describedBy, failingAs, idOf } from "./api.ts";
+import { describedBy, failingAs, idOf, titled, titleOf } from "./api.ts";
 import type {
   InputSchema,
   Operation,
@@ -210,7 +210,8 @@ export const markedFunctions = <
     const { input, operation, output } = found;
     const id = idOf(table, operation);
     const failure = failingAs(options.failure, table, operation);
-    const plain = { error: failure, id, input, output };
+    const title = titleOf(operation);
+    const plain = { error: failure, id, input, output, title: titled(title) };
     const mark = marks[markKey(table, operation)];
     // One that always refuses begins nothing.
     const begins =
@@ -237,6 +238,7 @@ export const markedFunctions = <
         description: `${about} Always refuses: ${mark.refuses}`,
         onBehalf: mark.mark,
         refuses: mark.refuses,
+        title: titled(`${title} (not offered)`),
       };
       const contract: Contract =
         mark.mark === "nobody_else"

@@ -47,6 +47,7 @@ export const BulletPreset = Schema.Literals([
 ]);
 
 export const insertText = change({
+  title: "Insert text",
   description:
     "Inserts text into a Google Doc at an index; 1 is the start of the body. A line break in the text starts a new paragraph.",
   error: Failure,
@@ -60,6 +61,7 @@ export const insertText = change({
 });
 
 export const appendText = change({
+  title: "Add text at the end",
   description:
     "Adds text at the end of a Google Doc's body, or of one tab. Start it with a line break to make it a paragraph of its own.",
   error: Failure,
@@ -69,6 +71,7 @@ export const appendText = change({
 });
 
 export const replaceAllText = change({
+  title: "Replace text everywhere",
   description:
     "Replaces every occurrence of some text in a Google Doc, in every tab unless tab_ids says which.",
   error: Failure,
@@ -98,6 +101,7 @@ export const replaceAllText = change({
 });
 
 export const deleteContent = change({
+  title: "Delete part of a document",
   description: `Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break. Across the end of a paragraph the two become one, which can change its style, its list, and images and bookmarks beside it. ${HISTORY}`,
   error: Failure,
   id: "google-docs::content::delete",
@@ -107,6 +111,7 @@ export const deleteContent = change({
 });
 
 export const updateTextStyle = change({
+  title: "Format text",
   description:
     "Styles the text of a Google Doc between two indexes: bold, italic, size, colour, font, a link. Google gives a new link its own colour and an underline unless the call sets them, moves a link the range overlaps to the new address, and gives text whose link is taken off the style of the text before it.",
   error: Failure,
@@ -124,6 +129,7 @@ export const updateTextStyle = change({
 });
 
 export const updateParagraphStyle = change({
+  title: "Format paragraphs",
   description:
     "Styles the paragraphs of a Google Doc that overlap a range: heading level, alignment, spacing, indents. Google changes other parts of a paragraph's style with its heading level, before those the call gives.",
   error: Failure,
@@ -141,6 +147,7 @@ export const updateParagraphStyle = change({
 });
 
 export const createBullets = change({
+  title: "Turn paragraphs into a list",
   description:
     "Turns the paragraphs of a Google Doc that overlap a range into a bulleted or numbered list. Leading tabs alone set each paragraph's nesting level, so one that is nested in a list already needs them; they are removed, which moves later indexes.",
   error: Failure,
@@ -159,6 +166,7 @@ export const createBullets = change({
 });
 
 export const removeBullets = change({
+  title: "Turn a list into paragraphs",
   description:
     "Takes the paragraphs of a Google Doc that overlap a range out of their list, keeping their indent.",
   error: Failure,
@@ -170,6 +178,7 @@ export const removeBullets = change({
 });
 
 export const insertTable = change({
+  title: "Insert a table",
   description:
     "Inserts an empty table into a Google Doc. A line break goes before it, so it starts one index later; fill its cells with google-docs::text::insert at the indexes google-docs::documents::text then shows.",
   error: Failure,
@@ -184,6 +193,7 @@ export const insertTable = change({
 });
 
 export const insertImage = change({
+  title: "Insert a picture",
   description:
     "Inserts an image into a Google Doc from a public address. Google fetches it once and keeps a copy: PNG, JPEG or GIF, under 50 MB and 25 megapixels. With one of width_pt and height_pt the other keeps the aspect ratio.",
   error: Failure,
@@ -207,6 +217,7 @@ export const insertImage = change({
 });
 
 export const insertPageBreak = change({
+  title: "Insert a page break",
   description:
     "Inserts a page break into a Google Doc's body, followed by a line break. Not inside a table, header, footer or footnote.",
   error: Failure,
@@ -216,6 +227,7 @@ export const insertPageBreak = change({
 });
 
 export const createNamedRange = change({
+  title: "Name a part of the text",
   description:
     "Names a range of a Google Doc so it can be found again after edits move its indexes. Names need not be unique, and every person and app with access to the document can read them.",
   error: Failure,
@@ -229,6 +241,7 @@ export const createNamedRange = change({
 });
 
 export const deleteNamedRange = change({
+  title: "Remove the name of a part",
   description:
     "Removes a name from a range of a Google Doc, by name (every range with it) or by id. The text stays. It answers the ranges it removed in before, which google-docs::named-ranges::create makes again, under new ids.",
   error: Failure,
@@ -263,6 +276,7 @@ export const deleteNamedRange = change({
 });
 
 export const replaceNamedRange = change({
+  title: "Replace a named part",
   description: `Replaces the content of named ranges of a Google Doc with text, by name (every range with it) or by id. A name nobody has changes nothing; an unknown id is refused. Where a named range is in several parts, the text goes into the first, and Google deletes the others with their content. ${HISTORY}`,
   error: Failure,
   id: "google-docs::named-ranges::replace",

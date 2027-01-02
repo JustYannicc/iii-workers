@@ -26,6 +26,7 @@ const Color = Schema.String.check(
 ).annotate({ description: "As #RRGGBB." });
 
 export const skipSlide = change({
+  title: "Skip or show a slide",
   description:
     "Skips a slide when presenting, or stops skipping it. The slide stays in the deck.",
   error: Failure,
@@ -40,6 +41,7 @@ export const skipSlide = change({
 });
 
 export const setBackground = change({
+  title: "Set a slide's background",
   description:
     "Fills a slide's background with one colour, in place of a picture there.",
   error: Failure,
@@ -54,6 +56,7 @@ export const setBackground = change({
 });
 
 export const groupObjects = change({
+  title: "Group objects",
   description:
     "Groups two or more elements of one slide, so they move and scale together. Tables, videos and placeholders cannot be grouped.",
   error: Failure,
@@ -68,6 +71,7 @@ export const groupObjects = change({
 });
 
 export const ungroupObjects = change({
+  title: "Ungroup objects",
   description: "Ungroups groups, keeping their members where they are.",
   error: Failure,
   id: "google-slides::objects::ungroup",
@@ -80,6 +84,7 @@ export const ungroupObjects = change({
 });
 
 export const setAltText = change({
+  title: "Describe an object",
   description:
     "Sets the alt text of an element: its title and description, read by screen readers.",
   error: Failure,
@@ -101,6 +106,7 @@ export const setAltText = change({
 });
 
 export const orderObjects = change({
+  title: "Bring objects forward or back",
   description:
     "Brings elements of one slide to the front or forward, or sends them backward or to the back.",
   error: Failure,
@@ -115,6 +121,7 @@ export const orderObjects = change({
 });
 
 export const setBullets = change({
+  title: "Turn text into a list",
   description:
     "Makes the paragraphs of a shape or table cell a bulleted or numbered list, or plain paragraphs again: all of its text, or the range given. Leading tabs alone set each paragraph's level, so one that is nested in a list already needs them; they are removed, which moves later indexes. Straight after a list of the same preset, they join it.",
   error: Failure,
@@ -151,6 +158,7 @@ export const setBullets = change({
 });
 
 export const alignText = change({
+  title: "Align text",
   description:
     "Aligns the paragraphs of a shape or table cell: start, center, end or justified; all of its text, or the range given.",
   error: Failure,
@@ -167,6 +175,7 @@ export const alignText = change({
 });
 
 export const createLine = change({
+  title: "Add a line",
   description:
     "Draws a line on a slide inside the box given: straight from its top-left to its bottom-right corner, or a bent or curved connector.",
   error: Failure,
@@ -185,6 +194,7 @@ export const createLine = change({
 });
 
 export const createVideo = change({
+  title: "Add a video",
   description:
     "Puts a YouTube video on a slide by its video id (the v= of its link). A video from Drive needs a Drive scope this worker does not ask for: google-slides::videos::create-from-drive says so.",
   error: Failure,

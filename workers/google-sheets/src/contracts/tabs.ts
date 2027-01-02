@@ -25,6 +25,7 @@ const size = Schema.Int.check(
 );
 
 export const addTab = change({
+  title: "Add a tab",
   description:
     "Adds a tab to a spreadsheet: last unless index says where, 1000 rows by 26 columns unless given.",
   error: Failure,
@@ -47,6 +48,7 @@ export const addTab = change({
 });
 
 export const renameTab = change({
+  title: "Rename a tab",
   description:
     "Gives a tab of a spreadsheet a new name, and answers the one it had in before.",
   error: Failure,
@@ -65,6 +67,7 @@ export const renameTab = change({
 });
 
 export const deleteTab = change({
+  title: "Delete a tab",
   description:
     "Deletes a tab of a spreadsheet and everything on it. The spreadsheet's version history in Google Sheets can bring it back; this worker cannot. Google does not say that it brings back the tab's named ranges, filter views and developer metadata, so before answers them. The tab of a connected database is refused, since the connection would go with it.",
   error: Failure,
@@ -89,6 +92,7 @@ const Copied = Schema.Struct({
 });
 
 export const copyTab = change({
+  title: "Copy a tab to another spreadsheet",
   description:
     "Copies a tab, with its cells and formatting, within its spreadsheet as a new tab, named like Copy of <title>. Into another spreadsheet it is google-sheets::tabs::copy-any, which asks the person. The tab of a connected database is refused.",
   error: Failure,
@@ -114,6 +118,7 @@ export const copyTab = change({
 });
 
 export const { contract: copyAnyTab, describe: describeCopyAnyTab } = asking({
+  title: "Copy a tab to a shared spreadsheet",
   description:
     "Copies a tab, with its cells, notes and formatting, into another spreadsheet as a new tab, where everyone who can open that one sees it. The account must be able to edit the destination.",
   error: Failure,

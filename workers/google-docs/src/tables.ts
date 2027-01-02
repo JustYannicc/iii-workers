@@ -36,6 +36,7 @@ const column = Position.annotate({ description: "The column, from 0." });
 const span = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 export const insertTableRow = change({
+  title: "Insert a table row",
   description:
     "Adds an empty row to a table of a Google Doc, below the row given or above it.",
   error: Failure,
@@ -53,6 +54,7 @@ export const insertTableRow = change({
 });
 
 export const deleteTableRow = change({
+  title: "Delete a table row",
   description: `Deletes a row of a table of a Google Doc; deleting the last row deletes the table. ${HISTORY}`,
   error: Failure,
   id: "google-docs::table-rows::delete",
@@ -62,6 +64,7 @@ export const deleteTableRow = change({
 });
 
 export const insertTableColumn = change({
+  title: "Insert a table column",
   description:
     "Adds an empty column to a table of a Google Doc, right of the column given or left of it.",
   error: Failure,
@@ -79,6 +82,7 @@ export const insertTableColumn = change({
 });
 
 export const deleteTableColumn = change({
+  title: "Delete a table column",
   description: `Deletes a column of a table of a Google Doc. ${HISTORY}`,
   error: Failure,
   id: "google-docs::table-columns::delete",
@@ -95,6 +99,7 @@ const block = {
 };
 
 export const mergeTableCells = change({
+  title: "Merge table cells",
   description:
     "Merges a rectangle of cells of a table of a Google Doc into one; their text joins in the first cell.",
   error: Failure,
@@ -104,6 +109,7 @@ export const mergeTableCells = change({
 });
 
 export const unmergeTableCells = change({
+  title: "Split merged table cells",
   description: "Splits merged cells of a table of a Google Doc back apart.",
   error: Failure,
   id: "google-docs::table-cells::unmerge",
@@ -112,6 +118,7 @@ export const unmergeTableCells = change({
 });
 
 export const updateTableCellStyle = change({
+  title: "Format table cells",
   description:
     "Styles cells of a table of a Google Doc: background colour, borders, padding, vertical alignment. A rectangle of cells, or every cell when row and column are left out. A border two cells share changes for both.",
   error: Failure,
@@ -146,6 +153,7 @@ const indices = (what: string) =>
   );
 
 export const updateTableColumns = change({
+  title: "Change a table column",
   description:
     "Sets the width of columns of a table of a Google Doc, fixed or evenly shared.",
   error: Failure,
@@ -163,6 +171,7 @@ export const updateTableColumns = change({
 });
 
 export const updateTableRowStyle = change({
+  title: "Format table rows",
   description:
     "Sets the least height of rows of a table of a Google Doc, and whether a row may break across pages.",
   error: Failure,
@@ -180,6 +189,7 @@ export const updateTableRowStyle = change({
 });
 
 export const pinTableHeaderRows = change({
+  title: "Pin a table's header rows",
   description:
     "Repeats the first rows of a table of a Google Doc at the top of every page it spans, as Table properties > Pin header rows does; 0 unpins them.",
   error: Failure,

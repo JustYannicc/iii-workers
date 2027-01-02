@@ -287,6 +287,7 @@ export const {
   describe: describeProtectBranchAny,
   own: protectBranch,
 } = split({
+  title: "Protect a branch",
   description:
     "Protects a branch of a GitLab project, or every branch of a pattern: says who may push to it and who may merge into it. It fails when the project has a rule of that name: change that. It is done only when the answer's protected is true. The rule stays for what comes later: a schedule, trigger, runner or protected variable that is set up or turned on afterwards, CI/CD itself too, finds the branch protected. With push nobody it stops the person's own pushes too, and those of deploy keys and jobs, on every branch it matches, and taking it off asks.",
   fails: NotOffered,
@@ -317,6 +318,7 @@ const instead = (say: Say, to: string, was: string) =>
       });
 
 export const { contract: changeRule, describe: describeChangeRule } = asking({
+  title: "Change who may change a branch",
   description:
     "Changes who may push to a protected branch of a GitLab project or merge into it, or whether they may force push. Give all three, those that stay as they are too. It is done only when the answer's changed is true: some GitLabs change a role only on their own page.",
   error: RuleFailure,
@@ -389,6 +391,7 @@ const left = (
 
 export const { contract: unprotectBranch, describe: describeUnprotectBranch } =
   asking({
+    title: "Stop protecting a branch",
     description:
       "Takes a GitLab project's own rule off a branch or a pattern. Where no other rule matches, every Developer and up can then push to it, force push and delete it, but for the default branch, which nobody can delete. The answer's before is what gitlab::branch::protect takes for the two roles and force push; what hangs on the rule besides (approval rules, status checks, a squash setting) is not put back by that.",
     error: RuleFailure,

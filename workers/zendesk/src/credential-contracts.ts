@@ -69,6 +69,7 @@ const clientNameNow = Said.annotate({
 
 export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
   asking({
+    title: "Delete an API token",
     description:
       "Removes a Zendesk API token, for good, so whatever used it can no longer reach the account. Zendesk removes only a token that is off, so an active one is turned off first.",
     error: AskFailure,
@@ -113,6 +114,7 @@ export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
 
 export const { contract: updateApiToken, describe: describeUpdateApiToken } =
   asking({
+    title: "Change an API token",
     description:
       "Renames a Zendesk API token, or turns it off or on: off, whatever uses it can no longer reach the account, and Zendesk deletes it for good once it was off for 60 days; on, whoever holds it can again.",
     error: AskFailure,
@@ -183,6 +185,7 @@ export const {
   contract: deleteOAuthClient,
   describe: describeDeleteOAuthClient,
 } = asking({
+  title: "Delete an app for sign-in",
   description:
     "Removes a Zendesk OAuth client, for good; every sign-in made through it stops working, everybody's: zendesk::oauth-tokens::list with all says whose those are. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
   error: AskFailure,
@@ -238,6 +241,7 @@ export const {
   contract: updateOAuthClient,
   describe: describeUpdateOAuthClient,
 } = asking({
+  title: "Change an app for sign-in",
   description:
     "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. Its limit on scopes, company, description and whether its tokens expire are sent again as they were, and so are its kind and its assignee_id, the agent it acts as, where Zendesk shows them; where it does not, it may reset them, which the person reads. Never shows its secret.",
   error: AskFailure,
@@ -342,6 +346,7 @@ export const {
   contract: revokeOAuthToken,
   describe: describeRevokeOAuthToken,
 } = asking({
+  title: "Revoke an app's sign-in",
   description:
     "Ends one sign-in an OAuth client holds on the Zendesk account, the person's own or, for an admin, somebody else's, as removing an app from a profile does. If it is the sign-in connect holds for this account, this account's own connection ends too, until the person signs in again.",
   error: AskFailure,

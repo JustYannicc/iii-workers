@@ -33,6 +33,7 @@ const Format = Schema.Literals([
 
 export const { contract: emailDocument, describe: describeEmailDocument } =
   asksLater({
+    title: "Email a document (not offered)",
     capability: "File > Email > Email collaborators, Email this file",
     id: "google-docs::documents::email",
     input: Schema.Struct({
@@ -61,6 +62,7 @@ export const { contract: emailDocument, describe: describeEmailDocument } =
   });
 
 export const documentActivity = readsLater({
+  title: "Show who viewed it (not offered)",
   capability: "Tools > Activity dashboard: who viewed and when",
   id: "google-docs::documents::activity",
   input: Schema.Struct(doc),
@@ -77,6 +79,7 @@ export const documentActivity = readsLater({
 
 export const { contract: runExtension, describe: describeRunExtension } =
   asksLater({
+    title: "Run an extension (not offered)",
     capability: "Extensions: run an Apps Script function bound to the document",
     id: "google-docs::extensions::run",
     input: Schema.Struct({

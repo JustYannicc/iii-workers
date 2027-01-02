@@ -67,6 +67,7 @@ const follows = (isBrief: boolean) =>
     : `${goesTo(isBrief)}. All or part may go unpaid; colleagues can see the leave`;
 
 export const { contract: createLeave, describe: describeCreateLeave } = asking({
+  title: "Ask for leave",
   description:
     "Applies for leave in Zoho People, for the person or, where the account may, another employee. It goes to the approver as the web app's Apply Leave does, or may count at once where the organisation set none, and colleagues can see the leave. All of it, or what exceeds the balance, may go unpaid, and weekends and holidays in or beside it may count, as the organisation set.",
   error: AskFailure,
@@ -112,6 +113,7 @@ export const { contract: createLeave, describe: describeCreateLeave } = asking({
 });
 
 export const { contract: cancelLeave, describe: describeCancelLeave } = asking({
+  title: "Cancel leave",
   description:
     "Cancels a leave request in Zoho People. Approved leave may need the approver to agree to the cancellation. Nothing is cancelled when the request is of another type, over other days or somebody else's than the call says.",
   error: AskFailure,

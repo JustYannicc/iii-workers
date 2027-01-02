@@ -74,6 +74,7 @@ const adding = lined({
   line: createMemberLine,
 });
 export const createMember = defineFunction({
+  title: "Add someone to a meeting room",
   ...adding.parts,
   description: `Adds a person to a Meet space this app made, by email, as co-host or as a plain member: they join without knocking. A co-host may record, mute and remove people, turn host controls off and end the call. ${ASKS}`,
   error: SendFailure,
@@ -107,6 +108,7 @@ const updating = lined({
   wrong: (member) => (isUnchanged(member) ? STAYS : undefined),
 });
 export const updateMember = defineFunction({
+  title: "Change a member's role",
   ...updating.parts,
   description: `Changes the role of one member of a Meet space this app made. ${ASKS}`,
   error: SendFailure,
@@ -136,6 +138,7 @@ const updatingAll = lined({
   },
 });
 export const batchUpdateMembers = defineFunction({
+  title: "Change several members' roles",
   ...updatingAll.parts,
   description: `Changes the roles of several members of one Meet space this app made, all at once: as many as the person can read by name in one line. ${ASKS}`,
   error: SendFailure,
@@ -150,6 +153,7 @@ const removing = lined({
   line: deleteMemberLine,
 });
 export const deleteMember = defineFunction({
+  title: "Remove someone from a meeting room",
   ...removing.parts,
   description: `Removes a member from a Meet space this app made, taking away the role they had in it. A co-host may still get the files of a call going on. ${ASKS}`,
   error: SendFailure,

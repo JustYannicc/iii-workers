@@ -90,6 +90,7 @@ const commentLine = (
   `${isPublic === true ? "PUBLIC reply" : "internal note"}${formatted ? " (HTML)" : ""} ${saying(text, most)}${files.length === 0 ? "" : ` with ${files.map(({ id, name }) => `${whole(name)} (${id})`).join(", ")}`}`;
 
 export const { contract: applyMacro, describe: describeApplyMacro } = asking({
+  title: "Apply a macro to a ticket",
   description:
     "Applies a Zendesk macro to a ticket and saves it, as an agent does from the ticket: its reply or note with its files, field changes, tags and CCs. Give what zendesk::macros::preview answered; nothing is saved when the macro would do anything else by then. Refused (409) if the ticket changed while the macro was being applied.",
   error: AskFailure,

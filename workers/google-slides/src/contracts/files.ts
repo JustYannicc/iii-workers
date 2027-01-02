@@ -35,6 +35,7 @@ const Folder = Schema.String.check(Schema.isPattern(/^[\w-]+$/u)).annotate({
 });
 
 export const renamePresentation = change({
+  title: "Rename a presentation",
   description:
     "Changes a presentation's title, which is its name in Drive, and answers the one it had in before, through the google-drive worker.",
   error: Failure,
@@ -48,6 +49,7 @@ export const renamePresentation = change({
 });
 
 export const copyPresentation = change({
+  title: "Copy a presentation",
   description:
     "Copies a presentation, slides, notes and theme, into a new one, through the google-drive worker.",
   error: Failure,
@@ -70,6 +72,7 @@ export const copyPresentation = change({
 });
 
 export const trashPresentation = change({
+  title: "Put a presentation in the trash",
   description:
     "Moves a presentation to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days; where others have it too, it is published to the web, the account may not take it out again, or Drive does not say, it is refused, naming google-drive::files::update-any, which asks the person.",
   error: Failure,
@@ -93,6 +96,7 @@ export const {
   contract: sharePresentation,
   describe: describeSharePresentation,
 } = refused({
+  title: "Share a presentation (not offered)",
   description:
     "Shares a presentation with a person, group, domain or anyone with the link, as viewer, commenter or editor. Not done here: google-drive::permissions::create does it, so that the person is asked in one place. Fails with NeedsAnotherRoute, naming it.",
   error: Schema.Union([Failure, NeedsAnotherRoute]),

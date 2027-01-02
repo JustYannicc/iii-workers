@@ -124,6 +124,7 @@ export const apiGet = defineFunction({
 });
 
 export const { contract: api, describe: describeApi } = asking({
+  title: "Change anything else in GitLab",
   description:
     "Sends one write to GitLab's REST API as the account, for what no other gitlab function does: wiki pages, labels, milestones, boards, badges, releases, tags, snippets, environments, packages, pipeline schedules, feature flags switched, reactions, following, time tracking, issue links, draft comments, editing and deleting comments, and the like. Only the writes its README lists go out, since a person can only agree to an effect somebody knows; any other fails, saying what to do instead. A project or group is named in the path, never by number, and a project's path changes only what is its own.",
   error: AskFailure,

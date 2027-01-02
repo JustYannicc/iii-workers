@@ -237,6 +237,7 @@ export const suggestionLine = (input: {
 /** The edits of a suggestion as Google spells them, as google-docs::documents::batch-update takes. */
 export const { contract: createSuggestion, describe: describeSuggestion } =
   askingWithTotals({
+    title: "Suggest an edit",
     description:
       "Proposes edits to a Google Doc as suggestions, as in Suggesting mode, for its editors to accept or reject; all or none. Those who may only view the document do not see them until one is accepted. Google may email the document's owner. Requests are Google's own, such as { insertText: { text, location: { index } } }. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
     error: Schema.Union([Failure, TabNotFound]),

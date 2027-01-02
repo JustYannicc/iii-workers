@@ -43,6 +43,7 @@ export const {
   contract: createInvitation,
   describe: describeCreateInvitation,
 } = asking({
+  title: "Invite someone by email",
   description:
     "Invites one person to a GitLab project by mail, in a role. Whoever opens the link in the mail can take it. When an account has that address, GitLab sends no link: it gives that account the role and the end at once, in place of what it has in the project. For somebody whose username is known, use gitlab::member::add. GitLab reminds them after 2, 5 and 10 days, sooner when the end is near, and drops the invitation after 90.",
   error: Schema.Union([AskFailure, NotOffered]),
@@ -84,6 +85,7 @@ export const {
   contract: deleteInvitation,
   describe: describeDeleteInvitation,
 } = asking({
+  title: "Withdraw an invitation",
   description:
     "Takes back an invitation to a GitLab project that nobody took yet. gitlab::api::get lists them under /invitations of the project.",
   error: AskFailure,
@@ -109,6 +111,7 @@ export const {
 
 export const { contract: approveRequest, describe: describeApproveRequest } =
   asking({
+    title: "Accept a request for access",
     description:
       "Lets somebody into a GitLab project who asked for it, in a role, with no end: gitlab::member::update sets one. It is done only when the answer's added is true. gitlab::api::get lists who asked under /access_requests of the project.",
     error: AskFailure,
@@ -128,6 +131,7 @@ export const { contract: approveRequest, describe: describeApproveRequest } =
   });
 
 export const { contract: denyRequest, describe: describeDenyRequest } = asking({
+  title: "Turn down a request for access",
   description:
     "Turns down somebody who asked to get into a GitLab project. They can ask again.",
   error: AskFailure,

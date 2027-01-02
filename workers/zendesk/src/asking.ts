@@ -120,6 +120,8 @@ interface Asks<I, O, E> {
   /** What the person approving it reads. */
   readonly line: (input: I) => string;
   readonly output: WireSchema<O>;
+  /** What a person calls it. */
+  readonly title: string;
 }
 
 /** The input with whatever else the caller gave, which the line then names. */

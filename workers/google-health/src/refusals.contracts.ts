@@ -31,6 +31,8 @@ const { account } = service;
 /** Why a function refuses and where the person goes instead. */
 export interface Refusal {
   readonly id: string;
+  /** What a person calls it. */
+  readonly title: string;
   /** What a person does in the app, for the description. */
   readonly does: string;
   /** What the person can do, lower-case as it reads mid-sentence. */
@@ -51,6 +53,7 @@ const APP = "the Google Health app";
 /** Every refusal, by the function's id. */
 export const REFUSALS = {
   account: {
+    title: "Delete the account (not offered)",
     capability: "deleting all of a person's data or their account",
     does: "Deleting all of the person's data, or their Google Health account.",
     effect: "deletion",
@@ -60,6 +63,7 @@ export const REFUSALS = {
     route: `${APP}'s account settings`,
   },
   cardioLoad: {
+    title: "Show cardio load (not offered)",
     capability: "cardio load and target load",
     does: "The cardio load and target load the app shows from heart-rate zones.",
     effect: "read",
@@ -69,6 +73,7 @@ export const REFUSALS = {
     route: `${APP} to look at them; google-health::daily::roll-up of time-in-heart-rate-zone has the minutes in each zone they are built from`,
   },
   challenges: {
+    title: "List challenges (not offered)",
     capability: "challenges and adventures",
     does: "Challenges and adventures: seeing, starting and joining them, alone or with friends.",
     effect: "read",
@@ -78,6 +83,7 @@ export const REFUSALS = {
     route: APP,
   },
   changes: {
+    title: "Hear of new data at once (not offered)",
     capability: "being told when the person's data changes",
     does: "Being told the moment the person's Google Health data changes.",
     effect: "write",
@@ -90,6 +96,7 @@ export const REFUSALS = {
       "the health layer: after each health::sync, health::changes::list lists what changed and health::on-changed tells the workers that observe it",
   },
   coaching: {
+    title: "Show coaching (not offered)",
     capability: "Premium programs, guided workouts, the coach and badges",
     does: "Premium programs, guided workouts, the coach and badges.",
     effect: "read",
@@ -99,6 +106,7 @@ export const REFUSALS = {
     route: APP,
   },
   community: {
+    title: "Post to the community (not offered)",
     capability: "posting in the community",
     does: "Posting in the community's groups, which sends to other people in the person's name.",
     effect: "send",
@@ -108,6 +116,7 @@ export const REFUSALS = {
     route: APP,
   },
   deletePoints: {
+    title: "Delete a measurement (not offered)",
     capability: "deleting a logged point",
     does: "Deleting a weigh-in, a workout, a night, a food or drink, a period, a test, a mood, symptoms or a session.",
     effect: "deletion",
@@ -118,6 +127,7 @@ export const REFUSALS = {
     unverified: true,
   },
   devices: {
+    title: "Change a device (not offered)",
     capability: "changing a device's settings",
     does: "Setting a device's alarms, clock face, notifications or firmware.",
     effect: "write",
@@ -127,6 +137,7 @@ export const REFUSALS = {
     route: `${APP}, on the device's page`,
   },
   food: {
+    title: "List food (not offered)",
     capability: "reading what was eaten and drunk",
     does: "Seeing the food and water logged in the app.",
     effect: "read",
@@ -136,6 +147,7 @@ export const REFUSALS = {
     route: APP,
   },
   editPoint: {
+    title: "Change a measurement (not offered)",
     capability: "editing a logged point",
     does: "Editing a weigh-in, a workout, a night or another point the person logged.",
     effect: "write",
@@ -146,6 +158,7 @@ export const REFUSALS = {
     unverified: true,
   },
   export: {
+    title: "Export all data (not offered)",
     capability: "exporting all of a person's data",
     does: "Exporting all of the person's data as one archive.",
     effect: "write",
@@ -155,6 +168,7 @@ export const REFUSALS = {
     route: `${APP}'s export of all data; google-health::data-points::list reads each type day by day`,
   },
   friends: {
+    title: "List friends (not offered)",
     capability: "friends and the leaderboard",
     does: "Seeing friends and the leaderboard of their steps.",
     effect: "read",
@@ -164,6 +178,7 @@ export const REFUSALS = {
     route: APP,
   },
   friendsSend: {
+    title: "Cheer a friend (not offered)",
     capability: "cheering, messaging or inviting a friend",
     does: "Cheering, messaging or inviting a friend, which sends to other people in the person's name.",
     effect: "send",
@@ -173,6 +188,7 @@ export const REFUSALS = {
     route: APP,
   },
   goals: {
+    title: "Set a goal (not offered)",
     capability: "daily goals",
     does: "Setting daily goals: steps, sleep, active zone minutes, weight.",
     effect: "write",
@@ -182,6 +198,7 @@ export const REFUSALS = {
     route: APP,
   },
   readiness: {
+    title: "Show readiness (not offered)",
     capability: "the Daily Readiness score",
     does: "The Daily Readiness score.",
     effect: "read",
@@ -191,6 +208,7 @@ export const REFUSALS = {
     route: `${APP} to look at it; the HRV, resting heart rate and sleep it weighs are in google-health::data-points::list and the health layer`,
   },
   settings: {
+    title: "Change settings (not offered)",
     capability: "changing units and stride lengths",
     does: "Changing the units the app shows and the stride lengths it counts distance with.",
     effect: "write",
@@ -201,6 +219,7 @@ export const REFUSALS = {
     unverified: true,
   },
   sharing: {
+    title: "Change sharing (not offered)",
     capability: "sharing data with family or others",
     does: "Sharing the person's data with family members or others.",
     effect: "send",
@@ -210,6 +229,7 @@ export const REFUSALS = {
     route: `${APP}'s sharing settings`,
   },
   sleepProfile: {
+    title: "Show the sleep profile (not offered)",
     capability: "the sleep profile",
     does: "The sleep profile: the sleeper type and the month's sleep patterns behind it.",
     effect: "read",
@@ -219,6 +239,7 @@ export const REFUSALS = {
     route: `${APP} to look at it; health::sleep::stats derives regularity from the nights`,
   },
   sleepScore: {
+    title: "Show the sleep score (not offered)",
     capability: "the sleep score",
     does: "The sleep score.",
     effect: "read",
@@ -228,6 +249,7 @@ export const REFUSALS = {
     route: `${APP} to look at it; health::sleep::stats derives debt and regularity from the nights`,
   },
   snore: {
+    title: "Show snoring (not offered)",
     capability: "snore and noise detection",
     does: "Snore and noise detection during the night.",
     effect: "read",
@@ -237,6 +259,7 @@ export const REFUSALS = {
     route: `${APP} to look at it`,
   },
   stress: {
+    title: "Show the stress score (not offered)",
     capability: "the stress management score, Body Response and EDA scans",
     does: "The stress management score and Body Response notifications.",
     effect: "read",
@@ -246,6 +269,7 @@ export const REFUSALS = {
     route: `${APP} to look at them`,
   },
   timeZone: {
+    title: "Change the time zone (not offered)",
     capability: "changing the time zone, the language or automatic stride",
     does: "Changing the time zone, the language or automatic stride length.",
     effect: "write",
@@ -261,6 +285,7 @@ const describe = (refusal: Refusal) =>
 
 const contractOf = (refusal: Refusal) => ({
   id: refusal.id,
+  title: refusal.title,
   input: Schema.Struct({ account }),
   output: Schema.Struct({}),
 });

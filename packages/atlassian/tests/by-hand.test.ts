@@ -42,6 +42,7 @@ const mark: Asks<string, never, never> = {
 const asked = askedByHand(
   {
     description: "Adds a comment.",
+    title: "Add a comment",
     error: Schema.Never,
     id: "jira::comments::create",
     input: openInput({
@@ -136,6 +137,7 @@ test("a field inside another that it does not take refuses the call too, not the
   const note = askedByHand(
     {
       description: "Leaves a note.",
+      title: "Leave a note",
       error: Schema.Never,
       id: "jira::notes::add",
       input: openInput({
@@ -204,6 +206,7 @@ const told = (counts: boolean) => {
   return askedByHand(
     {
       description: "Tells people.",
+      title: "Tell people",
       error: Schema.Never,
       id: "jira::people::tell",
       input: openInput({

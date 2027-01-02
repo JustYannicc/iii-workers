@@ -43,6 +43,7 @@ const watchId = Id.annotate({
 });
 
 export const createWatch = change({
+  title: "Watch a form",
   description: `Asks Google to tell a Cloud Pub/Sub topic whenever a Google Form changes or gets answers, for seven days. The topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and let ${NOTIFIER} publish. For one form and event type, each account may have one watch, the app's project 20, and the form 50 across every project.`,
   error: Failure,
   id: "google-forms::watches::create",
@@ -78,6 +79,7 @@ export const listWatches = defineFunction({
 });
 
 export const renewWatch = change({
+  title: "Keep watching a form",
   description:
     "Renews a watch on a Google Form for seven more days and makes it active again; a suspended one renews only once its error has cleared. An expired one is gone (404): create it again.",
   error: Failure,
@@ -87,6 +89,7 @@ export const renewWatch = change({
 });
 
 export const deleteWatch = change({
+  title: "Stop watching a form",
   description:
     "Deletes a watch on a Google Form: Google stops telling its topic.",
   error: Failure,
