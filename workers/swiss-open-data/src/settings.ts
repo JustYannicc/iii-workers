@@ -62,7 +62,7 @@ export const settings = defineSettings({
     watch_warnings_minutes: count(0, 1440)
       .annotate({
         description:
-          "How often to check MeteoSwiss for weather warnings while something listens for them, downloading about 9 MB each time and twice that on stormy days, with 0 stopping the checks.",
+          "How often to check MeteoSwiss for weather warnings while something listens for them, downloading about 2 MB each time, with 0 stopping the checks.",
         title: "Weather warning check interval (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),

@@ -19,7 +19,7 @@ export type WarningEvent = typeof WarningEvent.Type;
 
 export const onWarning = defineFunction({
   description:
-    "Raised once for each new MeteoSwiss warning, with the postcodes it covers. Observe it with a filter on input.postcodes or input.level to be told of a warning for a place, and observe swiss-open-data::on-check-state too, or a check that fails looks like fine weather. It is checked every watch_warnings_minutes while something observes it, never when that setting is 0, and only what is new after the first check is raised.",
+    "Raised once for each new MeteoSwiss warning, with the postcodes it covers. Observe it with a filter on input.postcodes or input.level to be told of a warning for a place, and observe swiss-open-data::on-check-state too, or a check that fails looks like fine weather. It is checked every watch_warnings_minutes while something observes it, never when that setting is 0, and only what is new after the first check is raised. A new warning of level 1, the lowest, can come up to six hours late.",
   id: "swiss-open-data::on-warning",
   input: WarningEvent,
   output: WarningEvent,

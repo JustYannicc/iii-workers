@@ -1,16 +1,19 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // MeteoSwiss's official warnings, as MeteoSwiss publishes them in CAP 1.2 through MeteoAlarm's feed
 // for Switzerland. Its own warnings are not in MeteoSwiss's open data; this feed is the documented
-// way out. One download holds every warning with the polygon of each warning region.
+// way out. MeteoAlarm has it in two sizes: a list of about 2 MB with every current warning's outline,
+// where each warning can then be read in full on its own, and the whole feed with everything in five
+// languages, 9 to 22 MB. The list is read first, and the whole feed whenever the list doesn't do.
 import { Effect, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, sayingChanges } from "iii-effect";
 
-import { warnings } from "./contracts.ts";
+import { UnexpectedAnswer, warnings } from "./contracts.ts";
 import type { Point, Warning } from "./contracts.ts";
 import { fitting } from "./fitting.ts";
 import { lastRead, noteRead } from "./looks.ts";
 import { settings } from "./settings.ts";
 import { Sources } from "./source.ts";
+import { alertOf, listedWarnings } from "./warning-xml.ts";
 import { placeFor } from "./weather.ts";
 
 const Info = Schema.Struct({
@@ -18,6 +21,7 @@ const Info = Schema.Struct({
     Schema.Struct({
       altitude: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
       areaDesc: Schema.String,
+      ceiling: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
       polygon: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
@@ -39,16 +43,15 @@ const Info = Schema.Struct({
 });
 type Info = typeof Info.Type;
 
+const Alert = Schema.Struct({
+  identifier: Schema.String,
+  info: Schema.Array(Info),
+  msgType: Schema.optionalKey(Schema.String),
+});
+export type Alert = typeof Alert.Type;
+
 const Feed = Schema.Struct({
-  warnings: Schema.Array(
-    Schema.Struct({
-      alert: Schema.Struct({
-        identifier: Schema.String,
-        info: Schema.Array(Info),
-        msgType: Schema.optionalKey(Schema.String),
-      }),
-    })
-  ),
+  warnings: Schema.Array(Schema.Struct({ alert: Alert })),
 });
 
 /** A CAP polygon, "lat,lon lat,lon …", as points. */
@@ -89,69 +92,212 @@ const awareness = (info: Info) => {
   return { color, level: Math.trunc(Number(level)) || 1 };
 };
 
-/** A warning for one region, with the region's rings for place tests. */
+/** A warning for one region, as much of it as tells whether it matters. */
 export interface RegionWarning {
-  readonly warning: Warning;
+  readonly id: string;
+  readonly area: string;
+  readonly event: string;
+  readonly level: number;
+  /** The region's rings, for place tests. */
   readonly rings: readonly (readonly Point[])[];
+  /** The warning itself, or where to read it. */
+  readonly from: { readonly alert: Alert } | { readonly page: string };
 }
 
-const FEED = {
+const SOURCE = "feeds.meteoalarm.org (MeteoSwiss)";
+const WHOLE = {
   fresh: "5 minutes",
-  source: "feeds.meteoalarm.org (MeteoSwiss)",
+  source: SOURCE,
   url: "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland",
 } as const;
+const LIST = {
+  fresh: "5 minutes",
+  source: SOURCE,
+  url: "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-switzerland",
+} as const;
+/** Up to this many warnings are read one by one (44 KB each); for more, the whole feed is one request. */
+const MOST_PAGES = 60;
+/** MeteoSwiss's upper limit for a warning that has none. */
+const NO_CEILING = 3000;
 
-/** Every warning in force or announced, one per region, at or above a level, in a language. */
-export const warningsInForce = (language: string, minimum: number) =>
-  Effect.gen(function* readWarningsInForce() {
-    const sources = yield* Sources;
-    const feed = yield* sources.json(FEED, Feed);
-    const readAt = yield* sources.readAt(FEED);
-    yield* noteRead("warnings", readAt);
-    const now = Date.now();
-    const regions = feed.warnings.flatMap(({ alert }): RegionWarning[] => {
-      if (alert.msgType === "Cancel") {
-        return [];
-      }
-      const info =
-        alert.info.find((each) => each.language.startsWith(language)) ??
-        alert.info.find((each) => each.language.startsWith("en")) ??
-        alert.info[0];
-      if (info === undefined) {
-        return [];
-      }
-      const expires =
-        info.expires === undefined ? Number.NaN : Date.parse(info.expires);
-      const { color, level } = awareness(info);
-      if (expires < now || level < minimum) {
-        return [];
-      }
-      return info.area.map((area) => ({
-        rings: (area.polygon ?? []).map(ringOf),
-        warning: {
-          above_meters: area.altitude ?? null,
-          area: area.areaDesc,
-          certainty: info.certainty ?? "",
-          color,
-          description: info.description ?? "",
-          event: info.event,
-          expires: info.expires ?? null,
-          headline: info.headline ?? info.event,
-          id: alert.identifier,
-          instruction: info.instruction ?? null,
-          level,
-          onset: info.onset ?? null,
-          sender: info.senderName ?? "MeteoSwiss",
-          severity: info.severity ?? "",
-        },
-      }));
+const infoIn = (alert: Alert, language: string) =>
+  alert.info.find((each) => each.language.startsWith(language)) ??
+  alert.info.find((each) => each.language.startsWith("en")) ??
+  alert.info[0];
+
+/** Whether a time is still to come; one that isn't given or can't be read never ends a warning. */
+const isOver = (expires: string | undefined, now: number) =>
+  expires !== undefined && Date.parse(expires) < now;
+
+/** Every current warning of the whole feed. */
+const wholeFeed = Effect.gen(function* readWholeFeed() {
+  const sources = yield* Sources;
+  const feed = yield* sources.json(WHOLE, Feed);
+  const readAt = yield* sources.readAt(WHOLE);
+  const now = Date.now();
+  const regions = feed.warnings.flatMap(({ alert }): RegionWarning[] => {
+    const info = infoIn(alert, "en");
+    if (
+      info === undefined ||
+      alert.msgType === "Cancel" ||
+      isOver(info.expires, now)
+    ) {
+      return [];
+    }
+    return info.area.map((area) => ({
+      area: area.areaDesc,
+      event: info.event,
+      from: { alert },
+      id: alert.identifier,
+      level: awareness(info).level,
+      rings: (area.polygon ?? []).map(ringOf),
+    }));
+  });
+  return { readAt, regions };
+});
+
+/** Every current warning of the list; none when the list can't be read or used. */
+const fromList = Effect.gen(function* readList() {
+  const sources = yield* Sources;
+  const text = yield* sources.text(LIST);
+  const readAt = yield* sources.readAt(LIST);
+  const listed = listedWarnings(text);
+  if (listed === undefined) {
+    return yield* new UnexpectedAnswer({
+      reason: "the list of warnings is empty or in another form",
+      source: SOURCE,
     });
-    return { readAt, regions };
+  }
+  const now = Date.now();
+  const regions = listed
+    .filter(({ cancelled, expires }) => !cancelled && !isOver(expires, now))
+    .map(({ area, event, id, level, page, polygons }): RegionWarning => ({
+      area,
+      event,
+      from: { page },
+      id,
+      level,
+      rings: polygons.map(ringOf),
+    }));
+  return { readAt, regions };
+});
+
+/**
+ * Every warning in force or announced, one per region. `whole` reads the whole feed at once; without
+ * it the list is asked first. Only the whole feed is known to have warnings of level 1.
+ */
+export const currentWarnings = (whole: boolean) =>
+  (whole
+    ? wholeFeed
+    : fromList.pipe(
+        sayingChanges("reading the short list of warnings"),
+        Effect.catch(() => wholeFeed)
+      )
+  ).pipe(Effect.tap(({ readAt }) => noteRead("warnings", readAt)));
+
+const warningOf = (
+  alert: Alert,
+  region: RegionWarning,
+  language: string
+): Warning | undefined => {
+  const info = infoIn(alert, language);
+  const area = info?.area.find(({ areaDesc }) => areaDesc === region.area);
+  if (info === undefined || area === undefined) {
+    return undefined;
+  }
+  const { color, level } = awareness(info);
+  const ceiling = area.ceiling ?? NO_CEILING;
+  return {
+    above_meters: area.altitude ?? null,
+    area: area.areaDesc,
+    below_meters: ceiling >= NO_CEILING ? null : ceiling,
+    certainty: info.certainty ?? "",
+    color,
+    description: info.description ?? "",
+    event: info.event,
+    expires: info.expires ?? null,
+    headline: info.headline ?? info.event,
+    id: alert.identifier,
+    instruction: info.instruction ?? null,
+    level,
+    onset: info.onset ?? null,
+    sender: info.senderName ?? "MeteoSwiss",
+    severity: info.severity ?? "",
+  };
+};
+
+/** One warning read on its own page. */
+const fromPage = (region: RegionWarning, page: string, language: string) =>
+  Effect.gen(function* readPage() {
+    const sources = yield* Sources;
+    const text = yield* sources.text({
+      fresh: "1 hour",
+      source: SOURCE,
+      url: `${WHOLE.url}/${page}`,
+    });
+    const alert = alertOf(text);
+    const warning =
+      alert?.identifier === region.id
+        ? warningOf(alert, region, language)
+        : undefined;
+    return (
+      warning ??
+      (yield* new UnexpectedAnswer({
+        reason: "a warning is in another form",
+        source: SOURCE,
+      }))
+    );
   });
 
+/** The same warnings from the whole feed; one it no longer has is over, and left out. */
+const fromWhole = (regions: readonly RegionWarning[], language: string) =>
+  wholeFeed.pipe(
+    Effect.map((whole) => {
+      const known = new Map(
+        whole.regions.map((each) => [keyOf(each), each] as const)
+      );
+      return regions.flatMap((region) => {
+        const from = known.get(keyOf(region))?.from;
+        return from !== undefined && "alert" in from
+          ? (warningOf(from.alert, region, language) ?? [])
+          : [];
+      });
+    })
+  );
+
+/** What a region's warning is known by, from one check to the next. */
+export const keyOf = ({ area, id }: { area: string; id: string }) =>
+  `${id} ${area}`;
+
+const asList = <T>(item: T | undefined): T[] =>
+  item === undefined ? [] : [item];
+
+/** These warnings in full, in a language, in the same order. */
+export const inFull = (regions: readonly RegionWarning[], language: string) => {
+  const pages = regions.filter(({ from }) => "page" in from).length;
+  if (pages > MOST_PAGES) {
+    return fromWhole(regions, language);
+  }
+  return Effect.all(
+    regions.map((region) =>
+      "page" in region.from
+        ? fromPage(region, region.from.page, language).pipe(
+            Effect.map((warning) => [warning])
+          )
+        : Effect.succeed(asList(warningOf(region.from.alert, region, language)))
+    ),
+    { concurrency: 4 }
+  ).pipe(
+    Effect.map((found) => found.flat()),
+    Effect.catch(() => fromWhole(regions, language))
+  );
+};
+
 /** Whether a point lies in any of a region's rings. */
-export const covers = (region: RegionWarning, point: Point): boolean =>
-  region.rings.some((ring) => inside(point, ring));
+export const covers = (
+  region: RegionWarning | undefined,
+  point: Point
+): boolean => region?.rings.some((ring) => inside(point, ring)) === true;
 
 /** A warning as answered: its long texts may be left out. */
 type Shown = Omit<Warning, "description"> & {
@@ -159,7 +305,7 @@ type Shown = Omit<Warning, "description"> & {
 };
 
 /** What an answer leaves out, counted by kind and level. */
-const kindsOf = (left: readonly Warning[]) => {
+const kindsOf = (left: readonly { event: string; level: number }[]) => {
   const kinds = new Map<
     string,
     { event: string; level: number; regions: number }
@@ -172,6 +318,8 @@ const kindsOf = (left: readonly Warning[]) => {
   return [...kinds.values()];
 };
 
+const kindOf = ({ event, level }: RegionWarning) => `${level} ${event}`;
+
 export const warningsLive = implement(warnings, (input) =>
   Effect.gen(function* warningsHandler() {
     const log = yield* EvlogLogger;
@@ -183,34 +331,62 @@ export const warningsLive = implement(warnings, (input) =>
       input.postcode === undefined && input.near === undefined
         ? undefined
         : (yield* placeFor(input)).location;
-    const { readAt, regions } = yield* warningsInForce(
-      language,
-      input.minimum_level ?? 2
-    ).pipe(
+    const minimum = input.minimum_level ?? 2;
+    const texts = input.texts ?? at !== undefined;
+    const { found, full, readAt } = yield* Effect.gen(function* readFitting() {
+      const current = yield* currentWarnings(minimum === 1);
+      const matching = current.regions
+        .filter(
+          (region) =>
+            region.level >= minimum && (at === undefined || covers(region, at))
+        )
+        .toSorted((a, b) => b.level - a.level);
+      const first = matching.slice(0, input.limit ?? 50);
+      // One of each kind beyond those too, for what the kind is called in the language asked.
+      const named = new Set(first.map(kindOf));
+      const others = matching.filter((region) => {
+        const isNew = !named.has(kindOf(region));
+        named.add(kindOf(region));
+        return isNew;
+      });
+      return {
+        found: matching,
+        full: yield* inFull([...first, ...others], language),
+        readAt: current.readAt,
+      };
+    }).pipe(
       Effect.catch((error) =>
         lastRead("warnings").pipe(
           Effect.flatMap((last) => Effect.fail(error.lastReadAt(last)))
         )
       )
     );
-    const found = regions
-      .filter((region) => at === undefined || covers(region, at))
-      .map(({ warning }) => warning)
-      .toSorted((a, b) => b.level - a.level);
-    const texts = input.texts ?? at !== undefined;
     const shown = fitting<Shown>(
-      texts
-        ? found
-        : found.map((each) => ({
-            ...each,
-            description: null,
-            instruction: null,
-          })),
+      full.map((each) =>
+        texts ? each : { ...each, description: null, instruction: null }
+      ),
       input.limit ?? 50
     );
+    const names = new Map(
+      found.flatMap((region) => {
+        const warning = full.find(
+          ({ area, id }) => id === region.id && area === region.area
+        );
+        return warning === undefined
+          ? []
+          : [[kindOf(region), warning.event] as const];
+      })
+    );
+    const answered = new Set(shown.map(keyOf));
+    const left = found
+      .filter((region) => !answered.has(keyOf(region)))
+      .map((region) => ({
+        event: names.get(kindOf(region)) ?? region.event,
+        level: region.level,
+      }));
     log.set({ weather: { shown: shown.length, warnings: found.length } });
     return {
-      left_out: kindsOf(found.slice(shown.length)),
+      left_out: kindsOf(left),
       read_at: new Date(readAt).toISOString(),
       total: found.length,
       warnings: shown,
