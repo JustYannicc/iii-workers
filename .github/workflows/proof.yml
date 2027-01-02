@@ -1,24 +1,23 @@
 name: proof
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
+env:
+  COMMIT: 4b08c0cbba13c7288d3d1f8712af5649b7af2ea7
+  BASE: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
 jobs:
-  put-back:
-    name: the message that waited on ${{ matrix.on }}, ${{ matrix.what }}
+  worker:
+    name: provider-claude-code, ${{ matrix.part }}
     strategy:
       fail-fast: false
-      matrix:
-        what: [as it is, reset]
-        part: ["1.6"]
-        on: [chat moves, main]
+      matrix: { part: [style, tests, ten times, without the repair] }
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-      TEST: a_message_that_waited_is_not_typed_behind_their_words
+    timeout-minutes: 60
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.on == 'main' && '99aefc5598d4eab36b63d19401e5220c6b3a4044' || '0de5bf2e66e69e2536ec342b27722083c6a92623' }} && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - name: Without the repair, with its tests
+        if: ${{ matrix.part == 'without the repair' }}
+        run: git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/pane.rs && git diff --cached --stat
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -26,57 +25,34 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" provider-claude-code
           rustup show active-toolchain || rustup toolchain install
-      - name: Compile
-        run: cd provider-claude-code && cargo test --locked --all-features --lib --no-run
-      - name: Ten times alone
+      - name: Format and Clippy
+        if: ${{ matrix.part == 'style' }}
+        run: cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: An engine for the tests
+        if: ${{ matrix.part == 'tests' }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          cd provider-claude-code; red=0; ran=0; export PUT_BACK_LATE="${{ matrix.part }}"
-          if [ "${{ matrix.what }}" = reset ]; then export PUT_BACK_RESET=1; fi
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: All tests
+        if: ${{ matrix.part == 'tests' }}
+        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
+      - name: The prompt's tests, ten times
+        if: ${{ matrix.part == 'ten times' }}
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+        run: |
+          cd provider-claude-code; cargo test --locked --all-features --lib --no-run; red=0
           for i in $(seq 10); do
-            L="$RUNNER_TEMP/$i.log"
-            cargo test --locked --all-features --lib "$TEST" > "$L" 2>&1 || true
-            if grep -q "$TEST \.\.\. ok" "$L"; then ran=$((ran+1))
-            elif grep -q "$TEST \.\.\. FAILED" "$L"; then
-              ran=$((ran+1)); red=$((red+1)); grep -E "^WHY |panicked at" "$L" | cut -c1-700 | sed "s/^/try $i: /"
-            fi
+            L="$RUNNER_TEMP/$i.log"; cargo test --locked --all-features --lib put_back > "$L" 2>&1 || red=$((red+1))
+            [ "$(grep -cE 'prompt_(drawn_late|that_stays_away).* \.\.\. ' "$L")" = 4 ] || { echo "not all four ran"; exit 1; }
+            grep -hE "\.\.\. FAILED|^  left:|^ right:" "$L" | cut -c1-300 | sed "s/^/$i: /" || true
           done
-          echo "RESULT ${{ matrix.on }}, ${{ matrix.what }}, drawn after ${{ matrix.part }} s: $red red of $ran" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$ran" = 10 ]
-  queue:
-    name: the queue's branch with the old test, machine ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      matrix: { part: [1, 2, 3, 4, 5] }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-      TEST: a_message_that_waited_is_not_typed_behind_their_words
-    steps:
-      - name: The commit with the old test
+          echo "RESULT with the repair: $red red of 10" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$red" = 0 ]
+      - name: The four tests are red without it
+        if: ${{ matrix.part == 'without the repair' }}
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d0ed8221672a72a2f56e1a679a55d7231c880c0 && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 36554c3feebeb010b19df2e2f4bfa58f1500d57f
-          git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/put_back/tests.rs && git diff --cached --stat
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages and compile
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-          rustup show active-toolchain || rustup toolchain install
-          cd provider-claude-code && cargo test --locked --all-features --lib --no-run
-      - name: Twenty times alone
-        run: |
-          cd provider-claude-code; red=0; ran=0
-          for i in $(seq 20); do
-            L="$RUNNER_TEMP/$i.log"
-            cargo test --locked --all-features --lib "$TEST" > "$L" 2>&1 || true
-            if grep -q "$TEST \.\.\. ok" "$L"; then ran=$((ran+1))
-            elif grep -q "$TEST \.\.\. FAILED" "$L"; then
-              ran=$((ran+1)); red=$((red+1)); grep -A1 "panicked at" "$L" | cut -c1-300 | sed "s/^/try $i: WHY /"
-            fi
-          done
-          echo "RESULT the queue's branch, machine ${{ matrix.part }}: $red red of $ran" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$ran" = 20 ]
+          cd provider-claude-code; L="$RUNNER_TEMP/w.log"; cargo test --locked --all-features --lib --no-fail-fast prompt > "$L" 2>&1 || true
+          grep -hE "prompt_(drawn_late|that_stays_away).* \.\.\. |^  left:|^ right:" "$L" | cut -c1-400
+          n=$(grep -cE "prompt_(drawn_late|that_stays_away).* \.\.\. FAILED" "$L" || true)
+          echo "RESULT without the repair: $n of 4 red" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$n" = 4 ]
