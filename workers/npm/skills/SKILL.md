@@ -30,7 +30,7 @@ It needs `connect` and iii's `storage` worker on the same engine.
 ## Functions
 
 - `npm::account::status` — whether the saved account needs attention, without asking npm.
-- `npm::packages::list` — the packages the account can reach, and whether it may publish each.
+- `npm::packages::list` — the packages the account can reach, and whether it may publish each. A 403 can mean the key lacks permission to list packages.
 - `npm::packages::get` — a package's tags and newest versions.
 - `npm::packages::publish` — publishes a `.tgz` from storage as one version under a tag.
 - `npm::packages::stage` — hands npm a version that a maintainer releases on npmjs.com.

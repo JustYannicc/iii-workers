@@ -55,7 +55,7 @@ export const accountStatus = defineFunction({
 
 export const listPackages = defineFunction({
   description:
-    "Lists the packages one npm account can reach, and whether it may publish each or only read it.",
+    "Lists the packages one npm account can reach, and whether it may publish each or only read it. ServiceRefused with status 403 means the key may lack permission to list packages.",
   error: Failure,
   id: "npm::packages::list",
   input: Schema.Struct({ account }),

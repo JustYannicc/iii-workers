@@ -647,3 +647,31 @@ test("the packages listed are those of the token's own user", async () => {
     "GET /-/user/fixture/package",
   ]);
 });
+
+test("a 403 while listing explains the key's permission and keeps the status", async () => {
+  const { run } = standIn(none, (asked) =>
+    asked.path === "/-/whoami"
+      ? { body: { username: "fixture" }, status: 200 }
+      : { body: { error: "registry detail" }, status: 403 }
+  );
+  const result = await run(call(listPackages, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(result.failure.status, 403);
+  assert.match(
+    result.failure.reason,
+    /key may lack permission to list packages/u
+  );
+  assert.ok(!result.failure.reason.includes("registry detail"));
+});
+
+test("listing leaves other registry failures alone", async () => {
+  const { run } = standIn(none, { body: {}, status: 404 });
+  const result = await run(call(listPackages, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(result.failure.status, 404);
+  assert.doesNotMatch(result.failure.reason, /permission to list packages/u);
+});
