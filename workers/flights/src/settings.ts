@@ -4,8 +4,19 @@ import { defineSettings } from "iii-effect";
 import { Currency } from "./contracts.ts";
 
 export const settings = defineSettings({
-  description: "Choose a currency for fares and how Google Flights opens.",
+  description:
+    "Choose how often to check fares, their currency and how Google Flights opens.",
   schema: Schema.Struct({
+    checkEveryHours: Schema.Union([
+      Schema.Literal(0),
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(12)),
+    ])
+      .annotate({
+        title: "Price check interval (hours)",
+        description:
+          "How often to check fares for trips you watch, with 0 to stop checks.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(12))),
     currency: Currency.annotate({
       title: "Fare currency",
       description:

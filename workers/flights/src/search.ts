@@ -30,7 +30,17 @@ export const searchOffers = (trip: SearchInput) =>
     if (problem) {
       return yield* problem;
     }
-    const reply = yield* findOffers(trip, currency);
+    const reply = yield* findOffers(trip, currency).pipe(
+      Effect.mapError(
+        ({ reason }) =>
+          new FlightSearchFailed({
+            reason:
+              reason === "refused" || reason === "failed"
+                ? "unavailable"
+                : reason,
+          })
+      )
+    );
     const { offers, unreadable, limited } = readOffers(
       reply.itineraries,
       trip,

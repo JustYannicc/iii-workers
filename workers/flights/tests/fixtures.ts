@@ -78,7 +78,14 @@ export const run = async (
   const sent: unknown[] = [];
   const events: unknown[] = [];
   const worker = serve(searchLive).pipe(
-    Layer.provide(settings.of({ currency, country: "CH", language: "en" })),
+    Layer.provide(
+      settings.of({
+        checkEveryHours: 12,
+        currency,
+        country: "CH",
+        language: "en",
+      })
+    ),
     Layer.provideMerge(
       testLayer({
         name: "flights",

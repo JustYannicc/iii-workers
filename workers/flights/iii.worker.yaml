@@ -1,7 +1,7 @@
 iii: v1
 name: flights
 language: javascript
-description: Finds flight offers on Kiwi.com and builds a Google Flights link for the same trip.
+description: Finds flights on Kiwi.com, watches fares and builds a Google Flights link.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
+import { defineWatch } from "iii-effect-adapters/watch-contract";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 const reasons = Schema.Literals([
   "invalid_date",
@@ -162,3 +164,88 @@ export const search = defineFunction({
     notices: Schema.Array(Schema.String),
   }),
 });
+
+const day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
+const route = {
+  from: Airport,
+  to: Airport,
+  departs: day,
+  returns: Schema.optionalKey(day),
+};
+const under = Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+  description: "Strict upper limit for all travelers together, a whole number.",
+});
+export const PriceTrip = Schema.Struct({
+  ...route,
+  adults: Trip.fields.adults,
+  cabin: Trip.fields.cabin,
+  currency: Trip.fields.currency,
+  maxStops: Trip.fields.maxStops,
+  under,
+});
+export type WatchedTrip = typeof PriceTrip.Type;
+const Times = Schema.Struct({
+  departureTime: Direction.fields.departureTime,
+  arrivalTime: Direction.fields.arrivalTime,
+  airlines: Schema.Array(
+    Schema.Struct({
+      carrier: Segment.fields.carrier,
+      carrierName: Segment.fields.carrierName,
+    })
+  ),
+});
+export const Fare = Schema.Struct({
+  askedAt: Schema.String,
+  price: Offer.fields.price,
+  bookingUrl: Offer.fields.bookingUrl,
+  outbound: Times,
+  inbound: Schema.optionalKey(Times),
+});
+const visible = Schema.Struct({ travelDay: Schema.Boolean });
+const snapshot = Schema.Struct({
+  ...visible.fields,
+  ...route,
+  under,
+  currency: Currency,
+  askedAt: Schema.NullOr(Schema.String).annotate({
+    description:
+      "When Kiwi was last asked, in UTC. Null if the travel day has already begun at the start.",
+  }),
+  hasPrice: Schema.Boolean.annotate({
+    description: "Whether that search found a readable price.",
+  }),
+  last: Schema.optionalKey(
+    Schema.Struct({
+      ...Fare.fields,
+      isUnder: Schema.Boolean,
+    }).annotate({
+      description:
+        "Last readable offer, with its own search time even when a later search found none.",
+    })
+  ),
+});
+export type PriceSnapshot = typeof snapshot.Type;
+
+const options = {
+  called: "a flight fare",
+  doneWhen: "the departure day at 00:00 UTC or later",
+  kinds: "under_the_limit and, at the end, travel_day",
+  prefix: "flights::prices",
+  readWith: "flights::prices::watch-status",
+  takesOnly,
+  thing: PriceTrip,
+};
+const prices = defineWatch({ ...options, snapshot });
+// The adapter writes and sends owed events through onEvent's codec. Only the
+// travel day flag belongs there. The trip and offer are for watch-status.
+export const priceNews = defineWatch({ ...options, snapshot: visible }).onEvent;
+export const watchPrice = {
+  ...prices.watch,
+  description: `${prices.watch.description} Use three capital letters per airport. Prices are checked once or twice a day, so a short drop can be missed. The watch stops after eight checks in a row that Kiwi.com refused or that failed, other than by a timeout. Start the watch again after at most 30 days to follow it longer.`,
+};
+export const {
+  unwatch: unwatchPrice,
+  watchLook: lookAtPrices,
+  watchStatus: priceWatchStatus,
+} = prices;
+export const priceWatch = { ...prices, onEvent: priceNews, watch: watchPrice };
