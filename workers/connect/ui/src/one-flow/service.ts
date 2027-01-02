@@ -234,6 +234,8 @@ export interface Account {
   readonly about?: readonly string[];
   /** The entries of its menu that cannot work now. With all of them it has neither menu nor button. */
   readonly cannot?: readonly MenuEntry[];
+  /** Whether “What it may do” only reports information while the row is locked. */
+  readonly readOnlyUses?: boolean;
   /** Why an entry that is off is off, in one short sentence under it. */
   readonly whyNot?: Readonly<Partial<Record<MenuEntry, string>>>;
 }

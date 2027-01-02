@@ -204,6 +204,7 @@ export interface Instead {
  */
 const Ask = ({
   called,
+  disabled = false,
   does,
   goes = nothingElse,
   instead,
@@ -215,6 +216,7 @@ const Ask = ({
   title,
 }: {
   readonly called: Called;
+  readonly disabled?: boolean;
   readonly does: string;
   /** What else comes of it, asked while the dialog is open. */
   readonly goes?: Atom.Atom<GoesToo> | undefined;
@@ -250,7 +252,7 @@ const Ask = ({
             </Button>
           )}
           <Button
-            disabled={goesToo.asking}
+            disabled={disabled || goesToo.asking}
             onClick={agree(onYes)}
             variant={risky ? "destructive" : "default"}
           >
@@ -274,6 +276,7 @@ const Ask = ({
 
 /** What a removal does, said before the person agrees. */
 export interface Removal {
+  readonly disabled?: boolean;
   /** What goes with the account besides, where a service may have more to say. */
   readonly goes?: Atom.Atom<GoesToo>;
   readonly instead?: Instead | undefined;
@@ -296,7 +299,7 @@ export const AccountMenu = ({
   onClose,
   onRename,
   onUnname,
-  removal: { goes, instead, onRemove: handleRemove, says },
+  removal: { disabled = false, goes, instead, onRemove: handleRemove, says },
   renames,
   unnamed = false,
   uses,
@@ -338,6 +341,7 @@ export const AccountMenu = ({
       return (
         <Ask
           called={called}
+          disabled={disabled}
           does={MENU_WORDS.remove}
           goes={goes}
           instead={instead}
