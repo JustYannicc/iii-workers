@@ -82,16 +82,12 @@ jobs:
           grep -q '^const DevAgentation = false$' src/main.tsx
           google-chrome --version
       - name: Prepare the scratch engine and released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           mkdir -p "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/engine"
           cd "$RUNNER_TEMP/engine"
-          url=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz "$url.tar.gz"
-          curl -fsSL --retry 6 --retry-all-errors -o sum "$url.sha256"
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz
-          bin=$(find "$PWD" -type f -name iii -print -quit)
-          chmod +x "$bin"
+          curl -fsSL --retry 6 --retry-all-errors -o iii.sh https://install.iii.dev/iii/main/install.sh && sh iii.sh
+          bin=$(ls "$HOME"/.local/bin/iii "$HOME"/.iii/bin/iii 2>/dev/null | head -1)
           "$bin" --version
           echo "III=$bin" >> "$GITHUB_ENV"
           cd "$RUNNER_TEMP/stack"
@@ -139,7 +135,7 @@ jobs:
             status=$?
             if [ "$status" != 0 ]; then
               for log in "$stack"/compose.log "$stack"/browser.log "$stack"/vite.log; do echo "--- $log"; tail -n 60 "$log" 2>/dev/null | cut -c1-300 || true; done
-              "$III" worker list --engine "$III_URL" 2>&1 | head -30 || "$III" call --engine "$III_URL" engine::workers::list --json '{}' 2>&1 | cut -c1-1500 || true
+              "$III" call --engine "$III_URL" engine::workers::list --json '{}' 2>&1 | cut -c1-1500 || true
             fi
             for pid in "${pids[@]}"; do
               if ps -o pid,ppid,args -p "$pid" >/dev/null && [ "$(ps -o ppid= -p "$pid" | tr -d ' ')" = "$$" ]; then
@@ -157,7 +153,8 @@ jobs:
             echo "::error::Timed out waiting for $1"
             return 1
           }
-          "$III" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          # As in the other picture runs: compose brings its own engine. Our addresses would make it look for another one.
+          env -u III_URL -u III_ENGINE_URL -u III_ENGINE_WS_URL "$III" compose --up -f worker-compose.yaml > compose.log 2>&1 &
           pids+=("$!")
           ready curl -fsS --max-time 5 http://127.0.0.1:27631/
           III_COMPOSE_DIR="$stack" "$GITHUB_WORKSPACE/source/browser/target/debug/browser" --url "$III_URL" --config browser.yaml > browser.log 2>&1 &
