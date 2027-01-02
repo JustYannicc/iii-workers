@@ -118,7 +118,9 @@ const UsesFooter = ({
   readonly saving: boolean;
 }) => {
   const changed =
-    kept !== undefined || agents.change !== undefined || agents.blocked;
+    kept !== undefined ||
+    agents.change !== undefined ||
+    agents.unfinished === true;
   return (
     <>
       {(adds || changed) && (
