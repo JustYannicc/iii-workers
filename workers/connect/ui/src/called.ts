@@ -20,6 +20,7 @@ export interface Listed {
   readonly email?: string | undefined;
   /** Whether the person gave it its name. */
   readonly isGiven?: boolean | undefined;
+  readonly fromEmail?: boolean | undefined;
   /** Where nothing names it: what stands in on a console of one's own, its service's name. */
   readonly service?: string | undefined;
   /** Its site, which tells it from another one of the same email. */
@@ -56,13 +57,16 @@ const NONE: readonly string[] = [];
 
 const partsOf = ({
   appNames = NONE,
+  fromEmail,
   email,
   id,
   isGiven,
   name,
   who,
 }: Listed) => {
-  const details = [...new Set([name, who ?? ""])].filter(isPersonal);
+  const details = [...new Set([name, who ?? ""])].filter(
+    (text) => isPersonal(text) || (text === name && fromEmail === true)
+  );
   const sources = [...details, email ?? "", ...appNames].filter(isPersonal);
   // No login is readable where the email is known, so neither is connect's own name made from it. One
   // the person chose is, and main is made from none.
@@ -72,8 +76,10 @@ const partsOf = ({
     (isGiven === true && id === name)
       ? NONE
       : [who ?? "", ...appNames];
-  const fromDetails = [...new Set([id, name])].filter((each) =>
-    sources.some((detail) => isMadeFrom(each, detail))
+  const fromDetails = [...new Set([id, name])].filter(
+    (each) =>
+      (fromEmail === true && each === name) ||
+      sources.some((detail) => isMadeFrom(each, detail))
   );
   const words =
     !fromDetails.includes(id) && logins.some((login) => isMadeFrom(id, login))

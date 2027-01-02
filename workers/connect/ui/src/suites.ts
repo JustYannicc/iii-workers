@@ -268,6 +268,7 @@ export interface AccountRow {
    * whom the service says it is), which the page does not show as a name.
    */
   readonly named: boolean;
+  readonly fromEmail?: boolean;
   /** Words the person put on it, such as personal or work. */
   readonly labels: readonly string[];
   /** When its sign-in or key ends, where connect knows. */

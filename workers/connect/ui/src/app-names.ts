@@ -27,6 +27,9 @@ export const detailsOnPage = (
     ...mcp.flatMap((service) => service.accounts.map(({ title }) => title)),
   ];
   return [
+    ...accounts.flatMap((account) =>
+      account.from_email === true ? [account.title ?? account.account] : []
+    ),
     ...new Set(
       texts.flatMap((text = "") =>
         personalParts(text).flatMap((part) =>

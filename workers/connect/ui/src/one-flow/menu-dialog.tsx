@@ -416,7 +416,7 @@ export const MenuDialog = ({
         const to = tidyName(given);
         const why = whyNotRename(suite, row, to);
         if (why === null) {
-          manage.rename(suite, row, to);
+          manage.rename(suite, row, given);
         }
         return why;
       }}

@@ -191,6 +191,8 @@ const RecordFields = {
   // Set once the person chose the account's stored name; a record from before, or one under the
   // name connect gave it, has none.
   named: Schema.optionalKey(Schema.Literal(true)),
+  // Rename kept only the label. The page still needs to cover it when the screen is shared.
+  from_email: Schema.optionalKey(Schema.Literal(true)),
   client_id: Schema.optionalKey(Schema.String),
   // The operator's client it signed in with, by connect's ref (oauth-clients.ts): renewed with that
   // client alone. Absent for a client the worker registered itself, and on a record from before
@@ -436,15 +438,20 @@ export type AccountRecord = typeof AccountRecord.Type;
  * whoever started it gave the name, rather than connect (main, or a label taken from the identity).
  */
 export const namedBy = (
-  existing: Pick<AccountRecord, "named" | "title"> | undefined,
+  existing: Pick<AccountRecord, "named" | "title" | "from_email"> | undefined,
   given: boolean
-): Pick<AccountRecord, "named" | "title"> => {
-  const names: Types.Mutable<Pick<AccountRecord, "named" | "title">> = {};
+): Pick<AccountRecord, "named" | "title" | "from_email"> => {
+  const names: Types.Mutable<
+    Pick<AccountRecord, "named" | "title" | "from_email">
+  > = {};
   if (existing?.named === true || (existing === undefined && given)) {
     names.named = true;
   }
   if (existing?.title !== undefined) {
     names.title = existing.title;
+  }
+  if (existing?.from_email === true) {
+    names.from_email = true;
   }
   return names;
 };
@@ -2728,6 +2735,7 @@ const shown = (
       "identity_hashed",
       "identity_origin",
       // Told to connect's own page alone (functions.ts, listAccountsLive).
+      "from_email",
       "inputs_ahead",
       "inputs_asked",
       "key_revision",

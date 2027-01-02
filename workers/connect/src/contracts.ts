@@ -3379,6 +3379,12 @@ const ShownAgentsWay = Schema.Struct(
 
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
+  from_email: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "For the page only. The current name was made from an email typed in Rename.",
+    })
+  ),
   ...Account.fields,
   account_id: AccountWithId.fields.account_id,
   agents_tools: Schema.optionalKey(
@@ -4015,6 +4021,12 @@ export const renameAccount = defineFunction({
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
+    from_email: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "The page made the new name from an email. Only the label is sent.",
+      })
+    ),
     to: Schema.optionalKey(
       AccountLabel.annotate({
         description:

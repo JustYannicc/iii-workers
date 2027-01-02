@@ -306,14 +306,20 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     const kept = keptSignIns(stored, millis);
     const apps = appAccounts(stored, registered);
     const at_now = new Date(millis).toISOString();
-    // Whom an input is for is the person's to read, on the page alone, so no public row has it.
-    const aheads = new Map(
-      stored.map((record) => [
-        `${record.service}/${record.account}`,
-        (record.inputs_ahead ?? [])
+    // Only the page knows whom an input is for and which names came from emails.
+    const forPage = new Map(
+      stored.map((record) => {
+        const ahead = (record.inputs_ahead ?? [])
           .filter(({ until }) => !isPast(until, at_now))
-          .map((ahead) => Struct.omit(ahead, ["key"])),
-      ])
+          .map((entry) => Struct.omit(entry, ["key"]));
+        return [
+          keyOf(record.service, record.account),
+          {
+            ...Struct.pick(record, ["from_email"]),
+            ...(ahead.length > 0 && { inputs_ahead: ahead }),
+          },
+        ] as const;
+      })
     );
     return {
       accounts: pageRows.map((row) => {
@@ -325,11 +331,12 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         const keptSignIn = kept.get(at);
         const app = apps.get(at);
         const linked = app === undefined ? row : { ...row, app_account: app };
-        const ahead = aheads.get(at) ?? [];
-        const asked =
-          ahead.length === 0 ? linked : { ...linked, inputs_ahead: ahead };
         const key = keyOf(row.service, row.account);
-        const used = withCopy(withUse(asked, uses.get(key)), waiting.get(key));
+        const details = { ...linked, ...forPage.get(key) };
+        const used = withCopy(
+          withUse(details, uses.get(key)),
+          waiting.get(key)
+        );
         const waits =
           signingIn === undefined ? used : { ...used, signing_in: signingIn };
         return keptSignIn === undefined
@@ -709,15 +716,19 @@ export const removeAccountLive = implement(removeAccount, (input) =>
 const titledAs = (
   stored: AccountRecord,
   title: string | undefined,
-  isUnnamed: boolean
+  isUnnamed: boolean,
+  fromEmail: boolean
 ): AccountRecord => {
-  if (title !== undefined) {
-    return { ...stored, title };
+  const untitled = Struct.omit(stored, ["title", "from_email"]);
+  if (isUnnamed) {
+    return Struct.omit(untitled, ["named"]);
   }
-  const untitled = Struct.omit(stored, ["title"]);
-  return isUnnamed
-    ? Struct.omit(untitled, ["named"])
-    : { ...untitled, named: true };
+  const name = title === undefined ? { named: true as const } : { title };
+  return {
+    ...untitled,
+    ...name,
+    ...(fromEmail && { from_email: true as const }),
+  };
 };
 
 /**
@@ -773,7 +784,12 @@ export const renameAccountLive = implement(renameAccount, (input) =>
           return Option.none();
         }
         return Option.some(
-          titledAs(stored, own ? undefined : to, input.to === undefined)
+          titledAs(
+            stored,
+            own ? undefined : to,
+            input.to === undefined,
+            input.from_email === true
+          )
         );
       });
     });

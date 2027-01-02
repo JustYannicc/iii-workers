@@ -3,6 +3,7 @@
 // decides what connect does.
 import { logoOf } from "service-logos";
 
+import { isEmail } from "../../src/identity-filter.ts";
 import { accountWords } from "./account-words.ts";
 import { bothWays } from "./both-ways.ts";
 import type { BothWays } from "./both-ways.ts";
@@ -23,6 +24,7 @@ import {
   askedAhead,
   failsUntilFixed,
   knownWho,
+  tidyName,
   lacksInput,
   proven,
   wantedNow,
@@ -53,6 +55,7 @@ export type NamedRow = Pick<
   | "appNames"
   | "connectedAt"
   | "displayName"
+  | "fromEmail"
   | "email"
   | "named"
   | "nameless"
@@ -126,6 +129,7 @@ const calledOn = (accounts: readonly NamedRow[], live: boolean) => {
           id: row.account,
           name: isNameless(row) ? (row.nameless?.name ?? title) : title,
           who: knownWho(row),
+          fromEmail: row.fromEmail,
           appNames: row.appNames,
           email: row.email,
           isGiven: hasGivenName(row),
@@ -171,10 +175,15 @@ export const rowOf = (
 ): AccountRow | undefined =>
   suite.accounts.find((each) => each.account === account);
 
-export const renameInput = (suite: SuiteRow, row: AccountRow, to: string) => ({
+export const renameInput = (
+  suite: SuiteRow,
+  row: AccountRow,
+  given: string
+) => ({
   account: row.account,
   suite,
-  to,
+  to: tidyName(given),
+  ...(isEmail(given) && { from_email: true as const }),
   who: whoAloud(suite, row),
 });
 

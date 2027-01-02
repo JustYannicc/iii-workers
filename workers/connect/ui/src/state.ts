@@ -3452,19 +3452,21 @@ export const makeDefault = consoleRuntime.fn<AccountAt>()(
 
 /** Changes the name one account is shown by (connect::accounts::rename); its stored name stays. */
 export const renameHere = consoleRuntime.fn<
-  AccountAt & { readonly to: string }
+  AccountAt & { readonly to: string; readonly from_email?: true }
 >()(
-  ({ account, suite, to }) =>
+  ({ account, suite, to, from_email }) =>
     forSuite(
       suite,
       call(
         renameAccount,
-        { account, service: suite.id, to },
+        { account, service: suite.id, to, ...(from_email && { from_email }) },
         { timeout: WRITE_TIMEOUT }
       ),
       bothWays((onStream) => {
         const accounts = suite.accounts.map((row) =>
-          row.account === account ? { ...row, title: to } : row
+          row.account === account
+            ? { ...row, title: to, fromEmail: from_email === true }
+            : row
         );
         const called = calledIn({ accounts, live: onStream }, { account });
         // An email typed as the name becomes ada-example-com: it goes by the email again, which on

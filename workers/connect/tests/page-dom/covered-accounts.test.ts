@@ -539,3 +539,37 @@ test("so it is at a phone's account, in Needs you, its dialogs and what is said"
   await pressIn(dialog(), "Remove");
   holdsNone("after Remove");
 });
+
+test("an unrelated email typed in Rename stays covered after tidying and is never announced", async () => {
+  const { calls, container, said } = await showLive({
+    accounts: [{ ...ADA, account: "main" }, WORK],
+  });
+  await rename(container, "Account 1", "typed@example.com");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /has its new name/u);
+  });
+  assert.deepEqual(
+    calls.find(({ functionId }) => functionId === "connect::accounts::rename")
+      ?.payload,
+    {
+      account: "main",
+      service: "music",
+      to: "typed-example-com",
+      from_email: true,
+    }
+  );
+  assert.doesNotMatch([...said.values()].join(" "), /typed/u);
+});
+
+test("only a name marked as an email is covered when both look like domains", async () => {
+  const { container } = await showLive({
+    accounts: [
+      { ...ADA, account: "main", title: "typed-example-com", from_email: true },
+      { ...BO, title: "work-example-com" },
+    ],
+  });
+  lineOf(container, "work-example-com");
+  await choose(container, "Account 1", "Rename");
+  assert.doesNotMatch(heldNow(), /typed-example-com/u);
+  buttonIn(dialog(), "name of Account 1 hidden in broadcast mode");
+});

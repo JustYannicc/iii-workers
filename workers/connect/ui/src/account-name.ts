@@ -112,6 +112,7 @@ export const accountNames = (
       : 0;
   const names = {
     displayName: display,
+    ...(account.from_email === true && { fromEmail: true }),
     email: emailOf(account) ?? emailAtApp(account, atApp),
     serviceName: earlier === 0 ? service : `${service} ${earlier + 1}`,
     named,
