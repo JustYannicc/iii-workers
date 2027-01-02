@@ -24,6 +24,7 @@ export class MediaUnavailable extends Schema.TaggedError<MediaUnavailable>()(
 const dimension = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)));
 
 export const downloadMedia = defineFunction({
+  title: "Save a photo's file",
   ...writes,
   onBehalf: "nobody_else",
   description:
@@ -68,6 +69,7 @@ export const downloadMedia = defineFunction({
 });
 
 export const viewMedia = defineFunction({
+  title: "Look at a photo",
   byNameOnly:
     "It shows a person's own photo, so a deployment says in which chats an agent may look.",
   description:

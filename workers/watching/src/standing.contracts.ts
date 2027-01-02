@@ -34,6 +34,7 @@ export const Release = Schema.Struct({
 export type Release = typeof Release.Type;
 
 export const getAvailability = defineFunction({
+  title: "Check where something can be watched",
   description:
     "Where one thing stands: whether it is out yet, which of the person's services have it, and whether it was asked for anywhere. What a service has counts only by an exact id, never for its name.",
   error: HistoryUnavailable,
@@ -78,6 +79,7 @@ export const getAvailability = defineFunction({
 });
 
 export const recordRequest = defineFunction({
+  title: "Note that something was requested",
   description:
     "Writes down that a thing was asked for somewhere, such as a server its owner fills. It asks nobody itself: ask there first. The same thing and place again changes that line.",
   error: HistoryUnavailable,
@@ -104,6 +106,7 @@ export const recordRequest = defineFunction({
 });
 
 export const withdrawRequest = defineFunction({
+  title: "Withdraw a request",
   description:
     "Marks a request kept here as withdrawn, so the thing no longer counts as asked for. It tells nobody.",
   error: HistoryUnavailable,
@@ -119,6 +122,7 @@ export const withdrawRequest = defineFunction({
 });
 
 export const listRequests = defineFunction({
+  title: "List requests",
   description:
     "What was asked for and where, newest first. Whether one has arrived is watching::availability::get with its item.",
   error: HistoryUnavailable,

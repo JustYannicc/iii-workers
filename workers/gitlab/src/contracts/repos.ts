@@ -73,6 +73,7 @@ const ref = optional(
 );
 
 export const viewUser = defineFunction({
+  title: "Show who you are in GitLab",
   description: "Reads who the connected GitLab account is.",
   error: Failure,
   id: "gitlab::user::view",
@@ -82,6 +83,7 @@ export const viewUser = defineFunction({
 });
 
 export const listRepos = defineFunction({
+  title: "List projects",
   description:
     "Lists GitLab projects: the ones the account is a member of, unless all or a group is asked for, newest activity first. Give search to find one by name.",
   error: Failure,
@@ -109,6 +111,7 @@ export const listRepos = defineFunction({
 });
 
 export const viewRepo = defineFunction({
+  title: "Show a project",
   description:
     "Reads one GitLab project: its default branch, description and address.",
   error: Failure,
@@ -119,6 +122,7 @@ export const viewRepo = defineFunction({
 });
 
 export const listTree = defineFunction({
+  title: "List files and folders",
   description:
     "Lists the files and folders of a GitLab repository at a path, or every file below it with recursive.",
   error: Failure,
@@ -139,6 +143,7 @@ export const listTree = defineFunction({
 });
 
 export const readFile = defineFunction({
+  title: "Read a file",
   description:
     "Reads one file of a GitLab repository. Text comes back as text; anything else as base64.",
   error: Failure,
@@ -157,6 +162,7 @@ export const readFile = defineFunction({
 });
 
 export const compareRefs = defineFunction({
+  title: "Compare two versions",
   description:
     "Compares two branches, tags or commits of a GitLab repository: the commits between them and the diff.",
   error: Failure,
@@ -180,6 +186,7 @@ export const compareRefs = defineFunction({
 });
 
 export const listBranches = defineFunction({
+  title: "List branches",
   description:
     "Lists a GitLab repository's branches, with each one's last commit.",
   error: Failure,
@@ -198,6 +205,7 @@ export const listBranches = defineFunction({
 });
 
 export const listCommits = defineFunction({
+  title: "List commits",
   description: "Lists the commits of a GitLab repository, newest first.",
   error: Failure,
   id: "gitlab::commit::list",
@@ -219,6 +227,7 @@ export const listCommits = defineFunction({
 });
 
 export const viewCommit = defineFunction({
+  title: "Read a commit",
   description: "Reads one commit of a GitLab repository, with its diff.",
   error: Failure,
   id: "gitlab::commit::view",

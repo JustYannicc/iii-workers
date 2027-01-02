@@ -49,6 +49,7 @@ export const Customer = Schema.Struct({
 });
 
 export const getCustomer = defineFunction({
+  title: "Show the organization's details",
   ...reads,
   description:
     "Reads the Workspace account the account administers: its id, primary domain, contact details and address.",
@@ -59,6 +60,7 @@ export const getCustomer = defineFunction({
 });
 
 export const updateCustomer = defineFunction({
+  title: "Change the organization's details",
   ...asks(
     "google-admin::customer::update",
     `Changes the Workspace account's own details: its secondary contact address, where bills and Support's messages go and which Google may ask for to prove who runs the organization, its language, phone number or postal address. ${HANDS_BACK} The person reads every field whole, so change few in one call.`

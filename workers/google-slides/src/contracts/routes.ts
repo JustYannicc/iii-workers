@@ -97,6 +97,7 @@ const Comment = Schema.Struct({
 });
 
 export const presentationHistory = defineFunction({
+  title: "Show earlier versions (not offered)",
   ...refusingRead({
     capability: "version history",
     does: "Lists a presentation's earlier versions: when, and by whom. Names given to versions in the editor are not in Drive's list.",
@@ -164,6 +165,7 @@ export const {
 });
 
 export const listComments = defineFunction({
+  title: "List comments (not offered)",
   ...refusingRead({
     capability: "reading comments",
     does: "Lists the comments on a presentation with their replies, the text they are on, and whether they are resolved.",

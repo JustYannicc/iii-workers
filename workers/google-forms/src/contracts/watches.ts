@@ -67,6 +67,7 @@ export const createWatch = change({
 });
 
 export const listWatches = defineFunction({
+  title: "List what is watched on a form",
   ...reads,
   description:
     "Lists the watches the OAuth app's Cloud project has on a Google Form, every connected account's.",

@@ -23,6 +23,7 @@ import {
 import { ExportFile } from "./source.ts";
 
 export const importConversations = defineFunction({
+  title: "Import past conversations",
   description:
     "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those a whole export no longer has come out. It takes an export uploaded no earlier than the one last imported, as an upload does by itself; an older one fails with OlderExport, since it could bring back conversations deleted since. An import deletes no export.",
   error: Schema.Union([NoSource, ImportFailed, OlderExport]),
@@ -55,6 +56,7 @@ const write = { facts: () => ({ effect: "write" as const }) };
 // Forgetting: the index here, never the assistant.
 
 export const forget = defineFunction({
+  title: "Remove a conversation from the index",
   description:
     "Removes one conversation from this index: its messages, its words in the full-text index and its passages for search by meaning, overwritten on disk. It stays in the assistant, and in the exports the source stores (`exports` says how many): importing one that has it brings it back. The person deletes those with chat-history-<source>::forget-exports.",
   error: NotFound,
@@ -71,6 +73,7 @@ export const forget = defineFunction({
 });
 
 export const forgetAll = defineFunction({
+  title: "Empty the index",
   description:
     "Empties this index of a source's conversations, or of every source's: messages, full-text index, passages and import records, overwritten on disk; has each source delete the exports it holds; and stops every import of them that started before, whether or not the exports could be deleted. The assistant keeps its conversations. A source that did not delete all its exports is named in `notReached`: some or all of them are still there.",
   guard: write,

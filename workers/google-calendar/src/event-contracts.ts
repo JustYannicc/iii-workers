@@ -68,6 +68,7 @@ export const newEvent = {
 };
 
 export const createEvent = defineFunction({
+  title: "Create an event",
   ...writes,
   description:
     "Creates an event without guests in a Google Calendar. start and end are days (all-day; end is the day after the last day), local times in the calendar's time zone, or moments with their offset. It can repeat (recurrence rules), carry a Google Meet link and set reminders. Guests, visibility public, somebody else's primary calendar and one everyone on the internet can see fail with AsksFirst, making nothing: google-calendar::events::create-any does those, once the person approved it.",
@@ -152,6 +153,7 @@ const addMeet = Schema.optionalKey(
 );
 
 export const updateEvent = defineFunction({
+  title: "Change an event",
   ...writes,
   description: `Changes an event without guests in a Google Calendar that is not somebody else's primary one: only the fields given change; recurrence and attachments replace the whole list. On a repeating event it changes every occurrence; on an occurrence's id, that occurrence only. ${HANDS_BACK} Colour and label alone change on an event with guests too, since they do not see them, and reminders alone on any event, since Google keeps them for each account by itself. AsksFirst says what it leaves to google-calendar::events::update-any, changing nothing: guests, an event with guests or one another calendar organizes, somebody else's primary calendar, details shown to more people, or to fewer where somebody else has access, a calendar everyone on the internet can see, new times for a repeating event with dates changed one by one or for one that declines invitations, and anything but its reminders, colour and label of out of office or a working location.`,
   error: Schema.Union([RunFailure, BadTimes, NotThatEvent]),
@@ -178,6 +180,7 @@ export const updateEvent = defineFunction({
 });
 
 export const importEvent = defineFunction({
+  title: "Copy in an event from elsewhere",
   ...writes,
   description:
     "Puts a copy of an event from elsewhere into a Google Calendar by its iCalendar UID, without guests, as Google Calendar's own import does: for an event that exists in another calendar or app. It never changes one: a UID the calendar or its bin has already fails with AlreadyThere. When Google does not say whether the UID is there, it fails with CannotTellUid. Guests and a calendar everyone on the internet can see fail with AsksFirst, somebody else's primary calendar with SomebodyElsesPrimary, making nothing: no function imports there.",

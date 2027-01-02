@@ -59,6 +59,7 @@ export const createAnySpace = defineFunction({
 });
 
 export const getSpace = defineFunction({
+  title: "Show a meeting room",
   ...reads,
   description:
     "Reads a Meet space by its id or meeting code: its link, settings and the conference going on in it.",

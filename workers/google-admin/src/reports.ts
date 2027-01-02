@@ -114,6 +114,7 @@ const Time = Schema.optionalKey(
 );
 
 export const listActivities = defineFunction({
+  title: "Read the audit log",
   ...reads,
   description:
     "Reads the audit log of one application (admin, login, drive, gmail, groups, token and more): who did what, when, from where.",
@@ -151,6 +152,7 @@ export const listActivities = defineFunction({
 });
 
 export const customerUsage = defineFunction({
+  title: "Show the organization's usage",
   ...reads,
   description:
     "Reads the Workspace's usage figures for one day, across its applications.",
@@ -166,6 +168,7 @@ export const customerUsage = defineFunction({
 });
 
 export const entityUsage = defineFunction({
+  title: "Show the usage of communities",
   ...reads,
   description:
     "Reads usage figures of entities other than users, such as communities, for one day.",
@@ -189,6 +192,7 @@ export const entityUsage = defineFunction({
 });
 
 export const userUsage = defineFunction({
+  title: "Show usage per user",
   ...reads,
   description:
     "Reads usage figures per user for one day, such as mail sent or Drive files made.",

@@ -11,6 +11,7 @@ const Bytes = Schema.NullOr(Schema.String).annotate({
 });
 
 export const getAbout = defineFunction({
+  title: "Show the Drive account and its space",
   ...reads,
   description:
     "Reads who a Google Drive account belongs to, how much space it has and uses, and whether it may create shared drives.",
@@ -49,6 +50,7 @@ export const App = Schema.Struct({
 });
 
 export const listApps = defineFunction({
+  title: "List apps connected to Drive",
   ...reads,
   description:
     "Lists the apps connected to a Google Drive account, optionally only those that open some file types.",
@@ -72,6 +74,7 @@ export const listApps = defineFunction({
 });
 
 export const getApp = defineFunction({
+  title: "Show an app connected to Drive",
   ...reads,
   description: "Reads one app connected to a Google Drive account.",
   error: Failure,
@@ -85,6 +88,7 @@ const DriveScope = Schema.optionalKey(
 );
 
 export const startChanges = defineFunction({
+  title: "Mark a starting point for changes",
   ...reads,
   description:
     "Answers the page token from which google-drive::changes::list reports what changes from now on in a Google Drive account or one shared drive.",
@@ -95,6 +99,7 @@ export const startChanges = defineFunction({
 });
 
 export const listChanges = defineFunction({
+  title: "List what changed",
   ...reads,
   description:
     "Lists what changed in a Google Drive account (shared drives included) or one shared drive since a page token from google-drive::changes::start. Keep new_start_page_token for the next time.",
@@ -131,6 +136,7 @@ export const listChanges = defineFunction({
 });
 
 export const getOperation = defineFunction({
+  title: "Check a long-running task",
   ...reads,
   description:
     "Reads the state of a long-running Drive operation, by the name Drive answered when it started.",

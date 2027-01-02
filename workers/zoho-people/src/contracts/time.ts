@@ -61,6 +61,7 @@ export const ListedTimeLog = Schema.Struct({
 });
 
 export const listTimeLogs = defineFunction({
+  title: "List logged time",
   ...reads,
   description:
     "Time logged in Zoho People's time tracker over at most 31 days, with the job, project and client each log is for, optionally only one job's, project's or client's.",
@@ -186,6 +187,7 @@ const someTime = Schema.makeFilter(
 );
 
 export const createTimeLog = defineFunction({
+  title: "Log time",
   description:
     "Logs the person's own time against a job in Zoho People's time tracker, as hours or as a range of the day. Zoho may refuse by its own rules: a future day, a weekend or holiday, more than the attendance hours. The worker refuses a day in a timesheet that is waiting for approval or approved (AlreadySubmitted).",
   error: Schema.Union([Failure, AlreadySubmitted]),
@@ -215,6 +217,7 @@ export const relogged = {
 };
 
 export const updateTimeLog = defineFunction({
+  title: "Change logged time",
   description:
     "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. Each of these stays as it was where the call leaves it out: Zoho is asked to change the day and the job only where the call names them, and the worker sends the others again. Hours take the place of a range, whose from and to go. A location or comments on it may be lost: Zoho gives neither back and does not say whether they stay. What they were comes back in before, to set them back. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted: zoho-people::time-logs::update-for changes that once the person approves it. It moves none onto a day in such a timesheet, and leaves the day and length of one a timer made alone.",
   error: OwnOpenFailure,
@@ -255,6 +258,7 @@ const status = optional(
 const search = optional(Schema.String, "Only those whose name contains this.");
 
 export const listJobs = defineFunction({
+  title: "List jobs",
   ...reads,
   description:
     "The jobs a person can log time against in Zoho People, with their project and client: the person the account signed in as unless another employee is named.",
@@ -285,6 +289,7 @@ export const Project = Schema.Struct({
 export type Project = typeof Project.Type;
 
 export const listProjects = defineFunction({
+  title: "List projects",
   ...reads,
   description: "The projects a person is on in Zoho People's time tracker.",
   error: Failure,
@@ -298,6 +303,7 @@ export const listProjects = defineFunction({
 });
 
 export const listClients = defineFunction({
+  title: "List clients",
   ...reads,
   description: "The clients in Zoho People's time tracker.",
   error: Failure,
@@ -324,6 +330,7 @@ export const Timesheet = Schema.Struct({
 export type Timesheet = typeof Timesheet.Type;
 
 export const listTimesheets = defineFunction({
+  title: "List timesheets",
   ...reads,
   description:
     "Timesheets in Zoho People: the logged time put together for approval.",

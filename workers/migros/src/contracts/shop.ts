@@ -46,6 +46,7 @@ const Catalogue = Schema.Struct({
 });
 
 export const searchProducts = defineFunction({
+  title: "Search products",
   ...readOnly,
   description:
     "Searches Migros's online shop for products: price, size, unit price, what is on offer, and whether the online shop sells it. Names are in German, and German words find most. Prices are the online shop's for a visitor. Needs no account.",
@@ -76,6 +77,7 @@ export const ProductDetail = Schema.Struct({
 export type ProductDetail = typeof ProductDetail.Type;
 
 export const viewProduct = defineFunction({
+  title: "Show a product",
   ...readOnly,
   description:
     "Reads one product by the id a search gave: price, size, offer, availability, description, ingredients, allergens and origin, in German. Needs no account.",
@@ -86,6 +88,7 @@ export const viewProduct = defineFunction({
 });
 
 export const listOffers = defineFunction({
+  title: "List this week's offers",
   ...readOnly,
   description:
     "Lists what is on offer in the online shop this week: the first `limit` of about a thousand, never all of them. With a word, looks only through the first 100 products the shop's search finds for it, so an empty answer does not rule an offer out. A product listed without its `offer` is on offer all the same: the shop words it in a way this worker does not know. Needs no account.",
@@ -102,6 +105,7 @@ export const listOffers = defineFunction({
 });
 
 export const listFavourites = defineFunction({
+  title: "List your favourites",
   ...readOnly,
   description:
     "Lists the account's favourites and the products it buys often (My products in the shop).",
@@ -127,6 +131,7 @@ export const ShoppingList = Schema.Struct({
 });
 
 export const listLists = defineFunction({
+  title: "List shopping lists",
   ...readOnly,
   description: "Lists the account's shopping lists, by name.",
   error: Failure,
@@ -147,6 +152,7 @@ export const ListItem = Schema.Struct({
 });
 
 export const viewList = defineFunction({
+  title: "Show a shopping list",
   ...readOnly,
   description:
     "Reads one shopping list with its products and quantities. migros::list::to-cart puts it in the cart.",
@@ -202,6 +208,7 @@ export const Cart = Schema.Struct({
 export type Cart = typeof Cart.Type;
 
 export const viewCart = defineFunction({
+  title: "Show the cart",
   ...readOnly,
   description:
     "Reads the cart: each product, quantity, line total and substitution rule, the total, and what is unavailable.",
@@ -212,6 +219,7 @@ export const viewCart = defineFunction({
 });
 
 export const addToCart = defineFunction({
+  title: "Add to the cart (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(
@@ -232,6 +240,7 @@ export const addToCart = defineFunction({
 });
 
 export const setInCart = defineFunction({
+  title: "Change a cart amount (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(
@@ -251,6 +260,7 @@ export const setInCart = defineFunction({
 });
 
 export const removeFromCart = defineFunction({
+  title: "Remove from the cart (not offered)",
   keeps: "The product can be put in the cart again.",
   onBehalf: "nobody_else",
   ...writes,
@@ -265,6 +275,7 @@ export const removeFromCart = defineFunction({
 });
 
 export const substituteInCart = defineFunction({
+  title: "Choose a substitute (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(
@@ -280,6 +291,7 @@ export const substituteInCart = defineFunction({
 });
 
 export const listToCart = defineFunction({
+  title: "Put a list in the cart (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(

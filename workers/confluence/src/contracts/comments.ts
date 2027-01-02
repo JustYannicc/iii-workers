@@ -38,6 +38,7 @@ const threadUnder = (children: string) => ({
 });
 
 export const listComments = defineFunction({
+  title: "Read a page's comments",
   description:
     "Lists the footer comments on a Confluence page, as text, each with the replies in its thread.",
   error: Failure,
@@ -85,6 +86,7 @@ export const InlineComment = Schema.Struct({
 });
 
 export const listInlineComments = defineFunction({
+  title: "Read comments on passages",
   description:
     "Lists the inline comments on a Confluence page, each with the passage it highlights, whether it is resolved and the replies in its thread, as text.",
   error: Failure,

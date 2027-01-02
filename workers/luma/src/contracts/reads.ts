@@ -9,6 +9,7 @@ import { PageFailure, web } from "./routes.ts";
 import { EventId } from "./shapes.ts";
 
 export const registrationForm = defineFunction({
+  title: "See what registering asks for",
   description:
     "What registering for an event offers, as its page shows it: the event's name, the button that starts registering (Register, Get Ticket, Request to Join, Join Waitlist), and each ticket type with its price and whether it can be chosen. Needs no sign-in. The host's questions show only once registering starts; answer them by their label in luma::prepare.",
   error: PageFailure,
@@ -36,6 +37,7 @@ export const registrationForm = defineFunction({
 });
 
 export const myTicket = defineFunction({
+  title: "Show your ticket",
   description:
     "The person's registration for an event, as its page shows them: what it says about it (going, pending approval, on the waitlist) and where the ticket is shown. The QR code and ticket key are an entry pass, so they never come back: the person shows them from Luma's own app or that page.",
   error: PageFailure,
@@ -53,6 +55,7 @@ export const myTicket = defineFunction({
 });
 
 export const invitations = defineFunction({
+  title: "List your invitations",
   description:
     "Events the person is invited to, as their Luma home page lists them, with a link to each. An empty list means the invitation section was present and empty. UnexpectedPage means the list could not be identified or read.",
   error: PageFailure,

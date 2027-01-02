@@ -155,6 +155,7 @@ const SearchPage = Schema.Struct({
 });
 
 export const search = defineFunction({
+  title: "Search Spotify",
   description:
     "Searches Spotify's catalog for tracks, albums, artists or playlists. Use field filters in the query, such as artist:Radiohead album:'OK Computer'.",
   error: Failure,
@@ -197,6 +198,7 @@ export const search = defineFunction({
 export const USUAL_PLAYLISTS = 20;
 
 export const listPlaylists = defineFunction({
+  title: "List your playlists",
   description:
     "Lists the playlists in a Spotify account's library: the ones the person made and the ones they follow. A page can be empty though more follow: go on until next_offset is null.",
   error: Failure,
@@ -219,6 +221,7 @@ export const listPlaylists = defineFunction({
 });
 
 export const getPlaylist = defineFunction({
+  title: "Show a playlist",
   description:
     "Reads one playlist: its name, description, owner, version and how many items it holds. Its items come from spotify::playlist-items::list.",
   error: Failure,
@@ -229,6 +232,7 @@ export const getPlaylist = defineFunction({
 });
 
 export const createPlaylist = defineFunction({
+  title: "Create a playlist",
   description: `Creates an empty, private playlist in a Spotify account. Add to it with spotify::playlist-items::add. A public or collaborative one fails with AsksFirst, making nothing: make it private, then ${SET_ACCESS} opens it once the person approved it. It fails with OtherAccess when Spotify does not say afterwards that it is private, though it was closed again: the playlist exists, so do not make it again. When it fails with ServiceUnavailable or UnexpectedAnswer it may exist too: look with spotify::playlists::list before asking again.`,
   error: Schema.Union([RunsOrAsks, OtherAccess]),
   id: "spotify::playlists::create",
@@ -252,6 +256,7 @@ export const createPlaylist = defineFunction({
 });
 
 export const updatePlaylist = defineFunction({
+  title: "Change a playlist",
   description: `Renames one of the person's own playlists or changes its description; fields left out stay. The old words come back as before: read the playlist first when they matter, since an answer that is lost loses them too. Who can open or change it fails with AsksFirst, changing nothing: ${SET_ACCESS} sets that.`,
   error: RunsOrAsks,
   id: "spotify::playlists::update",
@@ -296,6 +301,7 @@ export const updatePlaylist = defineFunction({
 });
 
 export const removePlaylist = defineFunction({
+  title: "Remove a playlist",
   description: `Removes one of the person's own playlists from a Spotify account's library, as Delete does in Spotify's apps. Spotify keeps it for anyone else who follows it, and gives it back to the person for 90 days, on the account page of its website. Somebody else's, or one Spotify does not name to apps, fails with AsksFirst, changing nothing: ${REMOVE_FOLLOWED} does that.`,
   error: RunsOrAsks,
   id: "spotify::playlists::remove",
@@ -307,6 +313,7 @@ export const removePlaylist = defineFunction({
 });
 
 export const listPlaylistItems = defineFunction({
+  title: "List what a playlist holds",
   description:
     "Lists the tracks and episodes of a playlist, in order. It works for any playlist the person can open, but not for one Spotify itself owns.",
   error: Failure,
@@ -331,6 +338,7 @@ const position = optional(
 );
 
 export const addPlaylistItems = defineFunction({
+  title: "Add to a playlist",
   description: "Adds tracks or episodes to a playlist.",
   error: Failure,
   id: "spotify::playlist-items::add",
@@ -347,6 +355,7 @@ export const addPlaylistItems = defineFunction({
 });
 
 export const reorderPlaylistItems = defineFunction({
+  title: "Move tracks in a playlist",
   description:
     "Moves a run of items within a playlist: range_length items starting at range_start go before the item now at insert_before.",
   error: Failure,
@@ -422,6 +431,7 @@ export const itemsSwap = asked(
 );
 
 export const replacePlaylistItems = defineFunction({
+  title: "Replace everything in a playlist",
   ...REPLACE_ITEMS,
   approvalDescribe: describeId(REPLACE_ITEMS),
   description:
@@ -439,6 +449,7 @@ export const describeReplacePlaylistItems = describeContract({
 });
 
 export const removePlaylistItems = defineFunction({
+  title: "Remove from a playlist",
   description:
     "Removes tracks or episodes from a playlist: every place each one appears. This worker cannot undo it: for 30 days the person can restore an earlier version from its History, in Spotify's app on a phone or tablet.",
   error: Failure,

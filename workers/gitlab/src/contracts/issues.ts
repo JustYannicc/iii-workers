@@ -44,6 +44,7 @@ export type Issue = typeof Issue.Type;
 const issue = { account, iid: Iid, project: ProjectId };
 
 export const listIssues = defineFunction({
+  title: "List issues",
   description:
     "Lists GitLab issues: of one project or group, or across GitLab those the account opened or is assigned. Newest first by default.",
   error: Failure,
@@ -88,6 +89,7 @@ export const listIssues = defineFunction({
 });
 
 export const viewIssue = defineFunction({
+  title: "Read an issue",
   description: "Reads one GitLab issue.",
   error: Failure,
   id: "gitlab::issue::view",
@@ -97,6 +99,7 @@ export const viewIssue = defineFunction({
 });
 
 export const listIssueNotes = defineFunction({
+  title: "Read an issue's comments",
   description:
     "Reads a GitLab issue's comments and system notes, oldest first by default.",
   error: Failure,

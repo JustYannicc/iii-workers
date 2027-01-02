@@ -126,6 +126,7 @@ const traffic = optional(
 );
 
 export const computeRoute = defineFunction({
+  title: "Plan a route",
   description: `Plans a route between places by car, on foot, by bike, by public transport or by motorbike, with stops, things to avoid, a time to leave or arrive, and live traffic if wanted: distance, time, turn-by-turn steps, and a Google Maps link a person can open to follow or share it. ${costs("about $0.005 to $0.015")}`,
   error: Schema.Union([Failure, NeedsAnotherRoute, CannotCombine]),
   id: "google-maps::routes::compute",
@@ -211,6 +212,7 @@ const Trip = Schema.Struct({
 });
 
 export const routeMatrix = defineFunction({
+  title: "Compare distances between places",
   description: `How far and how long from each of some places to each of others, to compare: which shop is closest, who lives nearest the meeting point. No paths or steps; google-maps::routes::compute has those. ${costs("about $0.005 for each trip (origins times destinations), $0.01 with traffic and $0.015 by motorbike, so $0.50 to $1.50 for 100")}`,
   error: Schema.Union([Failure, TooManyTrips]),
   id: "google-maps::routes::matrix",
@@ -235,6 +237,7 @@ export const routeMatrix = defineFunction({
 });
 
 export const streetView = defineFunction({
+  title: "Get a link to Street View",
   description:
     "A Google Maps link that opens Street View at a point, looking a given way: what a person sees standing there. It needs no key and makes no call.",
   error: Failure,

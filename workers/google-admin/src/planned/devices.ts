@@ -8,6 +8,7 @@ import { account, Done, Json, optional, OrgUnitId, reads } from "../shared.ts";
 import { NextPage, paging, refusing } from "./refusal.ts";
 
 export const updateChromePolicies = defineFunction({
+  title: "Set Chrome policies (not offered)",
   ...administers("google-admin::chrome-policies::update", {
     capability:
       "changing Chrome policies for everybody and every device in an org unit",
@@ -53,6 +54,7 @@ export const ChromeBrowser = Schema.Struct({
 });
 
 export const listChromeBrowsers = defineFunction({
+  title: "List managed browsers (not offered)",
   ...reads,
   ...refusing(
     "Lists the Chrome browsers the Workspace manages, optionally under one org unit or matching a search."
@@ -81,6 +83,7 @@ export const EndpointDevice = Schema.Struct({
 });
 
 export const listEndpointDevices = defineFunction({
+  title: "List computers (not offered)",
   ...reads,
   ...refusing(
     "Lists company-owned devices and Windows, Mac and Linux endpoints, optionally matching a filter (Android and iOS: google-admin::mobile-devices::list)."

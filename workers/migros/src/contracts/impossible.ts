@@ -40,6 +40,7 @@ export const VOUCHER = {
 };
 
 export const redeemVoucher = defineFunction({
+  title: "Redeem a voucher (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: "migros::cumulus::redeem" }),
   description: `Spends a Cumulus voucher on an order. Always fails with NotPossible: ${VOUCHER.reason}`,
@@ -55,6 +56,7 @@ export const redeemVoucher = defineFunction({
 export const describeRedeemVoucher = describeContract(redeemVoucher);
 
 export const paymentMethods = defineFunction({
+  title: "Change how you pay (not offered)",
   ...writes,
   onBehalf: "nobody_else",
   description: `Shows or changes the account's payment methods. Always fails with NotPossible: ${PAYMENT.reason}`,
@@ -67,6 +69,7 @@ export const paymentMethods = defineFunction({
 });
 
 export const signIn = defineFunction({
+  title: "Sign in to Migros (not offered)",
   ...writes,
   onBehalf: "nobody_else",
   description: `Signs in to Migros, or changes the password or second factor. Always fails with NotPossible: ${SIGN_IN.reason}`,

@@ -37,6 +37,7 @@ export const Address = Schema.Struct({
 export type Address = typeof Address.Type;
 
 export const searchAddresses = defineFunction({
+  title: "Find a Swiss address",
   description:
     "Finds official Swiss building addresses from the federal address register, with their point, postcode, canton and building id.",
   error: SourceFailure,
@@ -58,6 +59,7 @@ export const searchAddresses = defineFunction({
 });
 
 export const searchLayers = defineFunction({
+  title: "Search map layers",
   description:
     "Searches the federal geoportal's map layers (over 900: noise, radon, flood and avalanche hazard, zoning, solar potential, public transport quality, protected areas) for one to read at a point with swiss-open-data::geo::identify.",
   error: SourceFailure,
@@ -87,6 +89,7 @@ export const searchLayers = defineFunction({
 });
 
 export const identify = defineFunction({
+  title: "Show what maps say about a point",
   description:
     "What federal geodata layers say at a point: the features found there with all their attributes, such as a roof's solar potential, the noise level, the flood hazard, the building's register entry.",
   error: Schema.Union([SourceFailure, NotFound]),
@@ -135,6 +138,7 @@ export const Holiday = Schema.Struct({
 });
 
 export const holidays = defineFunction({
+  title: "List Swiss holidays",
   description:
     "Public holidays, or school holidays, in Switzerland or one canton, between two dates. Cantons differ: Saint Stephen's Day, Berchtoldstag and Corpus Christi are not everywhere.",
   error: SourceFailure,
@@ -177,6 +181,7 @@ export const WasteKind = Schema.Literals([
 export type WasteKind = typeof WasteKind.Type;
 
 export const wasteCollections = defineFunction({
+  title: "Show when the bins are collected",
   description:
     "When the bins are collected at a postcode: household waste, paper, cardboard, green waste and the rest, from the municipalities that publish their calendars (about 240, from OpenERZ).",
   error: Schema.Union([SourceFailure, NotPublished, NotFound]),

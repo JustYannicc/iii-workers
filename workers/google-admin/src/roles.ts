@@ -84,6 +84,7 @@ const Privileges = Schema.Array(RolePrivilege).annotate({
 });
 
 export const listRoles = defineFunction({
+  title: "List admin roles",
   ...reads,
   description: "Lists the Workspace's admin roles, built-in and custom.",
   error: Failure,
@@ -100,6 +101,7 @@ export const listRoles = defineFunction({
 });
 
 export const getRole = defineFunction({
+  title: "Show an admin role",
   ...reads,
   description: "Reads one admin role and its privileges.",
   error: Failure,
@@ -109,6 +111,7 @@ export const getRole = defineFunction({
 });
 
 export const createRole = defineFunction({
+  title: "Create an admin role",
   ...administers("google-admin::roles::create", {
     capability:
       "a new admin role, which can carry any power over the Workspace",
@@ -126,6 +129,7 @@ export const createRole = defineFunction({
 export const describeCreateRole = describeContract(createRole);
 
 export const updateRole = defineFunction({
+  title: "Change an admin role",
   ...administers("google-admin::roles::update", {
     capability:
       "changing an admin role, for everybody who holds it, where a privilege that is left out is taken from them",
@@ -157,6 +161,7 @@ export const updateRole = defineFunction({
 export const describeUpdateRole = describeContract(updateRole);
 
 export const deleteRole = defineFunction({
+  title: "Delete an admin role",
   ...administers("google-admin::roles::delete", {
     capability: "deleting an admin role, for everybody who holds it",
     does: "Deletes a custom admin role.",
@@ -168,6 +173,7 @@ export const deleteRole = defineFunction({
 export const describeDeleteRole = describeContract(deleteRole);
 
 export const listPrivileges = defineFunction({
+  title: "List admin privileges",
   ...reads,
   description: "Lists every privilege an admin role can be built from.",
   error: Failure,

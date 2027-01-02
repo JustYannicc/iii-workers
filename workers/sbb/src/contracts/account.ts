@@ -52,6 +52,7 @@ export const Travelcard = Schema.Struct({
 });
 
 export const listTravelcards = defineFunction({
+  title: "List your travelcards",
   description:
     "The travelcards on the person's SwissPass as SBB's website lists them (GA, Half Fare, regional passes), and how long each is valid.",
   error: ReadFailure,
@@ -62,6 +63,7 @@ export const listTravelcards = defineFunction({
 });
 
 export const getProfile = defineFunction({
+  title: "Show your SBB profile",
   description:
     "The person's own details on their SBB account: name, customer number, postal address and language. Their birth date, email address, phone numbers and SwissPass card number are never asked for.",
   error: ReadFailure,
@@ -84,6 +86,7 @@ export const getProfile = defineFunction({
 });
 
 export const listTravellers = defineFunction({
+  title: "List travel companions",
   description:
     "The travel companions saved on the account (family, children), whom tickets can be bought for, with their travelcards. SBB gives them no id, and their birth dates are never asked for.",
   error: ReadFailure,
@@ -103,6 +106,7 @@ export const listTravellers = defineFunction({
 });
 
 export const listPaymentMethods = defineFunction({
+  title: "List payment methods",
   description:
     "How the account pays: saved cards (their brand and last digits only), TWINT, invoice and vouchers, and which one SBB uses unless told otherwise.",
   error: ReadFailure,
@@ -133,6 +137,7 @@ export const listPaymentMethods = defineFunction({
 });
 
 export const listFavourites = defineFunction({
+  title: "List your favourites (not offered)",
   ...needs({
     capability: "the person's saved journeys",
     does: "The journeys the person saved in the SBB app, which it keeps on the account.",

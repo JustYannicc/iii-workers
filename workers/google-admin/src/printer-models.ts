@@ -24,6 +24,7 @@ const PrinterModel = Schema.Struct({
 });
 
 export const listPrinterModels = defineFunction({
+  title: "List printer models",
   ...reads,
   description: "Lists the printer models ChromeOS can be set up with.",
   error: Failure,

@@ -31,6 +31,7 @@ const Command = Schema.Struct({
 });
 
 export const issueCommand = defineFunction({
+  title: "Send a command to a Chromebook",
   ...asks(
     "google-admin::chromeos::issue-command",
     "Restarts a ChromeOS device, sets its volume, or asks whether remote desktop could be started on it. Read its outcome with google-admin::chromeos::commands::get. Wiping it, seeing its screen and taking it over are not among them: google-admin::chromeos::take-over says why."
@@ -73,6 +74,7 @@ export const issueCommand = defineFunction({
 export const describeIssueCommand = describeContract(issueCommand);
 
 export const takeOver = defineFunction({
+  title: "Wipe or take control of a Chromebook",
   ...administers("google-admin::chromeos::take-over", {
     capability:
       "wiping a device, seeing or controlling somebody's screen, or taking logs of what they did",
@@ -96,6 +98,7 @@ export const takeOver = defineFunction({
 export const describeTakeOver = describeContract(takeOver);
 
 export const getCommand = defineFunction({
+  title: "Check a command sent to a Chromebook",
   ...reads,
   description:
     "Reads a command sent to a ChromeOS device: its state and result.",

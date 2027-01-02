@@ -87,6 +87,7 @@ const Fields = Schema.Array(
 });
 
 export const listSchemas = defineFunction({
+  title: "List custom user fields",
   ...reads,
   description: "Lists the Workspace's custom user schemas and their fields.",
   error: Failure,
@@ -96,6 +97,7 @@ export const listSchemas = defineFunction({
 });
 
 export const getSchema = defineFunction({
+  title: "Show a set of custom user fields",
   ...reads,
   description: "Reads one custom user schema.",
   error: Failure,
@@ -105,6 +107,7 @@ export const getSchema = defineFunction({
 });
 
 export const createSchema = defineFunction({
+  title: "Create custom user fields",
   ...asks(
     "google-admin::schemas::create",
     "Creates a custom user schema: fields every user can then carry, empty at first. Each field says who can read it."
@@ -122,6 +125,7 @@ export const createSchema = defineFunction({
 export const describeCreateSchema = describeContract(createSchema);
 
 export const updateSchema = defineFunction({
+  title: "Change custom user fields",
   ...administers("google-admin::schemas::update", {
     capability:
       "changing fields every user has, where a field that is left out goes with what everybody has in it",
@@ -149,6 +153,7 @@ export const updateSchema = defineFunction({
 export const describeUpdateSchema = describeContract(updateSchema);
 
 export const deleteSchema = defineFunction({
+  title: "Delete custom user fields",
   ...administers("google-admin::schemas::delete", {
     capability: "deleting fields every user has, with their values",
     does: "Deletes a custom user schema and the values users had in it.",

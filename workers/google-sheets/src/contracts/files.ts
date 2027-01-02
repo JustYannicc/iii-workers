@@ -285,6 +285,7 @@ export const {
 });
 
 export const listVersions = defineFunction({
+  title: "List versions (not offered)",
   ...reads,
   ...refusing(
     "Lists the spreadsheet's versions: when, and who made them (File > Version history)."
@@ -327,6 +328,7 @@ const Comment = Schema.Struct({
 });
 
 export const listComments = defineFunction({
+  title: "List comments (not offered)",
   ...reads,
   ...refusing("Lists the spreadsheet's comments, with their replies."),
   id: "google-sheets::comments::list",

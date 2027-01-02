@@ -110,6 +110,7 @@ const RealDay = Day.check(
 );
 
 export const listTickets = defineFunction({
+  title: "List your tickets",
   description:
     "The tickets, passes and subscriptions the person bought, as SBB's website lists them, with journey, validity, price and state. searched_period gives the inclusive UTC bounds used, and unnamed_passengers counts missing names on each order.",
   error: ReadFailure,
@@ -143,6 +144,7 @@ export const listTickets = defineFunction({
 });
 
 export const ticketDocument = defineFunction({
+  title: "Get a ticket as a PDF",
   description:
     "A bought ticket as the PDF SBB's website offers to print, or the purchase receipt of a travelcard. For a ticket whose travel days have to be activated first the PDF is only a sales receipt, given as kind receipt. A receipt for any other order is a link to another site that this worker does not follow (NoDocument).",
   error: Schema.Union([ReadFailure, NoDocument]),
@@ -170,6 +172,7 @@ export const ticketDocument = defineFunction({
 });
 
 export const listOffers = defineFunction({
+  title: "List offers for a trip (not offered)",
   ...needs({
     capability: "the person's own offers for a journey",
     does: "What SBB sells the person for one journey, priced with their travelcards: point-to-point, Supersaver, day passes, upgrades. The public price is swiss-open-data::transit::fare.",
@@ -199,6 +202,7 @@ export const TicketQuote = Schema.Struct({
 export type TicketQuote = typeof TicketQuote.Type;
 
 export const quoteTicket = defineFunction({
+  title: "Price a ticket (not offered)",
   ...needs({
     capability: "quoting a ticket",
     does: "Prices one offer for one journey, for the person or named companions, and returns a quote: exactly what will be bought and for how much. Changes nothing at SBB; pass the quote to sbb::tickets::buy.",
@@ -228,6 +232,7 @@ export const quoteTicket = defineFunction({
 });
 
 export const buyTicket = defineFunction({
+  title: "Buy a ticket (not offered)",
   ...needs({
     capability: "buying a ticket",
     does: "Buys what a quote describes and charges the person's stored payment method. It spends money, so it buys only after the person approved exactly this call in approval-gate (NeedsPersonApproval otherwise), and only the quote offered for it, unused, unexpired and unchanged (QuoteRefused otherwise).",
@@ -258,6 +263,7 @@ export const RefundQuote = Schema.Struct({
 export type RefundQuote = typeof RefundQuote.Type;
 
 export const quoteRefund = defineFunction({
+  title: "Price a refund (not offered)",
   ...needs({
     capability: "quoting a refund",
     does: "Says whether a ticket can be refunded and returns a quote: the ticket, what SBB pays back and what it keeps. Changes nothing at SBB; pass the quote to sbb::tickets::refund.",
@@ -276,6 +282,7 @@ export const quoteRefund = defineFunction({
 });
 
 export const refundTicket = defineFunction({
+  title: "Refund a ticket (not offered)",
   ...needs({
     capability: "refunding a ticket",
     does: "Asks SBB to refund the ticket a quote describes, in the person's name. It runs only after the person approved exactly this call in approval-gate (NeedsPersonApproval otherwise), and only for the quote offered for it, unused, unexpired and unchanged (QuoteRefused otherwise).",
@@ -299,6 +306,7 @@ IMPOSSIBLE.set("sbb::tickets::present", {
 });
 
 export const presentTicket = defineFunction({
+  title: "Show a ticket on the train (not offered)",
   description: `Shows a ticket to the conductor. This cannot be done from outside the traveller's hands, so it always fails with NotPossible: ${presentReason}`,
   error: NotPossible,
   id: "sbb::tickets::present",

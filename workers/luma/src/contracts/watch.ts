@@ -130,6 +130,7 @@ export class LookUnavailable extends Schema.TaggedError<LookUnavailable>()(
 const WatchId = Schema.Union([PublicFeedId, EventId]);
 
 export const addWatch = defineFunction({
+  title: "Watch a calendar or event",
   description:
     "Watch a public calendar (cal-…) or city or community Discover feed (discplace-…) without an account. Both report as calendar. Watching an event (evt-…) needs a connected key and ends with the event. The first look records the baseline for luma::on-change.",
   error: LookUnavailable,
@@ -149,6 +150,7 @@ export const addWatch = defineFunction({
 });
 
 export const removeWatch = defineFunction({
+  title: "Stop watching a calendar or event",
   description:
     "Stops watching a calendar, Discover page or event, and hands the watch back with its note: luma::watch::add with its id and note watches it again; leave note out when it is null.",
   error: LookUnavailable,
@@ -166,6 +168,7 @@ export const removeWatch = defineFunction({
 });
 
 export const listWatches = defineFunction({
+  title: "List what is watched",
   description:
     "What luma watches for changes: calendars, Discover pages and events added with luma::watch::add, and which hosted calendars and feeds a look reads.",
   error: LookUnavailable,
@@ -201,6 +204,7 @@ export const CheckReport = Schema.Struct({
 export type CheckReport = typeof CheckReport.Type;
 
 export const check = defineFunction({
+  title: "Check what is watched now",
   description:
     "Looks at everything watched now, instead of waiting for the next scheduled look, raises luma::on-change for what changed, and says what it read and skipped.",
   error: LookUnavailable,

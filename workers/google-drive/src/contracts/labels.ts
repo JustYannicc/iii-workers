@@ -39,6 +39,7 @@ export const Label = Schema.Struct({
 });
 
 export const listLabels = defineFunction({
+  title: "List a file's labels",
   ...reads,
   description:
     "Lists the labels on a file of a Google Drive account (Google Workspace labels), with their field values. A person Drive gives no address for is not among them, and google-drive::labels::modify refuses to change such a label.",

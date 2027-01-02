@@ -39,6 +39,7 @@ export class PackageRefused extends Schema.TaggedError<PackageRefused>()(
 }
 
 export const accountStatus = defineFunction({
+  title: "Check your npm account",
   description:
     "Read the saved state of a named or default npm account in Connect. This makes no registry request and says nothing about publishing rights.",
   error: Failure,
@@ -54,6 +55,7 @@ export const accountStatus = defineFunction({
 });
 
 export const listPackages = defineFunction({
+  title: "List your packages",
   description:
     "Lists the packages one npm account can reach, and whether it may publish each or only read it. ServiceRefused with status 403 means the key may lack permission to list packages.",
   error: Failure,
@@ -71,6 +73,7 @@ export const listPackages = defineFunction({
 });
 
 export const getPackage = defineFunction({
+  title: "Show a package",
   description:
     "Reads one package on npm: its tags and its newest versions, with when each was published and whether it is deprecated. Look here before publishing, and after a publish whose answer was lost.",
   error: Failure,
@@ -113,6 +116,7 @@ const ReleaseFailure = Schema.Union([
 
 const PUBLISH = "npm::packages::publish";
 export const publishPackage = defineFunction({
+  title: "Publish a package",
   approvalDescribe: describeId({ id: PUBLISH }),
   description:
     "Publishes one version of a package to npm from a .tgz in storage. Everyone who can install the package gets it, and a version number can never be used twice, so it runs only after the person approves exactly this call. ServiceRefused with status 401 means the token was made without Bypass two-factor authentication; 403 that the version exists already or the token may not write this package; code E_STAGE_REQUIRED that the token may only stage: use npm::packages::stage.",
@@ -134,6 +138,7 @@ export const describePublish = describeContract({
 
 const STAGE = "npm::packages::stage";
 export const stagePackage = defineFunction({
+  title: "Hand in a package for release",
   approvalDescribe: describeId({ id: STAGE }),
   description:
     "Hands one version of a package to npm without releasing it: a maintainer releases it on npmjs.com with their two-factor code. For a token that may not publish directly. A name new to npm becomes publicly visible at once, with an empty placeholder version. It runs only after the person approves exactly this call.",
@@ -154,6 +159,7 @@ export const describeStage = describeContract({
 
 const SET_TAG = "npm::tags::set";
 export const setTag = defineFunction({
+  title: "Point a tag at a version",
   approvalDescribe: describeId({ id: SET_TAG }),
   description:
     "Points a package's tag at one of its published versions; moving latest changes what everyone installs. It runs only after the person approves exactly this call.",
@@ -170,6 +176,7 @@ export const describeSetTag = describeContract({
 
 const REMOVE_TAG = "npm::tags::remove";
 export const removeTag = defineFunction({
+  title: "Remove a tag",
   approvalDescribe: describeId({ id: REMOVE_TAG }),
   description:
     "Removes a tag from a package; its versions stay. npm keeps latest, which can only be moved. It runs only after the person approves exactly this call.",
@@ -186,6 +193,7 @@ export const describeRemoveTag = describeContract({
 
 const DEPRECATE = "npm::packages::deprecate";
 export const deprecatePackage = defineFunction({
+  title: "Mark a version as deprecated",
   approvalDescribe: describeId({ id: DEPRECATE }),
   description:
     "Marks one version of a package as deprecated, or lifts that: everyone who installs it sees the message, and it can still be installed. It runs only after the person approves exactly this call.",

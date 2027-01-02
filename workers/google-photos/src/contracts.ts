@@ -71,6 +71,7 @@ export const PickedItem = Schema.Struct({
 export type PickedItem = typeof PickedItem.Type;
 
 export const createSession = defineFunction({
+  title: "Start picking photos",
   // Nothing in the library changes and nothing is shared until the person picks in Google's own
   // page. But it makes a session on Google's side, and Google limits how many a person may have,
   // so it is not read-only: a view or a loop must not make them unattended.
@@ -96,6 +97,7 @@ export const createSession = defineFunction({
 });
 
 export const getSession = defineFunction({
+  title: "Check whether photos were picked",
   ...reads,
   description:
     "Reads a picking session: whether the person has picked yet, and how often to ask again.",
@@ -106,6 +108,7 @@ export const getSession = defineFunction({
 });
 
 export const deleteSession = defineFunction({
+  title: "End picking photos",
   // It deletes, so it is marked as a write; what it ends is only this app's access to what the
   // person picked, and nothing in their library.
   ...writes,
@@ -121,6 +124,7 @@ export const deleteSession = defineFunction({
 });
 
 export const listMedia = defineFunction({
+  title: "List the photos picked",
   ...reads,
   description:
     "Lists the photos and videos a person picked in a session: kind, type, file name, when taken and size; not the bytes nor where they are (google-photos::media::download). Fails with ServiceRefused (400, code FAILED_PRECONDITION) while they are still picking.",

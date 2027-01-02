@@ -52,6 +52,7 @@ export const Word = Schema.Struct({
 });
 
 export const speak = defineFunction({
+  title: "Turn text into speech locally",
   description:
     "Text to speech on a local sherpa-onnx model behind router::speak: text, a model and a voice in, base64 audio out (wav or pcm16; mp3 and opus are answered as wav, said in mime) with its exact length.",
   error: SherpaFailed,
@@ -113,6 +114,7 @@ export const speak = defineFunction({
 const optionalString = Schema.optionalKey(Schema.NullOr(Schema.String));
 
 export const transcribe = defineFunction({
+  title: "Turn a recording into text locally",
   description:
     "Speech to text on a local sherpa-onnx model behind router::transcribe: a 16-bit PCM WAV in, its text and one timed segment per word out. Long recordings are read in pieces of up to 30 seconds, cut where it is quiet.",
   error: SherpaFailed,
@@ -150,6 +152,7 @@ export const transcribe = defineFunction({
 });
 
 export const follow = defineFunction({
+  title: "Turn speech into text while it is said",
   description:
     "Speech to text while it is said, on a local sherpa-onnx model behind router::transcribe_live: a stream of mono pcm16 in, the text so far out as {text} messages, and the final text as the answer once the sound ends. What was said so far is read again as it grows, so a later message can change earlier words.",
   error: SherpaFailed,
@@ -196,6 +199,7 @@ export const VoiceRow = Schema.Struct({
 });
 
 export const voices = defineFunction({
+  title: "List voices",
   description:
     "The voices of the installed models, each with its languages and gender: filter by model or language.",
   error: SherpaFailed,
@@ -228,6 +232,7 @@ export const ModelRow = Schema.Struct({
 });
 
 export const modelsList = defineFunction({
+  title: "List speech models",
   description:
     "The models this worker can run, from k2-fsa's release: which are installed or installing, download size, languages, licence and notes. Filter by language, family or installed.",
   id: "provider::sherpa::models::list",
@@ -271,6 +276,7 @@ export const installWorking = Schema.Struct({
 });
 
 export const modelsInstall = defineFunction({
+  title: "Install a speech model",
   description:
     "Download a model from where the catalog has it, check its SHA-256 and put it in place, then tell llm-router. Answers status working after wait_seconds: call again with the same model to join the same install; a broken download resumes.",
   error: SherpaFailed,
@@ -289,6 +295,7 @@ export const modelsInstall = defineFunction({
 });
 
 export const modelsRemove = defineFunction({
+  title: "Remove a speech model",
   description:
     "Delete an installed model's files and take it off llm-router's catalog.",
   error: SherpaFailed,

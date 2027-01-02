@@ -23,6 +23,7 @@ export const Archive = Schema.Struct({
 });
 
 export const downloadRepo = defineFunction({
+  title: "Download a repository",
   description:
     "Downloads a GitLab repository at a ref as one archive, as its Code → Download button does: base64 bytes.",
   error: Refusal,
@@ -39,6 +40,7 @@ export const downloadRepo = defineFunction({
 });
 
 export const downloadArtifacts = defineFunction({
+  title: "Download everything a job made",
   description:
     "Downloads all of a GitLab job's artifacts as one zip: base64 bytes.",
   error: Refusal,
@@ -57,6 +59,7 @@ export const FileContent = Schema.Struct({
 });
 
 export const latestArtifacts = defineFunction({
+  title: "Download what the latest job made",
   description:
     "Downloads what a job left behind in the latest pipeline of a branch or tag that passed: one file of its artifacts, or all of them as one zip. Text comes back as text; anything else as base64. By a job's number: gitlab::job::artifact and gitlab::job::artifacts.",
   error: Refusal,

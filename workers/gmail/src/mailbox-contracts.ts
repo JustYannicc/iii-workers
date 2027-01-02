@@ -40,6 +40,7 @@ export const Watching = Schema.Struct({
 });
 
 export const getProfile = defineFunction({
+  title: "Show the Gmail account",
   ...reads,
   description:
     "Reads a Gmail account's address, how many messages and conversations it holds, and its current history id (the point gmail::history::list starts from).",
@@ -70,6 +71,7 @@ export const History = Schema.Struct({
 });
 
 export const listHistory = defineFunction({
+  title: "List what changed in the mailbox",
   ...reads,
   description:
     "Lists what changed in a Gmail account since a history id, oldest first: messages added or deleted for good, labels added or removed. Keep the answer's historyId for the next call. A history id older than about a week answers 404: read the mailbox afresh.",
@@ -103,6 +105,7 @@ export const listHistory = defineFunction({
 });
 
 export const listThreads = defineFunction({
+  title: "List conversations",
   ...reads,
   description:
     "Lists conversations of a Gmail account, newest first, by Gmail search or label: each one's id and first words. Read one with gmail::threads::read.",
@@ -178,6 +181,7 @@ const ImportInput = Schema.Struct({
   ),
 });
 export const importMessage = defineFunction({
+  title: "Import a message as if it had arrived",
   ...writes,
   ...IMPORT,
   approvalDescribe: describeId(IMPORT),
@@ -193,6 +197,7 @@ export const describeImportMessage = describeContract({
 });
 
 export const insertMessage = defineFunction({
+  title: "Put a message into the mailbox",
   ...writes,
   description: `Puts a message straight into a Gmail account, like IMAP APPEND: no checks, no sending. One that goes to Spam fails with AsksFirst, putting nothing in: ${importMessage.id} takes it.`,
   error: Schema.Union([RunFailure, InvalidMessage, TooLarge]),
@@ -222,6 +227,7 @@ const WatchInput = Schema.Struct({
   ).annotate({ description: "projects/<project>/topics/<topic>" }),
 });
 export const startWatch = defineFunction({
+  title: "Start notices about new mail",
   ...writes,
   ...WATCH,
   approvalDescribe: describeId(WATCH),
@@ -237,6 +243,7 @@ export const describeStartWatch = describeContract({
 });
 
 export const stopWatch = defineFunction({
+  title: "Stop notices about new mail",
   ...writes,
   description:
     "Stops the Pub/Sub notices of a Gmail account, whoever started them. Starting them again is gmail::watch::start, which asks the person.",

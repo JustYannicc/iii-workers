@@ -47,6 +47,7 @@ const made = {
 };
 
 export const createProject = defineFunction({
+  title: "Create a private project",
   description:
     "Makes a private, empty project in the person's own namespace. Runs without asking, since nobody else sees it. Where a project was moved away from that address, or one is there, it refuses with status 409: a new one would end for good that the old address leads on. A project the account cannot see is not noticed. For one in a group use gitlab::project::create-in-group.",
   error: Failure,

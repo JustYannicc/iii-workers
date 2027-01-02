@@ -81,6 +81,7 @@ export const EXAMPLE = {
 } as const;
 
 export const saveAutomation = defineFunction({
+  title: "Save an automation",
   description:
     "Makes something happen by itself, as the person described it: every morning at 8, every weekday, on a daily or weekly schedule, or whenever something new arrives. Saves it as an automation: what starts it (a time, an event, or only by hand) and the steps it takes. Use it for this, when its steps can be written down beforehand, instead of harness::observe or a cron schedule: those are for waking an agent in its own chat, and for a schedule a worker sets or a person saves in cron. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. To change one that exists, give its id and revision and all of it, as apps::automations::get answers it: what is left out is gone.",
   error: Schema.Union([
@@ -154,6 +155,7 @@ const Misfit = Schema.Struct({
 });
 
 export const checkAutomations = defineFunction({
+  title: "Check automations for broken steps",
   description:
     "Looks through the saved automations and the runs under way for steps whose function would not take their arguments: names each argument the function does not list and each it needs and does not get. For after a worker was changed. Names only, never a value; it changes nothing.",
   error: CallFailed,
@@ -186,6 +188,7 @@ export const describeSwitch = describeContract(switchAutomation);
 export const describeRun = describeContract(runAutomation);
 
 export const think = defineFunction({
+  title: "Ask the model for a few texts",
   description:
     "Asks the model from the worker's settings for a few named texts. Only a step of a running automation can call it.",
   callerBound: true,
@@ -209,6 +212,7 @@ export class NotTold extends Schema.TaggedError<NotTold>()("NotTold", {
 }
 
 export const tell = defineFunction({
+  title: "Send an automation's message",
   callerBound: true,
   description:
     "Sends a running automation's message to the person, under the automation's name. A run calls it where a step says notify::send; what it sends is worked out from that step again, never taken from the caller, and nobody else gets an answer.",
@@ -243,6 +247,7 @@ export class NoChat extends Schema.TaggedError<NoChat>()("NoChat", {
 }
 
 export const startChat = defineFunction({
+  title: "Start a chat about an item",
   callerBound: true,
   description:
     "Starts a chat with an agent that can call nothing, about one item of a running automation. A run calls it for its chat step; the task and the text are worked out from that step again, never taken from the caller, and nobody else gets a chat.",

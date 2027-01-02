@@ -33,6 +33,7 @@ export const RepositoryStatus = Schema.Struct({
 });
 
 export const status = defineFunction({
+  title: "Check the machine's GitHub jobs",
   description:
     "Which repositories' GitHub Actions jobs run on this machine, what each is doing now, how its last job ended, and the label a workflow names in runs-on.",
   id: "github-runner::status",

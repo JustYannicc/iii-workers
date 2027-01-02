@@ -137,6 +137,7 @@ const listOutput = Schema.Struct({
 });
 
 export const identity = defineFunction({
+  title: "Show who you are in Google Health",
   ...reads,
   description:
     "Who the account is in Google Health: its Google Health user id and its old Fitbit user id. Fails with HealthNotSetUp, and the link to set it up, for a Google account without Google Health.",
@@ -165,6 +166,7 @@ export const Device = Schema.Struct({
 export type Device = typeof Device.Type;
 
 export const listDevices = defineFunction({
+  title: "List trackers and scales",
   ...reads,
   description:
     "The Fitbit trackers and scales paired with the account: model, type, battery and when each last synced.",
@@ -181,6 +183,7 @@ export const listDevices = defineFunction({
 });
 
 export const listPoints = defineFunction({
+  title: "List measurements",
   ...reads,
   description:
     "Data points of one type between two days, newest first, each with where it came from and its own fields. Pages with page_token. Unverified against Google's live service: the day filter follows the discovery document's filter syntax on civil time.",
@@ -191,6 +194,7 @@ export const listPoints = defineFunction({
 });
 
 export const reconcilePoints = defineFunction({
+  title: "List measurements without overlaps",
   ...reads,
   description:
     "One type's points between two days with overlapping sources merged into one stream, as the Google Health app shows them. Pages with page_token. Unverified against Google's live service: the day filter follows the discovery document's filter syntax on civil time.",
@@ -244,6 +248,7 @@ const RollUpType = Schema.Literals(ROLL_UP_TYPES).annotate({
 });
 
 export const rollUp = defineFunction({
+  title: "Show daily totals",
   ...reads,
   description:
     "A data type added up per day between two days, as Google Health counts it: steps' countSum, total-calories' kcalSum. At most 90 days, 14 for heart-rate, active-minutes, total-calories and calories-in-heart-rate-zone. Unverified against Google's live service: the sums' names and units are the discovery document's.",
@@ -287,6 +292,7 @@ export const Origin = Schema.Struct({
 export type Origin = typeof Origin.Type;
 
 export const listOrigins = defineFunction({
+  title: "List where measurements come from",
   ...reads,
   description:
     "Which platforms, apps and devices wrote points of some types between two days, with how many and the first and last time seen: whether Apple Health data (platform HEALTH_KIT) arrived and how far back it goes. Reads at most the requestsPerPull setting's requests. Unverified against Google's live service: the day filter follows the discovery document's filter syntax on civil time.",

@@ -218,6 +218,7 @@ const leftOut = {
 };
 
 export const backendsList = defineFunction({
+  title: "List where messages come from",
   ...read,
   description:
     "The backends running behind messages, such as bridges, each with the networks its accounts are on, and whether the message history is available.",
@@ -247,6 +248,7 @@ export const backendsList = defineFunction({
 });
 
 export const accountsList = defineFunction({
+  title: "List chat accounts",
   ...read,
   description:
     "Every chat account the person has, on every network and backend, with whether it works. Start here: the other functions take these ids.",
@@ -260,6 +262,7 @@ export const accountsList = defineFunction({
 });
 
 export const chatsList = defineFunction({
+  title: "List chats",
   ...read,
   ...readsForAll,
   description:
@@ -275,6 +278,7 @@ export const chatsList = defineFunction({
 });
 
 export const chatsGet = defineFunction({
+  title: "Show a chat",
   ...read,
   ...readsForAll,
   description:
@@ -305,6 +309,7 @@ const OwnChat = Schema.Struct({
 });
 
 export const chatsOwn = defineFunction({
+  title: "List your own note chats",
   ...read,
   ...readsForAll,
   description:
@@ -316,6 +321,7 @@ export const chatsOwn = defineFunction({
 });
 
 export const chatsOwnCandidates = defineFunction({
+  title: "Find chats that may be your own",
   ...read,
   ...readsForAll,
   description:
@@ -334,6 +340,7 @@ export const chatsOwnCandidates = defineFunction({
 // It reaches nobody but the person: the chat comes from `theOwnChat` at the send, never from the
 // call, so it needs no approval.
 export const notesSend = defineFunction({
+  title: "Send yourself a note",
   ...write,
   description:
     "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. A text over 4,000 characters arrives in several messages, and of one over 20,000 the middle is left out. To write to anyone else, messages::send.",
@@ -377,6 +384,7 @@ const memberChanges = (fields: typeof op.MembersInput.fields) => ({
 });
 
 export const chatsStart = defineFunction({
+  title: "Start a chat with someone",
   ...notCarried("messages::chats::start"),
   description:
     "Opens a direct chat with someone on one account, by id, phone, email or username, and sends a first message if given. Finds the existing chat when there is one.",
@@ -391,6 +399,7 @@ export const chatsStart = defineFunction({
 });
 
 export const chatsUpdate = defineFunction({
+  title: "Change a group's name or settings",
   ...notCarried("messages::chats::update"),
   description:
     "Renames a group, sets its description, or makes messages disappear: what the others in the chat see. Archiving, muting and pinning a chat are messages::chats::arrange.",
@@ -399,6 +408,7 @@ export const chatsUpdate = defineFunction({
 });
 
 export const chatsArrange = defineFunction({
+  title: "Archive, mute or pin a chat",
   ...ownWrite,
   description:
     "Archives or unarchives, mutes, pins or marks a chat low priority: only the person sees it, so it needs no approval.",
@@ -415,6 +425,7 @@ const markReadAsk = asked(
   "it needs a shorter message_text or none, or the person marks it read, in the network's own app"
 );
 export const markRead = defineFunction({
+  title: "Mark a chat as read",
   ...sends("messages::chats::mark-read"),
   description:
     "Marks a chat read, up to a message if given; the network may tell the others it was read.",
@@ -423,6 +434,7 @@ export const markRead = defineFunction({
 });
 
 export const markUnread = defineFunction({
+  title: "Mark a chat as unread",
   ...ownWrite,
   description: "Marks a chat unread, for the person to come back to.",
   error: OwnWriteFailure,
@@ -432,6 +444,7 @@ export const markUnread = defineFunction({
 });
 
 export const list = defineFunction({
+  title: "Read a chat",
   ...read,
   ...readsForAll,
   description:
@@ -443,6 +456,7 @@ export const list = defineFunction({
 });
 
 export const search = defineFunction({
+  title: "Search messages",
   ...read,
   ...readsForAll,
   description:
@@ -458,6 +472,7 @@ export const search = defineFunction({
 });
 
 export const get = defineFunction({
+  title: "Read a message",
   ...read,
   ...readsForAll,
   description:
@@ -486,6 +501,7 @@ const sendAsk = asked(
   "it needs a shorter text or file name, or no reply_to, or the person sends it themselves"
 );
 export const send = defineFunction({
+  title: "Send a message",
   ...sends("messages::send"),
   description:
     "Sends a message as the person: text, a file from storage with a caption, or a reply to a message. It is sent once; when the answer is lost, check with messages::get before sending again.",
@@ -500,6 +516,7 @@ const editAsk = asked(
   "a shorter text may fit, else the person changes it themselves, in the network's own app"
 );
 export const edit = defineFunction({
+  title: "Edit a message",
   ...sends("messages::edit"),
   description:
     "Changes the text of a message the person sent, where the network allows it; one somebody else sent is refused. The new text replaces the old as plain text, so formatting is not kept; a message that is not plain text (a picture, a voice note, a location) may be refused, to be edited in the network's own app.",
@@ -523,6 +540,7 @@ const removeAsk = asked(
   "only the person can delete it, in the network's own app"
 );
 export const remove = defineFunction({
+  title: "Delete a message for everyone",
   ...sends("messages::delete"),
   description:
     "Deletes a message the person sent, for everyone; one somebody else sent is refused, also where the person could delete it as an admin. Deleting only their own copy (for_everyone false) is refused: the network's own app does that.",
@@ -538,6 +556,7 @@ const reactAsk = asked(
   "it needs a shorter message_text or none, or the person reacts, in the network's own app"
 );
 export const react = defineFunction({
+  title: "React to a message",
   ...sends("messages::react"),
   description:
     "Reacts to a message with an emoji, or takes the person's reaction away.",
@@ -548,6 +567,7 @@ export const react = defineFunction({
 // It changes nothing a person sees, but it writes a file into the hub's own storage bucket: not
 // read-only, and nobody else's.
 export const attachmentsGet = defineFunction({
+  title: "Open an attachment",
   ...readsForAll,
   description:
     "Puts a photo, voice note or file someone sent into iii's storage worker (MESSAGES_ATTACHMENTS_BUCKET in the hub's environment) and says where, with its etag, type, name and size. It stays there for the attachmentHours setting. Read the message it came in first: the hub tells by it whether agents may read its network.",
@@ -566,6 +586,7 @@ export const attachmentsGet = defineFunction({
 });
 
 export const filesGet = defineFunction({
+  title: "Check a file before sending it",
   ...read,
   ...readsForAll,
   description:
@@ -577,6 +598,7 @@ export const filesGet = defineFunction({
 });
 
 export const peopleSearch = defineFunction({
+  title: "Find people to message",
   ...read,
   ...readsForAll,
   description:
@@ -592,6 +614,7 @@ export const peopleSearch = defineFunction({
 });
 
 export const chatsCreate = defineFunction({
+  title: "Create a group",
   ...notCarried("messages::chats::create"),
   description:
     "Creates a group on one account with the people named, and sends a first message if given.",
@@ -605,6 +628,7 @@ export const chatsCreate = defineFunction({
 });
 
 export const chatsMembers = defineFunction({
+  title: "Add or remove group members",
   ...notCarried("messages::chats::members"),
   description: "Adds people to a group or removes them.",
   input: shown({
@@ -615,6 +639,7 @@ export const chatsMembers = defineFunction({
 });
 
 export const chatsLeave = defineFunction({
+  title: "Leave a group",
   ...notCarried("messages::chats::leave"),
   description: "Leaves a group.",
   input: shown(op.ChatInput.fields),
@@ -622,6 +647,7 @@ export const chatsLeave = defineFunction({
 });
 
 export const peopleBlock = defineFunction({
+  title: "Block or unblock someone",
   ...notCarried("messages::people::block"),
   description: "Blocks or unblocks someone on one account.",
   input: onNetwork({ ...op.BlockInput.fields, person: namedContact }).check(
@@ -631,6 +657,7 @@ export const peopleBlock = defineFunction({
 });
 
 export const typing = defineFunction({
+  title: "Show that you're typing",
   ...notCarried("messages::typing"),
   description:
     "Shows the others in a chat that the person is typing, or stops.",
@@ -639,6 +666,7 @@ export const typing = defineFunction({
 });
 
 export const pin = defineFunction({
+  title: "Pin or unpin a message",
   ...notCarried("messages::pin"),
   description: "Pins a message in a chat, or unpins it.",
   input: shown(op.PinInput.fields),
@@ -646,6 +674,7 @@ export const pin = defineFunction({
 });
 
 export const pollsCreate = defineFunction({
+  title: "Start a poll",
   ...notCarried("messages::polls::create"),
   description: "Starts a poll in a chat.",
   input: shown(op.PollInput.fields),
@@ -653,6 +682,7 @@ export const pollsCreate = defineFunction({
 });
 
 export const profileUpdate = defineFunction({
+  title: "Change your profile",
   ...notCarried("messages::profile::update"),
   description:
     "Changes the person's own name, about line or photo on one account.",
@@ -664,6 +694,7 @@ export const profileUpdate = defineFunction({
 });
 
 export const callsStart = defineFunction({
+  title: "Start a call",
   ...notCarried("messages::calls::start"),
   description: "Starts a voice or video call in a chat.",
   input: shown(op.CallInput.fields),
@@ -671,6 +702,7 @@ export const callsStart = defineFunction({
 });
 
 export const storiesPost = defineFunction({
+  title: "Post a story",
   ...notCarried("messages::stories::post"),
   description: "Posts a story or status on one account.",
   input: onNetwork({
@@ -681,6 +713,7 @@ export const storiesPost = defineFunction({
 });
 
 export const locationsShare = defineFunction({
+  title: "Share a place",
   ...notCarried("messages::locations::share"),
   description: "Shares a place in a chat, by its coordinates.",
   input: shown(op.LocationInput.fields),
@@ -688,6 +721,7 @@ export const locationsShare = defineFunction({
 });
 
 export const chatsAdmins = defineFunction({
+  title: "Make someone a group admin, or stop it",
   ...notCarried("messages::chats::admins"),
   description: "Makes members of a group its admins, or plain members again.",
   input: shown({
@@ -698,6 +732,7 @@ export const chatsAdmins = defineFunction({
 });
 
 export const report = defineFunction({
+  title: "Report a message or chat",
   ...notCarried("messages::report"),
   description:
     "Reports a message, or a chat and in a direct chat its other person, to the network's moderators.",
@@ -706,6 +741,7 @@ export const report = defineFunction({
 });
 
 export const forward = defineFunction({
+  title: "Forward a message",
   ...notCarried("messages::forward"),
   description:
     "Forwards a message to another chat of the same account, marked as forwarded where the network marks it. The shown fields are the chat it goes to.",
@@ -720,6 +756,7 @@ export const forward = defineFunction({
 const elsewhere = { ...read, error: Failure, output: op.Done };
 
 export const accountsLink = defineFunction({
+  title: "Link an account (not offered)",
   ...elsewhere,
   description:
     "Linking another network account to a backend. It always answers NotSupported: the person links one in the backend's own app, signing in or scanning the network's code there.",
@@ -731,6 +768,7 @@ export const accountsLink = defineFunction({
 });
 
 export const backupsCreate = defineFunction({
+  title: "Back up chats (not offered)",
   ...elsewhere,
   description:
     "Backing up an account's chats. It always answers NotSupported: the network's own app backs up or exports them; messages::list reads the history.",

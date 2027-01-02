@@ -18,6 +18,7 @@ import {
 const { account, Failure } = service;
 
 export const listFollowedArtists = defineFunction({
+  title: "List artists you follow",
   description: `Lists the artists a Spotify account follows. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::followed-artists::list",
@@ -40,6 +41,7 @@ export const listFollowedArtists = defineFunction({
 });
 
 export const listRecentlyPlayed = defineFunction({
+  title: "List what you played last",
   description: `Lists the tracks a Spotify account played last, the newest first. Spotify leaves out podcast episodes. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::recently-played::list",
@@ -91,6 +93,7 @@ const top = {
 };
 
 export const listTopTracks = defineFunction({
+  title: "List your top tracks",
   description: `Lists the tracks a Spotify account plays most, by Spotify's own reckoning. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::top-tracks::list",
@@ -104,6 +107,7 @@ export const listTopTracks = defineFunction({
 });
 
 export const listTopArtists = defineFunction({
+  title: "List your top artists",
   description: `Lists the artists a Spotify account plays most, by Spotify's own reckoning. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::top-artists::list",

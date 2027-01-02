@@ -48,6 +48,7 @@ export const Page = Schema.Struct({
 export type Page = typeof Page.Type;
 
 export const listSites = defineFunction({
+  title: "List sites",
   description:
     "Lists the Confluence sites an Atlassian account reaches, with the name, address and cloud id a call can pass as site.",
   error: Failure,
@@ -58,6 +59,7 @@ export const listSites = defineFunction({
 });
 
 export const searchContent = defineFunction({
+  title: "Search pages and posts",
   description:
     'Finds Confluence pages, blog posts and other content by CQL, such as text ~ "release plan" AND type = page ORDER BY lastmodified DESC. Answers titles, spaces, an excerpt and where each is; read a page with confluence::pages::get.',
   error: Failure,
@@ -90,6 +92,7 @@ export const searchContent = defineFunction({
 });
 
 export const listSpaces = defineFunction({
+  title: "List spaces",
   description:
     "Lists the Confluence spaces the account can see, optionally only those with the given keys.",
   error: Failure,
@@ -113,6 +116,7 @@ export const listSpaces = defineFunction({
 });
 
 export const listPages = defineFunction({
+  title: "List pages",
   description:
     "Lists the current pages of a Confluence space (not archived or trashed ones), or the one with an exact title in it.",
   error: Failure,
@@ -135,6 +139,7 @@ export const listPages = defineFunction({
 });
 
 export const getPage = defineFunction({
+  title: "Read a page",
   description:
     "Reads one Confluence page: its title, space, status, version, and its body as text and in storage format, or one of the two. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
   error: Failure,

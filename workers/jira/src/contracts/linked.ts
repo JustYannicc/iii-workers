@@ -43,6 +43,7 @@ const LinkedAnswer = Schema.Struct({
 export type LinkedAnswer = typeof LinkedAnswer.Type;
 
 export const readLinkedItems = defineFunction({
+  title: "Check how linked issues stand",
   description:
     "Reads how up to 50 Jira issues stand at once, on any site the connected accounts reach: summary and status. One that is gone is left out; one that can't be read now is in unread, one that can't be asked about in refused. For everything about one of them, jira::issues::get.",
   error: Failure,

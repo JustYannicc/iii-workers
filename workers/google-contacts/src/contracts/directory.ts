@@ -37,6 +37,7 @@ export const DirectorySource = Schema.Literals([
 });
 
 export const searchDirectory = defineFunction({
+  title: "Search your organization's people",
   ...reads,
   description:
     "Finds people in the Workspace directory of a Google account's organization by the start of a name, email address or phone number. Works only for Workspace accounts.",
@@ -63,6 +64,7 @@ export const searchDirectory = defineFunction({
 });
 
 export const listDirectory = defineFunction({
+  title: "List your organization's people",
   ...reads,
   description:
     "Lists the Workspace directory of a Google account's organization, a page at a time. Works only for Workspace accounts.",

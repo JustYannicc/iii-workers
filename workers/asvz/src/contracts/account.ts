@@ -37,6 +37,7 @@ const Fields = Schema.Record(Schema.String, Schema.Json).annotate({
 const IdText = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{1,64}$/u));
 
 export const getProfile = defineFunction({
+  title: "Show your profile",
   description:
     "The member's profile as ASVZ keeps it: name, contact details and the rest its account page shows.",
   error: SignedInFailure,
@@ -103,6 +104,7 @@ export const profileChange = asked(
 );
 
 export const updateProfile = defineFunction({
+  title: "Change your profile",
   description:
     "Changes fields of the member's profile, as its account page's form does: the profile is read, the named fields changed, and the whole sent back; the answer is the profile as ASVZ shows it afterwards. ASVZ writes to the address in it, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), with each field's value now and after. A field the profile does not have is refused (UnknownProfileField), and so is one that holds something else now (ProfileChanged); nothing is changed then. A change that gives no field a text (a yes or no, a number, an emptied field) names in kept a text that stays.",
   error: Schema.Union([
@@ -127,6 +129,7 @@ export const newPicture = asked(Schema.Struct({ account }), pictureLine);
 
 export const profilePicture = Object.assign(
   defineFunction({
+    title: "Change your picture (not offered)",
     approvalDescribe: describeId({ id: "asvz::profile::picture" }),
     description: `Replaces the member's profile picture. Not offered, so it always fails with NotOffered: ${IMAGE}`,
     error: Schema.Union([
@@ -152,6 +155,7 @@ export const profilePicture = Object.assign(
 );
 
 export const getLivestream = defineFunction({
+  title: "Check a lesson's live stream",
   description:
     "Whether a lesson with a live stream is live, about to start or over, and what ASVZ's page needs to show it.",
   error: SignedInFailure,
@@ -171,6 +175,7 @@ export const getLivestream = defineFunction({
 });
 
 export const listWaitlist = defineFunction({
+  title: "List your waitlist places",
   description:
     "The courses the member waits for a place on, with the places free on each now.",
   error: SignedInFailure,
@@ -198,6 +203,7 @@ export const waitlistExit = asked(
 );
 
 export const leaveWaitlist = defineFunction({
+  title: "Leave a waitlist",
   description:
     "Takes the member off a course's waitlist. ASVZ then no longer emails them when a place is free, and this worker cannot join the list again (the member can, on ASVZ's site), so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise). The id, title and start must be an entry of asvz::registrations::waitlist; any other is refused (NotOnWaitlist), so a course registration is never cancelled by mistake.",
   error: Schema.Union([
@@ -214,6 +220,7 @@ export const leaveWaitlist = defineFunction({
 });
 
 export const requestInsuranceConfirmation = defineFunction({
+  title: "Ask for the insurance confirmation",
   description:
     "Asks ASVZ for the confirmation of membership and attendance that health insurers take for a refund. ASVZ sends it to the member alone, and refuses when too many were requested already (ConfirmationRefused), so ask for one only when the person wants it.",
   error: Schema.Union([SignedInFailure, ConfirmationRefused]),

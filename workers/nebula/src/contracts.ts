@@ -141,6 +141,7 @@ export const Channel = Schema.Struct({
 export type Channel = typeof Channel.Type;
 
 export const getChannel = defineFunction({
+  title: "Show a creator's channel",
   description: `A creator's channel, podcast or class on Nebula: about, category, what is only on Nebula, their links elsewhere.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::channels::get",
@@ -150,6 +151,7 @@ export const getChannel = defineFunction({
 });
 
 export const listChannelVideos = defineFunction({
+  title: "List a creator's videos",
   description: `A creator's videos on Nebula or a podcast's episodes, newest first, or a class's lessons in course order.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::channel-videos::list",
@@ -176,6 +178,7 @@ const SET_FOLLOWING = "nebula::following::set";
  * function says what, which channel and from which account.
  */
 export const setFollowing = defineFunction({
+  title: "Follow a creator (not offered)",
   approvalDescribe: describeId({ id: SET_FOLLOWING }),
   description: `Follows or unfollows a creator's channel or podcast on Nebula, as the person, which the creator may see. Their new videos then show in what is new.${WAITS}`,
   error: Schema.Union([
@@ -209,6 +212,7 @@ export const setFollowing = defineFunction({
 export const describeFollowing = describeContract(setFollowing);
 
 export const listVideos = defineFunction({
+  title: "Browse videos",
   description: `Nebula's catalogue of videos, newest first: everything, one category, or only Nebula Originals, Plus or First.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::videos::list",
@@ -235,6 +239,7 @@ export const listVideos = defineFunction({
 });
 
 export const getVideo = defineFunction({
+  title: "Show a video",
   description: `One Nebula video, by its slug or id.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::videos::get",
@@ -259,6 +264,7 @@ export const getVideo = defineFunction({
 });
 
 export const listCategories = defineFunction({
+  title: "List categories",
   description: `Nebula's categories, each saying whether it holds video channels, podcasts or both; nebula::videos::list takes those that hold video channels.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::categories::list",
@@ -278,6 +284,7 @@ export const listCategories = defineFunction({
 });
 
 export const searchVideos = defineFunction({
+  title: "Search Nebula",
   description: `Searches Nebula: its videos, and the channels, podcasts and classes that match.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::videos::search",
@@ -316,6 +323,7 @@ export const Membership = Schema.Struct({
 export type Membership = typeof Membership.Type;
 
 export const getMembership = defineFunction({
+  title: "Show your membership",
   description: `The person's Nebula membership: whether it is active, its plan, when it renews or ends.${WAITS}`,
   error: ProviderFailure,
   id: "nebula::membership::get",
@@ -333,6 +341,7 @@ const CHANGE_MEMBERSHIP = "nebula::membership::change";
  * describe function says what, from which account, and for how much.
  */
 export const changeMembership = defineFunction({
+  title: "Change your membership (not offered)",
   approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
   description: `Changes the person's Nebula membership: another plan, cancel at the end of the period, or resume a cancelled one. It spends the person's money, and refuses with NotOffered before asking for approval.`,
   error: Schema.Union([

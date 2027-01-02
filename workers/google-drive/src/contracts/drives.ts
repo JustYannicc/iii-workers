@@ -84,6 +84,7 @@ const AsAdmin = Schema.optionalKey(
 const DriveId = Id.annotate({ description: "The shared drive's id." });
 
 export const listDrives = defineFunction({
+  title: "List shared drives",
   ...reads,
   description:
     "Lists the shared drives a Google account can see, optionally matching Drive's shared-drive search, such as name contains 'team'.",
@@ -102,6 +103,7 @@ export const listDrives = defineFunction({
 });
 
 export const getDrive = defineFunction({
+  title: "Show a shared drive",
   ...reads,
   description: "Reads one shared drive.",
   error: ReadFailure,

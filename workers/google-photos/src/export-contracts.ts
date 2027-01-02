@@ -24,6 +24,7 @@ const Archive = Schema.Struct({
 });
 
 export const listExports = defineFunction({
+  title: "Find your Takeout archives",
   ...reads,
   description:
     "Finds the person's Google Takeout archives in their Google Drive, newest first (last modified first through Google's tools): a scheduled Google Photos export lands there every two months. Needs Google Drive turned on for the account. `limit` is how many Drive files a page looks at, so a page can hold fewer archives, or none, with more to come in next_cursor.",
@@ -65,6 +66,7 @@ const Entry = Schema.Struct({
 });
 
 export const readExport = defineFunction({
+  title: "List what a Takeout archive holds",
   // Given a path, it writes a copy into iii's storage.
   ...writes,
   description:

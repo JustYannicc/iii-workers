@@ -27,6 +27,7 @@ export const Blocked = Schema.Struct({
 });
 
 export const listBlocked = defineFunction({
+  title: "List blocked senders",
   ...reads,
   description: "Lists the senders blocked with gmail::senders::block.",
   error: Failure,
@@ -36,6 +37,7 @@ export const listBlocked = defineFunction({
 });
 
 export const unblockSender = defineFunction({
+  title: "Unblock a sender",
   ...writes,
   description:
     "Unblocks a sender: deletes every filter that does nothing but send their mail to Spam or the bin, as gmail::senders::block makes them; before says which. Mail already in Spam or in the bin stays there.",
@@ -68,6 +70,7 @@ const Unsubscribing = {
 };
 
 export const howToUnsubscribe = defineFunction({
+  title: "See how to leave a mailing list",
   ...reads,
   description:
     "Reads how to leave the mailing list a message came from, by its List-Unsubscribe header: the mail to send, which gmail::messages::unsubscribe sends, or a link for the person to open. Sends nothing and opens nothing.",
@@ -94,6 +97,7 @@ const UnsubscribeInput = Schema.Struct({
   message_id: Id,
 });
 export const unsubscribe = defineFunction({
+  title: "Unsubscribe from a mailing list",
   ...writes,
   ...UNSUBSCRIBE,
   approvalDescribe: describeId(UNSUBSCRIBE),

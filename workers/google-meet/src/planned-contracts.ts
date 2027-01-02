@@ -98,6 +98,7 @@ export const leaveConference = change({
 });
 
 export const listWaiting = defineFunction({
+  title: "List who waits to join (not offered)",
   ...reads,
   ...refusing(
     "Lists the people asking to join a call the account hosts, by the names they show."
@@ -178,6 +179,7 @@ export const { contract: sendChat, describe: describeSendChat } = refused({
 });
 
 export const listChat = defineFunction({
+  title: "Read the meeting chat (not offered)",
   ...reads,
   ...refusing("Reads a call's chat, oldest first."),
   id: "google-meet::chat::list",
@@ -239,6 +241,7 @@ export const { contract: stopRecording, describe: describeStopRecording } =
   });
 
 export const downloadRecording = defineFunction({
+  title: "Download a recording (not offered)",
   ...reads,
   ...refusing(
     "Puts a recording's MP4 into iii's storage worker, where media::transcript and other workers read it."

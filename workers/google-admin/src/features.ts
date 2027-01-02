@@ -34,6 +34,7 @@ const FeatureName = Segment.annotate({
 });
 
 export const listFeatures = defineFunction({
+  title: "List room features",
   ...reads,
   description: "Lists the features rooms can have.",
   error: Failure,
@@ -50,6 +51,7 @@ export const listFeatures = defineFunction({
 });
 
 export const getFeature = defineFunction({
+  title: "Show a room feature",
   ...reads,
   description: "Reads one room feature.",
   error: Failure,
@@ -59,6 +61,7 @@ export const getFeature = defineFunction({
 });
 
 export const createFeature = defineFunction({
+  title: "Add a room feature",
   ...asks("google-admin::features::create", "Adds a feature rooms can have."),
   input: Schema.Struct({ account, name: FeatureName }).check(
     showsWhole(createFeatureLine)
@@ -68,6 +71,7 @@ export const createFeature = defineFunction({
 export const describeCreateFeature = describeContract(createFeature);
 
 export const renameFeature = defineFunction({
+  title: "Rename a room feature",
   ...asks(
     "google-admin::features::rename",
     "Renames a room feature; the rooms that have it keep it."
@@ -82,6 +86,7 @@ export const renameFeature = defineFunction({
 export const describeRenameFeature = describeContract(renameFeature);
 
 export const deleteFeature = defineFunction({
+  title: "Delete a room feature",
   ...asks(
     "google-admin::features::delete",
     "Removes a room feature for good. Google does not say what the rooms that have it show then."

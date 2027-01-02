@@ -113,6 +113,7 @@ export const copyFile = change({
 });
 
 export const generateIds = defineFunction({
+  title: "Reserve ids for new files",
   ...reads,
   description:
     "Reserves ids for files not created yet in a Google Drive account; Drive accepts them on a create or copy.",
@@ -130,6 +131,7 @@ export const generateIds = defineFunction({
 });
 
 export const cseKeyService = defineFunction({
+  title: "Show who holds a file's encryption keys",
   ...reads,
   description:
     "Says which key service holds the client-side encryption keys of a file in a Google Workspace account that has client-side encryption on. Drive also issues a token for that key service; the token is a credential, so connect withholds it from the answer before it leaves connect, and this worker never sees or returns it. Uploading encrypted bytes is not possible yet.",

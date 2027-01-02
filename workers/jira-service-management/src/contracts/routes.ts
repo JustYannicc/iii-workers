@@ -46,6 +46,7 @@ const CannedResponse = Schema.Struct({
 });
 
 export const listCannedResponses = defineFunction({
+  title: "List saved replies (not offered)",
   ...refusing(
     "Lists a service desk's canned responses, the saved replies agents insert into a comment, optionally those matching query."
   ),
@@ -61,6 +62,7 @@ export const listCannedResponses = defineFunction({
 });
 
 export const createCannedResponse = defineFunction({
+  title: "Save a reply for reuse (not offered)",
   ...refusingWrite(
     "Saves a canned response for a service desk's agents.",
     "Service Management's API cannot save a reply"
@@ -77,6 +79,7 @@ export const createCannedResponse = defineFunction({
 });
 
 export const getReport = defineFunction({
+  title: "Read a report (not offered)",
   ...refusing(
     "Reads one of a service desk's reports, such as Workload, Satisfaction, Requests resolved or an SLA report, as its series over a time range."
   ),
@@ -115,6 +118,7 @@ const SlaGoal = Schema.Struct({
 });
 
 export const listSlaGoals = defineFunction({
+  title: "List response goals (not offered)",
   ...refusing(
     "Lists a service desk's SLA metrics and their goals: when each starts, pauses and stops, and the target per kind of request. A request's own SLA clock is api::get-sla-information."
   ),
@@ -129,6 +133,7 @@ export const listSlaGoals = defineFunction({
 });
 
 export const updateSlaGoals = defineFunction({
+  title: "Change a response goal (not offered)",
   ...refusingWrite(
     "Replaces the goals of one SLA metric of a service desk (Project settings > SLAs).",
     "Service Management's API cannot change an SLA's goals"
@@ -145,6 +150,7 @@ export const updateSlaGoals = defineFunction({
 });
 
 export const updatePortalSettings = defineFunction({
+  title: "Change the portal (not offered)",
   ...refusingWrite(
     "Changes a service desk's portal: its name, introduction and announcement (Project settings > Portal settings).",
     "Service Management's API cannot change a portal"
@@ -162,6 +168,7 @@ export const updatePortalSettings = defineFunction({
 });
 
 export const updateRequestType = defineFunction({
+  title: "Change a kind of request (not offered)",
   ...refusingWrite(
     "Changes a request type: its name, description, group on the portal, and the fields its form asks for (Project settings > Request types). Creating and deleting one work now: api::create-request-type, api::delete-request-type.",
     "Service Management's API cannot change a request type"
@@ -189,6 +196,7 @@ export const updateRequestType = defineFunction({
 });
 
 export const createQueue = defineFunction({
+  title: "Create a queue (not offered)",
   ...refusingWrite(
     "Adds a queue to a service desk: its name, the JQL it holds and its columns (Queues > Manage queues). Reading queues and their requests works now: api::get-queues, api::get-issues-in-queue.",
     "Service Management's API cannot make a queue"
@@ -212,6 +220,7 @@ const Rule = Schema.Struct({
 });
 
 export const listAutomationRules = defineFunction({
+  title: "List automations (not offered)",
   ...refusing(
     "Lists the automation rules of the site or of one service desk's project, with whether each is on."
   ),
@@ -226,6 +235,7 @@ export const listAutomationRules = defineFunction({
 });
 
 export const setAutomationRule = defineFunction({
+  title: "Switch an automation (not offered)",
   ...refusingWrite(
     "Turns an automation rule on or off.",
     "Atlassian's automation API takes no sign-in, only an API token"

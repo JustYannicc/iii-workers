@@ -111,6 +111,7 @@ export const trashDocument = change({
 });
 
 export const documentDetails = defineFunction({
+  title: "Show a document's details",
   ...reads,
   description: `Reads a Google Doc's details as File > Details shows them: title, folders, when it was made and changed, whether it is shared, starred or in the trash.${calls("files::get")}`,
   error: ReadFailure,
@@ -130,6 +131,7 @@ export const documentDetails = defineFunction({
 });
 
 export const listVersions = defineFunction({
+  title: "List a document's versions",
   ...reads,
   description: `Lists a Google Doc's versions, oldest first, as File > Version history shows them.${calls("revisions::list")}`,
   error: ReadFailure,
@@ -289,6 +291,7 @@ export const ExportFormat = Schema.Literals([
 ]);
 
 export const exportDocument = defineFunction({
+  title: "Download a document",
   ...reads,
   description: `Downloads a Google Doc, as File > Download does: md as Markdown (plain text through Google's tools, see left_out), a long one in parts (pass next_char back as from_char), pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
   error: Schema.Union([ReadFailure, NotOffered]),

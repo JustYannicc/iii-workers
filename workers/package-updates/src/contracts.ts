@@ -21,6 +21,7 @@ export const Report = Schema.Struct({
 export type UpdateReport = typeof Report.Type;
 
 export const status = defineFunction({
+  title: "Show the latest package update",
   description:
     "Read the latest package update report. Null means no report is available.",
   error: CallFailed,
@@ -130,6 +131,7 @@ export class HistoryUnavailable extends Schema.TaggedError<HistoryUnavailable>()
 }
 
 export const history = defineFunction({
+  title: "List recent package updates",
   id: "package-updates::history",
   description:
     "Read recent updater events in [from, to) over at most seven days. Only applied events list installed changes. History may have gaps.",

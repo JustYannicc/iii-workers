@@ -54,6 +54,7 @@ const PersonInput = Schema.Struct({
   resource_name: ContactName,
 });
 export const deletePerson = defineFunction({
+  title: "Delete a contact",
   ...writes,
   ...PERSON,
   approvalDescribe: describeId(PERSON),
@@ -89,6 +90,7 @@ const PeopleInput = Schema.Struct({
 });
 const many = askedWithTotals(PeopleInput, deletePeopleLine, unfitMany);
 export const deletePeople = defineFunction({
+  title: "Delete several contacts",
   ...writes,
   ...PEOPLE,
   approvalDescribe: describeId(PEOPLE),
@@ -113,6 +115,7 @@ const MergeInput = Schema.Struct({
   resource_names: Schema.Array(ContactName).check(Schema.isMinLength(2)),
 });
 export const mergePeople = defineFunction({
+  title: "Merge contacts of the same person",
   ...writes,
   ...MERGE,
   approvalDescribe: describeId(MERGE),
@@ -137,6 +140,7 @@ const PhotoInput = Schema.Struct({
   resource_name: ContactName,
 });
 export const deletePhoto = defineFunction({
+  title: "Remove a contact's photo",
   ...writes,
   ...PHOTO,
   approvalDescribe: describeId(PHOTO),
@@ -174,6 +178,7 @@ const GroupInput = Schema.Struct({
   resource_name: GroupName,
 });
 export const deleteGroup = defineFunction({
+  title: "Delete a contact group",
   ...writes,
   ...GROUP,
   approvalDescribe: describeId(GROUP),

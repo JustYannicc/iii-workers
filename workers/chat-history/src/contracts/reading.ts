@@ -34,6 +34,7 @@ const Filters = {
 };
 
 export const search = defineFunction({
+  title: "Search past conversations",
   description:
     "Searches a person's past conversations with AI assistants (ChatGPT) by words in their titles and messages, and by meaning when that is on. Best first; each hit names the message to read from.",
   error: Schema.Union([InvalidDate, NoWords, MeaningUnavailable]),
@@ -80,6 +81,7 @@ export const search = defineFunction({
 });
 
 export const read = defineFunction({
+  title: "Read a past conversation",
   description:
     "Reads one past conversation with an assistant, oldest message first, up to 80000 bytes per page. Continue a long message with offset and nextTextOffset before moving to nextOffset.",
   error: Schema.Union([NotFound, PageTooLarge]),
@@ -120,6 +122,7 @@ export const read = defineFunction({
 });
 
 export const list = defineFunction({
+  title: "List past conversations",
   description:
     "Lists past conversations with assistants, most recently active first.",
   error: InvalidDate,
@@ -141,6 +144,7 @@ export const list = defineFunction({
 });
 
 export const status = defineFunction({
+  title: "Check connected assistants",
   description:
     "Says which assistants are connected and how (an export or live), how fresh each one's conversations are, which exports it holds, and whether search by meaning is on.",
   id: "chat-history::status",

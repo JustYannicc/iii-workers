@@ -9,6 +9,7 @@ import { WriteFailure } from "../asks.ts";
 import { account, ContactName, Failure, GroupName } from "./shared.ts";
 
 export const exportPeople = defineFunction({
+  title: "Export contacts as a file",
   ...reads,
   description:
     "Exports saved contacts as a file, as Google Contacts' Export does: vCard, Google CSV or Outlook CSV. All contacts unless some are named or a label is given. Answers the file's text, in parts of 1000 contacts unless most_contacts says otherwise: pass next_page_token back as page_token for the next part, each a whole file of its own.",
@@ -54,6 +55,7 @@ export const exportPeople = defineFunction({
 });
 
 export const importPeople = defineFunction({
+  title: "Import contacts from a file",
   ...writes,
   description:
     "Imports contacts from a vCard or CSV file's text (Google CSV, Outlook CSV), as Google Contacts' Import does: each becomes a saved contact, under a label named for the import. When Google refuses part way, it answers what was created and where it stopped; call again with start_at to go on without repeats.",

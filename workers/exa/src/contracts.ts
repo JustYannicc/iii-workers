@@ -96,6 +96,7 @@ export const Page = Schema.Struct({
 export type Page = typeof Page.Type;
 
 export const search = defineFunction({
+  title: "Search the web by meaning",
   description:
     "Searches the web with Exa, by meaning rather than keywords, and returns the matching pages, each with the passages that answer the query, its text, or neither (contents). more means further results may exist. text_possibly_cut_off marks text at the character limit. Use it to find pages; to read a page whose address you already have, use web::fetch with format markdown and offset 0 (the reader's skill says when reader::read reads it instead).",
   error: Costly,
@@ -179,6 +180,7 @@ export const Citation = Schema.Struct({
 });
 
 export const answer = defineFunction({
+  title: "Answer a question from the web",
   description:
     "Answers a question from a web search with Exa, and names the pages the answer is drawn from.",
   error: Failure,
@@ -213,6 +215,7 @@ export const Missed = Schema.Struct({
 });
 
 export const readPages = defineFunction({
+  title: "Read a page",
   description:
     "Deprecated: a second way to read a link; read one with web::fetch, and for the text of what a search found, ask the search for it. The text of several pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. text_possibly_cut_off marks text that may continue past the character limit. To read a page as it is now, use web::fetch with format markdown and offset 0, or reader::read as the reader's skill says.",
   error: Costly,

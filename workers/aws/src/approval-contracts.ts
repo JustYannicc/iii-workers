@@ -76,6 +76,7 @@ export type CallResult = typeof CallResult.Type;
 const RUN_SCRIPT = "aws::script::run";
 
 export const runScript = defineFunction({
+  title: "Run a script (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: RUN_SCRIPT }),
   description:

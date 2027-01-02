@@ -128,6 +128,7 @@ const onMember = {
 };
 
 export const listMembers = defineFunction({
+  title: "List a group's members",
   ...reads,
   description:
     "Lists the members of one group: who, their role in it, and whether they are a user or a group.",
@@ -151,6 +152,7 @@ export const listMembers = defineFunction({
 });
 
 export const getMember = defineFunction({
+  title: "Show a group member",
   ...reads,
   description: "Reads one direct member of a group: their role and status.",
   error: Failure,
@@ -160,6 +162,7 @@ export const getMember = defineFunction({
 });
 
 export const hasMember = defineFunction({
+  title: "Check whether someone is in a group",
   ...reads,
   description:
     "Says whether a user is in a group, directly or through a group inside it.",
@@ -170,6 +173,7 @@ export const hasMember = defineFunction({
 });
 
 export const addMember = defineFunction({
+  title: "Add someone to a group",
   ...asks(
     "google-admin::members::add",
     "Adds a user or a group to a group, as member unless given: they get what is shared with it. A group that holds an admin role, or is in one that does, is refused, since its members have that role through it."
@@ -192,6 +196,7 @@ export const addMember = defineFunction({
 export const describeAddMember = describeContract(addMember);
 
 export const updateMember = defineFunction({
+  title: "Change someone's role in a group",
   ...asks(
     "google-admin::members::update",
     `Changes a member's role in a group, or how they receive its mail. ${HANDS_BACK} A group that holds an admin role, or is in one that does, is refused, since its members have that role through it.`
@@ -215,6 +220,7 @@ export const updateMember = defineFunction({
 export const describeUpdateMember = describeContract(updateMember);
 
 export const removeMember = defineFunction({
+  title: "Remove someone from a group",
   ...asks(
     "google-admin::members::remove",
     "Removes a member from a group: they no longer get its mail and lose what is shared with it. A group that holds an admin role, or is in one that does, is refused, since its members have that role through it."

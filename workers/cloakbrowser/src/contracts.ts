@@ -123,6 +123,7 @@ const Verified = Schema.Struct({
 });
 
 export const status = defineFunction({
+  title: "Check whether CloakBrowser can be used",
   description:
     "Whether the worker can supply CloakBrowser: a licence key is readable and shaped like one, a device seed exists, and the build it would name, with when its signed manifest was checked. Never the key.",
   id: "cloakbrowser::status",

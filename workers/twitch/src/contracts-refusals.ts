@@ -77,6 +77,7 @@ export const setFollowing = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Follow a channel (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::follows::set" }),
@@ -117,6 +118,7 @@ export const readChat = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Read a channel's chat (not offered)",
       ...parts,
       id: "twitch::chat::read",
       input: Schema.Struct({ account, channel_id, limit: first(500, 100) }),
@@ -136,6 +138,7 @@ export const sendWhisper = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Send a whisper (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::whispers::send" }),
@@ -174,6 +177,7 @@ export const listWhispers = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Read whispers (not offered)",
       ...parts,
       id: "twitch::whispers::list",
       input: Schema.Struct({ account, limit: first(100, 20) }),
@@ -192,6 +196,7 @@ export const buySubscription = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Subscribe to a channel (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::subscriptions::buy" }),
@@ -235,6 +240,7 @@ export const getPrediction = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Show a prediction (not offered)",
       ...parts,
       id: "twitch::predictions::get",
       input: Schema.Struct({ account, channel_id }),
@@ -261,6 +267,7 @@ export const predict = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Take part in a prediction (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::predictions::predict" }),
@@ -294,6 +301,7 @@ export const getChannelPoints = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Show channel points (not offered)",
       ...parts,
       id: "twitch::channel-points::get",
       input: Schema.Struct({ account, channel_id }),
@@ -321,6 +329,7 @@ export const redeemReward = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Redeem channel points (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::channel-points::redeem" }),
@@ -360,6 +369,7 @@ export const cheer = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Cheer with Bits (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::bits::cheer" }),
@@ -394,6 +404,7 @@ export const votePoll = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Vote in a poll (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::polls::vote" }),

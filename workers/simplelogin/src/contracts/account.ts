@@ -39,6 +39,7 @@ import {
 import { ApprovedFailure } from "./deletions.ts";
 
 export const getAccount = defineFunction({
+  title: "Show your account",
   description:
     "Who the SimpleLogin account is, its plan and limits (premium, trial, free-plan alias limit, whether it may make an alias or a reverse alias now) and its totals of aliases and mail forwarded, replied to and blocked.",
   error: Failure,
@@ -53,6 +54,7 @@ export const getAccount = defineFunction({
 });
 
 export const listMailboxes = defineFunction({
+  title: "List mailboxes",
   description:
     "Lists the account's mailboxes, the real addresses aliases forward to, with which is the default and which are verified.",
   error: Failure,
@@ -150,6 +152,7 @@ export const mailboxChange = asked(
 );
 
 export const createMailbox = defineFunction({
+  title: "Add a mailbox",
   approvalDescribe: describeId({ id: CREATE_MAILBOX }),
   description:
     "Adds a mailbox. SimpleLogin mails it a link to verify it; aliases can forward to it once that is clicked. Runs only on the person's approval of exactly this call.",
@@ -161,6 +164,7 @@ export const createMailbox = defineFunction({
 });
 
 export const updateMailbox = defineFunction({
+  title: "Change a mailbox",
   description:
     "Makes a mailbox the default, or changes its address (SimpleLogin mails the new one a link to confirm), or cancels a change not yet confirmed. Runs only on the person's approval of exactly this call, which names the mailbox by its address now.",
   approvalDescribe: describeId({ id: UPDATE_MAILBOX }),
@@ -243,6 +247,7 @@ const deleteMailboxLine = ({
 export const mailboxDeletion = asked(DeleteMailboxInput, deleteMailboxLine);
 
 export const deleteMailbox = defineFunction({
+  title: "Remove a mailbox",
   approvalDescribe: describeId({ id: DELETE_MAILBOX }),
   description:
     "Removes a mailbox that is not the default, for good, on the person's approval of exactly this call, which names it. Its aliases move to transfer_aliases_to. When that is left out, those that forward to another mailbox too stay, and the rest go to SimpleLogin's trash for 30 days, or are deleted at once: when the person set it so there, and always when they are on a domain or subdomain of their own.",
@@ -260,6 +265,7 @@ export const describeDeleteMailbox = describeContract({
 });
 
 export const listDomains = defineFunction({
+  title: "List your domains",
   description:
     "Lists the account's own domains (custom domains): verified or not, catch-all, the mailboxes their aliases forward to.",
   error: Failure,
@@ -270,6 +276,7 @@ export const listDomains = defineFunction({
 });
 
 export const updateDomain = defineFunction({
+  title: "Change a domain",
   description:
     "Changes one of the account's own domains: catch-all, random prefixes, the display name, or which mailboxes its aliases forward to. Only the fields given change.",
   error: Failure,
@@ -301,6 +308,7 @@ export const updateDomain = defineFunction({
 });
 
 export const domainTrash = defineFunction({
+  title: "List a domain's deleted aliases",
   description:
     "Lists the aliases deleted from one of the account's own domains; SimpleLogin refuses to make them again until the person takes them off this list on its website.",
   error: Failure,
@@ -311,6 +319,7 @@ export const domainTrash = defineFunction({
 });
 
 export const getSettings = defineFunction({
+  title: "Show your settings",
   description:
     "The account's settings (how random aliases are made and on which domain, how senders are shown, notifications) and the domains random aliases can use.",
   error: Failure,
@@ -324,6 +333,7 @@ export const getSettings = defineFunction({
 });
 
 export const updateSettings = defineFunction({
+  title: "Change your settings",
   description: "Changes the account's settings. Only the fields given change.",
   error: Failure,
   id: "simplelogin::settings::update",
@@ -354,6 +364,7 @@ export const updateSettings = defineFunction({
 });
 
 export const listNotifications = defineFunction({
+  title: "List notifications",
   description:
     "Lists SimpleLogin's notifications to the account, newest first.",
   error: Failure,
@@ -367,6 +378,7 @@ export const listNotifications = defineFunction({
 });
 
 export const readNotification = defineFunction({
+  title: "Mark a notification as read",
   description: "Marks one notification read.",
   error: Failure,
   id: "simplelogin::notifications::read",

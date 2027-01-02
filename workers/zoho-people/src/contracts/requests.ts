@@ -49,6 +49,7 @@ export const RemoteWork = Schema.Struct({
 export type RemoteWork = typeof RemoteWork.Type;
 
 export const listRemoteWork = defineFunction({
+  title: "List days worked from home",
   ...reads,
   description:
     "Work-from-home requests over at most 31 days: the person's own, or their team's when team is true.",
@@ -71,6 +72,7 @@ export const listRemoteWork = defineFunction({
 // On duty ---------------------------------------------------------------------------------------
 
 export const listOnDutyTypes = defineFunction({
+  title: "List kinds of work away from the office",
   ...reads,
   description:
     "The organisation's on-duty types (a client visit, say) and how they may be taken: whole days, half or quarter days, hours.",
@@ -100,6 +102,7 @@ export const OnDuty = Schema.Struct({
 export type OnDuty = typeof OnDuty.Type;
 
 export const listOnDuty = defineFunction({
+  title: "List requests for work away",
   ...reads,
   description:
     "The person's on-duty requests over a range: time working away from the office.",
@@ -115,6 +118,7 @@ export const listOnDuty = defineFunction({
 // Hourly permission -----------------------------------------------------------------------------
 
 export const listPermissionTypes = defineFunction({
+  title: "List kinds of short absences",
   ...reads,
   description:
     "The hourly permissions (a short absence of a few hours) the person may apply for, with how much each allows.",
@@ -147,6 +151,7 @@ export const Permission = Schema.Struct({
 export type Permission = typeof Permission.Type;
 
 export const listPermissions = defineFunction({
+  title: "List short absences",
   ...reads,
   description: "The person's hourly-permission requests over a range.",
   error: Failure,
@@ -181,6 +186,7 @@ const statusFilter = optional(
 );
 
 export const listCompOff = defineFunction({
+  title: "List time off for days worked",
   ...reads,
   description:
     "The person's compensatory-off requests: time off earned by working a day off, and how much of each is left.",
@@ -214,6 +220,7 @@ export const Grant = Schema.Struct({
 export type Grant = typeof Grant.Type;
 
 export const listGrants = defineFunction({
+  title: "List extra leave",
   ...reads,
   description:
     "The person's leave-grant requests: extra leave of a grant type, asked for or given.",

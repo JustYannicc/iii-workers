@@ -111,6 +111,7 @@ const Reference = Schema.Struct({ id: Schema.String });
 const receipt = Schema.Struct({ created: Schema.Boolean, id: Schema.String });
 
 export const put = defineFunction({
+  title: "Keep a note",
   callers: "app",
   description:
     "Keep an original text capture or a short WAV with optional text. Reuse the same id only for an identical retry. New captures that exceed the stored originals limit return unavailable. Capture warns your device near the limit and when a capture does not fit.",
@@ -127,6 +128,7 @@ export const put = defineFunction({
 });
 
 export const get = defineFunction({
+  title: "Read a note",
   callers: "any",
   description:
     "Read one of the person's captures by id: its text, any transcript, its title and the moments they marked, up to 4 MiB together. A recording's audio is not included.",
@@ -154,6 +156,7 @@ const Moment = (which: string) =>
   });
 
 export const search = defineFunction({
+  title: "Search notes",
   callers: "any",
   description:
     "Find the person's captures whose title, text, quote or transcript hold every word of the query, newest first. Without a query it lists them, all or those of a time span. Each result is an excerpt; read the capture by id for all of it. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched yet. What was said in the recordings `unheard` counts wasn't searched either: mention them before saying that nothing is there.",
@@ -198,6 +201,7 @@ export const search = defineFunction({
 });
 
 export const list = defineFunction({
+  title: "List recent notes",
   callers: "any",
   description:
     "Read previews of the person's 100 newest captures, newest first. Older ones: capture::search without a query. Read a capture by id for the full text.",
@@ -209,6 +213,7 @@ export const list = defineFunction({
 });
 
 export const transcribe = defineFunction({
+  title: "Turn a voice note into text",
   callers: "app",
   description:
     "Request transcription of one saved WAV, queue it without waiting, or cancel its pending request. The original stays unchanged.",
@@ -245,6 +250,7 @@ export const transcriptionMoved = defineFunction({
 });
 
 export const status = defineFunction({
+  title: "Check whether notes can be kept",
   description:
     "Read the protocol version and speech function. Set includeStorage to total the original bytes in the index and read the storage limit, without fetching any contents.",
   error: CaptureError,

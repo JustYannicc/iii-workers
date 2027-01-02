@@ -188,6 +188,7 @@ const Working = Schema.Struct({
 export type Working = typeof Working.Type;
 
 export const read = defineFunction({
+  title: "Read a link",
   description:
     "Read a link with web::fetch (format markdown, offset 0) first, and call this when an answer with text is not marked page_reader: true, carries no reader_error (which says why the reader could not read it), and is not a whole plain article: a video or audio page, a PDF or office file, a post on X, a thin or cut text, or a refusal (a sign-in, bot check or consent page, an HTTP 401, 403 or 429). Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds. Then call again with the same link as often as needed, each call joining the same read; or, if you can observe, observe reader::on-read-finished filtered on input.id = the id of the working answer, call once more when the observer is active, and if it still says working call again when the event comes. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (a short page it recognises as a sign-in page, a bot check or a consent wall, or an HTTP 4xx refusal; a short page it cannot place is read, and under minWords words carries a warning that it may need a sign-in or is likely not whole), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again, which a failure younger than the retryFailedSeconds setting (30 by default) ignores.",
   error: ReadFailed,
@@ -384,6 +385,7 @@ const Ability = Schema.Struct({
 });
 
 export const status = defineFunction({
+  title: "Check what can be read",
   description:
     "Says what reader::read can read on this engine right now: pages, pages that need a browser, PDFs, office files, video and audio, posts. Each entry says what it depends on and, when it is not ready, what is missing. Call it when a read fails with reason unavailable.",
   id: "reader::status",

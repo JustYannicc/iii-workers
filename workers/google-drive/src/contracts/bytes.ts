@@ -45,6 +45,7 @@ const Downloaded = Schema.Struct({
 });
 
 export const downloadFile = defineFunction({
+  title: "Download a file",
   ...reads,
   description:
     "Downloads a file of a Google Drive account as it is, base64-encoded: an image, a PDF, any file. A Google Doc comes as PDF or Word, a Sheet as Excel, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. A shortcut is followed. Larger than connect passes on: AnswerTooLarge. With `range`, only those bytes of a file stored in Drive, so a file of any size is read in parts; a Google file is exported whole and fails with WholeOnly.",
@@ -120,6 +121,7 @@ export const uploadFile = change({
 });
 
 export const downloadRevision = defineFunction({
+  title: "Download an earlier version",
   ...reads,
   description:
     "Downloads an earlier version of a file with bytes (not a Google Doc, Sheet or Slides), base64-encoded.",

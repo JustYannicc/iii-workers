@@ -23,6 +23,7 @@ const notify = Schema.optionalKey(
 );
 
 export const listRules = defineFunction({
+  title: "List who a calendar is shared with",
   ...reads,
   description:
     "Lists who a calendar is shared with and how: each rule's role and the person, group or domain it is for. Needs write access to the calendar.",
@@ -43,6 +44,7 @@ export const listRules = defineFunction({
 });
 
 export const getRule = defineFunction({
+  title: "Show someone's access to a calendar",
   ...reads,
   description: "Reads one sharing rule of a calendar.",
   error: Failure,
@@ -66,6 +68,7 @@ const ShareInput = Schema.Struct({
 });
 const share = asked(ShareInput, shareLine);
 export const shareCalendar = defineFunction({
+  title: "Share a calendar",
   ...writes,
   ...SHARE,
   approvalDescribe: describeId(SHARE),
@@ -95,6 +98,7 @@ const UpdateInput = Schema.Struct({
 });
 const update = asked(UpdateInput, updateRuleLine, lessHasNoRoom);
 export const updateRule = defineFunction({
+  title: "Change what someone may do in a calendar",
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
@@ -109,6 +113,7 @@ const DELETE = { id: "google-calendar::acl::delete" };
 const DeleteInput = Schema.Struct({ ...onCalendar, rule_id: RuleId });
 const remove = asked(DeleteInput, deleteRuleLine);
 export const deleteRule = defineFunction({
+  title: "Stop sharing a calendar",
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
@@ -125,6 +130,7 @@ export const describeUpdateRule = describedBy(updateRule, update);
 export const describeDeleteRule = describedBy(deleteRule, remove);
 
 export const getColors = defineFunction({
+  title: "List the colours on offer",
   ...reads,
   description:
     "The colours Google Calendar offers for calendars and events, by colour id.",
@@ -138,6 +144,7 @@ export const getColors = defineFunction({
 });
 
 export const listSettings = defineFunction({
+  title: "Show calendar settings",
   ...reads,
   description:
     "The account's Google Calendar settings: its time zone, locale, first day of the week, 24-hour clock, default event length and the rest.",
@@ -148,6 +155,7 @@ export const listSettings = defineFunction({
 });
 
 export const getSetting = defineFunction({
+  title: "Show one calendar setting",
   ...reads,
   description: "One of the account's Google Calendar settings, by its id.",
   error: Failure,

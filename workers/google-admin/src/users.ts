@@ -154,6 +154,7 @@ const Name = Schema.Struct({
 });
 
 export const listUsers = defineFunction({
+  title: "List users",
   ...reads,
   description:
     "Lists the users of the Workspace the account administers, by first name, optionally matching a Directory search such as name:Ada or isSuspended=true.",
@@ -183,6 +184,7 @@ export const listUsers = defineFunction({
 });
 
 export const getUser = defineFunction({
+  title: "Show a user",
   ...reads,
   description:
     "Reads one user of the Workspace the account administers, by id or email address. With with_custom_fields it answers the values of the Workspace's own fields too, which can be personal.",
@@ -212,6 +214,7 @@ export const getUser = defineFunction({
 });
 
 export const createUser = defineFunction({
+  title: "Create a user",
   ...spends(
     "google-admin::users::create",
     "Creates a user in the Workspace the account administers, with a first password: the one the person gives on the Connections page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so. Without orgUnitPath Google puts them in the top org unit. It may cost a licence every month."
@@ -230,6 +233,7 @@ export const createUser = defineFunction({
 export const describeCreateUser = describeContract(createUser);
 
 export const updateUser = defineFunction({
+  title: "Change a user",
   ...asks(
     "google-admin::users::update",
     `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are, custom ones too. A custom field with several values is given as the whole list: every value that stays is in it, and keeps its type unless one is given, and values_gone names the others, as google-admin::users::get with with_custom_fields reads them; so it does when a field is emptied with null. ${HANDS_BACK} With another name, Google says, they get a new ChromeOS profile and lose the old one with what is saved in it. Another org unit brings its services and settings and, where it licenses automatically, another licence, which can cost another price. Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
@@ -256,6 +260,7 @@ export const updateUser = defineFunction({
 export const describeUpdateUser = describeContract(updateUser);
 
 export const setArchived = defineFunction({
+  title: "Archive or unarchive a user",
   ...spends(
     "google-admin::users::set-archived",
     `Archives a user, or brings them back. An archived user cannot sign in and gets no new mail; what they have stays. Archiving takes an Archived User licence, which on a flexible plan is added by itself and costs money every month from then on. Bringing them back needs a free licence of their edition, which an administrator then assigns by hand in the Admin console and which may cost money too; they are as they were before, suspended if they were. ${HANDS_BACK} The account the call is made with cannot be archived.`
@@ -274,6 +279,7 @@ export const setArchived = defineFunction({
 export const describeSetArchived = describeContract(setArchived);
 
 export const setSignIn = defineFunction({
+  title: "Change how a user signs in",
   ...administers("google-admin::users::set-sign-in", {
     capability:
       "how somebody else signs in: their password, recovery address or recovery phone",
@@ -295,6 +301,7 @@ export const setSignIn = defineFunction({
 export const describeSetSignIn = describeContract(setSignIn);
 
 export const deleteUser = defineFunction({
+  title: "Delete a user",
   ...asks(
     "google-admin::users::delete",
     "Deletes a user. For 20 days google-admin::users::undelete can bring them back; after that their mail, files and calendars, those they share with others too, are gone for good unless handed over before the deletion, or after bringing them back. Google says that data only Vault's rules keep can be purged at once, and does not come back with them. The account the call is made with is refused."
@@ -308,6 +315,7 @@ export const deleteUser = defineFunction({
 export const describeDeleteUser = describeContract(deleteUser);
 
 export const undeleteUser = defineFunction({
+  title: "Restore a deleted user",
   ...spends(
     "google-admin::users::undelete",
     "Restores a user deleted in the last 20 days, with their data and access. They come back suspended if they were, or if their data was handed over. It needs a free licence, and may cost one every month."
@@ -336,6 +344,7 @@ export const undeleteUser = defineFunction({
 export const describeUndeleteUser = describeContract(undeleteUser);
 
 export const makeAdmin = defineFunction({
+  title: "Make someone a super admin, or stop it",
   ...administers("google-admin::users::make-admin", {
     capability: "making somebody a super administrator, or taking that away",
     does: "Makes a user a super administrator of the Workspace, or takes that away.",
@@ -347,6 +356,7 @@ export const makeAdmin = defineFunction({
 export const describeMakeAdmin = describeContract(makeAdmin);
 
 export const signOut = defineFunction({
+  title: "Sign a user out everywhere",
   ...asks(
     "google-admin::users::sign-out",
     "Signs a user out of every web and device session and resets their sign-in cookies. Google says that apps such as Gmail and Drive for desktop can stay signed in."
@@ -357,6 +367,7 @@ export const signOut = defineFunction({
 export const describeSignOut = describeContract(signOut);
 
 export const createGuest = defineFunction({
+  title: "Invite a guest from outside",
   ...asks(
     "google-admin::users::create-guest",
     "Creates a guest user for someone outside the Workspace, by their own email address. Google invites them by email."

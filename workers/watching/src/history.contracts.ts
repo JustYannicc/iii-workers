@@ -108,6 +108,7 @@ export const WatchChange = Schema.Struct({ change: Change, event: WatchEvent });
 export type WatchChange = typeof WatchChange.Type;
 
 export const record = defineFunction({
+  title: "Add to your watch history",
   description:
     "Keeps one play in the person's watch history, or moves on a play already kept: the same key, or the same item within the merge window, updates it. Services call it as plays happen.",
   error: HistoryUnavailable,
@@ -138,6 +139,7 @@ const HistoryCursor = Schema.String.check(
 );
 
 export const listHistory = defineFunction({
+  title: "Show your watch history",
   description:
     "The person's watch history across every service, newest first, filtered by service, item, time, whether it was finished and whether the person meant it.",
   error: HistoryUnavailable,
@@ -177,6 +179,7 @@ export const listHistory = defineFunction({
 });
 
 export const getPlay = defineFunction({
+  title: "Show one thing you watched",
   description: "One play from the watch history.",
   error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
   id: "watching::history::get",
@@ -186,6 +189,7 @@ export const getPlay = defineFunction({
 });
 
 export const correct = defineFunction({
+  title: "Correct your watch history",
   description:
     "Corrects a play in the watch history: its times, position, whether it was finished, what it was, how it began, whether they meant to, or a note. The service itself is not changed.",
   error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
@@ -241,6 +245,7 @@ export const forgetting = asked(
 // Nothing here brings a forgotten play back, an import of the service's history included, so it
 // asks as a deletion for good, though its row stays on disk.
 export const forget = defineFunction({
+  title: "Delete something from your history",
   approvalDescribe: describeId({ id: FORGET }),
   description:
     "Takes a play out of the watch history for good, on the person's approval of exactly this call, which names it. It stays forgotten: an import of the service's history does not bring it back, nor does this worker.",
@@ -263,6 +268,7 @@ export const describeForget = describeContract({
 });
 
 export const importHistory = defineFunction({
+  title: "Bring in a service's own history",
   description:
     "Reads a service's own history of the person's plays, in the service's order, and keeps each in the watch history, without doubling plays already kept or bringing back forgotten ones. Everything was read when next_cursor is null, but for what problems names.",
   error: Schema.Union([

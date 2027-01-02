@@ -47,6 +47,7 @@ const pageDetails = {
 };
 
 export const searchCatalog = defineFunction({
+  title: "Search Audible",
   description:
     "Searches Audible's catalogue in one marketplace (us unless given) by words, title, author or narrator, with each title's price and whether a credit buys it. total is null when unknown, more says another page may exist and next_page gives its number when available.",
   error: Failure,
@@ -89,6 +90,7 @@ export const searchCatalog = defineFunction({
 });
 
 export const getBook = defineFunction({
+  title: "Show a book",
   description:
     "Reads one Audible title in full: authors, narrators, length, series, summary, rating, its price for this account, whether a credit buys it, and whether the person owns it.",
   error: Failure,
@@ -107,6 +109,7 @@ export const WishlistItem = Schema.Struct({
 });
 
 export const listWishlist = defineFunction({
+  title: "Show your wishlist",
   description:
     "Lists the person's Audible wishlist in one marketplace (us unless given), most recently added first, with each title's current price. total is null when unknown, more says another page may exist and next_page gives its number when available.",
   error: Failure,
@@ -120,6 +123,7 @@ export const listWishlist = defineFunction({
 });
 
 export const addToWishlist = defineFunction({
+  title: "Add to your wishlist",
   description:
     "Puts a title on the person's Audible wishlist. Adding one already there changes nothing.",
   error: Failure,
@@ -130,6 +134,7 @@ export const addToWishlist = defineFunction({
 });
 
 export const removeFromWishlist = defineFunction({
+  title: "Remove from your wishlist",
   description:
     "Takes a title off the person's Audible wishlist. Removing one not there changes nothing. It can be added again, but comes back as newly added: this worker cannot read when a title was first added.",
   error: Failure,
@@ -153,6 +158,7 @@ export const Membership = Schema.Struct({
 });
 
 export const getAccount = defineFunction({
+  title: "Show your membership",
   description:
     "Reads the person's Audible membership in one marketplace (us unless given): their plan, its status, when the next credit and bill come. For the credit balance, audible::credits::get.",
   error: Failure,

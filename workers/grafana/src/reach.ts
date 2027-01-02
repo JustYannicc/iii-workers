@@ -168,6 +168,7 @@ export const mayRead = (to: Parameters<typeof wrongRead>[0]) =>
   isApiPath(to.path) && wrongRead(to) === undefined;
 
 export const apiGet = defineFunction({
+  title: "Read anything else in Grafana",
   description: `Reads what a Grafana itself keeps, by a path of its HTTP API: folders, playlists, teams, users of the org, query history, library panels, a dashboard's JSON and versions, alert rules and policies, silences. Grafana answers what the account's role may see. Changes nothing. A path whose answer is a data source's, a plugin's or grafana.com's, or is not known here, refuses: ${THROUGH} reads the few of those whose answer is known. What is secret in an answer is [blank]; the reads that would hand over a credential refuse.`,
   error: Failure,
   id: "grafana::api::get",
@@ -316,6 +317,7 @@ export const { contract: apiSend, describe: describeApiSend } = asking({
 });
 
 export const renderDashboard = defineFunction({
+  title: "Draw a dashboard (not offered)",
   description:
     "A dashboard, or one of its panels, as Grafana draws it: a PNG over a time range. Grafana is given 25 seconds to draw it. Needs Grafana's image renderer; without it, fails with NeedsAnotherRoute until the browser route is built.",
   error: Schema.Union([Failure, NeedsAnotherRoute]),
@@ -379,6 +381,7 @@ const acting = (spec: Parameters<typeof refusing>[0]) => ({
 });
 
 export const listStacks = defineFunction({
+  title: "List Grafana Cloud stacks (not offered)",
   ...refusing({
     capability:
       "the Grafana Cloud account: its stacks, usage, billing and access policies",
@@ -393,6 +396,7 @@ export const listStacks = defineFunction({
 });
 
 export const whoIsOnCall = defineFunction({
+  title: "See who is on call (not offered)",
   ...refusing({
     capability: "OnCall schedules and who is on call",
     does: "Says who is on call now in Grafana OnCall, by schedule.",
@@ -425,6 +429,7 @@ export const { contract: askAssistant, describe: describeAskAssistant } =
   });
 
 export const listServerUsers = defineFunction({
+  title: "List the server's users (not offered)",
   ...refusing({
     capability:
       "server administration: every user and organisation of the server, server settings and stats",
@@ -465,6 +470,7 @@ export const { contract: installPlugin, describe: describeInstallPlugin } =
   });
 
 export const listChecks = defineFunction({
+  title: "List uptime checks (not offered)",
   ...refusing({
     capability: "Synthetic Monitoring checks and their results",
     does: "Lists the Synthetic Monitoring checks of the stack, with whether each passes.",
@@ -478,6 +484,7 @@ export const listChecks = defineFunction({
 });
 
 export const listLoadTests = defineFunction({
+  title: "List load tests (not offered)",
   ...refusing({
     capability: "k6 load tests and their runs",
     does: "Lists the k6 load tests of the stack and their latest runs.",

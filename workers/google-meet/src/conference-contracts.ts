@@ -33,6 +33,7 @@ const ParticipantId = IdOf(
 );
 
 export const listConferences = defineFunction({
+  title: "List past meetings",
   ...reads,
   description:
     "Lists conferences: each time people met in a Meet space, newest first, while Google keeps them (30 days after they end). Without account, asks every connected Google account with Meet on: limit is then per account, and the answers are merged newest first.",
@@ -71,6 +72,7 @@ export const listConferences = defineFunction({
 });
 
 export const getConference = defineFunction({
+  title: "Show a past meeting",
   ...reads,
   description: "Reads one conference: its space, when it started and ended.",
   error: Failure,
@@ -80,6 +82,7 @@ export const getConference = defineFunction({
 });
 
 export const listParticipants = defineFunction({
+  title: "List who took part",
   ...reads,
   description:
     "Lists who took part in a conference, last to join first: their name in the call, and when they first joined and last left.",
@@ -104,6 +107,7 @@ export const listParticipants = defineFunction({
 });
 
 export const getParticipant = defineFunction({
+  title: "Show someone who took part",
   ...reads,
   description: "Reads one participant of a conference.",
   error: Failure,
@@ -117,6 +121,7 @@ export const getParticipant = defineFunction({
 });
 
 export const listParticipantSessions = defineFunction({
+  title: "List when someone joined and left",
   ...reads,
   description:
     "Lists each time one participant joined and left a conference, latest first.",
@@ -142,6 +147,7 @@ export const listParticipantSessions = defineFunction({
 });
 
 export const getParticipantSession = defineFunction({
+  title: "Show one time someone joined",
   ...reads,
   description: "Reads one time a participant joined and left a conference.",
   error: Failure,

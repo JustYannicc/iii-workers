@@ -91,6 +91,7 @@ export const reportLine = (input: Report): Line => {
 };
 
 export const reportSpam = defineFunction({
+  title: "Report mail as spam",
   ...writes,
   ...REPORT,
   approvalDescribe: describeId(REPORT),

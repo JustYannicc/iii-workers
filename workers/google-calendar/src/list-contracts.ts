@@ -72,6 +72,7 @@ const LookNow = Schema.Struct({
 });
 
 export const getListEntry = defineFunction({
+  title: "Show how a calendar appears in the list",
   ...reads,
   description:
     "Reads one calendar from the account's list. Give its address on Google's tools, which leave list settings and access unknown.",
@@ -82,6 +83,7 @@ export const getListEntry = defineFunction({
 });
 
 export const addListEntry = defineFunction({
+  title: "Add a calendar to the list",
   ...writes,
   description:
     "Adds a calendar the account may see already, such as a colleague's or a shared one, to its list in Google Calendar. It asks nobody for access: one the account may not see fails.",
@@ -93,6 +95,7 @@ export const addListEntry = defineFunction({
 });
 
 export const updateListEntry = defineFunction({
+  title: "Change how a calendar appears",
   ...writes,
   description: `Changes how a calendar shows in the account's list, for this account alone: shown, hidden, its colour or name, its default reminders and what Google emails the account about; only the fields given change. ${HANDS_BACK}`,
   error: WriteFailure,
@@ -121,6 +124,7 @@ const RemoveInput = Schema.Struct({
 });
 const remove = asked(RemoveInput, removeFromListLine);
 export const removeListEntry = defineFunction({
+  title: "Take a calendar off the list",
   ...writes,
   ...REMOVE,
   approvalDescribe: describeId(REMOVE),

@@ -36,6 +36,7 @@ const send = askedWithTotals(
 );
 
 export const sendDraft = defineFunction({
+  title: "Send a draft",
   ...writes,
   ...SEND,
   approvalDescribe: describeId(SEND),
@@ -84,6 +85,7 @@ export const scheduleLine = (input: typeof ScheduleInput.Type): Line => {
 };
 
 export const createScheduled = defineFunction({
+  title: "Schedule a draft",
   ...writes,
   ...SCHEDULE,
   approvalDescribe: describeId(SCHEDULE),

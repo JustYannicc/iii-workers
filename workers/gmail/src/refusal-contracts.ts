@@ -53,6 +53,7 @@ const Ids = (most: number, what: string) =>
 // Mail
 
 export const muteThread = defineFunction({
+  title: "Mute conversations (not offered)",
   ...writes,
   ...refusing(
     "Mutes conversations: they leave the inbox, and later replies skip it too."
@@ -69,6 +70,7 @@ export const muteThread = defineFunction({
 });
 
 export const reportPhishing = defineFunction({
+  title: "Report phishing (not offered)",
   ...writes,
   ...refusingAsking(
     "Reports a message as phishing to Google, which gets a copy of it, files too."
@@ -90,6 +92,7 @@ const Template = Schema.Struct({
 });
 
 export const listTemplates = defineFunction({
+  title: "List templates (not offered)",
   ...reads,
   ...refusing(
     "Lists the account's saved templates (Templates in Gmail's compose window)."
@@ -100,6 +103,7 @@ export const listTemplates = defineFunction({
 });
 
 export const saveTemplate = defineFunction({
+  title: "Save a template (not offered)",
   ...writes,
   ...refusingAsking(
     "Saves a draft as a template, or over an existing one, which is then gone."
@@ -120,6 +124,7 @@ export const saveTemplate = defineFunction({
 export const describeSaveTemplate = describeContract(saveTemplate);
 
 export const sendConfidential = defineFunction({
+  title: "Send confidential mail (not offered)",
   ...writes,
   ...refusingAsking(
     "Sends an email in confidential mode: it expires, cannot be forwarded, copied, printed or downloaded, and may need a passcode."
@@ -178,6 +183,7 @@ export const Display = Schema.Struct({
 });
 
 export const getDisplay = defineFunction({
+  title: "Show display settings (not offered)",
   ...reads,
   ...refusing(
     "Reads Gmail's display and behaviour settings: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, shortcuts, notifications, auto-advance, theme."
@@ -188,6 +194,7 @@ export const getDisplay = defineFunction({
 });
 
 export const updateDisplay = defineFunction({
+  title: "Change display settings (not offered)",
   ...writes,
   ...refusing(
     "Changes Gmail's display and behaviour settings; only the fields given change."
@@ -200,6 +207,7 @@ export const updateDisplay = defineFunction({
 });
 
 export const checkMailFrom = defineFunction({
+  title: "Fetch mail from elsewhere (not offered)",
   ...writes,
   ...refusingAsking(
     "Adds another mailbox whose mail Gmail fetches by POP (Check mail from other accounts), which Gmail has ended for new mailboxes: have the other provider forward its mail instead."
@@ -237,6 +245,7 @@ export const checkMailFrom = defineFunction({
 export const describeCheckMailFrom = describeContract(checkMailFrom);
 
 export const getStorage = defineFunction({
+  title: "Show storage used (not offered)",
   ...reads,
   ...refusing(
     "Reads how much of the account's storage is used, Gmail's share of it, and the limit."
@@ -255,6 +264,7 @@ export const getStorage = defineFunction({
 // Open only to an administrator's service account
 
 export const updateAutoForwarding = defineFunction({
+  title: "Change forwarding (not offered)",
   ...writes,
   ...refusingAsking(
     "Turns forwarding of all new mail but spam on or off, to a verified forwarding address. Filters that forward are apart from it."
@@ -272,6 +282,7 @@ export const describeUpdateAutoForwarding =
   describeContract(updateAutoForwarding);
 
 export const createForwardingAddress = defineFunction({
+  title: "Add a forwarding address (not offered)",
   ...writes,
   ...refusingAsking(
     "Adds a forwarding address; Gmail sends it a confirmation email before it can be used, unless it is in the same organization."
@@ -290,6 +301,7 @@ export const describeCreateForwardingAddress = describeContract(
 );
 
 export const deleteForwardingAddress = defineFunction({
+  title: "Drop a forwarding address (not offered)",
   ...writes,
   ...refusingAsking("Removes a forwarding address."),
   approvalDescribe: describeId({
@@ -306,6 +318,7 @@ export const describeDeleteForwardingAddress = describeContract(
 );
 
 export const createSendAs = defineFunction({
+  title: "Add a sender address (not offered)",
   ...writes,
   ...refusingAsking(
     "Adds a send-as address; one outside the account's domain is verified by email first."
@@ -327,6 +340,7 @@ export const createSendAs = defineFunction({
 export const describeCreateSendAs = describeContract(createSendAs);
 
 export const deleteSendAs = defineFunction({
+  title: "Remove a sender address (not offered)",
   ...writes,
   ...refusingAsking("Removes a send-as address."),
   approvalDescribe: describeId({ id: "gmail::send-as::delete" }),
@@ -339,6 +353,7 @@ export const deleteSendAs = defineFunction({
 export const describeDeleteSendAs = describeContract(deleteSendAs);
 
 export const verifySendAs = defineFunction({
+  title: "Verify a sender address (not offered)",
   ...writes,
   ...refusingAsking(
     "Sends a send-as address its verification email again, while it is not confirmed."
@@ -358,6 +373,7 @@ const Delegate = Schema.Struct({
 });
 
 export const listDelegates = defineFunction({
+  title: "List who reads your mail (not offered)",
   ...reads,
   ...refusing(
     "Lists who may read, send and delete mail as the account (delegates)."
@@ -368,6 +384,7 @@ export const listDelegates = defineFunction({
 });
 
 export const createDelegate = defineFunction({
+  title: "Let someone read your mail (not offered)",
   ...writes,
   ...refusingAsking(
     "Grants someone access to the account's mail as a delegate: with a Workspace account only somebody of the same organization. Whoever gets a mail they send may see their address."
@@ -382,6 +399,7 @@ export const createDelegate = defineFunction({
 export const describeCreateDelegate = describeContract(createDelegate);
 
 export const deleteDelegate = defineFunction({
+  title: "Stop sharing your mail (not offered)",
   ...writes,
   ...refusingAsking("Removes a delegate."),
   approvalDescribe: describeId({ id: "gmail::settings::delegates::delete" }),
@@ -396,6 +414,7 @@ export const describeDeleteDelegate = describeContract(deleteDelegate);
 // Not built yet
 
 export const deleteForever = defineFunction({
+  title: "Delete mail for good (not offered)",
   ...writes,
   ...refusingAsking("Deletes messages for good, skipping the trash."),
   approvalDescribe: describeId({ id: "gmail::messages::delete-forever" }),
@@ -408,6 +427,7 @@ export const deleteForever = defineFunction({
 export const describeDeleteForever = describeContract(deleteForever);
 
 export const emptyTrash = defineFunction({
+  title: "Empty the trash (not offered)",
   ...writes,
   ...refusingAsking("Deletes everything in the trash for good."),
   approvalDescribe: describeId({ id: "gmail::trash::empty" }),
@@ -420,6 +440,7 @@ export const emptyTrash = defineFunction({
 export const describeEmptyTrash = describeContract(emptyTrash);
 
 export const emptySpam = defineFunction({
+  title: "Empty spam (not offered)",
   ...writes,
   ...refusingAsking("Deletes everything in Spam for good."),
   approvalDescribe: describeId({ id: "gmail::spam::empty" }),

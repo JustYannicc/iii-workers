@@ -33,6 +33,7 @@ const ChannelId = Id.annotate({
 const Done = Schema.Struct({});
 
 export const listMemberships = defineFunction({
+  title: "List channel memberships (not offered)",
   ...reads,
   description:
     "The channels the person pays a membership to. YouTube's API shows memberships only to the channel's owner, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -58,6 +59,7 @@ const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)).annotate({
 const JOIN_MEMBERSHIP = "youtube::memberships::join";
 
 export const joinMembership = defineFunction({
+  title: "Join a channel (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: JOIN_MEMBERSHIP }),
   description:
@@ -88,6 +90,7 @@ export const joinMembership = defineFunction({
 export const describeMembership = describeContract(joinMembership);
 
 export const setBell = defineFunction({
+  title: "Set a channel's bell (not offered)",
   ...writes,
   description:
     "Sets the bell on a subscription: all, personalized or none. YouTube's API has no bell, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -106,6 +109,7 @@ export const setBell = defineFunction({
 });
 
 export const homeFeed = defineFunction({
+  title: "Show recommended videos (not offered)",
   ...reads,
   description:
     "What YouTube recommends to the person on its home page. YouTube's API has no home feed, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -120,6 +124,7 @@ export const homeFeed = defineFunction({
 });
 
 export const notInterested = defineFunction({
+  title: "Hide a suggestion (not offered)",
   ...writes,
   description:
     "Tells YouTube the person is not interested in a recommended video. YouTube's API has no such feedback, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -133,6 +138,7 @@ export const notInterested = defineFunction({
 });
 
 export const listNotifications = defineFunction({
+  title: "List notifications (not offered)",
   ...reads,
   description:
     "The person's YouTube notifications (the bell in the app's top bar). YouTube's API has none, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -150,6 +156,7 @@ export const listNotifications = defineFunction({
 });
 
 export const listComments = defineFunction({
+  title: "Read a video's comments (not offered)",
   ...reads,
   description:
     "The comments on a video. YouTube's API offers them and YouTube (changes) has the permission, but this worker does not read them yet, so it refuses with NotOffered.",
@@ -166,6 +173,7 @@ export const listComments = defineFunction({
 const POST_COMMENT = "youtube::comments::create";
 
 export const postComment = defineFunction({
+  title: "Write a comment (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: POST_COMMENT }),
   description:
@@ -192,6 +200,7 @@ export const describeComment = describeContract(postComment);
 const SUPER_CHAT = "youtube::live::super-chat";
 
 export const superChat = defineFunction({
+  title: "Send a Super Chat (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: SUPER_CHAT }),
   description:
@@ -222,6 +231,7 @@ const PlaylistId = Id.annotate({
 const Privacy = Schema.Literals(["private", "unlisted", "public"]);
 
 export const pauseHistory = defineFunction({
+  title: "Pause the watch history (not offered)",
   ...writes,
   description:
     "Pauses or resumes the person's watch history. YouTube's API has no history, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -236,6 +246,7 @@ export const pauseHistory = defineFunction({
 const CLEAR_HISTORY = "youtube::history::clear";
 
 export const clearHistory = defineFunction({
+  title: "Clear the watch history (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: CLEAR_HISTORY }),
   description:
@@ -252,6 +263,7 @@ export const clearHistory = defineFunction({
 export const describeClearHistory = describeContract(clearHistory);
 
 export const dontRecommend = defineFunction({
+  title: "Hide a channel (not offered)",
   ...writes,
   description:
     "Tells YouTube not to recommend a channel to the person. YouTube's API has no feedback on recommendations, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -265,6 +277,7 @@ export const dontRecommend = defineFunction({
 });
 
 export const savePlaylist = defineFunction({
+  title: "Save someone's playlist (not offered)",
   ...writes,
   description:
     "Saves someone else's playlist to the person's library. YouTube's API keeps no library of others' playlists, so it refuses with NotOffered, naming the signed-in web sessions route.",
@@ -283,6 +296,7 @@ const NOT_PUBLISHING =
   "This worker reads and keeps what a person watches; it does not publish or change their own videos.";
 
 export const uploadVideo = defineFunction({
+  title: "Upload a video (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: UPLOAD_VIDEO }),
   description:
@@ -311,6 +325,7 @@ export const uploadVideo = defineFunction({
 export const describeUpload = describeContract(uploadVideo);
 
 export const updateVideo = defineFunction({
+  title: "Change your video (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: UPDATE_VIDEO }),
   description:
@@ -335,6 +350,7 @@ export const updateVideo = defineFunction({
 export const describeUpdate = describeContract(updateVideo);
 
 export const deleteVideo = defineFunction({
+  title: "Delete your video (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: DELETE_VIDEO }),
   description:

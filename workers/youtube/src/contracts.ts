@@ -136,6 +136,7 @@ export type Rating = typeof Rating.Type;
 export const Privacy = Schema.Literals(["private", "unlisted", "public"]);
 
 export const search = defineFunction({
+  title: "Search videos",
   ...reads,
   description:
     "Searches YouTube for videos. Each page counts as one search against daily_searches (YouTube gives a project 100 a day). Past that limit it fails with QuotaBudgetSpent before anything is sent. Search when the person asks, not in a loop.",
@@ -176,6 +177,7 @@ export const search = defineFunction({
 });
 
 export const getVideos = defineFunction({
+  title: "Show videos",
   ...reads,
   description:
     "Details of up to 50 videos by id: title, channel, length, whether live, and the person's rating when known.",
@@ -232,6 +234,7 @@ export const videoRating = asked(
 );
 
 export const rate = defineFunction({
+  title: "Like or dislike a video",
   ...writes,
   approvalDescribe: describeId({ id: RATE_VIDEO }),
   description:
@@ -250,6 +253,7 @@ export const describeRate = describeContract({
 });
 
 export const createPlaylist = defineFunction({
+  title: "Create a playlist",
   ...writes,
   description:
     "Makes a playlist on the person's channel. Private unless privacy says otherwise.",
@@ -268,6 +272,7 @@ export const createPlaylist = defineFunction({
 });
 
 export const updatePlaylist = defineFunction({
+  title: "Change a playlist",
   ...writes,
   description:
     "Renames one of the person's playlists, or changes its description or privacy.",
@@ -287,6 +292,7 @@ export const updatePlaylist = defineFunction({
 });
 
 export const getPlaylist = defineFunction({
+  title: "Show a playlist",
   ...reads,
   description:
     "Reads one of the person's playlists: its name, who can see it (privacy) and how many videos are on it. youtube::playlists::delete takes the first two as they are now.",
@@ -327,6 +333,7 @@ export const playlistDeletion = asked(
 
 // YouTube names no way to bring a playlist back, and others may have saved one they can see: a send.
 export const deletePlaylist = defineFunction({
+  title: "Delete a playlist",
   ...writes,
   approvalDescribe: describeId({ id: DELETE_PLAYLIST }),
   description:
@@ -364,6 +371,7 @@ export const subscription = asked(
 );
 
 export const subscribe = defineFunction({
+  title: "Subscribe to a channel",
   ...writes,
   approvalDescribe: describeId({ id: SUBSCRIBE }),
   description:
@@ -382,6 +390,7 @@ export const describeSubscribe = describeContract({
 });
 
 export const unsubscribe = defineFunction({
+  title: "Unsubscribe from a channel",
   ...writes,
   description:
     "Unsubscribes the person from a channel. Fails with ServiceRefused (404) when they are not subscribed.",
@@ -396,6 +405,7 @@ export const unsubscribe = defineFunction({
 const REMOVE_FROM_HISTORY = "youtube::history::remove";
 
 export const removeFromHistory = defineFunction({
+  title: "Remove from history (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: REMOVE_FROM_HISTORY }),
   description:
@@ -412,6 +422,7 @@ export const removeFromHistory = defineFunction({
 export const describeRemoveFromHistory = describeContract(removeFromHistory);
 
 export const movePlaylistItem = defineFunction({
+  title: "Move a video in a playlist",
   ...writes,
   description:
     "Moves a video to a position in one of the person's playlists, 0 the first. A video on it more than once: its first entry moves. Fails with ServiceRefused (404) when the video is not on it.",
@@ -440,6 +451,7 @@ export const ReportReason = Schema.Struct({
 });
 
 export const reportReasons = defineFunction({
+  title: "List reasons to report a video",
   ...reads,
   description:
     "The reasons YouTube takes for reporting a video, with their finer reasons, for youtube::videos::report.",
@@ -458,6 +470,7 @@ export const reportReasons = defineFunction({
 const REPORT_VIDEO = "youtube::videos::report";
 
 export const reportVideo = defineFunction({
+  title: "Report a video (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: REPORT_VIDEO }),
   description:

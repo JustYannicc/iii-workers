@@ -49,6 +49,7 @@ export const LabelBefore = Schema.Struct({
 });
 
 export const createLabel = defineFunction({
+  title: "Create a label",
   ...writes,
   description:
     "Makes a label in a Gmail account. A / in the name nests it under another, as Receipts/2026.",
@@ -60,6 +61,7 @@ export const createLabel = defineFunction({
 });
 
 export const updateLabel = defineFunction({
+  title: "Rename or change a label",
   ...writes,
   description: `Renames a label of a Gmail account or changes how it shows; only the fields given change. ${HANDS_BACK}`,
   error: WriteFailure,

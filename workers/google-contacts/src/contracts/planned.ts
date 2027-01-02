@@ -40,6 +40,7 @@ const Names = <S extends Schema.Top>(name: S) =>
   Schema.Array(name).check(Schema.isMinLength(1), Schema.isMaxLength(500));
 
 export const listTrash = defineFunction({
+  title: "List deleted contacts (not offered)",
   ...reads,
   description:
     "Lists the contacts in Google Contacts' Trash, deleted in the last 30 days. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -62,6 +63,7 @@ export const listTrash = defineFunction({
 });
 
 export const restoreTrash = defineFunction({
+  title: "Restore a contact (not offered)",
   ...writes,
   description:
     "Restores contacts from Google Contacts' Trash. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -75,6 +77,7 @@ export const restoreTrash = defineFunction({
 });
 
 export const emptyTrash = defineFunction({
+  title: "Empty the trash (not offered)",
   ...writes,
   description:
     "Deletes contacts in the Trash forever, the ones named or all of them. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -92,6 +95,7 @@ export const emptyTrash = defineFunction({
 export const describeEmptyTrash = describeContract(emptyTrash);
 
 export const undoChanges = defineFunction({
+  title: "Undo changes (not offered)",
   ...writes,
   description:
     "Puts every contact back as it was at a moment in the last 30 days, as Google Contacts' Undo changes does. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -116,6 +120,7 @@ export const undoChanges = defineFunction({
 export const describeUndoChanges = describeContract(undoChanges);
 
 export const contactHistory = defineFunction({
+  title: "Show a contact's history (not offered)",
   ...reads,
   description:
     "Lists who changed a contact and when, as Google Contacts shows under History. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -138,6 +143,7 @@ export const contactHistory = defineFunction({
 });
 
 export const frequentPeople = defineFunction({
+  title: "List frequent contacts (not offered)",
   ...reads,
   description:
     "Lists the people a person contacts most, as Google Contacts' Frequently contacted does. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -148,6 +154,7 @@ export const frequentPeople = defineFunction({
 });
 
 export const deleteOtherContacts = defineFunction({
+  title: "Delete collected people (not offered)",
   ...writes,
   description:
     "Deletes other contacts, people Google collected from mail. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -174,6 +181,7 @@ const Settings = Schema.Struct({
 });
 
 export const getSettings = defineFunction({
+  title: "Show settings (not offered)",
   ...reads,
   description:
     "Reads Google Contacts' settings: how names are shown and sorted, and whether people one interacts with are saved. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -184,6 +192,7 @@ export const getSettings = defineFunction({
 });
 
 export const updateSettings = defineFunction({
+  title: "Change settings (not offered)",
   ...writes,
   description:
     "Changes Google Contacts' settings. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
@@ -203,6 +212,7 @@ export const updateSettings = defineFunction({
 const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 
 export const listDelegates = defineFunction({
+  title: "List who manages contacts (not offered)",
   ...reads,
   description:
     "Lists who else may manage a Workspace account's contacts (contact delegation). Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
@@ -213,6 +223,7 @@ export const listDelegates = defineFunction({
 });
 
 export const addDelegate = defineFunction({
+  title: "Share your contacts (not offered)",
   ...writes,
   description:
     "Lets another person of the same Workspace organization see, change and delete this account's contacts, its Other contacts too, where its administrator turned contact sharing on. A personal account has no delegates. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
@@ -227,6 +238,7 @@ export const addDelegate = defineFunction({
 export const describeAddDelegate = describeContract(addDelegate);
 
 export const removeDelegate = defineFunction({
+  title: "Stop sharing contacts (not offered)",
   ...writes,
   description:
     "Stops another person managing this account's contacts. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
@@ -241,6 +253,7 @@ export const removeDelegate = defineFunction({
 export const describeRemoveDelegate = describeContract(removeDelegate);
 
 export const getFileAs = defineFunction({
+  title: "Show a contact's order (not offered)",
   ...reads,
   description:
     "Reads how a saved contact is filed (File as), which Google Contacts sorts by. Google's API neither reads nor writes it: fails with NotOffered naming the planned route.",
@@ -251,6 +264,7 @@ export const getFileAs = defineFunction({
 });
 
 export const updateFileAs = defineFunction({
+  title: "Change a contact's order (not offered)",
   ...writes,
   description:
     "Sets how a saved contact is filed (File as); null files it by name again. Google's API neither reads nor writes it: fails with NotOffered naming the planned route.",

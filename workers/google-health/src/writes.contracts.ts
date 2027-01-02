@@ -48,6 +48,7 @@ export const PointId = Schema.String.check(
 });
 
 export const logMeasurement = defineFunction({
+  title: "Log a measurement (not offered)",
   ...writes,
   description: refusingLog(
     "A weigh-in, a body-fat reading or a height, as a person logs one by hand in the Google Health app.",
@@ -77,6 +78,7 @@ export const logMeasurement = defineFunction({
 const Whole = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const logExercise = defineFunction({
+  title: "Log a workout (not offered)",
   ...writes,
   description: refusingLog(
     "A workout, as a person adds an exercise by hand in the Google Health app: what it was, when, and the totals they know.",
@@ -125,6 +127,7 @@ export const SleepStageIn = Schema.Struct({
 });
 
 export const logSleep = defineFunction({
+  title: "Log a night of sleep (not offered)",
   ...writes,
   description: refusingLog(
     "A night of sleep, as a person adds one by hand in the Google Health app: when it began and ended, and its stages when known.",

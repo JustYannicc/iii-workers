@@ -35,6 +35,7 @@ export const RunningTimer = Schema.Struct({
 export type RunningTimer = typeof RunningTimer.Type;
 
 export const getTimer = defineFunction({
+  title: "Show the running timer",
   ...reads,
   description:
     "The timer running now for the person the account signed in as, if one is: its job, its time log and how long it has run.",
@@ -50,6 +51,7 @@ export const getTimer = defineFunction({
 });
 
 export const startTimer = defineFunction({
+  title: "Start a timer",
   description:
     "Starts a timer on a job for today, as the Timer in Zoho People's time tracker does: a time log that grows until it is paused. Only for the person the account signed in as, and not on a day in a timesheet that is waiting for approval or approved (AlreadySubmitted).",
   error: Schema.Union([Failure, AlreadySubmitted]),
@@ -91,6 +93,7 @@ const TimerRef = closed(
 );
 
 export const pauseTimer = defineFunction({
+  title: "Pause a timer",
   description:
     "Pauses a running timer of the person's own, which is how Zoho stops one: the time so far stays on its time log. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted.",
   error: OwnOpenFailure,
@@ -101,6 +104,7 @@ export const pauseTimer = defineFunction({
 });
 
 export const resumeTimer = defineFunction({
+  title: "Resume a timer",
   description:
     "Runs a paused timer of the person's own again on the same time log. The worker first reads the time log, and refuses anybody else's with NotTheirTime, one that is waiting for approval or approved with AlreadySubmitted, and one that is running already.",
   error: OwnOpenFailure,

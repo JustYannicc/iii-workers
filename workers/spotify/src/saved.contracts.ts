@@ -54,6 +54,7 @@ const Changed = Schema.Struct({
 });
 
 export const saveToLibrary = defineFunction({
+  title: "Save to your library",
   description:
     "Saves tracks, albums, shows or episodes to a Spotify account's library: Liked Songs for a track. Saving what is already there changes nothing.",
   error: Failure,
@@ -136,6 +137,7 @@ export const removal = asked(
 );
 
 export const removeFromLibrary = defineFunction({
+  title: "Remove from your library",
   ...REMOVE,
   approvalDescribe: describeId(REMOVE),
   description:
@@ -158,6 +160,7 @@ const OneArtist = Schema.Struct({
 });
 
 export const followArtist = defineFunction({
+  title: "Follow an artist",
   description:
     "Follows an artist from a Spotify account; the person's profile shows it.",
   error: Failure,
@@ -168,6 +171,7 @@ export const followArtist = defineFunction({
 });
 
 export const unfollowArtist = defineFunction({
+  title: "Unfollow an artist",
   description: "Stops following an artist from a Spotify account.",
   error: Failure,
   id: "spotify::artists::unfollow",
@@ -177,6 +181,7 @@ export const unfollowArtist = defineFunction({
 });
 
 export const checkLibrary = defineFunction({
+  title: "Check what's in your library",
   description: `Says which tracks, albums, shows, episodes or playlists are in a Spotify account's library, and which artists it follows. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::library::check",
@@ -213,6 +218,7 @@ const pageWith = <F extends Schema.Struct.Fields>(fields: F) => ({
 });
 
 export const listSavedTracks = defineFunction({
+  title: "List your liked songs",
   description: `Lists the tracks a Spotify account saved, its Liked Songs. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::saved-tracks::list",
@@ -226,6 +232,7 @@ export const listSavedTracks = defineFunction({
 });
 
 export const listSavedAlbums = defineFunction({
+  title: "List your saved albums",
   description: `Lists the albums a Spotify account saved. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::saved-albums::list",
@@ -247,6 +254,7 @@ export const listSavedAlbums = defineFunction({
 });
 
 export const listSavedShows = defineFunction({
+  title: "List your saved podcasts",
   description: `Lists the podcasts and other shows a Spotify account saved. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::saved-shows::list",
@@ -260,6 +268,7 @@ export const listSavedShows = defineFunction({
 });
 
 export const listSavedEpisodes = defineFunction({
+  title: "List your saved episodes",
   description: `Lists the podcast episodes a Spotify account saved. ${LATER_RIGHT}`,
   error: Failure,
   id: "spotify::saved-episodes::list",

@@ -9,6 +9,7 @@ const optional = Schema.optionalKey;
 const at = Schema.Struct({ ...Location.fields, account, language });
 
 export const currentWeather = defineFunction({
+  title: "Show the weather now",
   description: `The weather at a point now: conditions, temperature and how it feels, rain, wind, humidity and UV, in the units setting. ${costs("about $0.00015")}`,
   error: Failure,
   id: "google-maps::weather::current",
@@ -50,6 +51,7 @@ const Index = Schema.Struct({
 });
 
 export const currentAirQuality = defineFunction({
+  title: "Show the air quality now",
   description: `The air quality at a point now: Google's universal index and the local one, the main pollutant, and advice for most people. ${costs("about $0.005")}`,
   error: Failure,
   id: "google-maps::air-quality::current",

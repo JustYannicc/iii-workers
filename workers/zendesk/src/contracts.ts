@@ -121,6 +121,7 @@ const TicketPage = Schema.Struct({
 });
 
 export const getMe = defineFunction({
+  title: "Show who you are in Zendesk",
   description:
     "Who the connected Zendesk account is: the person's own Zendesk user, with their role.",
   error: Failure,
@@ -131,6 +132,7 @@ export const getMe = defineFunction({
 });
 
 export const listTickets = defineFunction({
+  title: "List tickets",
   description:
     "Lists the tickets the person can see in Zendesk, newest change first unless sorted otherwise. Archived tickets (closed long ago) are left out by Zendesk: find those with zendesk::search. For a queue, use zendesk::views::tickets.",
   error: Failure,
@@ -156,6 +158,7 @@ export const listTickets = defineFunction({
 });
 
 export const getTicket = defineFunction({
+  title: "Read a ticket",
   description:
     "Gets one Zendesk ticket with every field a person sees on it. Its conversation is zendesk::comments::list.",
   error: Failure,
@@ -166,6 +169,7 @@ export const getTicket = defineFunction({
 });
 
 export const listComments = defineFunction({
+  title: "Read a ticket's conversation",
   description:
     "Reads a Zendesk ticket's conversation: replies the requester sees and internal notes, oldest first unless sorted otherwise, with their attachments.",
   error: Failure,
@@ -185,6 +189,7 @@ export const listComments = defineFunction({
 });
 
 export const search = defineFunction({
+  title: "Search Zendesk",
   description:
     "Searches Zendesk the way its search box does, across tickets, users, organizations and groups, such as status<solved assignee:me, type:user email:ada@example.com or 'printer jam'. At most 1000 results across pages.",
   error: Failure,
@@ -226,6 +231,7 @@ export const search = defineFunction({
 });
 
 export const listViews = defineFunction({
+  title: "List views",
   description:
     "Lists the person's active Zendesk views: the queues in the left of the agent workspace.",
   error: Failure,
@@ -242,6 +248,7 @@ export const listViews = defineFunction({
 });
 
 export const viewTickets = defineFunction({
+  title: "List the tickets in a view",
   description:
     "Lists the tickets in one Zendesk view, in the view's own order, as the agent workspace shows them.",
   error: Failure,
@@ -252,6 +259,7 @@ export const viewTickets = defineFunction({
 });
 
 export const getUser = defineFunction({
+  title: "Look up a user",
   description:
     "Gets one Zendesk user, such as a ticket's requester: name, email, phone, role, organization and the notes agents keep about them.",
   error: Failure,
@@ -262,6 +270,7 @@ export const getUser = defineFunction({
 });
 
 export const listTicketFields = defineFunction({
+  title: "List ticket fields",
   description:
     "Lists a Zendesk account's ticket fields, Zendesk's own and custom, with the choices of drop-downs (priority, type and custom ones; custom ticket statuses are not among them): what custom_fields ids mean and which values they take.",
   error: Failure,
@@ -278,6 +287,7 @@ export const listTicketFields = defineFunction({
 });
 
 export const listMacros = defineFunction({
+  title: "List macros",
   description:
     "Lists the Zendesk macros the person can use: canned replies and actions an agent applies to a ticket.",
   error: Failure,
@@ -294,6 +304,7 @@ export const listMacros = defineFunction({
 });
 
 export const downloadAttachment = defineFunction({
+  title: "Download an attachment",
   description:
     "Reads one file attached to a Zendesk comment, such as a customer's screenshot, as base64.",
   error: Failure,
@@ -327,6 +338,7 @@ const ApiAnswer = Schema.Struct({
 });
 
 export const apiRead = defineFunction({
+  title: "Read anything else in Zendesk",
   description:
     "Reads anything in Zendesk's Support API v2 the typed functions do not cover (GET), such as organizations, groups, SLA policies, triggers or satisfaction ratings. Changes nothing. Credentials in Zendesk's answers are blanked.",
   error: Schema.Union([Failure, NotOffered]),

@@ -56,6 +56,7 @@ export const AnswerSchema = Schema.Struct({
 });
 export type Answer = typeof AnswerSchema.Type;
 export const list = defineFunction({
+  title: "List questions",
   callerBound: true,
   id: "inbox::list",
   description:
@@ -131,6 +132,7 @@ export const answer = defineFunction({
 });
 
 export const ask = defineFunction({
+  title: "Ask the person a question",
   callerBound: true,
   id: "inbox::raise",
   description:
@@ -155,6 +157,7 @@ export type Question = typeof ask.input.Type;
 
 const Key = Schema.Struct({ id: Schema.String });
 export const get = defineFunction({
+  title: "Read a question and its answer",
   callerBound: true,
   id: "inbox::get",
   description: "Read a saved automation question and its outcome by id.",
@@ -164,6 +167,7 @@ export const get = defineFunction({
   readOnly: true,
 });
 export const take = defineFunction({
+  title: "Take the answer to a question",
   callerBound: true,
   id: "inbox::take",
   description:

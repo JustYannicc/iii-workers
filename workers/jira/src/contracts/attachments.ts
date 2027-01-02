@@ -8,6 +8,7 @@ import { defineFunction } from "iii-effect/contract";
 import { account, Failure, NumericId, site } from "./shared.ts";
 
 export const downloadAttachment = defineFunction({
+  title: "Download an attachment",
   description:
     "Downloads an attachment of a Jira issue: its file as base64, with its name, type and size. jira::api::get-issue with fields attachment lists an issue's attachments and their ids.",
   error: Failure,

@@ -30,6 +30,7 @@ export const Player = Schema.Struct({
 });
 
 export const listPlayers = defineFunction({
+  title: "List players",
   description:
     "The Plex players the person's server can reach and control now: TVs, phones, Plex apps.",
   error: Failure,
@@ -40,6 +41,7 @@ export const listPlayers = defineFunction({
 });
 
 export const controlPlayback = defineFunction({
+  title: "Pause, resume or skip",
   description:
     "Pauses, resumes, stops or skips what a player plays, through the person's server.",
   error: Failure,
@@ -62,6 +64,7 @@ export const controlPlayback = defineFunction({
 });
 
 export const seekPlayback = defineFunction({
+  title: "Jump to a position",
   description:
     "Moves what a player plays to a position, through the person's server.",
   error: Failure,
@@ -78,6 +81,7 @@ export const seekPlayback = defineFunction({
 });
 
 export const castItem = defineFunction({
+  title: "Play on a device (not offered)",
   description:
     "Starts an item from the person's server on one of their players. Refuses with NotOffered.",
   error: Schema.Union([NotOffered, Failure]),
@@ -107,6 +111,7 @@ export const Recording = Schema.Struct({
 });
 
 export const listRecordings = defineFunction({
+  title: "List planned recordings",
   description:
     "What the person's server is set to record from live TV (its DVR schedule).",
   error: Failure,
@@ -119,6 +124,7 @@ export const listRecordings = defineFunction({
 const Refusal = Schema.Union([NotOffered, Failure]);
 
 export const download = defineFunction({
+  title: "Download a file (not offered)",
   description:
     "Downloads an item's file from the person's server, as Plex's apps do for offline viewing. Refuses with NotOffered.",
   error: Refusal,
@@ -133,6 +139,7 @@ export const download = defineFunction({
 });
 
 export const liveTvGuide = defineFunction({
+  title: "Show what's on TV (not offered)",
   description:
     "What is on live TV now and next, from a tuner on the person's server. Refuses with NotOffered.",
   error: Refusal,
@@ -152,6 +159,7 @@ export const liveTvGuide = defineFunction({
 });
 
 export const scheduleRecording = defineFunction({
+  title: "Plan a recording (not offered)",
   description:
     "Sets the server to record a show or an airing from live TV. Refuses with NotOffered.",
   error: Refusal,
@@ -180,6 +188,7 @@ const SHARE = "plex::libraries::share";
  * anything is asked of the person.
  */
 export const shareLibrary = defineFunction({
+  title: "Share a library (not offered)",
   approvalDescribe: describeId({ id: SHARE }),
   description:
     "Shares libraries of the person's server with another Plex user, as Plex's apps do. It gives another person access in the person's name, and nothing serves its route: it refuses with NotOffered before anything is asked of the person.",

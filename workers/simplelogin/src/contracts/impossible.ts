@@ -102,6 +102,7 @@ export const upgradePlan = impossible(
   },
   (parts) =>
     defineFunction({
+      title: "Upgrade the account (not offered)",
       ...parts,
       approvalDescribe: describeId({ id: UPGRADE }),
       error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
@@ -123,6 +124,7 @@ export const deleteAccount = impossible(
   { capability: "Deleting the account", reason: THE_PERSON },
   (parts) =>
     defineFunction({
+      title: "Delete the account (not offered)",
       ...parts,
       approvalDescribe: describeId({ id: DELETE_ACCOUNT }),
       error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),

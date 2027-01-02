@@ -36,6 +36,7 @@ export const PreCallInput = Schema.Struct({
 });
 
 export const preCall = defineFunction({
+  title: "Check an agent's call before it runs",
   // Takes who started a chat from the harness's own call, and waits for that at most eight seconds.
   callerBound: true,
   description:
@@ -54,6 +55,7 @@ export const preCall = defineFunction({
 const Mode = Schema.Literals(["list", "default_deny"]);
 
 export const status = defineFunction({
+  title: "Check whether the guard is working",
   description:
     "Whether the guard's hook is registered with the agent harness, its mode, the functions it denies to agents, and how many functions wait for a person to classify them.",
   id: "agent-guard::status",
@@ -212,6 +214,7 @@ export const FunctionRow = Schema.Struct({
 });
 
 export const functions = defineFunction({
+  title: "List what agents may do",
   description:
     "The engine's functions as agents meet them: which may be called, which wait for the person's approval, which are refused, and which nobody classified yet.",
   id: "agent-guard::functions",
@@ -240,6 +243,7 @@ export class GateUnavailable extends Schema.TaggedError<GateUnavailable>()(
 }
 
 export const classify = defineFunction({
+  title: "Choose what agents may do",
   description:
     "A person's choice for functions agents call: reads (agents may use them), asks (each call waits for the person's approval in approval-gate) or never; clear forgets the choice. reads and asks hold for the worker and version registered now; in default_deny mode a never holds whichever worker or version registers the function. Not for agents.",
   id: "agent-guard::classify",

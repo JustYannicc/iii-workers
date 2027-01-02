@@ -43,6 +43,7 @@ export const BlogPost = Schema.Struct({
 export type BlogPost = typeof BlogPost.Type;
 
 export const listBlogPosts = defineFunction({
+  title: "List blog posts",
   description:
     "Lists a Confluence space's current blog posts, newest first, or the one with an exact title.",
   error: Failure,
@@ -65,6 +66,7 @@ export const listBlogPosts = defineFunction({
 });
 
 export const getBlogPost = defineFunction({
+  title: "Read a blog post",
   description:
     "Reads one Confluence blog post: its title, space, status, version, and its body as text and in storage format, or one of the two. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
   error: Failure,

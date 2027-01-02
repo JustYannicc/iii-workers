@@ -93,6 +93,7 @@ const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 const Count = Schema.Struct({ count: Schema.Int });
 
 export const trashLibrary = defineFunction({
+  title: "Delete photos (not offered)",
   ...ownWrite(),
   ...planned(
     "Moves photos and videos of a person's library to the trash, or restores them from it."
@@ -113,6 +114,7 @@ export const trashLibrary = defineFunction({
 });
 
 export const updateLibrary = defineFunction({
+  title: "Change photos' details (not offered)",
   ...ownWrite(),
   ...planned(
     "Favourites or archives items of a person's library, or changes when or where they were taken. Only what is given changes."
@@ -153,6 +155,7 @@ const Fraction = Schema.Finite.check(
 );
 
 export const editLibrary = defineFunction({
+  title: "Edit a photo (not offered)",
   ...ownWrite(),
   ...planned(
     "Edits one photo of a person's library: rotate, crop, a filter; Google keeps the original."
@@ -184,6 +187,7 @@ export const editLibrary = defineFunction({
 });
 
 export const listMyAlbums = defineFunction({
+  title: "List your own albums (not offered)",
   ...reads,
   ...planned(
     "Lists a person's own albums, or the albums shared with them, not only those this app made."
@@ -206,6 +210,7 @@ export const listMyAlbums = defineFunction({
 });
 
 export const updateMyAlbum = defineFunction({
+  title: "Change your own album (not offered)",
   ...inTheirName("sends", "google-photos::my-albums::update"),
   description: planned(
     "Changes one of a person's own albums: renames it, adds or removes their photos. Only what is given changes. An album the person shares shows the change to its members: runs only on the person's approval of exactly this call."
@@ -228,6 +233,7 @@ export const updateMyAlbum = defineFunction({
 });
 
 export const deleteAlbum = defineFunction({
+  title: "Delete an album (not offered)",
   ...inTheirName("sends", "google-photos::albums::delete"),
   description: planned(
     "Deletes an album of the person's, one this app made among them; its photos stay in the library. An album the person shares is gone for its members too: runs only on the person's approval of exactly this call."
@@ -237,6 +243,7 @@ export const deleteAlbum = defineFunction({
 });
 
 export const share = defineFunction({
+  title: "Share photos (not offered)",
   ...inTheirName("sends", "google-photos::sharing::share"),
   description: planned(
     "Shares photos or an album: by link, or with people by email. Reaches other people: runs only on the person's approval of exactly this call."
@@ -275,6 +282,7 @@ export const share = defineFunction({
 });
 
 export const joinSharedAlbum = defineFunction({
+  title: "Join a shared album (not offered)",
   ...inTheirName("sends", "google-photos::shared-albums::join"),
   description: planned(
     "Joins an album shared with the person, by its share link. Its owner and members see the person join: runs only on the person's approval of exactly this call."
@@ -289,6 +297,7 @@ export const joinSharedAlbum = defineFunction({
 });
 
 export const leaveSharedAlbum = defineFunction({
+  title: "Leave a shared album (not offered)",
   ...inTheirName("sends", "google-photos::shared-albums::leave"),
   description: planned(
     "Leaves an album shared with the person. Its owner and members see the person leave: runs only on the person's approval of exactly this call."
@@ -298,6 +307,7 @@ export const leaveSharedAlbum = defineFunction({
 });
 
 export const listPeople = defineFunction({
+  title: "List people in photos (not offered)",
   ...reads,
   ...planned(
     "Lists the people and pets Google Photos recognises in a person's library, with the names they gave."
@@ -317,6 +327,7 @@ export const listPeople = defineFunction({
 });
 
 export const listMemories = defineFunction({
+  title: "List memories (not offered)",
   ...reads,
   ...planned("Lists a person's memories and highlights, with their items."),
   id: "google-photos::memories::list",
@@ -334,6 +345,7 @@ export const listMemories = defineFunction({
 });
 
 export const createCreation = defineFunction({
+  title: "Create a collage or film (not offered)",
   ...ownWrite(),
   ...planned(
     "Makes a collage, an animation or a highlight video from items of a person's library."
@@ -353,6 +365,7 @@ export const createCreation = defineFunction({
 });
 
 export const orderPrints = defineFunction({
+  title: "Order prints (not offered)",
   ...inTheirName("spends", "google-photos::prints::order"),
   description: planned(
     "Orders prints, a photo book or a canvas of items of a person's library, paid by their Google account. Spends money: runs only on the person's approval of exactly this call, at most max_total."
@@ -386,6 +399,7 @@ export const orderPrints = defineFunction({
 });
 
 export const updateSettings = defineFunction({
+  title: "Change settings (not offered)",
   ...inTheirName("sends", "google-photos::settings::update"),
   description: planned(
     "Changes a person's Google Photos settings: partner sharing, face groups, memories. Only what is given changes. As a call can invite a partner, who is another person, every call runs only on the person's approval of exactly that call."

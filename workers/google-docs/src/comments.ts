@@ -82,6 +82,7 @@ const next = Schema.NullOr(Schema.String).annotate({
 });
 
 export const listComments = defineFunction({
+  title: "Read a document's comments",
   ...reads,
   description:
     "Reads the comments of a Google Doc with their replies, who wrote them, whether they are resolved, and the ranges they are on, as the comments panel shows them.",
@@ -115,6 +116,7 @@ export const listComments = defineFunction({
 });
 
 export const listSuggestions = defineFunction({
+  title: "Read suggested edits",
   ...reads,
   description:
     "Reads the suggested edits of a Google Doc, what each changes and its replies, to accept or reject them.",

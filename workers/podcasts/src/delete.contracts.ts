@@ -51,6 +51,7 @@ export const deletion = asked(
 );
 
 export const deleteFeed = defineFunction({
+  title: "Delete a podcast for good",
   approvalDescribe: describeId({ id: DELETE }),
   description:
     "Deletes a podcast feed for good, on the person's approval of exactly this call, which names it: its episodes, the copies of them in storage (within minutes), where the person is in them, and the private address kept for it. podcasts::feeds::unfollow only stops it, asks nobody and can be undone.",

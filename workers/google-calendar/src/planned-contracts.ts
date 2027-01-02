@@ -46,6 +46,7 @@ const restore = asked(
   restoreLine
 );
 export const restoreEvent = defineFunction({
+  title: "Restore a deleted event (not offered)",
   ...writes,
   ...notOfferedSend("Takes a deleted event back out of Google Calendar's bin."),
   approvalDescribe: describeId({ id: "google-calendar::events::restore" }),
@@ -70,6 +71,7 @@ const propose = asked(
   proposeLine
 );
 export const proposeTime = defineFunction({
+  title: "Propose another time (not offered)",
   ...writes,
   ...notOffered(
     "Proposes another time for an event to its organizer, as a guest, with an optional note. Google Calendar offers that for no all-day event and none with more than 200 guests."
@@ -101,6 +103,7 @@ const giveOver = asked(
   changeOwnerLine
 );
 export const changeOwner = defineFunction({
+  title: "Change an event's owner (not offered)",
   ...writes,
   ...notOfferedSend(
     "Asks another person to take over an event as its organizer (Change owner). It is theirs once they accept, within 60 days."
@@ -131,6 +134,7 @@ const email = asked(
   emailGuestsLine
 );
 export const emailGuests = defineFunction({
+  title: "Email the guests (not offered)",
   ...writes,
   ...notOfferedSend(
     "Emails an event's guests, as Google Calendar's Email guests does."
@@ -177,6 +181,7 @@ const booking = asked(
   bookingLine
 );
 export const createAppointmentSchedule = defineFunction({
+  title: "Offer bookable times (not offered)",
   ...writes,
   ...notOfferedSend(
     "Makes a booking page (appointment schedule): people pick a free slot of the given length in the hours given, and their booking lands as an event."
@@ -195,6 +200,7 @@ export const createAppointmentSchedule = defineFunction({
 });
 
 export const updateSetting = defineFunction({
+  title: "Change settings (not offered)",
   ...writes,
   ...notOffered(
     "Changes one of the account's Google Calendar settings, such as weekStart or format24HourTime. Working hours, a calendar's notifications and its default reminders change now: google-calendar::calendars::update-any for the working hours, which asks the person, and google-calendar::calendar-list::update for the others."
@@ -228,6 +234,7 @@ const subscribe = asked(
   subscribeLine
 );
 export const subscribeUrl = defineFunction({
+  title: "Subscribe by address (not offered)",
   ...writes,
   ...notOfferedSend(
     "Subscribes the account to a calendar by its iCal address, which Google then keeps up to date (Other calendars, From URL). A copy at one moment works now: google-calendar::events::import-ics."
@@ -252,6 +259,7 @@ export const Task = Schema.Struct({
 });
 
 export const createTask = defineFunction({
+  title: "Create a task (not offered)",
   ...writes,
   ...notOffered("Adds a task, as Google Calendar's Create, Task does."),
   id: "google-calendar::tasks::create",

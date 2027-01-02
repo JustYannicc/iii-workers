@@ -11,6 +11,7 @@ import { Kept } from "./own.contracts.ts";
 import { EpisodeId, Feed, FeedId, optional, Time } from "./shapes.ts";
 
 export const getFeed = defineFunction({
+  title: "Show a podcast",
   description: "One podcast feed.",
   error: Kept,
   id: "podcasts::feeds::get",
@@ -20,6 +21,7 @@ export const getFeed = defineFunction({
 });
 
 export const getEpisode = defineFunction({
+  title: "Show an episode",
   description:
     "One podcast episode: what it is about, its recording and other forms of it, its chapters file and transcripts.",
   error: Schema.Union([NoSuchEpisode, StoreUnavailable]),

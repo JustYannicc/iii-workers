@@ -36,6 +36,7 @@ export const DeveloperMetadata = Schema.Struct({
 export type DeveloperMetadata = typeof DeveloperMetadata.Type;
 
 export const getDeveloperMetadata = defineFunction({
+  title: "Show a hidden note for apps",
   ...reads,
   description: "Reads one developer metadata entry of a spreadsheet by its id.",
   error: Failure,
@@ -49,6 +50,7 @@ export const getDeveloperMetadata = defineFunction({
 });
 
 export const searchDeveloperMetadata = defineFunction({
+  title: "Search hidden notes for apps",
   ...reads,
   description:
     "Finds the developer metadata of a spreadsheet that any of the data filters matches: by key, value or id, or by where it is attached (a range finds metadata on the rows, columns and tabs it overlaps).",

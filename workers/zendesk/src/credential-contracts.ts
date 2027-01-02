@@ -23,6 +23,7 @@ const Complete = Schema.Boolean.annotate({
 });
 
 export const listApiTokens = defineFunction({
+  title: "List API tokens",
   description:
     "Lists the Zendesk account's API tokens: which exist, what each is for, who made it, when it was last used, whether it is active. Admins only; never a token's value. Zendesk turns every API token off on 2027-04-30 and drops these calls then.",
   error: Failure,
@@ -153,6 +154,7 @@ export const { contract: updateApiToken, describe: describeUpdateApiToken } =
   });
 
 export const listOAuthClients = defineFunction({
+  title: "List apps that can sign in",
   description:
     "Lists the Zendesk account's OAuth clients: name, client id and where each may send people back. Never a client secret.",
   error: Failure,
@@ -306,6 +308,7 @@ export const {
 });
 
 export const listOAuthTokens = defineFunction({
+  title: "List app sign-ins",
   description:
     "Lists the sign-ins OAuth clients hold on the Zendesk account: which client, whose, with what scopes, last used when. The person's own unless all is true, which admins may ask for. Never a token.",
   error: Failure,

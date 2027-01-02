@@ -42,6 +42,7 @@ import { Cart } from "./shop.ts";
 export { NeedsPersonApproval } from "person-approval/contract";
 
 export const listAddresses = defineFunction({
+  title: "List delivery addresses",
   ...readOnly,
   description:
     "Lists the account's addresses in the shop; `default` marks the one deliveries go to.",
@@ -70,6 +71,7 @@ export const SlotQuery = Schema.Struct({
 export type SlotQuery = typeof SlotQuery.Type;
 
 export const listSlots = defineFunction({
+  title: "List delivery slots",
   ...readOnly,
   description:
     "Lists the delivery slots the shop offers for an address, or for a postcode without an account. The fee comes only where the shop names one. The shop's pages let a person pick any slot it lists; whether it also lists full ones has not been seen, so call none of them free.",
@@ -135,6 +137,7 @@ export class QuoteGone extends Schema.TaggedError<QuoteGone>()("QuoteGone", {
 }
 
 export const prepareCheckout = defineFunction({
+  title: "Price the cart for checkout",
   ...readOnly,
   description:
     "Prices the cart for checkout in one slot and returns a quote: the lines, slot, address, the saved payment method's kind, fees and total. Changes nothing; once its route is confirmed the quote goes to migros::checkout::place, which refuses with NotOffered until then.",
@@ -174,6 +177,7 @@ export const OPEN_STATES: ReadonlySet<OrderState> = new Set<OrderState>([
 ]);
 
 export const placeOrder = defineFunction({
+  title: "Place the order (not offered)",
   ...writes,
   description: unconfirmed(
     "Places the order a quote describes and pays with the shop's saved payment method. Spends money: places only after a person allowed this very call in approval-gate (NeedsPersonApproval otherwise, with its reason), and refuses with Changed when the cart, slot, address, payment method or total moved since the quote."
@@ -248,6 +252,7 @@ export const OrderDetail = Schema.Struct({
 export type OrderDetail = typeof OrderDetail.Type;
 
 export const listOrders = defineFunction({
+  title: "List your orders",
   ...readOnly,
   description:
     "Lists the account's orders, in the order the shop's own page has them: number, state, when each is delivered, and total. When `mayHaveMore` is true the shop has orders that are not here: never say there is none without saying how many were looked at. Whether one can still be cancelled is in migros::order::view.",
@@ -277,6 +282,7 @@ export const listOrders = defineFunction({
 });
 
 export const viewOrder = defineFunction({
+  title: "Show an order",
   ...readOnly,
   description:
     "Reads one order with its lines, address, delivery fee and whether it can still be cancelled.",
@@ -293,6 +299,7 @@ export const viewOrder = defineFunction({
 });
 
 export const reorder = defineFunction({
+  title: "Order the same again (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(
@@ -322,6 +329,7 @@ const OrderError = Schema.Union([Failure, OrderLocked]);
  * arguments, so the person approves the amount too.
  */
 export const cancelOrder = defineFunction({
+  title: "Cancel an order (not offered)",
   ...writes,
   approvalDescribe: describeId({ id: "migros::order::cancel" }),
   description: unconfirmed(
@@ -367,6 +375,7 @@ const Spending = Schema.Union([
 ]);
 
 export const previewReslot = defineFunction({
+  title: "Price another delivery slot",
   ...readOnly,
   description:
     "Prices moving an order that can still be changed to another slot, without moving it, and offers a quote: the new slot, its fee and the new total. Fails with NeedsAnotherRoute for now: how the shop prices a move is not known. Once its route is confirmed the quote goes to migros::order::reslot, which refuses with NotOffered until then.",
@@ -386,6 +395,7 @@ export const previewReslot = defineFunction({
 });
 
 export const reslotOrder = defineFunction({
+  title: "Move an order (not offered)",
   ...writes,
   description: unconfirmed(
     "Moves an order to the slot migros::order::preview-reslot quoted, at that fee and total. The fee may change what is charged, so it runs only after a person allowed this very call in approval-gate, and refuses with Changed when the slot or fee moved."
@@ -415,6 +425,7 @@ export const EditLine = Schema.Struct({
 });
 
 export const previewEdit = defineFunction({
+  title: "Price changes to an order",
   ...readOnly,
   description:
     "Prices an order with its products changed (quantity 0 removes one, a new product adds it), without changing it, and offers a quote. Once its route is confirmed it goes to migros::order::edit, which refuses with NotOffered until then.",
@@ -434,6 +445,7 @@ export const previewEdit = defineFunction({
 });
 
 export const editOrder = defineFunction({
+  title: "Change an order (not offered)",
   ...writes,
   description: unconfirmed(
     "Changes an order's products as migros::order::preview-edit quoted, at that total. Changes what is charged, so it runs only after a person allowed this very call in approval-gate, and refuses with Changed when the total moved."

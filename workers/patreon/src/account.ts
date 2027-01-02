@@ -37,6 +37,7 @@ export const NotificationSetting = Schema.Struct({
 export type NotificationSetting = typeof NotificationSetting.Type;
 
 export const getNotificationSettings = defineFunction({
+  title: "Show notification settings (not offered)",
   description: refusing(
     "How the person hears from Patreon, by topic and creator.",
     REFUSALS.notificationSettings
@@ -49,6 +50,7 @@ export const getNotificationSettings = defineFunction({
 });
 
 export const updateNotificationSettings = defineFunction({
+  title: "Change notifications (not offered)",
   ...write,
   description: refusing(
     "Turns email or push notifications on or off for one topic, for every creator or one.",
@@ -92,6 +94,7 @@ export const PaymentMethod = Schema.Struct({
 export type PaymentMethod = typeof PaymentMethod.Type;
 
 export const listPaymentMethods = defineFunction({
+  title: "List payment methods (not offered)",
   description: refusing(
     "The payment methods the person saved on Patreon, without their numbers.",
     REFUSALS.paymentMethods
@@ -104,6 +107,7 @@ export const listPaymentMethods = defineFunction({
 });
 
 export const choosePaymentMethod = defineFunction({
+  title: "Change what pays (not offered)",
   ...inTheirName("spends", "patreon::payment-methods::update"),
   refuses: REFUSALS.paymentMethod.reason,
   description: refusing(

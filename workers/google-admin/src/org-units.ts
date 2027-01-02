@@ -84,6 +84,7 @@ export const OrgUnitPlace = Schema.String.check(
 });
 
 export const listOrgUnits = defineFunction({
+  title: "List organizational units",
   ...reads,
   description:
     "Lists the org units of the Workspace: under one unit, or all of them.",
@@ -103,6 +104,7 @@ export const listOrgUnits = defineFunction({
 });
 
 export const getOrgUnit = defineFunction({
+  title: "Show an organizational unit",
   ...reads,
   description: "Reads one org unit by path or id.",
   error: Failure,
@@ -112,6 +114,7 @@ export const getOrgUnit = defineFunction({
 });
 
 export const createOrgUnit = defineFunction({
+  title: "Create an organizational unit",
   ...asks(
     "google-admin::org-units::create",
     "Creates an org unit under a parent, empty at first."
@@ -127,6 +130,7 @@ export const createOrgUnit = defineFunction({
 export const describeCreateOrgUnit = describeContract(createOrgUnit);
 
 export const updateOrgUnit = defineFunction({
+  title: "Change an organizational unit",
   ...asks(
     "google-admin::org-units::update",
     `Renames an org unit or changes its description. ${HANDS_BACK} Moving it is not among them: google-admin::org-units::move says why.`
@@ -145,6 +149,7 @@ export const updateOrgUnit = defineFunction({
 export const describeUpdateOrgUnit = describeContract(updateOrgUnit);
 
 export const moveOrgUnit = defineFunction({
+  title: "Move an organizational unit",
   ...administers("google-admin::org-units::move", {
     capability:
       "moving an org unit, which changes the services and settings of everybody and every device in it",
@@ -161,6 +166,7 @@ export const moveOrgUnit = defineFunction({
 export const describeMoveOrgUnit = describeContract(moveOrgUnit);
 
 export const deleteOrgUnit = defineFunction({
+  title: "Delete an organizational unit",
   ...asks(
     "google-admin::org-units::delete",
     "Deletes an empty org unit for good. Google refuses while users or devices are in it, and does not say what becomes of the settings made for it. If it is where new shared drives are made, nobody can make any until that is changed."

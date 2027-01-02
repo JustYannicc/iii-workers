@@ -61,6 +61,7 @@ export {
 } from "./member-contracts.ts";
 
 export const add = defineFunction({
+  title: "Add a photo or video",
   callerBound: {
     no: "photos::on-added says who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it.",
   },
@@ -90,6 +91,7 @@ export const add = defineFunction({
 });
 
 export const get = defineFunction({
+  title: "Show a photo's details",
   ...reads,
   description:
     "Reads one photo or video: kind, file name, when taken, size, description, link.",
@@ -100,6 +102,7 @@ export const get = defineFunction({
 });
 
 export const view = defineFunction({
+  title: "Look at a photo",
   byNameOnly:
     "It shows a person's own photo, so a deployment says in which chats an agent may look.",
   description:
@@ -113,6 +116,7 @@ export const view = defineFunction({
 
 /** The one thing the layer names though its backend contract does not carry it: a library's own function does it. */
 export const getOriginal = defineFunction({
+  title: "Save a photo's original file",
   ...reads,
   description:
     "Puts a photo's or video's original file into iii's storage worker, and answers where. Not in the photos backend contract: fails with NotOffered (not_in_contract), naming a library's own function that does it.",
@@ -125,6 +129,7 @@ export const getOriginal = defineFunction({
 });
 
 export const list = defineFunction({
+  title: "List photos and videos",
   ...reads,
   description:
     "Lists the person's photos and videos, the most recently added first, or those of one album. partial says when a library shows only part of itself, and how the rest will be reached.",
@@ -140,6 +145,7 @@ export const list = defineFunction({
 });
 
 export const search = defineFunction({
+  title: "Search photos and videos",
   ...reads,
   description:
     "Finds photos and videos by words (people, places, things, as the library's own search box takes them), by kind, and by the days they were taken.",
@@ -158,6 +164,7 @@ export const search = defineFunction({
 });
 
 export const listAlbums = defineFunction({
+  title: "List albums",
   ...reads,
   description: "Lists the person's albums.",
   error: Failure,
@@ -171,6 +178,7 @@ export const listAlbums = defineFunction({
 });
 
 export const createAlbum = defineFunction({
+  title: "Create an album",
   ...writes,
   description: "Makes an album in the person's photo library.",
   error: Failure,
@@ -189,6 +197,7 @@ export const createAlbum = defineFunction({
 });
 
 export const listLibraries = defineFunction({
+  title: "List photo libraries",
   ...reads,
   description:
     "Lists the photo libraries the layer routes to, from its settings, and which is the default.",

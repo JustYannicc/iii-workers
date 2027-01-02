@@ -39,6 +39,7 @@ const mode = optional(
 );
 
 export const listAliases = defineFunction({
+  title: "List aliases",
   description:
     "Lists or searches a SimpleLogin account's aliases 20 at a time, pinned ones first, then by latest activity: every alias, or only pinned, enabled or disabled ones, or those whose address, note or name matches query.",
   error: Failure,
@@ -60,6 +61,7 @@ export const listAliases = defineFunction({
 });
 
 export const getAlias = defineFunction({
+  title: "Show an alias",
   description: "Reads one SimpleLogin alias by its id.",
   error: Failure,
   id: "simplelogin::aliases::get",
@@ -69,6 +71,7 @@ export const getAlias = defineFunction({
 });
 
 export const aliasOptions = defineFunction({
+  title: "List what a new alias can be",
   description:
     "What a new alias could be: whether the account may make one, the suffixes a custom alias can end with, a prefix suggested from the site, and the alias already used on that site, if any.",
   error: Failure,
@@ -90,6 +93,7 @@ export const aliasOptions = defineFunction({
 });
 
 export const aliasActivity = defineFunction({
+  title: "Show what an alias received",
   description:
     "Lists what happened on one alias, newest first, 20 at a time: mail forwarded, replied to, blocked or bounced, with whom.",
   error: Failure,
@@ -103,6 +107,7 @@ export const aliasActivity = defineFunction({
 });
 
 export const aliasForSite = defineFunction({
+  title: "Get an alias for a website",
   description:
     "The alias for a website, in one step: the one already used there if there is one, else a new random alias remembered for that site. Use it when signing up somewhere.",
   error: Failure,
@@ -129,6 +134,7 @@ export const aliasForSite = defineFunction({
 });
 
 export const createRandomAlias = defineFunction({
+  title: "Create a random alias",
   description:
     "Makes a new random SimpleLogin alias forwarding to the default mailbox. With site, SimpleLogin remembers it for that website.",
   error: Failure,
@@ -146,6 +152,7 @@ export const createRandomAlias = defineFunction({
 });
 
 export const createCustomAlias = defineFunction({
+  title: "Create an alias of your choice",
   description:
     "Makes a SimpleLogin alias with a chosen prefix and one of the suffixes simplelogin::aliases::options lists, forwarding to the given mailboxes or the default one.",
   error: Failure,
@@ -177,6 +184,7 @@ export const createCustomAlias = defineFunction({
 });
 
 export const updateAlias = defineFunction({
+  title: "Change an alias",
   description:
     "Changes an alias's note, display name, pin, PGP, or which mailboxes receive its mail. Only the fields given change.",
   error: Failure,
@@ -209,6 +217,7 @@ export const updateAlias = defineFunction({
 });
 
 export const setAliasEnabled = defineFunction({
+  title: "Turn an alias on or off",
   description:
     "Turns an alias on (mail is forwarded) or off (mail to it is blocked). Doing it twice changes nothing.",
   error: Failure,
@@ -249,6 +258,7 @@ const deleteAliasLine = ({
 export const aliasDeletion = asked(DeleteAliasInput, deleteAliasLine);
 
 export const deleteAlias = defineFunction({
+  title: "Delete an alias",
   approvalDescribe: describeId({ id: DELETE_ALIAS }),
   description:
     "Deletes an alias, on the person's approval of exactly this call, which names its address: mail to it bounces, and nobody else ever gets the address. One on a domain of SimpleLogin's can be restored there for 30 days, unless the person set it to delete at once, and is never made again after that. One on a domain or subdomain of their own is gone at once, whatever they set: its address can only be made anew, as another alias, once they took it off that domain's list of deleted aliases (simplelogin::domains::trash) on SimpleLogin's website.",
@@ -266,6 +276,7 @@ export const describeDeleteAlias = describeContract({
 });
 
 export const listContacts = defineFunction({
+  title: "List an alias's contacts",
   description:
     "Lists who an alias has exchanged mail with, 20 at a time, each with the reverse alias to write to them from the alias and whether they are blocked.",
   error: Failure,
@@ -279,6 +290,7 @@ export const listContacts = defineFunction({
 });
 
 export const createContact = defineFunction({
+  title: "Add a contact to an alias",
   description:
     "Adds someone as a contact of an alias, so mail can go to them from the alias: send it from one of the alias's mailboxes (email::send, gmail) to the reverse_alias_address returned. An existing contact is returned as it is.",
   error: Failure,
@@ -301,6 +313,7 @@ export const createContact = defineFunction({
 });
 
 export const setContactBlocked = defineFunction({
+  title: "Block or unblock a contact",
   description:
     "Blocks or unblocks mail from one contact to its alias. Doing it twice changes nothing.",
   error: Failure,
@@ -344,6 +357,7 @@ const deleteContactLine = ({
 export const contactDeletion = asked(DeleteContactInput, deleteContactLine);
 
 export const deleteContact = defineFunction({
+  title: "Remove a contact from an alias",
   approvalDescribe: describeId({ id: DELETE_CONTACT }),
   description:
     "Removes a contact from its alias, on the person's approval of exactly this call, which names them. Their reverse alias stops working for good: adding them again makes another one.",

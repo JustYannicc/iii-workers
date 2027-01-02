@@ -66,6 +66,7 @@ const CreateInput = Schema.Struct({
 });
 const create = askedWithTotals(CreateInput, createLine, undefined, TOO_MUCH);
 export const createAnyEvent = defineFunction({
+  title: "Create an event with guests",
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
@@ -127,6 +128,7 @@ const UpdateInput = Schema.Struct({
 });
 const update = askedWithTotals(UpdateInput, updateLine, undefined, TOO_MUCH);
 export const updateAnyEvent = defineFunction({
+  title: "Change an event with guests",
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
@@ -222,6 +224,7 @@ const DeleteInput = Schema.Struct({
 });
 const remove = asked(DeleteInput, deleteLine);
 export const deleteAnyEvent = defineFunction({
+  title: "Delete an event with guests",
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
@@ -248,6 +251,7 @@ const MoveInput = Schema.Struct({
 });
 const move = asked(MoveInput, moveLine);
 export const moveAnyEvent = defineFunction({
+  title: "Move an event with guests",
   ...writes,
   ...MOVE,
   approvalDescribe: describeId(MOVE),
@@ -290,6 +294,7 @@ const DuplicateInput = Schema.Struct({
 });
 const duplicate = asked(DuplicateInput, duplicateLine);
 export const duplicateAnyEvent = defineFunction({
+  title: "Copy an event with its guests",
   ...writes,
   ...DUPLICATE,
   approvalDescribe: describeId(DUPLICATE),
@@ -328,6 +333,7 @@ const RespondInput = Schema.Struct({
 });
 const answer = asked(RespondInput, respondLine);
 export const respond = defineFunction({
+  title: "Answer an invitation",
   ...writes,
   ...RESPOND,
   approvalDescribe: describeId(RESPOND),
@@ -347,6 +353,7 @@ const QuickAddInput = Schema.Struct({
 });
 const quick = asked(QuickAddInput, quickAddLine);
 export const quickAdd = defineFunction({
+  title: "Create an event from a sentence",
   ...writes,
   ...QUICK_ADD,
   approvalDescribe: describeId(QUICK_ADD),

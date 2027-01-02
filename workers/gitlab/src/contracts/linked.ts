@@ -65,6 +65,7 @@ const LinkedAnswer = Schema.Struct({ id: Schema.String, ...Standing });
 export type LinkedAnswer = typeof LinkedAnswer.Type;
 
 export const readLinkedItems = defineFunction({
+  title: "Check how linked work stands",
   description:
     "Reads how up to 50 GitLab merge requests and issues stand at once: title, state and check counts. One that is gone is left out; one that can't be read now is in unread, one that can't be asked about in refused. For everything about one of them, gitlab::mr::view or gitlab::issue::view.",
   error: Failure,
@@ -100,6 +101,7 @@ const FoundItem = Schema.Struct({
 export type FoundItem = typeof FoundItem.Type;
 
 export const findLinkedItems = defineFunction({
+  title: "Find a branch's merge requests",
   description:
     "Finds the merge requests whose source is this branch of this GitLab project, also those a fork opened into the project it is of: the open ones first, 5 at most. None for the default branch or another host.",
   error: Failure,

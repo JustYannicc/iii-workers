@@ -15,6 +15,7 @@ const DomainName = Schema.String.check(
 ).annotate({ description: "A domain name, such as example.com." });
 
 export const listLicenses = defineFunction({
+  title: "List licences (not offered)",
   ...reads,
   ...refusing(
     "Lists the Workspace licences of one product, optionally one plan or one user."
@@ -71,6 +72,7 @@ const GroupSettings = Schema.Struct({
 });
 
 export const updateGroupSettings = defineFunction({
+  title: "Change a group's access (not offered)",
   ...refusingSend(
     "google-admin::groups::settings::update",
     "Changes a group's access settings: who can join, post, see members and contact owners, outside members, moderation. Fields left out stay as they are."
@@ -92,6 +94,7 @@ export const describeUpdateGroupSettings =
   describeContract(updateGroupSettings);
 
 export const verifyDomain = defineFunction({
+  title: "Verify a domain (not offered)",
   ...administers("google-admin::domains::verify", {
     capability: "proving to Google that a domain is the organization's",
     does: "Verifies that the Workspace owns a domain.",
@@ -114,6 +117,7 @@ export const verifyDomain = defineFunction({
 export const describeVerifyDomain = describeContract(verifyDomain);
 
 export const listSubscriptions = defineFunction({
+  title: "List subscriptions (not offered)",
   ...reads,
   ...refusing(
     "Lists the Workspace's subscriptions: plan, seats, renewal and billing state."
@@ -133,6 +137,7 @@ export const listSubscriptions = defineFunction({
 });
 
 export const updateRecovery = defineFunction({
+  title: "Change admin recovery (not offered)",
   ...administers("google-admin::recovery::update", {
     capability: "how every super administrator gets back into their account",
     does: "Lets super admins recover their own account by email or phone, or stops it.",
@@ -144,6 +149,7 @@ export const updateRecovery = defineFunction({
 export const describeUpdateRecovery = describeContract(updateRecovery);
 
 export const createSupportCase = defineFunction({
+  title: "Open a support case (not offered)",
   ...refusingSend(
     "google-admin::support::create",
     "Opens a support case with Google about the Workspace."
@@ -162,6 +168,7 @@ export const createSupportCase = defineFunction({
 export const describeCreateSupportCase = describeContract(createSupportCase);
 
 export const startDataExport = defineFunction({
+  title: "Export all data (not offered)",
   ...administers("google-admin::data-export::start", {
     capability: "copying everybody's data out in one archive",
     does: "Starts an export of the whole organization's data.",
@@ -173,6 +180,7 @@ export const startDataExport = defineFunction({
 export const describeStartDataExport = describeContract(startDataExport);
 
 export const startDataMigration = defineFunction({
+  title: "Bring in data (not offered)",
   ...administers("google-admin::data-migration::start", {
     capability:
       "writing another provider's mail, calendars and contacts into many people's accounts",

@@ -64,6 +64,7 @@ export const Channel = Schema.Struct({
 });
 
 export const watchEvents = defineFunction({
+  title: "Hear of changed events (not offered)",
   ...writes,
   ...notOffered(
     "Watches a calendar's events: each change is pushed as it happens, as Google Calendar's own apps see it. Google's notices go only to the worker's own public address, never to one a caller names."
@@ -85,6 +86,7 @@ export const watchEvents = defineFunction({
 });
 
 export const watchAcl = defineFunction({
+  title: "Hear of sharing changes (not offered)",
   ...writes,
   ...notOffered(
     "Watches who a calendar is shared with: each change is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
@@ -97,6 +99,7 @@ export const watchAcl = defineFunction({
 });
 
 export const watchCalendarList = defineFunction({
+  title: "Hear of list changes (not offered)",
   ...writes,
   ...notOffered(
     "Watches the account's list of calendars: a calendar added, removed, shown, hidden or recoloured is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
@@ -109,6 +112,7 @@ export const watchCalendarList = defineFunction({
 });
 
 export const watchSettings = defineFunction({
+  title: "Hear of changed settings (not offered)",
   ...writes,
   ...notOffered(
     "Watches the account's Google Calendar settings: each change is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
@@ -121,6 +125,7 @@ export const watchSettings = defineFunction({
 });
 
 export const stopChannel = defineFunction({
+  title: "Stop hearing of changes (not offered)",
   ...writes,
   ...notOffered(
     "Stops a channel made by one of the watch functions, so Google pushes no more."

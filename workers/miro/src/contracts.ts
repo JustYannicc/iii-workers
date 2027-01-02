@@ -66,6 +66,7 @@ export type Item = typeof Item.Type;
 const board_id = BoardId;
 
 export const listBoards = defineFunction({
+  title: "List boards",
   description:
     "Lists the Miro boards a Miro account can see, optionally only those whose name or description matches query. Without team_id the last opened come first; with it, the last changed.",
   error: Failure,
@@ -97,6 +98,7 @@ export const listBoards = defineFunction({
 });
 
 export const getBoard = defineFunction({
+  title: "Show a board's details",
   description: "Reads one Miro board's name, owner and team by its id.",
   error: Failure,
   id: "miro::boards::get",
@@ -106,6 +108,7 @@ export const getBoard = defineFunction({
 });
 
 export const readBoard = defineFunction({
+  title: "Read a board",
   description:
     "Reads what is on a Miro board as text, frame by frame: every note, text, shape, card and link, up to max_items. Use it to answer questions about a board's content.",
   error: Failure,
@@ -133,6 +136,7 @@ export const readBoard = defineFunction({
 });
 
 export const listItems = defineFunction({
+  title: "List what's on a board",
   description:
     "Lists the items on one Miro board, one page at a time, optionally only those of one type.",
   error: Failure,
@@ -173,6 +177,7 @@ export const listItems = defineFunction({
 });
 
 export const getItem = defineFunction({
+  title: "Show one item on a board",
   description: "Reads one item on a Miro board by its id.",
   error: Failure,
   id: "miro::items::get",
@@ -254,6 +259,7 @@ export const stickyNote = asked(
 );
 
 export const createStickyNote = defineFunction({
+  title: "Add a sticky note",
   ...asks("miro::sticky-notes::create"),
   description: `Puts a sticky note on a Miro board, in the account's name where everyone on the board sees it. ${ASKS}`,
   input: stickyNote.input,
@@ -274,6 +280,7 @@ export const boardText = asked(
 );
 
 export const createText = defineFunction({
+  title: "Add a text",
   ...asks("miro::texts::create"),
   description: `Puts a piece of text on a Miro board, in the account's name where everyone on the board sees it. ${ASKS}`,
   input: boardText.input,

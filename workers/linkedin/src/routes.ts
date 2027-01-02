@@ -197,6 +197,7 @@ export const setPhoto = defineFunction({
 // else, so `nobody_else`. It says why it refuses (`refuses`), and person-approval's `refusing`
 // serves it (refusals.ts).
 export const changeAccount = defineFunction({
+  title: "Change the account (not offered)",
   description: `Changes the LinkedIn account itself: its email, its password, or deleting it. ${ALWAYS}`,
   error: Schema.Union([NeedsAnotherRoute, NotPossible]),
   guard: guardOf("write"),

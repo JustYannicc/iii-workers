@@ -81,6 +81,7 @@ const epoch = (description: string) =>
   optional(Schema.Int, `${description}, in epoch milliseconds.`);
 
 export const searchDashboards = defineFunction({
+  title: "Search dashboards",
   description:
     "Finds dashboards in a Grafana by words in their title, a tag, a folder, or starred. A full page may have more matches. Pass next_cursor as cursor with the same limit and filters until null.",
   error: Failure,
@@ -105,6 +106,7 @@ export const searchDashboards = defineFunction({
 });
 
 export const getDashboard = defineFunction({
+  title: "Read a dashboard",
   description:
     "Reads one dashboard: its panels with the queries behind each, its variables and its time range.",
   error: Failure,
@@ -119,6 +121,7 @@ export const getDashboard = defineFunction({
 });
 
 export const listDatasources = defineFunction({
+  title: "List data sources",
   description:
     "Lists a Grafana's data sources, such as Prometheus and Loki, with the uid a query needs. Grafana may cap this list without reporting its limit.",
   error: Failure,
@@ -131,6 +134,7 @@ export const listDatasources = defineFunction({
 });
 
 export const queryDatasource = defineFunction({
+  title: "Query metrics or logs",
   description:
     "Runs one PromQL or LogQL query against a Prometheus or Loki data source, as a panel would, and returns its frames as columns. Only `expr` is sent, so it cannot change anything.",
   error: Failure,
@@ -156,6 +160,7 @@ export const queryDatasource = defineFunction({
 });
 
 export const listAlertRules = defineFunction({
+  title: "List alert rules",
   description:
     "Lists a Grafana's alert rules with their state now (firing, pending or inactive) and their health.",
   error: Failure,
@@ -172,6 +177,7 @@ export const listAlertRules = defineFunction({
 });
 
 export const getAlertRule = defineFunction({
+  title: "Read an alert rule",
   description:
     "Reads one alert rule: its queries, condition, labels and how long it waits before firing.",
   error: Failure,
@@ -185,6 +191,7 @@ export const getAlertRule = defineFunction({
 });
 
 export const listAlerts = defineFunction({
+  title: "List alerts firing now",
   description:
     "Lists the alerts firing in a Grafana now, with whether a silence covers each.",
   error: Failure,
@@ -205,6 +212,7 @@ export const listAlerts = defineFunction({
 });
 
 export const listAnnotations = defineFunction({
+  title: "List notes on graphs",
   description:
     "Lists annotations: the notes and marks on a Grafana's graphs, such as deploys and incidents, newest first. When more is true, older results may exist. oldest gives the earliest time returned in milliseconds.",
   error: Failure,

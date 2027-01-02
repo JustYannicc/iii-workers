@@ -19,6 +19,7 @@ const filter = (what: string) =>
   optional(FilterId, `Only ${what}: its id from asvz::filters::list.`);
 
 export const searchLessons = defineFunction({
+  title: "Search lessons",
   description:
     "Searches ASVZ's timetable, from a day and time on, by sport, facility, instructor, weekday, words or free places. The same search as the timetable page on asvz.ch.",
   error: Failure,
@@ -56,6 +57,7 @@ export const searchLessons = defineFunction({
 });
 
 export const listFilters = defineFunction({
+  title: "List what you can search by",
   description:
     "The sports, facilities, instructors, groups of sports, levels, kinds and weekdays the timetable can be searched by, with their ids for asvz::lessons::search.",
   error: Failure,
@@ -76,6 +78,7 @@ export const listFilters = defineFunction({
 });
 
 export const getLesson = defineFunction({
+  title: "Show a lesson",
   description:
     "One ASVZ lesson: when and where, instructors, free places, when enrolment opens and closes, until when one may withdraw, whether it is cancelled, and its class.",
   error: Schema.Union([Failure, NoSuchLesson]),
@@ -86,6 +89,7 @@ export const getLesson = defineFunction({
 });
 
 export const nextLessons = defineFunction({
+  title: "List the class's next lessons",
   description:
     "The same class's coming lessons after one lesson, week by week, each checked to be that class. Weeks whose lesson is not where the class usually is come back in missing.",
   error: Schema.Union([Failure, NoSuchLesson]),

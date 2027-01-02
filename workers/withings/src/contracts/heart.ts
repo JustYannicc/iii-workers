@@ -37,6 +37,7 @@ export const HeartRecording = Schema.Struct({
 export type Recording = typeof HeartRecording.Type;
 
 export const listHeart = defineFunction({
+  title: "List ECGs",
   description:
     "ECG recordings between two moments, each with its AFib result, average heart rate, and the BPM Core's blood pressure and stethoscope result where it took them.",
   error: Failure,
@@ -55,6 +56,7 @@ export const listHeart = defineFunction({
 });
 
 export const getHeart = defineFunction({
+  title: "Read an ECG",
   description:
     "One ECG's trace in microvolts, with its sampling rate: 20 or 30 seconds at 300 or 500 Hz.",
   error: Failure,

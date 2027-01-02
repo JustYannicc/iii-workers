@@ -109,6 +109,7 @@ export const NamedRange = Schema.Struct({
 });
 
 export const getDocument = defineFunction({
+  title: "Show how a document is built",
   ...reads,
   description:
     "Reads a Google Doc as Google's own JSON: the body's structural elements with every index, the document style, its named ranges and its tabs. A long document comes in parts: pass next_index back as from_index. For the words alone use google-docs::documents::text.",
@@ -145,6 +146,7 @@ export const getDocument = defineFunction({
 });
 
 export const getText = defineFunction({
+  title: "Read a document",
   ...reads,
   description:
     "Reads the text of a Google Doc paragraph by paragraph, each with its start and end index, so an edit can name a range. Paragraphs inside tables are included. A long document comes in parts: pass next_index back as from_index.",
@@ -174,6 +176,7 @@ export const getText = defineFunction({
 });
 
 export const findText = defineFunction({
+  title: "Find text in a document",
   ...reads,
   description:
     "Finds text in a Google Doc, as Edit > Find does, and answers where each match starts and ends, so an edit can name it. Matches inside one paragraph only.",
@@ -240,6 +243,7 @@ export const findText = defineFunction({
 });
 
 export const countDocument = defineFunction({
+  title: "Count a document's words",
   ...reads,
   description:
     "Counts the words, characters and paragraphs of a Google Doc's body, or one tab's, as Tools > Word count does.",

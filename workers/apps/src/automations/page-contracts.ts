@@ -135,6 +135,7 @@ export const Id = Schema.String.annotate({
 });
 
 export const listAutomations = defineFunction({
+  title: "List automations",
   description:
     "The person's automations: what starts each, whether it is on, when it last ran and what came of it. leftOutUnavailable means the count of missed chats and early ends could not be read.",
   error: CallFailed,
@@ -159,6 +160,7 @@ export const listAutomations = defineFunction({
 });
 
 export const getAutomation = defineFunction({
+  title: "Show an automation",
   description:
     "One automation whole: its definition, to read or to change and save again, its diagram and its latest 20 runs. runsLeft counts older saved runs.",
   error: Schema.Union([NoSuchAutomation, CallFailed]),
@@ -174,6 +176,7 @@ export const getAutomation = defineFunction({
 });
 
 export const switchAutomation = defineFunction({
+  title: "Turn an automation on or off",
   description:
     "Switches an automation on or off, or takes it out of the list (remove). One that was taken out comes back when it is switched on or off. Off and remove also stop its runs under way, those that wait for the person included; a call already made is not taken back.",
   error: Schema.Union([
@@ -193,6 +196,7 @@ export const switchAutomation = defineFunction({
 });
 
 export const runAutomation = defineFunction({
+  title: "Run an automation now",
   description:
     "Starts an automation now, switched on or not, and answers at once with the run. Its steps still ask the person where they would.",
   error: Schema.Union([

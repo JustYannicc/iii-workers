@@ -67,6 +67,7 @@ export const authenticate = defineFunction({
 });
 
 export const self = defineFunction({
+  title: "Show what this client may call",
   callerBound: true,
   description:
     "The calling client's own grant: its id and the functions it may call. Answers a client signed in through rbac-proxy only.",

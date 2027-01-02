@@ -51,6 +51,7 @@ const Etag = Schema.optionalKey(
 );
 
 export const createPerson = defineFunction({
+  title: "Add a contact",
   ...writes,
   description:
     "Saves a new contact in a Google account, with any of name, email addresses, phone numbers, organizations, postal addresses, birthday and notes. Answers the contact as saved, with its resource_name.",
@@ -62,6 +63,7 @@ export const createPerson = defineFunction({
 });
 
 export const createPeople = defineFunction({
+  title: "Add several contacts",
   ...writes,
   description:
     "Saves up to 200 new contacts in a Google account in one request, each as google-contacts::people::create takes it.",
@@ -79,6 +81,7 @@ export const createPeople = defineFunction({
 });
 
 export const updatePerson = defineFunction({
+  title: "Change a contact",
   ...writes,
   description: `Changes a saved contact. Fields left out stay as they are. ${KEEPS} Pass the etag from google-contacts::people::get to refuse a change made since. ${REPLACED} An answer that is lost loses before too, so read the contact first when it matters.`,
   error: ChangeFailure,
@@ -94,6 +97,7 @@ export const updatePerson = defineFunction({
 });
 
 export const updatePeople = defineFunction({
+  title: "Change several contacts",
   ...writes,
   description: `Changes up to 200 saved contacts in one request, each as google-contacts::people::update takes it. The worker reads each first: when one is not as its etag says, or cannot be changed, nothing is written for any. One that changes in the instant after can be refused alone, with the others written: people are the contacts as they are now, refused and unknown those that were not, or may not have been, written. When Google refuses or does not answer the whole request, batch_failure says so, some may have been written all the same, and before is there for all. ${REPLACED}`,
   error: ChangeFailure,
@@ -175,6 +179,7 @@ const ReplaceInput = Schema.Struct({
   resource_name: ContactName,
 });
 export const replacePhoto = defineFunction({
+  title: "Replace a contact's photo",
   ...writes,
   ...REPLACE,
   approvalDescribe: describeId(REPLACE),
@@ -191,6 +196,7 @@ export const describeReplacePhoto = describeContract(
 );
 
 export const updatePhoto = defineFunction({
+  title: "Add a photo to a contact",
   ...writes,
   description: `Sets the photo of a saved contact that has none, from image bytes given as base64, such as a JPEG or PNG. Answers the contact with its new photo_url. One that has a photo, or of which Google does not say, fails with AsksFirst, changing nothing: ${REPLACE.id} replaces it.`,
   error: Schema.Union([WriteFailure, AsksFirst]),

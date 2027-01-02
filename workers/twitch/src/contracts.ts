@@ -130,6 +130,7 @@ export const watchingSetWatched = watching.setWatched;
 export const watchingHistory = watching.history;
 
 export const followedStreams = defineFunction({
+  title: "List followed channels that are live",
   description:
     "The channels the person follows that are live on Twitch now, most viewers first, with title, category and viewers.",
   error: Schema.Union([Failure, ServiceFailed]),
@@ -143,6 +144,7 @@ export const followedStreams = defineFunction({
 });
 
 export const listVideos = defineFunction({
+  title: "List a channel's videos",
   description:
     "One Twitch channel's videos, newest first: past broadcasts (archive), highlights and uploads.",
   error: Failure,
@@ -162,6 +164,7 @@ export const listVideos = defineFunction({
 });
 
 export const searchChannels = defineFunction({
+  title: "Search channels",
   description:
     "Finds Twitch channels by name, or live channels by name or category, whether the person follows them or not.",
   error: Failure,
@@ -187,6 +190,7 @@ export const searchChannels = defineFunction({
 });
 
 export const checkSubscription = defineFunction({
+  title: "Check whether you subscribe to a channel",
   description:
     "Whether the person pays for one Twitch channel (a sub), with its tier and whether it was a gift. Followed or not; one channel a call.",
   error: Failure,
@@ -229,6 +233,7 @@ export const ScheduledStream = Schema.Struct({
 });
 
 export const getSchedule = defineFunction({
+  title: "Show a channel's schedule",
   description:
     "A Twitch channel's streaming schedule: the streams it plans, soonest first, and a break it announced. Empty for a channel that keeps none.",
   error: Failure,
@@ -250,6 +255,7 @@ export const getSchedule = defineFunction({
 });
 
 export const topCategories = defineFunction({
+  title: "List the top categories",
   description:
     "The categories most watched on Twitch now, such as games, most viewers first.",
   error: Failure,

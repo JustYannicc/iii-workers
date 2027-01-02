@@ -54,6 +54,7 @@ const Event = Schema.Struct({
 export type HandOverEvent = typeof Event.Type;
 
 export const handOverStart = defineFunction({
+  title: "Open a tab for the person to sign in",
   callerBound: true,
   // Connects the person's own account to its operator-listed bridge, like the existing sign-in flow.
   onBehalf: "nobody_else",
@@ -85,6 +86,7 @@ export const handOverStart = defineFunction({
 });
 
 export const handOverStatus = defineFunction({
+  title: "Check a tab handed to the person",
   callerBound: true,
   description:
     "Reads the state of a hand-over started by this worker, including a constrained bridge error code or decoded next step after submission; free-text bridge errors are discarded.",
@@ -97,6 +99,7 @@ export const handOverStatus = defineFunction({
 });
 
 export const handOverCancel = defineFunction({
+  title: "Close a tab handed to the person",
   callerBound: true,
   // Cancels the person's own waiting sign-in; no bridge is contacted.
   onBehalf: "nobody_else",

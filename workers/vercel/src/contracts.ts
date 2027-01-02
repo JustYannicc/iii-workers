@@ -219,6 +219,7 @@ export const EnvVar = Schema.Struct({
 export type EnvVar = typeof EnvVar.Type;
 
 export const getUser = defineFunction({
+  title: "Show whose key this is",
   description:
     "Says whose the linked Vercel key is: the user's id, name, email and default team.",
   error: Failure,
@@ -229,6 +230,7 @@ export const getUser = defineFunction({
 });
 
 export const listTeams = defineFunction({
+  title: "List teams",
   description: "Lists the Vercel teams the key's user belongs to.",
   error: Failure,
   id: "vercel::teams::list",
@@ -238,6 +240,7 @@ export const listTeams = defineFunction({
 });
 
 export const listProjects = defineFunction({
+  title: "List projects",
   description:
     "Lists the projects of a Vercel team, most recently updated first, optionally only those whose name contains search.",
   error: Failure,
@@ -260,6 +263,7 @@ export const listProjects = defineFunction({
 });
 
 export const getProject = defineFunction({
+  title: "Show a project",
   description:
     "Reads one Vercel project by id or name: its framework, repository, latest deployments and the deployment serving each environment.",
   error: Failure,
@@ -270,6 +274,7 @@ export const getProject = defineFunction({
 });
 
 export const listDeployments = defineFunction({
+  title: "List deployments",
   description:
     "Lists deployments of a Vercel team, newest first, optionally of one project, environment, state or branch.",
   error: Failure,
@@ -309,6 +314,7 @@ export const listDeployments = defineFunction({
 });
 
 export const getDeployment = defineFunction({
+  title: "Show a deployment",
   description:
     "Reads one Vercel deployment by id or address: its state, error, commit and addresses.",
   error: Failure,
@@ -319,6 +325,7 @@ export const getDeployment = defineFunction({
 });
 
 export const deploymentEvents = defineFunction({
+  title: "Read a build log",
   description:
     "Reads a Vercel deployment's build log, oldest line first. By default the last lines, which is where a failed build says why. A full log may have more lines in more_direction beyond the boundary timestamp.",
   error: Failure,
@@ -346,6 +353,7 @@ export const deploymentEvents = defineFunction({
 });
 
 export const listEnv = defineFunction({
+  title: "List environment variables",
   description:
     "Lists a Vercel project's environment variables: names, kinds and environments. Their values are never returned.",
   error: Failure,

@@ -51,6 +51,7 @@ const alias = { account, sendAsEmail: AddressInPath };
 const certificate = { ...alias, id: KeyInPath };
 
 export const listSendAs = defineFunction({
+  title: "List sender addresses",
   ...reads,
   description:
     "Lists the addresses a Gmail account sends as: its own and its aliases, each with whether it is verified and the default.",
@@ -61,6 +62,7 @@ export const listSendAs = defineFunction({
 });
 
 export const getSendAs = defineFunction({
+  title: "Show a sender address",
   ...reads,
   description: "Reads one send-as address of a Gmail account.",
   error: Failure,
@@ -88,6 +90,7 @@ const UpdateInput = Schema.Struct({
   ),
 });
 export const updateSendAs = defineFunction({
+  title: "Change your sender name or signature",
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
@@ -110,6 +113,7 @@ export const describeUpdateSendAs = describeContract({
 });
 
 export const listSmime = defineFunction({
+  title: "List signing certificates",
   ...reads,
   description: "Lists the S/MIME certificates of one send-as address.",
   error: Failure,
@@ -119,6 +123,7 @@ export const listSmime = defineFunction({
 });
 
 export const getSmime = defineFunction({
+  title: "Show a signing certificate",
   ...reads,
   description: "Reads one S/MIME certificate of a send-as address.",
   error: Failure,
@@ -128,6 +133,7 @@ export const getSmime = defineFunction({
 });
 
 export const insertSmime = defineFunction({
+  title: "Add a signing certificate",
   ...writes,
   description:
     "Adds an S/MIME certificate with its private key to a send-as address, so Gmail can sign and decrypt with it. The .p12 file, and its password if it has one, are what the person gives on the Connections page under the account; connect puts them in the upload and forgets them after it. Until they are given it fails with RequestRefused saying so.",
@@ -147,6 +153,7 @@ export const insertSmime = defineFunction({
 });
 
 export const setDefaultSmime = defineFunction({
+  title: "Choose the signing certificate",
   ...writes,
   description: `Makes an S/MIME certificate the one a send-as address uses. The one it used comes back as default_before once Gmail confirms the change: make that the default to undo it. ${LOOK_FIRST}`,
   error: WriteFailure,

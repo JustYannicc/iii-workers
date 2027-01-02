@@ -77,6 +77,7 @@ const DriveQuery = Schema.String.annotate({
 });
 
 export const listFiles = defineFunction({
+  title: "List files in one account",
   ...reads,
   description:
     "Finds files in one Google Drive account, shared drives included, a page at a time: most recently changed first unless order says otherwise, or by relevance when query has a fullText term (Drive cannot sort those). Drive's own views are queries: shared with me is sharedWithMe, starred is starred = true, trash is trashed = true.",
@@ -136,6 +137,7 @@ const SearchToken = Schema.Union([
 ]);
 
 export const searchFiles = defineFunction({
+  title: "Search files",
   ...reads,
   description:
     "Searches Google Drive in every connected Google account at once, or in the one named, shared drives included, and answers the newest files first, each with the account it is in. Give plain words as text, Drive's search language as query, or both. Trashed files are left out. The limit applies to each account. Follow next_pages for the rest.",
@@ -216,6 +218,7 @@ export const searchFiles = defineFunction({
 });
 
 export const getFile = defineFunction({
+  title: "Show a file's details",
   ...reads,
   description:
     "Reads what is known about one file of a Google Drive account, not its content: name, type, folders, shared drive, star and trash.",
@@ -226,6 +229,7 @@ export const getFile = defineFunction({
 });
 
 export const fileReaders = defineFunction({
+  title: "See who can read a file",
   ...reads,
   description:
     "Says who can read one file of a Google Drive account, as far as Google tells: whether anyone with the link can, whose it is, and whether this account edited it before. For deciding whether writing into it tells strangers something.",
@@ -260,6 +264,7 @@ export const FileOrLink = Schema.Union([
 });
 
 export const readFile = defineFunction({
+  title: "Read a file",
   ...reads,
   description:
     "Reads a file as text, following a shortcut. The API exports Docs as Markdown and a Sheet's first tab as CSV. Google's tools return text and may omit content. See left_out. PDFs and images fail with NotText.",

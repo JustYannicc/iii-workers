@@ -52,6 +52,7 @@ export const AttendanceDay = Schema.Struct({
 export type AttendanceDay = typeof AttendanceDay.Type;
 
 export const getAttendance = defineFunction({
+  title: "Show a day's attendance",
   ...reads,
   description:
     "One day's attendance in Zoho People: status, first check-in, last check-out, the hours counted and every check-in and check-out. An open check-in has no check_out yet.",
@@ -87,6 +88,7 @@ const range = {
 };
 
 export const listAttendance = defineFunction({
+  title: "Show attendance over several days",
   ...reads,
   description:
     "Attendance day by day over a range, as Zoho People's attendance report shows it: status, first in, last out, hours, overtime and shortfall, and the shift.",
@@ -117,6 +119,7 @@ export const Entry = Schema.Struct({
 export type Entry = typeof Entry.Type;
 
 export const listEntries = defineFunction({
+  title: "List check-ins and check-outs",
   ...reads,
   description:
     "The attendance entries over a range, each with the id that zoho-people::attendance-entries::update and ::delete take.",

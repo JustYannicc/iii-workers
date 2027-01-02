@@ -67,6 +67,7 @@ const State = Schema.Literals(["opened", "closed", "merged", "locked", "all"]);
 const mr = { account, iid: Iid, project: ProjectId };
 
 export const listMrs = defineFunction({
+  title: "List merge requests",
   description:
     "Lists GitLab merge requests: of one project or group, or across GitLab those the account opened, is assigned or reviews. Newest first by default.",
   error: Failure,
@@ -110,6 +111,7 @@ export const listMrs = defineFunction({
 });
 
 export const viewMr = defineFunction({
+  title: "Read a merge request",
   description:
     "Reads one GitLab merge request: its state, whether it can be merged, its latest pipeline, what its checks say and who approved it.",
   error: Failure,
@@ -145,6 +147,7 @@ export const viewMr = defineFunction({
 });
 
 export const diffMr = defineFunction({
+  title: "Read a merge request's changes",
   description:
     "Reads a GitLab merge request's changes, one unified diff per file, a page of files at a time, with sha, the head commit they belong to, and version, which of GitLab's versions of the diff this is. Pass sha to gitlab::mr::approve and ::merge, and both to ::comment.",
   error: Failure,
@@ -174,6 +177,7 @@ const MergeRequestCommit = Schema.Struct({
 });
 
 export const listMrCommits = defineFunction({
+  title: "List a merge request's commits",
   description:
     "Lists a GitLab merge request's commits, newest first, a page at a time.",
   error: Failure,
@@ -187,6 +191,7 @@ export const listMrCommits = defineFunction({
 });
 
 export const listMrDiscussions = defineFunction({
+  title: "Read a merge request's comments",
   description:
     "Reads a GitLab merge request's comments and review threads, oldest first, with whether each thread is resolved.",
   error: Failure,

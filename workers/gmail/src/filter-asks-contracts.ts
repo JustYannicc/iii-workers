@@ -34,6 +34,7 @@ const CreateInput = Schema.Struct({
   ),
 });
 export const createAnyFilter = defineFunction({
+  title: "Create a filter that forwards or deletes",
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
@@ -66,6 +67,7 @@ const DeleteInput = Schema.Struct({
   remove_labels: Names,
 });
 export const deleteForwardingFilter = defineFunction({
+  title: "Delete a filter that forwards mail",
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),

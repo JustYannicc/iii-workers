@@ -10,6 +10,7 @@ import { Day, Task } from "./planned-contracts.ts";
 import { CalendarId, Instant } from "./shapes.ts";
 
 export const secretAddress = defineFunction({
+  title: "Show the secret address (not offered)",
   ...reads,
   ...notOffered("Reads a calendar's secret iCal address (Integrate calendar)."),
   id: "google-calendar::calendars::secret-address",
@@ -25,6 +26,7 @@ export const secretAddress = defineFunction({
 });
 
 export const printCalendar = defineFunction({
+  title: "Print a calendar (not offered)",
   ...reads,
   ...notOfferedTimes(
     "Prints calendars for a span of time as a PDF, as Google Calendar's Print does. The same events as data come now from google-calendar::agenda."
@@ -62,6 +64,7 @@ const Room = Schema.Struct({
 });
 
 export const listRooms = defineFunction({
+  title: "List rooms (not offered)",
   ...reads,
   ...notOfferedTimes(
     "Finds the organization's meeting rooms, optionally only those free between two moments and big enough."
@@ -82,6 +85,7 @@ export const listRooms = defineFunction({
 });
 
 export const listTasks = defineFunction({
+  title: "List tasks (not offered)",
   ...reads,
   ...notOffered("Lists the tasks Google Calendar shows, from Google Tasks."),
   id: "google-calendar::tasks::list",

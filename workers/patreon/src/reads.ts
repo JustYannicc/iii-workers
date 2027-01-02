@@ -42,6 +42,7 @@ export const Comment = Schema.Struct({
 export type Comment = typeof Comment.Type;
 
 export const listComments = defineFunction({
+  title: "Read a post's comments (not offered)",
   description: refusing(
     "The comments under a post the person can see, oldest first.",
     REFUSALS.comments
@@ -69,6 +70,7 @@ export const Message = Schema.Struct({
 export type Message = typeof Message.Type;
 
 export const listMessages = defineFunction({
+  title: "Read your messages (not offered)",
   description: refusing(
     "The person's direct messages with creators, newest first.",
     REFUSALS.messages
@@ -106,6 +108,7 @@ export const ChatMessage = Schema.Struct({
 export type ChatMessage = typeof ChatMessage.Type;
 
 export const listChats = defineFunction({
+  title: "Read community chats (not offered)",
   description: refusing(
     "The messages in the community chats of creators the person supports, newest first.",
     REFUSALS.chats
@@ -139,6 +142,7 @@ export const Purchase = Schema.Struct({
 export type Purchase = typeof Purchase.Type;
 
 export const listPurchases = defineFunction({
+  title: "List what you bought (not offered)",
   description: refusing(
     "What the person bought in creators' shops, newest first.",
     REFUSALS.purchases
@@ -167,6 +171,7 @@ export const Notification = Schema.Struct({
 export type Notification = typeof Notification.Type;
 
 export const listNotifications = defineFunction({
+  title: "List your notifications (not offered)",
   description: refusing(
     "The person's Patreon notifications, newest first.",
     REFUSALS.notifications
@@ -182,6 +187,7 @@ export const listNotifications = defineFunction({
 });
 
 export const searchCreators = defineFunction({
+  title: "Search for creators (not offered)",
   description: refusing(
     "Creators on Patreon whose name or page matches the words.",
     REFUSALS.creators

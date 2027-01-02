@@ -41,6 +41,7 @@ const Page = {
 const NextPage = opt(Schema.String);
 
 export const listCseIdentities = defineFunction({
+  title: "List addresses that encrypt mail",
   ...reads,
   description:
     "Lists the client-side encryption identities of a Gmail account.",
@@ -54,6 +55,7 @@ export const listCseIdentities = defineFunction({
 });
 
 export const getCseIdentity = defineFunction({
+  title: "Show an address that encrypts mail",
   ...reads,
   description: "Reads one client-side encryption identity, by its address.",
   error: Failure,
@@ -63,6 +65,7 @@ export const getCseIdentity = defineFunction({
 });
 
 export const deleteCseIdentity = defineFunction({
+  title: "Stop an address sending encrypted mail",
   ...writes,
   description: `Removes a client-side encryption identity: the address can no longer send encrypted mail. Its key pairs stay. What it was comes back as before once Gmail confirms the change: gmail::cse::identities::create makes one like it, which asks the person. ${LOOK_FIRST}`,
   error: WriteFailure,
@@ -75,6 +78,7 @@ export const deleteCseIdentity = defineFunction({
 });
 
 export const listCseKeyPairs = defineFunction({
+  title: "List encryption keys",
   ...reads,
   description: "Lists the client-side encryption key pairs of a Gmail account.",
   error: Failure,
@@ -89,6 +93,7 @@ export const listCseKeyPairs = defineFunction({
 const keyPair = { account, keyPairId: KeyInPath };
 
 export const getCseKeyPair = defineFunction({
+  title: "Show an encryption key",
   ...reads,
   description: "Reads one client-side encryption key pair.",
   error: Failure,
@@ -98,6 +103,7 @@ export const getCseKeyPair = defineFunction({
 });
 
 export const createCseKeyPair = defineFunction({
+  title: "Add an encryption key",
   ...writes,
   description:
     "Uploads a client-side encryption key pair: the public certificate chain and where its private key is kept (a key access control list service, or hardware).",
@@ -114,8 +120,9 @@ export const createCseKeyPair = defineFunction({
   output: CseKeyPair,
 });
 
-const state = (verb: string, what: string) =>
+const state = (verb: string, title: string, what: string) =>
   defineFunction({
+    title,
     ...writes,
     description: what,
     error: WriteFailure,
@@ -127,9 +134,11 @@ const state = (verb: string, what: string) =>
 
 export const enableCseKeyPair = state(
   "enable",
+  "Turn an encryption key back on",
   "Turns a client-side encryption key pair back on."
 );
 export const disableCseKeyPair = state(
   "disable",
+  "Turn an encryption key off",
   "Turns a client-side encryption key pair off: until it is turned on again, identities using it cannot sign or encrypt, and mail encrypted with it cannot be read."
 );

@@ -31,6 +31,7 @@ import {
 } from "../shapes.ts";
 
 export const listEnrolments = defineFunction({
+  title: "List your lessons",
   description:
     "The member's lesson enrolments, coming or past, with each one's state and place number. left_out counts enrolments without a lesson id before filtering by date.",
   error: SignedInFailure,
@@ -53,6 +54,7 @@ export const listEnrolments = defineFunction({
 });
 
 export const getEnrolment = defineFunction({
+  title: "Check your place in a lesson",
   description:
     "Whether the member is enrolled in one lesson, with the state and place number.",
   error: SignedInFailure,
@@ -72,6 +74,7 @@ export const enrolment = asked(
 );
 
 export const enrol = defineFunction({
+  title: "Sign up for a lesson",
   description:
     "Enrols the member in a lesson: one attempt, made now, as the lesson page's button does, then the place read back. It takes a place others compete for, so it runs only on the person's approval of exactly this call: pass the lesson's title, start and place as asvz::lessons::get gives them, which the person reads; if the lesson moved since, it fails with LessonChanged and sends nothing. Before enrolment opens it fails with NotOpenYet, saying when it opens; already enrolled, it returns that enrolment. The worker never enrols by itself, and never tries again on its own.",
   error: Schema.Union([
@@ -114,6 +117,7 @@ export const withdrawal = asked(
 );
 
 export const withdraw = defineFunction({
+  title: "Give up your place in a lesson",
   description:
     "Withdraws the member from a lesson they are enrolled in. It gives up a place others wait for and cannot be taken back, so it runs only on the person's approval of exactly this call: pass the lesson's title, start, place and cancel_until as asvz::lessons::get gives them, which the person reads; if the lesson moved since, it fails with LessonChanged and sends nothing. ASVZ allows it until the lesson's cancel_until.",
   error: Schema.Union([
@@ -132,6 +136,7 @@ export const withdraw = defineFunction({
 });
 
 export const listMemberships = defineFunction({
+  title: "List your memberships",
   description:
     "The member's ASVZ memberships, with what each is and from when until when it is valid.",
   error: SignedInFailure,
@@ -142,6 +147,7 @@ export const listMemberships = defineFunction({
 });
 
 export const listRegistrations = defineFunction({
+  title: "List your courses",
   description:
     "The member's course registrations (courses are registered and paid for, unlike lessons), with each one's state, waitlist included.",
   error: SignedInFailure,

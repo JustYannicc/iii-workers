@@ -25,6 +25,7 @@ import {
 } from "./shared.ts";
 
 export const getSpreadsheet = defineFunction({
+  title: "Show what a spreadsheet holds",
   ...reads,
   description:
     "Reads what a spreadsheet is: its title, locale, time zone, tabs with their sizes, and named ranges. Not its cells.",
@@ -35,6 +36,7 @@ export const getSpreadsheet = defineFunction({
 });
 
 export const readSpreadsheet = defineFunction({
+  title: "Read a spreadsheet",
   ...reads,
   description:
     "Reads a spreadsheet: its tabs (title, sheet id, size) and, given range, the values there as shown in the sheet. Without account, finds the connected Google accounts that can open it and reads it as the first of them.",
@@ -72,6 +74,7 @@ export const readSpreadsheet = defineFunction({
 });
 
 export const getSpreadsheetByDataFilter = defineFunction({
+  title: "Show selected parts of a spreadsheet",
   ...reads,
   description:
     "Reads the parts of a spreadsheet that data filters select: its title, locale, time zone and named ranges, the tabs the filters touch (not the others), and the cells each filter selects as shown in the sheet. The cell cap is shared by all of them; to read on past it, use google-sheets::values::batch-get-by-data-filter, which names the rest.",
@@ -102,6 +105,7 @@ export const getSpreadsheetByDataFilter = defineFunction({
 const GoogleObjects = Schema.Array(Schema.Record(Schema.String, Schema.Json));
 
 export const getStructure = defineFunction({
+  title: "Show how a spreadsheet is built",
   ...reads,
   description:
     "Reads how a spreadsheet is built, as Google describes it: its settings (locale, recalculation, theme, default format), named ranges, data sources and their refresh schedules, developer metadata on the whole spreadsheet, and per tab its properties (frozen rows and columns, gridlines, color, hidden), merged cells, conditional formatting, filter and filter views, protected ranges, charts, alternating colors, row and column groups, slicers, tables and developer metadata. No cell values.",

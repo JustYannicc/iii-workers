@@ -81,6 +81,7 @@ export class DownloadFailed extends Schema.TaggedError<DownloadFailed>()(
 ) {}
 
 export const downloadBook = defineFunction({
+  title: "Download a book",
   description:
     "Puts a playable copy of a book the person owns into iii's storage: Audible's download decrypted for their account, the same audio, with its chapters, as an M4B, and its cover. Takes minutes for a long book: it answers status working after wait_seconds, and the same call again joins the copy under way. A copy already in storage comes back at once, and a failed one is answered again for ten minutes (fresh: true tries at once). Fails with DownloadFailed: not_owned, not_licensed (Audible refused the download), no_device (connect cannot give the account's device registration), unreadable, unavailable (storage missing), too_large or failed.",
   error: Schema.Union([Failure, DownloadFailed]),

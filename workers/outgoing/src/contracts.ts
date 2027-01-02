@@ -56,6 +56,7 @@ export const FileOf = Schema.Union([Attachment, Screenshot, Download]);
 export type From = typeof FileOf.Type;
 
 export const put = defineFunction({
+  title: "Get a file ready to send",
   // The file is the calling chat's, so nobody can make this call in an agent's place.
   callerBound: true,
   description:

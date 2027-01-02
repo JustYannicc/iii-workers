@@ -40,6 +40,7 @@ export const RelayRefused = Schema.Literals([
 ]);
 
 export const openRelay = defineFunction({
+  title: "Open a way for Git to fetch",
   callerBound: true,
   description:
     "For the ide worker alone: opens a port on 127.0.0.1 through which Git fetches one GitLab project as the connected account, without getting to know its token. It closes with gitlab::relay::close, after two minutes of silence, and once the account is not connected any more. When none could be opened the answer is { refused } with why: no_account, bad_token, forbidden, not_found, other_host, offline, rate_limited or failed. Not for agents.",
@@ -98,6 +99,7 @@ export const openRelay = defineFunction({
 });
 
 export const closeRelay = defineFunction({
+  title: "Close a way for Git to fetch",
   callerBound: true,
   description:
     "For the ide worker alone: closes a relay of gitlab::relay::open. Once it answers, nothing listens any more. closed: false when it was closed before. Not for agents.",

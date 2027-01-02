@@ -19,6 +19,7 @@ import {
 } from "./shapes.ts";
 
 export const viewCumulus = defineFunction({
+  title: "Show your Cumulus card",
   ...readOnly,
   description:
     "Reads the account's Cumulus card: its number and the points collected this period.",
@@ -53,6 +54,7 @@ export const Coupon = Schema.Struct({
 export type Coupon = typeof Coupon.Type;
 
 export const listCoupons = defineFunction({
+  title: "List your coupons",
   ...readOnly,
   description:
     "Lists the account's personal Cumulus coupons and which can be loaded onto the card.",
@@ -63,6 +65,7 @@ export const listCoupons = defineFunction({
 });
 
 export const activateCoupon = defineFunction({
+  title: "Activate a coupon (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(
@@ -76,6 +79,7 @@ export const activateCoupon = defineFunction({
 });
 
 export const deactivateCoupon = defineFunction({
+  title: "Deactivate a coupon (not offered)",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed("Takes a loaded coupon off the Cumulus card again."),
@@ -87,6 +91,7 @@ export const deactivateCoupon = defineFunction({
 });
 
 export const listVouchers = defineFunction({
+  title: "List your vouchers",
   ...readOnly,
   description:
     "Lists the account's Cumulus vouchers (bons) and their value. Redeeming one is left to the person at checkout.",
@@ -119,6 +124,7 @@ export const Receipt = Schema.Struct({
 });
 
 export const listReceipts = defineFunction({
+  title: "List receipts",
   ...readOnly,
   description:
     "Lists receipts of purchases with the Cumulus card, in stores and online: store, total and points, and the date where the shop's answer has one that can be read.",
@@ -145,6 +151,7 @@ export const listReceipts = defineFunction({
 });
 
 export const viewReceipt = defineFunction({
+  title: "Read a receipt",
   ...readOnly,
   description:
     "Reads one receipt's lines: what was bought, how many, at what price.",

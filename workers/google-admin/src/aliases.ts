@@ -36,6 +36,7 @@ const Alias = Address.annotate({
 const Aliases = Schema.Struct({ aliases: Schema.Array(Schema.String) });
 
 export const listUserAliases = defineFunction({
+  title: "List a user's other addresses",
   ...reads,
   description: "Lists a user's aliases: other addresses that deliver to them.",
   error: Failure,
@@ -45,6 +46,7 @@ export const listUserAliases = defineFunction({
 });
 
 export const addUserAlias = defineFunction({
+  title: "Add another address for a user",
   ...asks(
     "google-admin::users::aliases::add",
     "Adds an alias to a user: another address that delivers to them."
@@ -57,6 +59,7 @@ export const addUserAlias = defineFunction({
 export const describeAddUserAlias = describeContract(addUserAlias);
 
 export const removeUserAlias = defineFunction({
+  title: "Remove a user's other address",
   ...asks(
     "google-admin::users::aliases::remove",
     "Removes an alias from a user; mail to it stops arriving."
@@ -69,6 +72,7 @@ export const removeUserAlias = defineFunction({
 export const describeRemoveUserAlias = describeContract(removeUserAlias);
 
 export const listGroupAliases = defineFunction({
+  title: "List a group's other addresses",
   ...reads,
   description: "Lists a group's aliases: other addresses that deliver to it.",
   error: Failure,
@@ -78,6 +82,7 @@ export const listGroupAliases = defineFunction({
 });
 
 export const addGroupAlias = defineFunction({
+  title: "Add another address for a group",
   ...asks(
     "google-admin::groups::aliases::add",
     "Adds an alias to a group: another address that delivers to it."
@@ -90,6 +95,7 @@ export const addGroupAlias = defineFunction({
 export const describeAddGroupAlias = describeContract(addGroupAlias);
 
 export const removeGroupAlias = defineFunction({
+  title: "Remove a group's other address",
   ...asks(
     "google-admin::groups::aliases::remove",
     "Removes an alias from a group; mail to it stops arriving."

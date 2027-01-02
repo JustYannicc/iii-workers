@@ -97,6 +97,7 @@ export const Report = Schema.Struct({
 });
 
 export const ensureApis = defineFunction({
+  title: "Switch on the Google services needed",
   ...writes,
   readOnly: false,
   onBehalf: "nobody_else",
@@ -109,6 +110,7 @@ export const ensureApis = defineFunction({
 });
 
 export const statusApis = defineFunction({
+  title: "Check the Google services needed",
   ...reads,
   id: "google-cloud::apis::status",
   description:

@@ -72,6 +72,7 @@ export const listName = Text.annotate({
 });
 
 export const listSaved = defineFunction({
+  title: "List saved places (not offered)",
   ...looks({
     capability: "a person's saved places and lists",
     does: "The places a person saved, by list.",
@@ -91,6 +92,7 @@ export const Label = Schema.Struct({
 });
 
 export const listLabels = defineFunction({
+  title: "List labelled places (not offered)",
   ...looks({
     capability: "a person's Home, Work and labelled places",
     does: "The person's Home and Work addresses and the places they labelled.",
@@ -110,6 +112,7 @@ const Contribution = Schema.Struct({
 });
 
 export const listContributions = defineFunction({
+  title: "List your contributions (not offered)",
   ...looks({
     capability: "a person's own reviews, photos and edits",
     does: "The reviews, photos and edits the person contributed to Maps.",
@@ -131,6 +134,7 @@ const Visit = Schema.Struct({
 });
 
 export const listHistory = defineFunction({
+  title: "List what you searched (not offered)",
   ...looks({
     capability: "a person's search and directions history",
     does: "What the person searched for and got directions to in Maps, newest first.",
@@ -155,6 +159,7 @@ export const listHistory = defineFunction({
 });
 
 export const readTimeline = defineFunction({
+  title: "Read your timeline (not offered)",
   ...looks({
     capability: "a person's Timeline",
     does: "Where the person was between two dates: visits and the trips between them.",
@@ -180,6 +185,7 @@ export const readTimeline = defineFunction({
 });
 
 export const busyTimes = defineFunction({
+  title: "Show busy times (not offered)",
   ...looks({
     capability: "a place's popular times",
     does: "How busy a place usually is by hour of each day, and how busy it is now.",
@@ -204,6 +210,7 @@ export const busyTimes = defineFunction({
 });
 
 export const transitDepartures = defineFunction({
+  title: "Show departures (not offered)",
   ...looks({
     capability: "live departures at a stop",
     does: "The next departures at a transit stop, with delays where Maps shows them.",
@@ -227,6 +234,7 @@ export const transitDepartures = defineFunction({
 });
 
 export const sharedLocations = defineFunction({
+  title: "List who shares a location (not offered)",
   ...looks({
     capability: "locations people share with the person",
     does: "Where the people who share their location with the person are, and when that was.",
@@ -246,6 +254,7 @@ export const sharedLocations = defineFunction({
 });
 
 export const mapImage = defineFunction({
+  title: "Get a picture of a map (not offered)",
   ...looks({
     capability: "a picture of the map",
     does: "A picture of the map around a point or a route, with markers, as a PNG.",
