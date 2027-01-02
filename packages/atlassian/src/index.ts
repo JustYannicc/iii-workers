@@ -31,6 +31,7 @@ export {
 export { atlassian, HEADERS } from "./suite.ts";
 export type { Product } from "./suite.ts";
 export { listAt, textAt, textsAt, valueAt } from "./given.ts";
+export { peopleIn } from "./people.ts";
 export type { Given } from "./given.ts";
 export { bodyOver, laidOver } from "./laid.ts";
 export { markedFunctions } from "./marked.ts";
@@ -40,6 +41,7 @@ export {
   namesGiven,
   NotWhatWasApproved,
   one,
+  looked,
   readable,
   several,
 } from "./names.ts";

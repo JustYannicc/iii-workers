@@ -1,6 +1,14 @@
 // What a worker needs to give a page its items, beside the questions to its own service.
 export { announce } from "./announce.ts";
 export type { Change } from "./announce.ts";
+export {
+  asClick,
+  change,
+  clicked,
+  offered,
+  offeredIn,
+  readBy,
+} from "./clicked.ts";
 export { cursorOf, placeOf } from "./cursor.ts";
 export type { Listing, Place } from "./cursor.ts";
 export {
