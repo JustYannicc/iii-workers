@@ -1,6 +1,6 @@
 name: Check a Hex release
 on:
-  push:
+  push: # only for this proof run
     branches: ["proof/**"]
   workflow_dispatch:
     inputs:
@@ -12,20 +12,35 @@ on:
         description: Waive the three-day wait for a security repair
         type: boolean
         default: false
+      looked_at:
+        description: SHA-256 of the archive, once somebody has looked at what changed
+        type: string
+        required: false
+
+# One at a time, and none is cut off: a Mac job in the middle says nothing.
+concurrency:
+  group: hex-release
 
 permissions:
   contents: read
 env:
-  BASELINE: "3.9.1"
+  ACCEPTED: "3.9.1"
+
+defaults:
+  run:
+    working-directory: scripts/hex-release
 
 jobs:
   select:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read # what earlier runs found
+      contents: read
     outputs:
       version: ${{ steps.pick.outputs.version }}
       sha256: ${{ steps.pick.outputs.sha256 }}
-      empty: ${{ steps.pick.outputs.empty }}
+      baseline: ${{ steps.pick.outputs.baseline }}
     steps:
       - &checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -34,15 +49,16 @@ jobs:
       - run: python3 -m unittest -v
       - id: pick
         env:
-          # A push tries the workflow itself, on the version already accepted.
-          REQUESTED: ${{ github.event_name == 'push' && env.BASELINE || inputs.version }}
+          REQUESTED: ${{ inputs.version || '3.9.1' }}
+          LOOKED_AT: ${{ inputs.looked_at }}
           URGENT: ${{ inputs.security_repair }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=()
           if [[ -n "$REQUESTED" ]]; then args+=(--version "$REQUESTED"); fi
+          if [[ -n "$LOOKED_AT" ]]; then args+=(--looked-at "$LOOKED_AT"); fi
           if [[ "$URGENT" == true ]]; then args+=(--security-repair); fi
-          python3 pick.py "$BASELINE" "${args[@]}"
+          python3 pick.py "$ACCEPTED" "${args[@]}"
 
   install:
     needs: select
@@ -52,6 +68,7 @@ jobs:
     env: &release
       VERSION: ${{ needs.select.outputs.version }}
       SHA256: ${{ needs.select.outputs.sha256 }}
+      BASELINE: ${{ needs.select.outputs.baseline }}
     steps:
       - *checkout
       - &install
@@ -128,7 +145,7 @@ jobs:
         run: python3 compare.py "$BASELINE" "$VERSION"
 
   result:
-    if: always() && needs.select.outputs.empty != 'true'
+    if: always() && needs.select.outputs.version != ''
     needs: [select, install, window, failure, events, cli, compare]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -136,10 +153,13 @@ jobs:
       - *checkout
       - env:
           JOBS: ${{ toJSON(needs) }}
+          LOOKED_AT: ${{ inputs.looked_at }}
+        id: said
         run: python3 result.py
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: hex-result
-          path: result.json
+          name: ${{ steps.said.outputs.name }}
+          path: scripts/hex-release/result.json
+          retention-days: 90
           if-no-files-found: error

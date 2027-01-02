@@ -60,6 +60,7 @@ class Selection(unittest.TestCase):
             stdout = io.StringIO()
             with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), redirect_stdout(stdout), \
                     patch("sys.argv", ["pick.py", "3.9.1"]), patch("pick.releases", return_value=rows), \
+                    patch("pick.verdict", return_value=None), \
                     patch("pick.datetime", wraps=datetime) as clock:
                 clock.now.return_value = NOW
                 pick.main()
@@ -204,14 +205,115 @@ class Contracts(unittest.TestCase):
         jobs["events"]["outputs"] = dict(copy_phase="pasted")
         jobs["select"]["outputs"] = dict(version="3.9.2", sha256=SHA)
         jobs["compare"]["outputs"] = dict(comparison="same")
-        self.assertTrue(result.report(jobs, "3.9.1")["eligible"])
-        self.assertFalse(result.report(jobs, "3.9.2")["eligible"])
+        outcome = lambda looked_at="": result.report(jobs, looked_at)["outcome"]
+        self.assertEqual(outcome(), "cleared")
         jobs["window"]["result"] = "skipped"
-        self.assertFalse(result.report(jobs, "3.9.1")["eligible"])
+        self.assertEqual(outcome(), "failed")
+        self.assertEqual(outcome(SHA), "failed")   # a look by hand doesn't make red green
         jobs["window"]["result"] = "success"
-        for comparison in ("changed", ""):
-            jobs["compare"]["outputs"]["comparison"] = comparison
-            self.assertFalse(result.report(jobs, "3.9.1")["eligible"])
+        jobs["compare"]["outputs"]["comparison"] = "changed"
+        self.assertEqual(outcome(), "waits")
+        self.assertEqual(outcome("b" * 64), "waits")
+        self.assertEqual(outcome(SHA), "cleared")
+        jobs["compare"]["outputs"]["comparison"] = ""
+        self.assertEqual(outcome(SHA), "failed")
+        jobs["select"]["outputs"] = {}
+        self.assertEqual(outcome(""), "failed")
+
+
+class Runs(unittest.TestCase):
+    """What earlier runs say, answered by a made-up GitHub."""
+
+    def github(self, *made):
+        """`made`: name of the artifact, and what differs from a good scheduled run on main."""
+        artifacts, runs = {}, {}
+        for number, (name, *other) in enumerate(made, 1):
+            run = dict(path=pick.WORKFLOW, head_branch="main", event="schedule", name="Check a Hex release",
+                       conclusion="failure" if "failed" in name else "success",
+                       repository={"id": 7}, head_repository={"id": 7})
+            run |= other[0] if other else {}
+            runs[number] = run
+            artifacts.setdefault(name, []).append(dict(
+                name=name, expired=run.pop("expired", False), created_at=f"2026-07-{number:02}T00:00:00Z",
+                workflow_run=dict(id=number, head_branch=run["head_branch"])))
+
+        def ask(url):
+            self.asked.append(url)
+            if "/artifacts?name=" in url:
+                name = url.split("name=")[1].split("&")[0]
+                return io.BytesIO(json.dumps({"artifacts": artifacts.get(name, [])}).encode())
+            return io.BytesIO(json.dumps(runs[int(url.rsplit("/", 1)[1])]).encode())
+
+        self.asked = []
+        return patch("pick.ask", ask)
+
+    def test_only_our_own_runs_on_main_count(self):
+        name = pick.mark("cleared", "3.9.2", SHA)
+        self.assertEqual(name, f"hex-cleared-3.9.2-{SHA}")
+        for good in ({}, dict(event="workflow_dispatch"), dict(name="another title")):
+            with self.subTest(good), self.github((name, good)):
+                self.assertEqual(pick.verdict(release("3.9.2")), "cleared")
+        for bad in (dict(head_repository={"id": 8}), dict(head_repository=None),
+                    dict(head_repository={"id": 8}, event="pull_request"),
+                    dict(head_branch="proof/x"), dict(path=".github/workflows/ci.yml"), dict(event="push"),
+                    dict(event="pull_request"), dict(conclusion="failure"), dict(conclusion="cancelled"),
+                    dict(conclusion=None), dict(expired=True)):
+            with self.subTest(bad), self.github((name, bad)):
+                self.assertIsNone(pick.verdict(release("3.9.2")))
+
+    def test_the_newest_finished_run_counts(self):
+        made = {outcome: pick.mark(outcome, "3.9.2", SHA) for outcome in ("cleared", "waits", "failed")}
+        for *older, last in (("cleared", "failed"), ("cleared", "waits"), ("failed", "cleared"),
+                             ("waits", "cleared"), ("cleared", "waits", "failed"), ("failed",)):
+            with self.subTest((older, last)), self.github(*((made[o],) for o in (*older, last))):
+                self.assertEqual(pick.verdict(release("3.9.2")), last)
+                self.assertIsNone(pick.verdict(release("3.9.3")))
+        # One that isn't ours or isn't finished doesn't take the place of one that is.
+        with self.github((made["cleared"],), (made["failed"], dict(head_repository={"id": 8})),
+                         (made["waits"], dict(conclusion=None))):
+            self.assertEqual(pick.verdict(release("3.9.2")), "cleared")
+        # The same version with another archive is another one.
+        with self.github((pick.mark("cleared", "3.9.2", "b" * 64),)):
+            self.assertIsNone(pick.verdict(release("3.9.2")))
+
+    def test_compared_with_the_last_one_cleared(self):
+        rows = [release(tag) for tag in ("3.9.4", "3.9.3", "3.9.2", "3.9.1", "3.9.0")]
+        with self.github((pick.mark("cleared", "3.9.2", SHA),), (pick.mark("cleared", "3.9.3", SHA),),
+                         (pick.mark("waits", "3.9.3", SHA),)):
+            self.assertEqual(pick.compared_with(rows, "3.9.1", rows[0]), "3.9.2")
+        with self.github():
+            self.assertEqual(pick.compared_with(rows, "3.9.1", rows[0]), "3.9.1")
+            self.asked.clear()
+            self.assertEqual(pick.compared_with(rows, "3.9.1", rows[3]), "3.9.1")
+            self.assertEqual(self.asked, [])
+
+    def test_what_the_jobs_are_told(self):
+        def picked(*arguments, made=(), rows=(release("3.9.2"), release("3.9.1"))):
+            with tempfile.TemporaryDirectory() as folder, self.github(*made), \
+                    patch("pick.releases", return_value=list(rows)), \
+                    patch("pick.by_tag", lambda tag: release(pick.version(tag))), \
+                    patch("pick.datetime", wraps=datetime) as clock, \
+                    patch("sys.argv", ["pick.py", "3.9.1", *arguments]), \
+                    patch.dict(os.environ, {"GITHUB_OUTPUT": os.path.join(folder, "out")}), \
+                    redirect_stdout(io.StringIO()):
+                clock.now.return_value = NOW
+                Path(folder, "out").touch()
+                pick.main()
+                return dict(line.split("=") for line in Path(folder, "out").read_text().split())
+
+        new = dict(version="3.9.2", sha256=SHA, baseline="3.9.1")
+        self.assertEqual(picked(), new)
+        # An hour without news costs nothing but the list of releases.
+        self.assertEqual(picked(rows=[release("3.9.1")]), {})
+        self.assertEqual(self.asked, [])
+        waits = [(pick.mark("waits", "3.9.2", SHA),)]
+        self.assertEqual(picked(made=waits), {})
+        self.assertEqual(picked("--version", "3.9.2", "--looked-at", SHA, made=waits), new)
+        self.assertEqual(picked("--version", "3.9.1"), dict(new, version="3.9.1"))
+        for wrong in (["--looked-at", SHA], ["--version", "3.9.2", "--looked-at", "b" * 64],
+                      ["--version", "3.9.2", "--looked-at", SHA[:12]], ["--version", "3.9.2; id"]):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                picked(*wrong)
 
 
 if __name__ == "__main__":
