@@ -6,6 +6,10 @@ import { defineFunction } from "iii-effect/contract";
 
 const SessionId = Schema.Struct({ session_id: Schema.String });
 const Ms = Schema.Int;
+const outcome = {
+  held: Schema.optionalKey(Schema.Boolean),
+  ok: Schema.Boolean,
+};
 
 export const Cookie = Schema.Struct({
   domain: Schema.optionalKey(Schema.String),
@@ -40,7 +44,13 @@ export const sessionsList = defineFunction({
   id: "browser::sessions::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
-    sessions: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+    sessions: Schema.Array(
+      Schema.Struct({
+        session_id: Schema.String,
+        created_ms: Schema.optionalKey(Ms),
+        ttl_ms: Schema.optionalKey(Schema.NullOr(Ms)),
+      })
+    ),
   }),
   readOnly: true,
 });
@@ -49,7 +59,7 @@ export const stop = defineFunction({
   description: "Close a tab.",
   id: "browser::sessions::stop",
   input: SessionId,
-  output: Schema.Struct({ ok: Schema.Boolean }),
+  output: Schema.Struct(outcome),
 });
 
 export const navigate = defineFunction({
@@ -62,7 +72,7 @@ export const navigate = defineFunction({
   }),
   output: Schema.Struct({
     error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    ok: Schema.Boolean,
+    ...outcome,
     timed_out: Schema.optionalKey(Schema.Boolean),
     url: Schema.String,
   }),
@@ -79,7 +89,7 @@ export const act = defineFunction({
     x: Schema.optionalKey(Schema.Finite),
     y: Schema.optionalKey(Schema.Finite),
   }),
-  output: Schema.Struct({ detail: Schema.String, ok: Schema.Boolean }),
+  output: Schema.Struct({ detail: Schema.String, ...outcome }),
 });
 
 export const execute = defineFunction({
@@ -92,7 +102,7 @@ export const execute = defineFunction({
   }),
   output: Schema.Struct({
     error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    ok: Schema.Boolean,
+    ...outcome,
     result: Schema.optionalKey(Schema.NullOr(Schema.Json)),
   }),
 });
@@ -111,7 +121,7 @@ export const cookiesSet = defineFunction({
     cookies: Schema.Array(Cookie),
     session_id: Schema.String,
   }),
-  output: Schema.Struct({ count: Schema.Int, ok: Schema.Boolean }),
+  output: Schema.Struct({ count: Schema.Int, ...outcome }),
 });
 
 export const handoff = defineFunction({
@@ -120,12 +130,14 @@ export const handoff = defineFunction({
   input: Schema.Struct({
     // What the button says. A browser worker that does not know it ignores it.
     confirm_label: Schema.optionalKey(Schema.String),
-    instructions: Schema.String,
+    instructions: Schema.optionalKey(Schema.String),
+    handoff_id: Schema.optionalKey(Schema.String),
     session_id: Schema.String,
     timeout_ms: Ms,
   }),
   output: Schema.Struct({
     confirmed: Schema.Boolean,
+    handoff_id: Schema.optionalKey(Schema.String),
     url: Schema.String,
     via: Schema.String,
   }),
@@ -134,7 +146,10 @@ export const handoff = defineFunction({
 export const handoffConfirm = defineFunction({
   description: "Confirm a pending handoff, as its Continue banner does.",
   id: "browser::handoff::confirm",
-  input: Schema.Struct({ session_id: Schema.String }),
+  input: Schema.Union([
+    Schema.Struct({ handoff_id: Schema.String }),
+    SessionId,
+  ]),
   output: Schema.Struct({ ok: Schema.Boolean }),
 });
 

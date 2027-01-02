@@ -15,6 +15,7 @@ export class BrowserFailed extends Schema.TaggedError<BrowserFailed>()(
   "BrowserFailed",
   {
     reason: Schema.String,
+    held: Schema.optionalKey(Schema.Literal(true)),
     /**
      * The browser turned the call itself down and gave no code for it, as it does in a tab that is
      * not the caller's. With a code it says something about this moment, such as what the page holds.
