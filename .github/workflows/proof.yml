@@ -17,13 +17,13 @@ jobs:
       matrix:
         include:
           - { name: "iii's main: the first visit's size", cold: true, at: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find ../.. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median,'worker files',r.workerFiles.median,'worker kB',r.workerKilobytes.median);if(r.visit==='first')for(const f of r.served.filter(f=>!/demo-/.test(f.name)))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
-          - { name: "iii's main with #2675 merged: the first visit's size", cold: true, at: refs/pull/2675/merge, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find ../.. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median,'worker files',r.workerFiles.median,'worker kB',r.workerKilobytes.median);if(r.visit==='first')for(const f of r.served.filter(f=>!/demo-/.test(f.name)))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
+          - { name: "iii's main with #2675 merged: the first visit's size", cold: true, at: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33+03530807cb7be6462ed1fda963d056ca209eb9ed, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find ../.. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median,'worker files',r.workerFiles.median,'worker kB',r.workerKilobytes.median);if(r.visit==='first')for(const f of r.served.filter(f=>!/demo-/.test(f.name)))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          at="${{ matrix.at }}"; if [ "${at#*+}" = "$at" ]; then git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $at && git checkout -q FETCH_HEAD; else git clone -q --filter=blob:none --no-checkout https://github.com/iii-hq/workers.git . && git checkout -q "${at%+*}" && git fetch -q --filter=blob:none https://github.com/JustYannicc/workers.git "${at#*+}" && git -c user.name=proof -c user.email=proof@example.invalid merge -q --no-edit FETCH_HEAD; fi
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
