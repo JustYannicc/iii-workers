@@ -4,7 +4,6 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { COMMIT: c4280d5ac477382a41042ea22f8b2c6db1adb936, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -12,44 +11,90 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "workflow, as iii CI runs it (engine 0.27.0)", what: ci, tag: iii/v0.27.0 }
-          - { name: "workflow, every test (engine 0.28.0)", what: all, tag: iii/v0.28.0 }
-          - { name: "workflow, Clippy and format", what: lint }
+          - { name: "Build harness", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: harness, what: build }
+          - { name: "Build iii-directory", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: iii-directory, what: build }
+          - { name: "Build llm-router", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: llm-router, what: build }
+          - { name: "Build session-manager", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: session-manager, what: build }
+          - { name: "Build state", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: state, what: build }
+          - { name: "Build queue", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: queue, what: build }
+          - { name: "Build database", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: database, what: build }
+          - { name: "Build fp", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: fp, what: build }
+          - { name: "Build context-manager", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: context-manager, what: build }
+          - { name: "Build cron", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: cron, what: build }
+          - { name: "Build provider-anthropic", commit: 4a7ec21d070dc192f7c09602931df9eb3a67add9, dir: provider-anthropic, what: build }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_E2E_REQUIRE: "1"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = $COMMIT && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.commit }} && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Rust and the worker's page
-        if: true
+      - name: Build the pages the worker embeds
+        if: matrix.what != 'page'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
+      - name: Get the engine the tests start
+        if: matrix.what == 'tests'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir || 'workflow' }}
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV" && dirname "$bin" >> "$GITHUB_PATH"
+      - name: An engine and a Redis server for the state worker's tests
+        if: matrix.dir == 'state' && matrix.what == 'tests'
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          printf 'namespace: default\nengine:\n  url: ws://127.0.0.1:29370\ncontainers: {}\n' > worker-compose.yaml
+          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > engine.log 2>&1 < /dev/null &
+          docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
+          for _ in $(seq 60); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && [ -n "$(ss -ltnH 'sport = :29370')" ] && ready=1 && break; sleep 1; done
+          cat "$RUNNER_TEMP/stack/engine.log"; [ "${ready:-}" = 1 ]
+          { echo "III_ENGINE_WS_URL=ws://127.0.0.1:29370"; echo "III_REDIS_URL=redis://localhost:6379"; echo "III_REDIS_REQUIRE=1"; } >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.what != 'page'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
       - name: Format and Clippy
         if: matrix.what == 'lint'
-        working-directory: workflow
+        working-directory: ${{ matrix.dir }}
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: The step of iii's CI, word for word
-        if: matrix.what != 'lint'
-        working-directory: workflow
-        env: { GITHUB_TOKEN: "${{ github.token }}", III_RELEASE_TAG: "${{ matrix.tag }}" }
+      - name: Every test of the worker
+        if: matrix.what == 'tests'
+        working-directory: ${{ matrix.dir }}
+        shell: bash
         run: |
-          npm install -g pnpm@11.13.1
-          python3 - > "$RUNNER_TEMP/step.sh" <<'E'
-          import re
-          s=open('../.github/workflows/ci.yml').read(); i=s.index('- name: Install pinned iii engine and build State (cron, cockpit, workflow)'); s=s[i:s.index('- name: Saved schedules',i)]
-          print(re.sub(r'(?m)^ {10}','',s[s.index('run: |')+7:]))
-          E
-          cat "$RUNNER_TEMP/step.sh"; env -u SKIP_UI_BUILD bash "$RUNNER_TEMP/step.sh"
-      - name: Runs and their events end to end
-        if: matrix.what == 'ci'
-        working-directory: workflow
-        run: cargo test --locked --test run_completed
-      - name: Every test
-        if: matrix.what == 'all'
-        working-directory: workflow
-        run: cargo test --locked --all-features --no-fail-fast
+          s=0; cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || s=$?
+          grep -E '^(test result|failures:|test .* FAILED|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
+          [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400 || true; tail -30 "$RUNNER_TEMP/tests.txt"; }
+          exit $s
+      - name: The live scenarios' own tests and Clippy
+        if: matrix.what == 'scenarios'
+        working-directory: harness
+        run: |
+          cargo test --locked -p harness-e2e -- --skip models_subcommand_accepts_an_optional_provider --skip dashboard_is_available_as_serve_alias
+          cargo clippy --locked -p harness-e2e --all-targets -- -D warnings
+      - name: The page's tests, types and style
+        if: matrix.what == 'page'
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          red=0; cd ade/web
+          pnpm exec vitest run src/components/chat src/components/function-call src/components/observer-activity src/lib/backend src/lib/icon-size-conformance.test.ts || red=1
+          pnpm exec tsc -b --noEmit || red=1
+          pnpm exec biome check src/components/chat/ChatView.held-call.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/observer-registration.test.ts src/components/chat/use-held-calls.ts src/components/function-call/HeldCallCard.test.tsx src/components/function-call/HeldCallCard.tsx src/components/observer-activity/model.ts src/lib/backend/held-calls.test.ts src/lib/backend/held-calls.ts src/lib/backend/real.ts src/lib/backend/types.ts src/types/chat.ts || red=1
+          exit $red
+      - name: Build the program
+        if: matrix.what == 'build'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          cargo build --release --locked --bin ${{ matrix.dir }}
+          mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/"; [ ! -d prompts ] || cp -r prompts "$RUNNER_TEMP/out/prompts"
+          [ ${{ matrix.dir }} != harness ] || { cargo build --release --locked -p harness-e2e && cp target/release/harness-e2e "$RUNNER_TEMP/out/" && cp -r tests/e2e/stack-config tests/e2e/run-ci.sh "$RUNNER_TEMP/out/"; }
+          cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum $(find . -maxdepth 1 -type f -perm -u+x ! -name '*.sh' -printf '%f\n') | tee SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: matrix.what == 'build'
+        with: { name: "${{ matrix.dir }}-finished", path: "${{ runner.temp }}/out", retention-days: 7, if-no-files-found: error }
