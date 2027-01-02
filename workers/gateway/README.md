@@ -227,6 +227,10 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::capacity::runway` | `{ instance?, kind? }` | per kind of account: when it runs dry at the pace of the last `capacityPaceHours` (`dryAt`), when a window first resets after that (`backAt`), the pace, what is left, each account's longest window, and whether the kind runs out within 72 hours by three paces (`outlook`) | `UnknownInstance`, `CapacityReadFailure` |
 | `gateway::usage::forecast` | `{ from, to, instance? }` | projections for requests, tokens and estimated API cost | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::accounts` | `{ from, to, instance?, cursor? }` | paged daily usage per account | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::claude::accounts::describe` | `{}` | Claude Code account capabilities (usage only) | — |
+| `gateway::codex::accounts::describe` | `{}` | Codex account capabilities (usage only) | — |
+| `gateway::claude::accounts::list` | `{ harness?: "claude-code" }` | Claude accounts turned on at the first proxy, in proxy order. Both lists share one proxy read per 30 seconds. Usage is null without an observed, unexpired reading. | `ReadFailure` |
+| `gateway::codex::accounts::list` | `{ harness?: "codex" }` | Codex accounts turned on at the first proxy, in proxy order. Both lists share one proxy read per 30 seconds. Usage is null without an observed, unexpired reading. | `ReadFailure` |
 | `gateway::usage::source` | `{ from, to }`, days in UTC, both included, at most 366 | `{ title, until_ms, covers, days }`, for [iii's Usage page](#for-iiis-usage-page) | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::status` | `{ instance? }` | configured source, retention, import counts and sync status | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::sync` | `{ instance? }` | number of new rows imported | `HistoryReadFailure`, `DestinationNotAllowed`. Internal. |

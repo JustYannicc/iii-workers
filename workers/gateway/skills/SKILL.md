@@ -54,6 +54,10 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::usage::series` — daily usage by model and lab.
 - `gateway::usage::forecast` — projected requests, tokens and estimated API cost by lab and for the whole pool.
 - `gateway::usage::accounts` — usage per account for the requested range. Follow `next` to get the rest.
+- `gateway::claude::accounts::describe` — Claude Code account capabilities. Unavailable to agents.
+- `gateway::codex::accounts::describe` — Codex account capabilities. Unavailable to agents.
+- `gateway::claude::accounts::list` — Claude account usage. Unavailable to agents.
+- `gateway::codex::accounts::list` — Codex account usage. Unavailable to agents.
 - `gateway::usage::source` — what went through the proxy per UTC day, provider and model, for iii's Usage page. Refused to agents.
 - `gateway::usage::read` — requests succeeded and failed per account since the proxy started, and per 10 minutes for the last 200 minutes. Also how many API keys are entered at the proxy per provider, and the requests that went over them.
 - `gateway::accounts::set-enabled` — turns an account on or off by its index; a turned-off account keeps its sign-in and serves nothing.

@@ -884,6 +884,22 @@
     "why": "Usage history includes model, lab and account activity; only the Models page reads it."
   },
   {
+    "glob": "gateway::claude::accounts::describe",
+    "why": "Claude account discovery is unavailable to agents."
+  },
+  {
+    "glob": "gateway::claude::accounts::list",
+    "why": "Claude account labels and usage are private."
+  },
+  {
+    "glob": "gateway::codex::accounts::describe",
+    "why": "Codex account discovery is unavailable to agents."
+  },
+  {
+    "glob": "gateway::codex::accounts::list",
+    "why": "Codex account labels and usage are private."
+  },
+  {
     "glob": "gateway::usage::accounts",
     "why": "Usage history includes model, lab and account activity; only the Models page reads it."
   },

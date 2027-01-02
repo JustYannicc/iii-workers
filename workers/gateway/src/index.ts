@@ -10,6 +10,7 @@ import { consolePage, layer, runMain, serve } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { SignInCompletion } from "./account-actions.ts";
 import { AccountChanges } from "./account-changes.ts";
+import { OwnerReadings } from "./account-owners.ts";
 import { AccountEmails } from "./accounts.ts";
 import { balanceStoreLayer } from "./balance-store.ts";
 import { balanceTriggersLayer } from "./balance-triggers.ts";
@@ -82,6 +83,7 @@ if (isMainThread && process.argv[2] === "history") {
         ).pipe(
           // The balancer's triggers: the front door and the account writes nudge it.
           Layer.provide(balanceTriggersLayer()),
+          Layer.provide(OwnerReadings.layer),
           Layer.provide(HistoryJobs.layer),
           Layer.provide(HistoryStore.layer),
           Layer.provide(SignInCompletion.layer),

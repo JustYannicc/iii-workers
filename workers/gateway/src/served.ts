@@ -9,6 +9,12 @@ import {
   signInStatusLive,
 } from "./account-actions.ts";
 import {
+  claudeAccountsDescribeLive,
+  claudeAccountsListLive,
+  codexAccountsDescribeLive,
+  codexAccountsListLive,
+} from "./account-owners.ts";
+import {
   balanceApplyLive,
   balanceExplainLive,
   balanceSharesLive,
@@ -69,6 +75,10 @@ export const personalFunctions = () =>
     poolModeLive("personal"),
     statusLive,
     accountsListLive,
+    claudeAccountsDescribeLive,
+    claudeAccountsListLive,
+    codexAccountsDescribeLive,
+    codexAccountsListLive,
     modelsListLive,
     usageReadLive,
     turnLive,
