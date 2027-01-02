@@ -1,0 +1,83 @@
+name: our pull requests joined, does it compile
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 16ecb7cdd3990584f929b7a3a8193a523eb088b8
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --no-frozen-lockfile --ignore-scripts
+      - name: The console
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit --pretty false > "$RUNNER_TEMP/types-ade.txt" 2>&1; grep -c "error TS" "$RUNNER_TEMP/types-ade.txt" || true; grep "error TS" "$RUNNER_TEMP/types-ade.txt" | head -300
+      - name: Every other page, each by itself
+        if: always()
+        run: |
+          for d in $(git ls-files '*/package.json' | grep -E '^[^/]+/(ui|native-ui|web)/package.json$|^packages/' | xargs -n1 dirname | grep -v '^ade/web$'); do
+            [ -f "$d/tsconfig.json" ] || continue
+            (cd "$d" && timeout 300 npx --no-install tsc --noEmit -p . --pretty false) > "$RUNNER_TEMP/t" 2>&1 || { echo "== $d: $(grep -c 'error TS' "$RUNNER_TEMP/t")"; head -25 "$RUNNER_TEMP/t"; cat "$RUNNER_TEMP/t" >> "$RUNNER_TEMP/types-pages.txt"; }
+          done; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: types, path: "${{ runner.temp }}/types-*.txt", retention-days: 5, if-no-files-found: ignore }
+      - run: test "$(cat "$RUNNER_TEMP"/types-*.txt | grep -c 'error TS')" = 0
+  rust:
+    name: "rust: ${{ matrix.workers }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        workers:
+          - harness
+          - acp-client
+          - provider-claude-code
+          - ide
+          - browser
+          - cockpit
+          - session-manager
+          - ade
+          - voice
+          - approval-gate
+          - a2ui context-manager github ios-simulator oauth provider-gemini provider-openrouter sentinel tmux
+          - android cron grok judge pdf provider-github-copilot provider-sarvam slack tunnel
+          - atlassian database harness-tui kanban provider-anthropic provider-kimi provider-xai state web
+          - bridge devices http llm-router provider-antigravity provider-llamacpp provider-zai storage workflow
+          - code-runner email iii-cloud mcp-client provider-command-code provider-openai rbac-proxy stories worktree
+          - codex eval iii-directory mcp-server provider-deepseek provider-openai-codex secrets system
+          - computer fp image-resize memory provider-elevenlabs provider-opencode-go security-scan tailscale
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - name: What the build scripts look for, as empty files, and the tools
+        run: |
+          sudo apt-get update >/dev/null; sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev >/dev/null || true
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          npm install -g pnpm@11.13.1 >/dev/null; pnpm install --no-frozen-lockfile --ignore-scripts >/dev/null
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.workers }} crates/widget-compiler || echo "::warning::a page does not build"
+      - name: Each worker and its tests, compiled only
+        run: |
+          red=""
+          for w in ${{ matrix.workers }}; do
+            echo "::group::$w"; (cd "$w" && cargo fmt --all -- --check > "$RUNNER_TEMP/fmt-$w.txt" 2>&1 || echo "FORMAT $w"; cargo check --all-targets --all-features --message-format short > "$RUNNER_TEMP/rust-$w.txt" 2>&1) || red="$red $w"
+            grep -E '^error|: error' "$RUNNER_TEMP/rust-$w.txt" | head -80; rm -rf "$w/target"; echo "::endgroup::"
+          done; echo "RED:$red"; test -z "$red"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "rust-${{ strategy.job-index }}", path: "${{ runner.temp }}/rust-*.txt", retention-days: 5, if-no-files-found: ignore }
