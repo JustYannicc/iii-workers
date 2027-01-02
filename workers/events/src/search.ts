@@ -207,13 +207,13 @@ export const makeSearch = (db: DatabaseSync, now: () => number = Date.now) => {
     );
     const first = oldest.get()?.id;
     const retained = typeof first === "number" ? timeOf(first) : undefined;
-    // Looked at everything asked for: back to `from`, or to the oldest event there is (to the
-    // end of the window when nothing is stored).
+    // A finished walk can only reach the oldest retained event. An empty window
+    // before that event has no coverage, so report the end of the window.
     const all = (): Walked => {
       const start = retained ?? timeOf(Math.min(high, idAt(now())));
       return {
         next: undefined,
-        reached: query.from === undefined ? start : timeOf(low),
+        reached: Math.min(timeOf(high), Math.max(timeOf(low), start)),
         retained,
         stopped: undefined,
       };

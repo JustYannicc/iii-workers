@@ -189,7 +189,7 @@ export const search = defineFunction({
     ),
     searchedBackTo: Schema.String.annotate({
       description:
-        "The search looked at every event from the end of the window back to this time.",
+        "How far back this call checked stored events. Compare with window.from and check incompleteHistory for gaps.",
     }),
     stopped: Schema.optionalKey(Stopped),
     tookMs: Schema.Finite,
@@ -229,7 +229,7 @@ export const count = defineFunction({
     ...History,
     countedBackTo: Schema.String.annotate({
       description:
-        "Every event from the end of the window back to this time was counted.",
+        "How far back this call checked stored events. Compare with window.from and check incompleteHistory for gaps.",
     }),
     events: Schema.Int.annotate({
       description: "How many events matched, of those counted.",
@@ -340,6 +340,12 @@ export const session = defineFunction({
   error: Schema.Union([InvalidSearch, StoreUnavailable]),
   id: "events::session",
   input: Schema.Struct({
+    cursor: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Pass next with the same session id to continue with older events.",
+      })
+    ),
     id: Schema.String.annotate({ description: "The session's id." }),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })).annotate(
@@ -361,6 +367,7 @@ export const session = defineFunction({
     ),
     hints: Schema.optionalKey(Hints),
     invocations: Schema.Array(StoredEvent),
+    next: Schema.optionalKey(Schema.String),
     session: Schema.optionalKey(
       StoredEvent.annotate({
         description:

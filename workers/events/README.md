@@ -71,14 +71,14 @@ Search is a disposable view. A restart can catch up from recent engine logs sign
 
 ## Functions
 
-For a search or count with `from`, `incompleteHistory` warns that the interval starts before the oldest stored event. `retainedFrom` gives that event's time, or null if the store is empty. A cursor only continues through stored events.
+For a search or count with `from`, `incompleteHistory` warns that the interval starts before the oldest stored event. `retainedFrom` gives that event's time, or null if the store is empty. Compare `searchedBackTo` or `countedBackTo` with `window.from` for actual coverage. If a session lookup stops early, pass `next` as `cursor` with the same id for older events, even after an empty page.
 
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
 | `events::search` | `{ where?, from?, to?, limit?, cursor?, select? }` | `{ events, next?, stopped?, searchedBackTo, incompleteHistory?, retainedFrom?, hints?, window?, tookMs }`, newest first | `InvalidSearch`, `StoreUnavailable` |
 | `events::count` | `{ where?, from?, to?, by?, cursor? }` | `{ events, groups?, otherGroups?, next?, stopped?, countedBackTo, incompleteHistory?, retainedFrom?, hints?, window?, tookMs }` | `InvalidSearch`, `StoreUnavailable` |
 | `events::fields` | `{ matching?, limit?, values? }` | The fields that exist, most used first, each with its most common values | `StoreUnavailable` |
-| `events::session` | `{ id, limit? }` | The session's own event and the invocation events that touched it, `continues` and `continuedBy` for a session that carried on under its key; `hints` when nothing belongs to the id | `InvalidSearch`, `StoreUnavailable` |
+| `events::session` | `{ id, limit?, cursor? }` | The session's own event and the invocation events that touched it, `continues` and `continuedBy` for a session that carried on under its key; `hints` when nothing belongs to the id | `InvalidSearch`, `StoreUnavailable` |
 | `events::status` | `{}` | What is stored, the limits, and what the recorder stored, skipped and lost | `StoreUnavailable` |
 
 `InvalidSearch` carries a `reason` that says what to change. `StoreUnavailable` means nothing was recorded yet or the store's file cannot be read.

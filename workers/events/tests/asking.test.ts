@@ -416,7 +416,7 @@ test("a nonempty search and both count paths warn when the store starts later", 
       yield* filled;
       return {
         empty,
-        found: yield* call(search, { from, where }),
+        found: yield* call(search, { from, limit: 100, where }),
         indexed: yield* call(count, { from, where }),
         walked: yield* call(count, { from }),
         covered: yield* call(count, { from: "2026-12-04T11:55:00Z" }),
@@ -425,6 +425,9 @@ test("a nonempty search and both count paths warn when the store starts later", 
   );
   assert.ok(result._tag === "Success");
   const { empty, found, indexed, walked, covered } = result.success;
+  assert.equal(found.searchedBackTo, found.retainedFrom);
+  assert.equal(indexed.countedBackTo, indexed.retainedFrom);
+  assert.equal(walked.countedBackTo, walked.retainedFrom);
   assert.equal(empty.retainedFrom, null);
   assert.equal(empty.incompleteHistory, true);
   assert.ok(found.events.length > 0);

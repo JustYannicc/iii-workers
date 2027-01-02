@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { invalid } from "./ask.ts";
 import { session } from "./contracts.ts";
+import { cursorOf, markOf, readCursor } from "./cursor.ts";
 import { find } from "./drive.ts";
 import { sessionsOf, shaped } from "./shape.ts";
 
@@ -53,7 +54,16 @@ export const sessionLive = implement(session, (input) =>
       return yield* invalid("id is empty");
     }
     const limit = input.limit ?? 100;
+    const mark = markOf({ where: { session: input.id } });
+    const before =
+      input.cursor === undefined ? undefined : readCursor(input.cursor, mark);
+    if (before === "foreign" || before === "malformed") {
+      return yield* invalid(
+        "Pass next from a lookup of the same session as cursor"
+      );
+    }
     const found = yield* find({
+      before,
       conditions: [{ fields: SESSION_ID, kind: "equals", value: input.id }],
       // The session's own event is one more than the invocations asked for.
       limit: limit + 1,
@@ -64,10 +74,12 @@ export const sessionLive = implement(session, (input) =>
     const own = found.hits.find(
       ({ event }) => refOf(event, true) !== undefined
     );
-    const invocations = found.hits
-      .filter(({ event }) => refOf(event, false) !== undefined)
-      .slice(0, limit)
-      .toReversed();
+    const touches = found.hits.filter(
+      ({ event }) => refOf(event, false) !== undefined
+    );
+    const invocations = touches.slice(0, limit).toReversed();
+    // If the extra hit was another invocation, include it on the next page.
+    const resume = touches.length > limit ? invocations[0]?.id : found.next;
     const continues =
       own === undefined ? undefined : refOf(own.event, true)?.continues;
     const next = yield* continuedBy(input.id);
@@ -80,10 +92,14 @@ export const sessionLive = implement(session, (input) =>
       },
     });
     const hints =
-      own === undefined && invocations.length === 0
+      before === undefined &&
+      resume === undefined &&
+      own === undefined &&
+      invocations.length === 0
         ? yield* sessionHints(input.id)
         : [];
     return {
+      ...(resume === undefined ? {} : { next: cursorOf(resume, mark) }),
       ...(next === undefined ? {} : { continuedBy: next }),
       ...(continues === undefined ? {} : { continues }),
       ...(hints.length === 0 ? {} : { hints }),

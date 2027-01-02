@@ -197,7 +197,7 @@ test("conditions, a time window and select combine; next continues", async (t) =
       { error: { message: "card declined" }, order: { id: 1042, total: 59.9 } },
     ]
   );
-  assert.equal(slow.searchedBackTo, "2026-12-04T10:00:00.000Z");
+  assert.equal(slow.searchedBackTo, "2026-12-04T11:59:00.000Z");
   assert.equal(first.stopped, "limit");
   assert.equal(first.events[0]?.action, "thread");
   assert.equal(second.events[0]?.event.order !== undefined, true);
@@ -260,6 +260,12 @@ test("a session is reached from its invocations and they from it", async (t) => 
     Effect.gen(function* following() {
       yield* deliver(purchase.slice(0, 3));
       const open = yield* call(session, { id: "sess-1" });
+      const page = yield* call(session, { id: "sess-1", limit: 1 });
+      const older = yield* call(session, {
+        id: "sess-1",
+        cursor: page.next ?? "",
+        limit: 1,
+      });
       yield* deliver(purchase.slice(3));
       const ended = yield* call(session, { id: "sess-1" });
       const fromTrace = yield* call(search, {
@@ -279,12 +285,16 @@ test("a session is reached from its invocations and they from it", async (t) => 
         ],
       ]);
       const again = yield* call(session, { id: "sess-1" });
-      return { again, ended, fromTrace, none, open };
+      return { again, ended, fromTrace, none, open, older, page };
     })
   );
   assert.ok(result._tag === "Success");
-  const { again, ended, fromTrace, none, open } = result.success;
+  const { again, ended, fromTrace, none, open, older, page } = result.success;
   assert.deepEqual(again, ended);
+  assert.deepEqual(
+    [...older.invocations, ...page.invocations],
+    open.invocations
+  );
   // While it is open the session has no event of its own yet.
   assert.equal(open.session, undefined);
   assert.equal(open.invocations.length, 2);
@@ -432,4 +442,39 @@ test("before anything was recorded a search says so, and status still answers", 
     limits: { megabytes: 2048, retentionDays: 30 },
     stored: { events: 0, megabytes: 0 },
   });
+});
+
+test("a session lookup that times out before finding a session can continue", async (t) => {
+  const worker = workerOn(
+    temporaryFile((remove) => {
+      t.onTestFinished(remove);
+    }),
+    { settings: { searchSeconds: 0 } }
+  );
+  const result = await runOn(
+    worker,
+    Effect.gen(function* following() {
+      yield* deliver(purchase);
+      // These events match the index but have no session name.
+      yield* deliver(
+        Array.from(
+          { length: 32 },
+          (_, index): readonly [Record<string, unknown>, number] => [
+            { session: { id: "sess-1" }, spanId: `s${index}` },
+            NOON - index,
+          ]
+        )
+      );
+      const first = yield* call(session, { id: "sess-1" });
+      const rest = yield* call(session, {
+        id: "sess-1",
+        cursor: first.next ?? "",
+      });
+      return { first, rest };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.first.stopped, "time");
+  assert.equal(result.success.first.hints, undefined);
+  assert.equal(result.success.rest.invocations.length, 2);
 });

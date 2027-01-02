@@ -135,7 +135,7 @@ const directCount = (
   }
   const { oldest } = spanOf(db);
   return {
-    countedBackTo: iso(from ?? oldest ?? 0),
+    countedBackTo: iso(Math.max(from ?? 0, oldest ?? 0)),
     events,
     ...historyOf(from, oldest),
   };
