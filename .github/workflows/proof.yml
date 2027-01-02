@@ -5,11 +5,28 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: b6e4ddc5ac5df2caa4fdcd66f0e412baf18b63b4
+  COMMIT: b9056456cb66bdbed470606250fb067df3ec08ff
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
+  console:
+    name: "console tests, part ${{ matrix.part }} of 4"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node ade/web/scripts/generate-vendor-shims.mjs
+      - name: Tests
+        working-directory: ade/web
+        run: pnpm exec vitest run --shard=${{ matrix.part }}/4 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/console-${{ matrix.part }}.json" 2>&1 | tail -400
+        shell: bash -o pipefail {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "console-${{ matrix.part }}", path: "${{ runner.temp }}/console-*.json", retention-days: 5, if-no-files-found: ignore }
   pages:
     name: types, style, first visit's size, the workers' pages
     runs-on: ubuntu-24.04
