@@ -1,12 +1,6 @@
 // The person's choice of how agents reach an account's services, made on the Connections page.
 import { Effect, Layer, Option } from "effect";
-import {
-  callerConnection,
-  EvlogLogger,
-  implement,
-  knownCaller,
-  serve,
-} from "iii-effect";
+import { EvlogLogger, implement, serve } from "iii-effect";
 
 import { now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
@@ -26,6 +20,7 @@ import { tellWentBack } from "./notices.ts";
 import { agentsOn } from "./own-services.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { say, suiteNameOf } from "./said.ts";
+import { askedBy } from "./tools-off.ts";
 import { changingAccount } from "./web-links.ts";
 
 const sameAccountAsShown = Effect.fnUntraced(function* sameAccountAsShown(
@@ -67,13 +62,11 @@ const choosing = Effect.fnUntraced(function* choosing(
       say("accounts.agents-sign-in-first", { suite: said })
     );
   }
-  const by =
-    (yield* knownCaller).name ?? (yield* callerConnection) ?? "connect";
   const back = yield* keepAgentsWay(
-    { account_id: input.account_id, service: suite },
+    { ...record, account_id: input.account_id, service: suite },
     way,
     yield* now,
-    by
+    yield* askedBy
   );
   const log = yield* EvlogLogger;
   log.set({ connect: { agents_way: way, suite } });

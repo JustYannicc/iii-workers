@@ -45,11 +45,12 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { dropAgentsOf, sweepAgents } from "./agents-account.ts";
+import { sweepAgentsWays } from "./agents-way-left.ts";
 import { withAgentsTools } from "./agents-way-list.ts";
-import { forgetAgentsWay, keptWayOf, sweepAgentsWays } from "./agents-way.ts";
+import { forgetAgentsWay, keptWayOf, mayNeedApi } from "./agents-way.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
-import { sharesApp } from "./apart.ts";
+import { agentsSuiteOf, sharesApp } from "./apart.ts";
 import { heedApi } from "./api-states.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import type { ApiResponse } from "./api.ts";
@@ -132,6 +133,7 @@ import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
 import { TokenUseNow, withAgentsWay } from "./token-use.ts";
 import type { TokenUse } from "./token-use.ts";
+import { noteEveryToolsOff } from "./tools-off.ts";
 import { DELETING_COPIES, sweepVaultCopies } from "./vault-copies.ts";
 import { isWatchRequest } from "./watch-requests.ts";
 import { keptSignIns } from "./web-kept.ts";
@@ -208,16 +210,49 @@ const withCopy = (
     : { ...row, use_checking: true };
 };
 
-const withChoice = (row: ServiceAccountRow, enabled: boolean) =>
+/**
+ * A row with the id a choice is made by. An account that lost its own gets another here, or the
+ * person could not choose for it: only while the name is still the account's the row is of.
+ */
+const withId = (row: ServiceAccountRow) =>
+  row.account_id !== undefined || agentsSuiteOf(row.service) === undefined
+    ? Effect.succeed(row)
+    : accountAt(row.service, row.account).pipe(
+        Effect.map(({ account_id, connected_at }) =>
+          account_id === undefined || connected_at !== row.connected_at
+            ? row
+            : { ...row, account_id }
+        ),
+        // The store may not answer just now: the rest of the list is right all the same.
+        Effect.catchCause(() => Effect.succeed(row))
+      );
+
+const withChoice = (given: ServiceAccountRow, enabled: boolean) =>
   Effect.gen(function* listChoice() {
+    const row = yield* withId(given);
     if (row.account_id === undefined) {
-      return row;
+      // One without an id, where a choice may be kept: the page says so, and reads the list again.
+      return agentsSuiteOf(row.service) !== undefined &&
+        (enabled || (yield* mayNeedApi))
+        ? { ...row, agents_way: "unknown" as const }
+        : row;
     }
     const agents_way = yield* keptWayOf(row).pipe(
       Effect.orElseSucceed(() => "unknown" as const)
     );
     if (agents_way !== undefined) {
-      return { ...row, agents_way };
+      // Which turning off is in the list, and how to find the account again, is connect's own.
+      return {
+        ...row,
+        agents_way:
+          agents_way === "unknown"
+            ? agents_way
+            : Struct.omit(agents_way, [
+                "connected_at",
+                "identity",
+                "off_listed",
+              ]),
+      };
     }
     return enabled ? row : Struct.omit(row, ["account_id"]);
   });
@@ -412,6 +447,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     yield* sweepRefusals;
     yield* sweepAgents;
     yield* sweepAgentsWays;
+    yield* noteEveryToolsOff;
     // Before the checks, which would say of a key lost at its renewal only that it is refused.
     yield* settleRenewals;
     // Before the checks, which then say at once whether a key taken over works.

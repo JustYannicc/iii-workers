@@ -16,14 +16,18 @@ const ID = "00000000-0000-4000-8000-000000000001";
 const FIRST = {
   at: new Date(2027, 0, 3, 11, 55).toISOString(),
   by: "tab-1234",
+  agents_after_untick: "api",
+  what: ["agents_use"],
   without_tool: "refuse",
 } as const;
 const LAST = {
   at: new Date(2027, 0, 4, 14, 5).toISOString(),
   by: "tab-1a2b",
+  agents_after_untick: "api",
+  what: ["agents_use"],
   without_tool: "api",
 } as const;
-const KEPT: KeptAgentsWay = {
+const KEPT: Omit<KeptAgentsWay, "connected_at" | "identity"> = {
   suite: "google",
   chosen_at: LAST.at,
   account_id: ID,

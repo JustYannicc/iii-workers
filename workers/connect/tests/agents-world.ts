@@ -7,7 +7,9 @@ import type { Layer } from "effect";
 import { afterEach, onTestFinished } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
 import { agentsSignInOf } from "../src/agents-account.ts";
+import { NEVER_CHOSEN } from "../src/agents-way.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import {
   addClientLive,
@@ -163,6 +165,16 @@ export const press = <E = never>(
 export const both = press({
   service: "mail",
   services: ["mail", "forms", OWN],
+});
+/** A choice of the tools as it is stored for an account, for a test that stores it at a moment of its own. */
+export const toolsChosenFor = (record: AccountRecord) => ({
+  ...NEVER_CHOSEN,
+  account_id: record.account_id,
+  agents_use: "tools",
+  chosen_at: "2026-12-29T12:00:00.000Z",
+  connected_at: record.connected_at,
+  identity: { id: record.identity.id, name: record.identity.name },
+  suite: record.service,
 });
 export const agentsOf = Effect.gen(function* agentsNow() {
   return yield* agentsSignInOf(yield* findAccount("google", "main"));

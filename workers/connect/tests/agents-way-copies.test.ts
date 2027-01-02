@@ -26,7 +26,13 @@ import { deliveries } from "../src/delivery-records.ts";
 import { takeBackHandedOn } from "../src/functions.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { SignIns } from "../src/sign-in.ts";
-import { both, inWorld, press, someoneElse } from "./agents-world.ts";
+import {
+  both,
+  inWorld,
+  press,
+  someoneElse,
+  toolsChosenFor,
+} from "./agents-world.ts";
 import { readOf, under } from "./declared-review-world.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -47,9 +53,9 @@ const declared = readOf({
 });
 
 const choose = Effect.fnUntraced(function* choose(way: Partial<AgentsWay>) {
-  const { account_id: id = "" } = yield* findAccount("google", "main");
+  const record = yield* findAccount("google", "main");
   yield* chooseAgentsWay(
-    { account_id: id, service: "google" },
+    { ...record, account_id: record.account_id ?? "" },
     { ...NEVER_CHOSEN, ...way },
     "2026-12-29T12:00:00.000Z"
   );
@@ -108,7 +114,7 @@ const choosesDuring = (
   made: ReturnType<typeof makeWorld>,
   state: ReturnType<typeof memoryState>,
   secret: string,
-  account: Pick<AccountRecord, "account_id">
+  account: AccountRecord
 ) => {
   made.afterWrite = (name) => {
     if (name === secret) {
@@ -116,13 +122,7 @@ const choosesDuring = (
       state(stateSet.id, {
         key: account.account_id,
         scope: "connect.agents-way",
-        value: {
-          ...NEVER_CHOSEN,
-          account_id: account.account_id,
-          agents_use: "tools",
-          chosen_at: "2026-12-29T12:00:00.000Z",
-          suite: "google",
-        },
+        value: toolsChosenFor(account),
       });
     }
   };
@@ -296,7 +296,7 @@ for (const [during, scope] of [
 ] as const) {
   test(`choosing tools stops a pending ${during} before any sign-in leaves`, async () => {
     const state = memoryState();
-    let waiting: string | undefined;
+    let waiting: AccountRecord | undefined;
     const read = during === "auth::get_token";
     const made = makeWorld(
       { agent_sign_in: true, deliver_to: { mail: [HANDED.worker] } },
@@ -314,15 +314,9 @@ for (const [during, scope] of [
                 return;
               }
               state(stateSet.id, {
-                key: waiting,
+                key: waiting.account_id,
                 scope: "connect.agents-way",
-                value: {
-                  ...NEVER_CHOSEN,
-                  agents_use: "tools",
-                  account_id: waiting,
-                  suite: "google",
-                  chosen_at: "2026-12-29T12:00:00.000Z",
-                },
+                value: toolsChosenFor(waiting),
               });
               waiting = undefined;
             })
@@ -346,7 +340,7 @@ for (const [during, scope] of [
             attempts.push(name);
           }
         };
-        waiting = record.account_id;
+        waiting = record;
         if (read) {
           const failure = yield* authGetTokenLive
             .handler({ provider: "mail" })
@@ -421,7 +415,7 @@ test("returning one account to the API keeps both sign-ins, scopes, services and
       assert.equal(made.records("connect.agents-way").length, 1);
       assert.equal(yield* keptWayOf(other), undefined);
       assert.equal(
-        (yield* keptWayOf({ account_id, service }))?.agents_use,
+        (yield* keptWayOf(yield* findAccount("google", "main")))?.agents_use,
         "api"
       );
     }),

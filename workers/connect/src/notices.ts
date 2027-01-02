@@ -589,8 +589,8 @@ const noticeOf = (due: Due, service: string) => {
   const { row, topic } = due;
   if (topic === "back") {
     return {
-      body: "Agents switched back to the API. Review this change in Connections.",
-      details: `Agents switched back to the API for ${whoIs(service, row.back?.label)}.`,
+      body: "Agents may use the API more than before. Review this change in Connections.",
+      details: `Agents may use the API more than before for ${whoIs(service, row.back?.label)}.`,
       title: `How agents use ${service} changed`,
     };
   }

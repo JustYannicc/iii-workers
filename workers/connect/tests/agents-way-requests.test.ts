@@ -7,13 +7,20 @@ import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
 import { chooseAgentsWay, NEVER_CHOSEN } from "../src/agents-way.ts";
 import { CallingWorker } from "../src/calling-worker.ts";
 import type { InsteadOfTools } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { requestLive } from "../src/functions.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
-import { both, inWorld, onNextRefresh, provider } from "./agents-world.ts";
+import {
+  both,
+  inWorld,
+  onNextRefresh,
+  provider,
+  toolsChosenFor,
+} from "./agents-world.ts";
 import { inScope, makeWorld } from "./harness.ts";
 
 const TOOLS = { ...NEVER_CHOSEN, agents_use: "tools" } as const;
@@ -47,9 +54,10 @@ test("an additional sender can make an ordinary request but cannot claim either 
       yield* both;
       yield* services.set("mail", { ...(yield* mail), without_tool: [LIST] });
       assert.equal((yield* from("helper")).status, 200);
-      const { account_id } = yield* account;
+      const record = yield* account;
+      const { account_id } = record;
       assert.ok(account_id !== undefined);
-      yield* chooseAgentsWay({ account_id, service: "google" }, TOOLS, AT);
+      yield* chooseAgentsWay({ ...record, account_id }, TOOLS, AT);
       const before = provider.apiCalls.length;
       for (const why of [WITHOUT, WATCH]) {
         const failure = yield* from("helper", why).pipe(Effect.flip);
@@ -65,9 +73,10 @@ test("only a function on the service's registered list can use the no-tool choic
   await inWorld(
     Effect.gen(function* listed() {
       yield* both;
-      const { account_id } = yield* account;
+      const record = yield* account;
+      const { account_id } = record;
       assert.ok(account_id !== undefined);
-      yield* chooseAgentsWay({ account_id, service: "google" }, TOOLS, AT);
+      yield* chooseAgentsWay({ ...record, account_id }, TOOLS, AT);
       const before = provider.apiCalls.length;
       const original = yield* mail;
       for (const description of [
@@ -101,12 +110,12 @@ test("a redirect on a watch stops at the first address, even within the service"
 
 const chooseIn = (
   state: ReturnType<typeof memoryState>,
-  account_id: string
+  record: AccountRecord
 ) => {
   state(stateSet.id, {
-    key: account_id,
+    key: record.account_id,
     scope: "connect.agents-way",
-    value: { ...TOOLS, account_id, chosen_at: AT, suite: "google" },
+    value: { ...toolsChosenFor(record), ...TOOLS },
   });
 };
 
@@ -117,13 +126,11 @@ test("a renewal finishing after tools were chosen keeps the renewed sign-in insi
     Effect.gen(function* renewing() {
       yield* both;
       const record = yield* account;
-      const { account_id } = record;
-      assert.ok(account_id !== undefined);
       const service = yield* mail;
       const credentials = yield* Credentials;
       const rejected = yield* credentials.token(service, record);
       onNextRefresh(() => {
-        chooseIn(state, account_id);
+        chooseIn(state, record);
       });
       const failure = yield* credentials
         .token(service, record, rejected)
@@ -137,7 +144,7 @@ test("a renewal finishing after tools were chosen keeps the renewed sign-in insi
 
 test("a request that read the old choice checks again before sending", async () => {
   const state = memoryState();
-  let pending: string | undefined;
+  let pending: AccountRecord | undefined;
   const made = makeWorld(
     { agent_sign_in: true },
     ({ functionId, payload }, proceed) =>
@@ -158,7 +165,7 @@ test("a request that read the old choice checks again before sending", async () 
   await inWorld(
     Effect.gen(function* sending() {
       yield* both;
-      pending = (yield* account).account_id;
+      pending = yield* account;
       const before = provider.apiCalls.length;
       const failure = yield* from("mail").pipe(Effect.flip);
       assert.equal(failure._tag, "RequestRefused");

@@ -16,7 +16,7 @@ import { Credentials } from "../src/credentials.ts";
 import { freshToken } from "../src/deliver.ts";
 import { checkAccountsLive, getAccountLive } from "../src/functions.ts";
 import { leaveOutServicesLive } from "../src/leave-out.ts";
-import { allowsApi, TokenUseNow } from "../src/token-use.ts";
+import { allowsApi, mayTakeOut, TokenUseNow } from "../src/token-use.ts";
 import { both, inWorld, OWN } from "./agents-world.ts";
 
 const TOOLS: AgentsWay = {
@@ -34,9 +34,9 @@ const google = findAccount("google", "main");
 /** What a service's worker is told of the account. */
 const seen = getAccountLive.handler({ service: "mail" });
 const choose = Effect.fnUntraced(function* choose(way: Partial<AgentsWay>) {
-  const { account_id: id = "" } = yield* google;
+  const record = yield* google;
   yield* chooseAgentsWay(
-    { account_id: id, service: "google" },
+    { ...record, account_id: record.account_id ?? "" },
     { ...TOOLS, ...way },
     "2026-12-29T12:00:00.000Z"
   );
@@ -143,15 +143,54 @@ test("tools turned off are a reason only where the person turned them off", asyn
 });
 
 test("by the date, turned off means the API until the end of January and nothing after it", () => {
-  const off = { left_out: [OWN], service: "google" };
+  const off = {
+    left_out: [OWN],
+    left_out_marks: { [OWN]: "this time" },
+    service: "google",
+  };
   const at = (time: string, way: Partial<AgentsWay> = {}) =>
-    allowsApi(OFF, { ...TOOLS, ...way }, off, Date.parse(time));
+    allowsApi(
+      OFF,
+      { ...TOOLS, off_listed: "this time", ...way },
+      off,
+      Date.parse(time)
+    );
   const EVENING = "2027-01-31T23:59:59+01:00";
   const MORNING = "2027-02-01T00:00:00+01:00";
   assert.equal(at(EVENING), true);
   assert.equal(at(MORNING), false);
   assert.equal(at(MORNING, { agents_after_untick: "api" }), true);
   assert.equal(at(EVENING, { agents_after_untick: "refuse" }), false);
+  // Another time than the one in the list of changes, or one that is not in it, opens nothing.
+  for (const off_listed of ["an earlier time", undefined]) {
+    assert.equal(
+      allowsApi(
+        OFF,
+        { ...TOOLS, agents_after_untick: "api", off_listed },
+        off,
+        Date.parse(EVENING)
+      ),
+      false
+    );
+  }
+});
+
+test("an account without an id gets nothing while a choice is kept that may be its own", async () => {
+  await inWorld(
+    Effect.gen(function* lost() {
+      yield* both;
+      const { account_id: _id, ...without } = yield* google;
+      const allowed = Effect.match(
+        mayTakeOut(without).pipe(
+          Effect.provideService(TokenUseNow, { for: "request", why: NO_TOOL })
+        ),
+        { onFailure: ({ _tag }) => _tag, onSuccess: () => true as const }
+      );
+      assert.equal(yield* allowed, true);
+      yield* choose({});
+      assert.equal(yield* allowed, "ServiceUnavailable");
+    })
+  );
 });
 
 test("a choice that cannot be read hands out nothing, and says to try again", async () => {

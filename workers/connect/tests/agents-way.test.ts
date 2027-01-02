@@ -9,13 +9,14 @@ import { stateGet, stateSet, stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
 import { findAccount, keyOf } from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
+import { sweepAgentsWays } from "../src/agents-way-left.ts";
 import {
   agentsWayOf,
   chooseAgentsWay,
   keptWayOf,
   markWaySeen,
   NEVER_CHOSEN,
-  sweepAgentsWays,
 } from "../src/agents-way.ts";
 import type { AgentsWay } from "../src/agents-way.ts";
 import {
@@ -35,6 +36,8 @@ const TOOLS: AgentsWay = {
   without_tool: "refuse",
 };
 
+const OTHER_PERSON = { identity: { id: "u-2", name: "bo@example.com" } };
+
 /** Google's account, connected, and its id. */
 const connected = Effect.gen(function* connected() {
   yield* press({ service: "mail" });
@@ -43,8 +46,14 @@ const connected = Effect.gen(function* connected() {
   assert.ok(id !== undefined);
   return { id, record };
 });
-const choose = (id: string, way = TOOLS) =>
-  chooseAgentsWay({ account_id: id, service: "google" }, way, AT);
+const choose = Effect.fnUntraced(function* choose(id: string, way?: AgentsWay) {
+  const account = yield* findAccount("google", "main");
+  return yield* chooseAgentsWay(
+    { ...account, account_id: id },
+    way ?? TOOLS,
+    AT
+  );
+});
 
 /** The ids of the accounts something is kept for. */
 const idsIn = (world: World) =>
@@ -127,6 +136,142 @@ test("a choice that cannot be read fails, and is never taken for none", async ()
   );
 });
 
+test("an account that lost its id keeps its choice, before it has another id and after", async () => {
+  const made = makeWorld({ agent_sign_in: true });
+  await inWorld(
+    Effect.gen(function* lost() {
+      const { id, record } = yield* connected;
+      const at = { key: keyOf("google", "main"), scope: "connect.accounts" };
+      const { account_id: _id, ...without } = record;
+      // Nobody chose for any account: one from before ids goes on as it was.
+      assert.equal(yield* keptWayOf(without), undefined);
+      yield* choose(id);
+      // A connect from before ids writes the record back without one.
+      yield* call(stateSet, {
+        ...at,
+        value: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+          JSON.stringify(without)
+        ),
+      });
+      const unsaid = yield* keptWayOf(without).pipe(Effect.flip);
+      assert.equal(unsaid._tag, "ServiceUnavailable");
+      // The first read gives it another id: the choice is still its own.
+      const now = yield* findAccount("google", "main");
+      assert.ok(now.account_id !== undefined && now.account_id !== id);
+      assert.deepEqual(yield* agentsWayOf(now), { chosen: true, way: TOOLS });
+      yield* sweepAgentsWays;
+      assert.deepEqual(idsIn(made), [now.account_id]);
+      assert.deepEqual(yield* agentsWayOf(now), { chosen: true, way: TOOLS });
+    }),
+    { made }
+  );
+});
+
+/** Writes the account as another connect would: with another id, and more of it changed if asked. */
+const rewrite = (record: AccountRecord) =>
+  call(stateSet, {
+    key: keyOf("google", record.account),
+    scope: "connect.accounts",
+    value: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+      JSON.stringify(record)
+    ),
+  });
+const SECOND = "00000000-0000-4000-8000-000000000002";
+const THIRD = "00000000-0000-4000-8000-000000000003";
+const LATER = "2027-01-02T08:00:00.000Z";
+
+test("an account that lost its id and was connected again is refused until the person chooses", async () => {
+  const made = makeWorld({ agent_sign_in: true });
+  await inWorld(
+    Effect.gen(function* again() {
+      const { id, record } = yield* connected;
+      yield* choose(id);
+      yield* rewrite({ ...record, account_id: SECOND, connected_at: LATER });
+      const now = yield* findAccount("google", "main");
+      const failure = yield* keptWayOf(now).pipe(Effect.flip);
+      assert.equal(failure._tag, "ServiceUnavailable");
+      assert.match(failure.message, /Choose again/u);
+      // No check settles it, or drops what it is about.
+      yield* sweepAgentsWays;
+      assert.deepEqual(idsIn(made), [id]);
+      assert.equal(
+        (yield* keptWayOf(now).pipe(Effect.flip))._tag,
+        "ServiceUnavailable"
+      );
+      // Choosing the API now is a change to see, as from the tools it was held to.
+      yield* choose(SECOND, NEVER_CHOSEN);
+      const settled = yield* keptWayOf(now);
+      assert.equal(settled?.agents_use, "api");
+      assert.equal(settled.went_back?.length, 1);
+      assert.equal(settled.went_back[0]?.what[0], "agents_use");
+      yield* sweepAgentsWays;
+      assert.deepEqual(idsIn(made), [SECOND]);
+    }),
+    { made }
+  );
+});
+
+test("two accounts connected at the same moment are both refused until the person chooses", async () => {
+  const made = makeWorld({ agent_sign_in: true });
+  await inWorld(
+    Effect.gen(function* twice() {
+      const { id, record } = yield* connected;
+      yield* choose(id);
+      yield* rewrite({ ...record, account_id: SECOND });
+      yield* rewrite({ ...record, account: "copy", account_id: THIRD });
+      for (const name of ["main", "copy"]) {
+        const account = yield* findAccount("google", name);
+        const failure = yield* keptWayOf(account).pipe(Effect.flip);
+        assert.equal(failure._tag, "ServiceUnavailable", name);
+      }
+      yield* sweepAgentsWays;
+      assert.deepEqual(idsIn(made), [id]);
+      yield* choose(SECOND);
+      yield* sweepAgentsWays;
+      // The other one may still be it.
+      assert.deepEqual(idsIn(made), [SECOND, id].toSorted());
+      const copy = yield* findAccount("google", "copy");
+      yield* chooseAgentsWay({ ...copy, account_id: THIRD }, TOOLS, AT);
+      yield* sweepAgentsWays;
+      assert.deepEqual(idsIn(made), [SECOND, THIRD]);
+    }),
+    { made }
+  );
+});
+
+test("a choice left from another person's account is nobody else's, and a check forgets it", async () => {
+  const made = makeWorld({ agent_sign_in: true });
+  await inWorld(
+    Effect.gen(function* others() {
+      const { id, record } = yield* connected;
+      yield* choose(id);
+      yield* rewrite({ ...record, ...OTHER_PERSON, account_id: SECOND });
+      const now = yield* findAccount("google", "main");
+      assert.deepEqual(yield* agentsWayOf(now), {
+        chosen: false,
+        way: NEVER_CHOSEN,
+      });
+      yield* sweepAgentsWays;
+      assert.deepEqual(idsIn(made), []);
+    }),
+    { made }
+  );
+});
+
+test("a choice left that cannot be read refuses who it may be from, and stays", async () => {
+  await inWorld(
+    Effect.gen(function* damaged() {
+      const { record } = yield* connected;
+      yield* call(stateSet, { key: SECOND, scope: WAYS, value: {} });
+      const failure = yield* keptWayOf(record).pipe(Effect.flip);
+      assert.equal(failure._tag, "ServiceUnavailable");
+      yield* sweepAgentsWays;
+      const left = yield* call(stateGet, { key: SECOND, scope: WAYS });
+      assert.deepEqual(left, {});
+    })
+  );
+});
+
 test("removing the account forgets it", async () => {
   await inWorld(
     Effect.gen(function* removed() {
@@ -146,7 +291,11 @@ test("a check forgets what is left of an account that is gone, and nothing while
       const { id, record } = yield* connected;
       const gone = "00000000-0000-4000-8000-000000000001";
       yield* choose(id);
-      yield* choose(gone);
+      yield* chooseAgentsWay(
+        { ...record, ...OTHER_PERSON, account_id: gone, connected_at: AT },
+        TOOLS,
+        AT
+      );
       const broken = { key: "google:broken", scope: "connect.accounts" };
       yield* call(stateSet, { ...broken, value: { service: "google" } });
       yield* sweepAgentsWays;
@@ -172,6 +321,8 @@ test("a stored choice naming a different account or suite stays unreadable throu
             ...NEVER_CHOSEN,
             account_id: id,
             chosen_at: AT,
+            connected_at: record.connected_at,
+            identity: { id: record.identity.id, name: record.identity.name },
             suite: "google",
             ...different,
           },

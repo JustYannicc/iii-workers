@@ -25,6 +25,7 @@ import { checksFinished, leaveOutServices } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { removeHeld, resolveAccount, takeBackHandedOn } from "./functions.ts";
+import { tellWentBack } from "./notices.ts";
 import { seeingOwn } from "./own-services.ts";
 import { say, suiteNameOf } from "./said.ts";
 import {
@@ -33,6 +34,7 @@ import {
   notWithheld,
   rechosen,
 } from "./service-choice.ts";
+import { askedBy, noteToolsOff } from "./tools-off.ts";
 import { changingAccount } from "./web-links.ts";
 
 type Input = typeof leaveOutServices.input.Type;
@@ -42,7 +44,7 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
   input: Input,
   listed: readonly Service[]
 ) {
-  const { record, service, suite } = yield* resolveAccount(input);
+  const { name, record, service, suite } = yield* resolveAccount(input);
   // One list on the page holds the suites kept apart from this one too.
   const members = new Set(
     listed.flatMap((member) =>
@@ -125,10 +127,13 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
       sameAccount(current, other) ? notWithheld(current, leftOut) : current
     );
   }
+  // Read before a rename that waits can have its turn.
+  const kept = yield* accountAt(suite, record.account);
   return {
-    // Read before a rename that waits can have its turn.
-    kept: yield* accountAt(suite, record.account),
+    back: yield* noteToolsOff(kept, yield* askedBy),
+    kept,
     leftOut,
+    name,
     suite,
     turnedOff,
   };
@@ -159,11 +164,15 @@ const leavingOutAlone = Effect.fnUntraced(function* leavingOutAlone(
 export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
   Effect.gen(function* leaveOutServicesHandler() {
     const listed = yield* services.list;
-    const { kept, leftOut, suite, turnedOff } = yield* leavingOutAlone(
-      input,
-      listed
-      // One kept apart may be gone already: pressing again would find nothing of it to take back.
-    ).pipe(Effect.onError(() => takeBackHandedOn));
+    const { back, kept, leftOut, name, suite, turnedOff } =
+      yield* leavingOutAlone(
+        input,
+        listed
+        // One kept apart may be gone already: pressing again would find nothing of it to take back.
+      ).pipe(Effect.onError(() => takeBackHandedOn));
+    if (back !== undefined) {
+      yield* tellWentBack(kept, name, back);
+    }
     if (turnedOff.length > 0) {
       yield* takeBackHandedOn;
       // The other windows it is open in read the accounts again.
