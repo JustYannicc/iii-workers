@@ -107,7 +107,13 @@ test.each([false, true])(
     const read = whole ? call(readMessage, MAIL) : call(getMessage, MAIL);
     const found = await tool.run(read);
     assert.ok(Result.isSuccess(found), String(found));
-    assert.deepEqual(found, await api.run(read));
+    const same = await api.run(read);
+    assert.ok(Result.isSuccess(same), String(same));
+    // Only the API shows the Reply-To header of a mail it reads.
+    assert.deepEqual(found.success, {
+      ...same.success,
+      ...(whole && { reply_to_unknown: true }),
+    });
     tool.checked({
       ...WORK,
       tool: "get_message",
