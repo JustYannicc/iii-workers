@@ -1,0 +1,63 @@
+name: mcp-client, a server for workers only
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 189f0b66c837d1bc5051f36c95142e77b0e84958
+  BASE: e247fb683070fe294c381576dd2a72a7829e059a
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: page, format, Clippy, all tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE"
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: The page, built and tested
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" mcp-client
+          cd mcp-client/ui && node_modules/.bin/tsc --noEmit && node_modules/.bin/vitest run
+      - name: Style of the changed page files and iii's words
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y -qq ripgrep > /dev/null
+          result=0
+          git diff --name-only --diff-filter=d "$BASE" HEAD -- mcp-client/ui | xargs -d '\n' npx --yes @biomejs/biome@2.4.10 check || result=1
+          git diff --name-only --diff-filter=d "$BASE" HEAD | xargs -d '\n' scripts/check-terminology.sh || result=1
+          exit "$result"
+      - name: Format, Clippy
+        if: ${{ !cancelled() }}
+        working-directory: mcp-client
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          result=0
+          cargo fmt --check || result=1
+          cargo clippy --locked --all-targets --features test-fixtures -- -D warnings || result=1
+          exit "$result"
+      - name: All tests
+        if: ${{ !cancelled() }}
+        working-directory: mcp-client
+        env: { SKIP_UI_BUILD: "1" }
+        run: cargo test --locked --features test-fixtures --no-fail-fast
+      - name: Keep the program for a try
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-client-debug
+          path: mcp-client/target/debug/mcp-client
+          retention-days: 3
