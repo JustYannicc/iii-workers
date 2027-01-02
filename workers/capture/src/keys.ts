@@ -13,7 +13,7 @@ import { makeValues, ProofSchema, WITHIN_MS } from "./key-proof.ts";
 import { BEARER, makeSessions } from "./key-sessions.ts";
 import { body, declared } from "./upload.ts";
 
-/** Why a request with or without a key is refused, all of them 401. */
+/** Why a request with or without a key is refused: 401, and 403 for what a key may not do. */
 export type Refusal =
   /** The key was on the list and was taken off. */
   | "TAKEN_BACK"
@@ -26,7 +26,9 @@ export type Refusal =
   /** The bearer ran out or never was one: sign in again. */
   | "SESSION_OVER"
   /** This listener wants a key from this device. */
-  | "KEY_NEEDED";
+  | "KEY_NEEDED"
+  /** The key is good, and may only put captures in. */
+  | "ONLY_PUTS_IN";
 
 export interface Answer {
   readonly status: 200 | 401 | 403;
@@ -35,6 +37,12 @@ export interface Answer {
 
 const KEYS = "/v1/key/";
 export const isKeyRequest = (path: string) => path.startsWith(KEYS);
+
+/** All that a key which only puts captures in may ask for. */
+const putsIn = ({ method, url = "" }: IncomingMessage) =>
+  (method === "PUT" && /^\/v1\/items\/[\da-f-]{36}$/u.test(url)) ||
+  (method === "GET" &&
+    /^\/v1\/items\/[\da-f-]{36}\/same\/[\da-f]{64}$/u.test(url));
 
 const MAX_BYTES = 8 * 1024;
 const invalid = () => new CaptureError({ reason: "invalid" });
@@ -171,6 +179,9 @@ export const makeKeys = (place: KeyPlace, list: KeyList) => {
             : undefined;
         if (nr === undefined) {
           return "SESSION_OVER" satisfies Refusal;
+        }
+        if (!putsIn(req) && !list.reads(nr)) {
+          return "ONLY_PUTS_IN" satisfies Refusal;
         }
         sessions.hold(res, nr);
         return;

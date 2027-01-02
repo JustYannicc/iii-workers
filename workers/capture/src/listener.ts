@@ -221,7 +221,9 @@ const keptOut = (
   }
   try {
     const code = keys.refuses(req, res);
-    return code === undefined ? undefined : { status: 401, value: { code } };
+    return code === undefined
+      ? undefined
+      : { status: code === "ONLY_PUTS_IN" ? 403 : 401, value: { code } };
   } catch {
     // The list can't be read. The device keeps what it has and tries again.
     return { status: 503, value: {} };

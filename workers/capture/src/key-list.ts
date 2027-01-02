@@ -38,12 +38,20 @@ CREATE TABLE IF NOT EXISTS code (
 ) STRICT;
 `;
 
-const DEVICES = "SELECT nr, key, says, let_in_at, taken_back_at FROM devices";
+/**
+ * Whether the device may read captures too, or only put them in. Added after the first lists: what
+ * was let in before could read, and a version that doesn't know the column still opens the file.
+ */
+const READS = "reads INTEGER NOT NULL DEFAULT 1";
+
+const DEVICES =
+  "SELECT nr, key, says, let_in_at, reads, taken_back_at FROM devices";
 
 const Device = Schema.Struct({
   key: Schema.String,
   let_in_at: Schema.Int,
   nr: Schema.Int,
+  reads: Schema.Int,
   says: Schema.String,
   taken_back_at: Schema.NullOr(Schema.Int),
 });
@@ -51,13 +59,16 @@ const Code = Schema.Struct({
   digest: Schema.String,
   ends_at: Schema.Int,
   machines: Schema.String,
+  reads: Schema.Int,
   tries: Schema.Int,
 });
+const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 const Version = Schema.Struct({ user_version: Schema.Int });
 
 const oneDevice = Schema.decodeUnknownSync(Schema.UndefinedOr(Device));
 const allDevices = Schema.decodeUnknownSync(Schema.Array(Device));
 const oneCode = Schema.decodeUnknownSync(Schema.UndefinedOr(Code));
+const allColumns = Schema.decodeUnknownSync(Columns);
 const oneVersion = Schema.decodeUnknownSync(Version);
 
 const PRIVATE_FOLDER = 0o700;
@@ -165,9 +176,6 @@ export const openKeyList = (file: string) => {
   db.exec(`PRAGMA synchronous = FULL; PRAGMA user_version = ${VERSION};`);
   db.exec(TABLES);
 
-  const byKey = db.prepare(`${DEVICES} WHERE key = ?`);
-  const byNr = db.prepare(`${DEVICES} WHERE nr = ?`);
-
   /** Run `work` alone, across processes, and keep all of it or nothing. */
   const alone = <A>(work: () => A) => {
     db.exec("BEGIN IMMEDIATE");
@@ -181,6 +189,19 @@ export const openKeyList = (file: string) => {
     }
   };
 
+  alone(() => {
+    for (const table of ["devices", "code"]) {
+      const columns = allColumns(
+        db.prepare(`PRAGMA table_info(${table})`).all()
+      );
+      if (!columns.some(({ name }) => name === "reads")) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${READS}`);
+      }
+    }
+  });
+  const byKey = db.prepare(`${DEVICES} WHERE key = ?`);
+  const byNr = db.prepare(`${DEVICES} WHERE nr = ?`);
+
   // A file that was moved away or replaced would go on being read here, while the command changes
   // another one. Nobody with a key gets in then, until a person looked and started the worker anew.
   const still = () => {
@@ -191,16 +212,18 @@ export const openKeyList = (file: string) => {
   };
 
   /** The code that waits, if this one is it and comes from where it may. A wrong one is counted. */
-  const isGood = (code: string, from: string | undefined, now: number) => {
+  const goodCode = (code: string, from: string | undefined, now: number) => {
     const waiting = oneCode(
-      db.prepare("SELECT digest, ends_at, machines, tries FROM code").get()
+      db
+        .prepare("SELECT digest, ends_at, machines, reads, tries FROM code")
+        .get()
     );
     if (
       waiting === undefined ||
       waiting.ends_at <= now ||
       waiting.tries >= TRIES
     ) {
-      return false;
+      return;
     }
     const good =
       waiting.digest === digestOf(code) &&
@@ -209,7 +232,7 @@ export const openKeyList = (file: string) => {
     if (!good) {
       db.exec("UPDATE code SET tries = tries + 1");
     }
-    return good;
+    return good ? waiting : undefined;
   };
 
   return {
@@ -250,7 +273,8 @@ export const openKeyList = (file: string) => {
     ) => {
       still();
       return alone(() => {
-        if (!isGood(code, from, now)) {
+        const waiting = goodCode(code, from, now);
+        if (waiting === undefined) {
           return;
         }
         // A key that was taken back stays out: the device makes a new one.
@@ -260,31 +284,57 @@ export const openKeyList = (file: string) => {
         }
         db.exec("DELETE FROM code");
         if (known !== undefined) {
+          if (known.reads !== waiting.reads) {
+            // The person chose anew, and hears of it as of a new device.
+            db.prepare(
+              "UPDATE devices SET reads = ?, let_in_at = ?, told_at = NULL WHERE nr = ?"
+            ).run(waiting.reads, now, known.nr);
+          }
           return known.nr;
         }
         db.prepare(
-          "INSERT INTO devices (key, says, let_in_at) VALUES (?, ?, ?)"
-        ).run(key, says, now);
+          "INSERT INTO devices (key, says, let_in_at, reads) VALUES (?, ?, ?, ?)"
+        ).run(key, says, now, waiting.reads);
         return oneDevice(byKey.get(key))?.nr;
       });
     },
     /**
      * A code that lets one device in, once, within ten minutes, and from these addresses only when
-     * there are any. An earlier one is void.
+     * there are any. An earlier one is void. The device may only put captures in, unless the code
+     * `reads`.
      */
-    newCode: (now: number, machines: readonly string[] = []) => {
+    newCode: (
+      now: number,
+      {
+        machines = [],
+        reads = false,
+      }: {
+        readonly machines?: readonly string[];
+        readonly reads?: boolean;
+      } = {}
+    ) => {
       still();
       const letters = Array.from(
         { length: CODE_LENGTH },
         () => LETTERS[randomInt(LETTERS.length)]
       ).join("");
       db.prepare(
-        "INSERT OR REPLACE INTO code (one, digest, ends_at, machines, tries) VALUES (1, ?, ?, ?, 0)"
-      ).run(digestOf(letters), now + CODE_MS, machines.join(","));
+        "INSERT OR REPLACE INTO code (one, digest, ends_at, machines, reads, tries) VALUES (1, ?, ?, ?, ?, 0)"
+      ).run(
+        digestOf(letters),
+        now + CODE_MS,
+        machines.join(","),
+        Number(reads)
+      );
       return {
         code: letters.replaceAll(/(?<four>.{4})(?=.)/gu, "$<four>-"),
         endsAt: now + CODE_MS,
       };
+    },
+    /** Whether this device may read captures, and not only put them in. */
+    reads: (nr: number) => {
+      still();
+      return oneDevice(byNr.get(nr))?.reads === 1;
     },
     standing: (key: string): Standing => {
       still();

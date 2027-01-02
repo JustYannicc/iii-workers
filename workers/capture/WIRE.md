@@ -55,6 +55,8 @@ A refusal is `401` with `{"code"}`:
 | `SESSION_OVER` | the bearer ran out, or never was one: sign in again |
 | `KEY_NEEDED` | the listener wants a key from this device |
 
+A key is let in to read captures and put them in, or only to put them in. One of the second kind may send `PUT /v1/items/{id}` and `GET /v1/items/{id}/same/{digest}`. Everything else answers `403` with `{"code":"ONLY_PUTS_IN"}`, its own captures included: signing in again changes nothing. While no key is required, the login alone still reads.
+
 None of them says anything about a capture: a device keeps what it has and sends it later. When the answer to `/v1/key/code` got lost, sign in: the code may have been used up for this key.
 
 A bearer that isn't good is refused even where none is needed. An `Authorization` header that doesn't begin with `Bearer cap_` counts as none.
@@ -134,7 +136,7 @@ An item is a JSON object with exactly these five fields, `quote` when there is o
 | `201` | a `PUT` that kept a new capture |
 | `400` | a request that breaks the shapes above |
 | `401` | the [key](#keys), with a `code` |
-| `403` | identity, or a page asking for a key's sign-in |
+| `403` | identity, a page asking for a key's sign-in, or a [key](#keys) that only puts captures in, with a `code` |
 | `404` | no such route; no capture with that id; `…/audio` of a capture without a recording; `…/pictures/…` with a digest that none of its pictures has |
 | `409` | a `PUT` of an id already kept with any other field, text, picture or recording, including losing a race for it |
 | `413` | a `Content-Length`, an item or a picture above the limit for its kind |
@@ -156,7 +158,7 @@ x-content-type-options: nosniff
 ```
 
 - A success (`200`, `201`) is followed by Node's `Connection: keep-alive` and `Keep-Alive: timeout=5`, and the connection serves the next request.
-- When the worker refuses a request, it sends `connection: close` first, writes `{}` (or the `code` of a `401`) and closes the connection. Node’s own HTTP errors, including an early end of the body (`400`), a request timeout (`408`) and oversized headers (`431`), have no body.
+- When the worker refuses a request, it sends `connection: close` first, writes `{}` (or the `code` of a key that was refused) and closes the connection. Node’s own HTTP errors, including an early end of the body (`400`), a request timeout (`408`) and oversized headers (`431`), have no body.
 - The legacy list returns only `audio`, `createdAt`, `id`, `source`, `text`, in that order, without any `quote` or picture. Text is always the original.
 - Detail adds `transcript` when present, then `title`. A transcript never replaces the original.
 - Previews use the same five fields with shortened text, followed by `title` and `truncated`, and `quote` with its first 280 code units when there is one. `pictureCount` says how many pictures belong to it, and is left out when there are none. Marked text never makes a title and is never mixed into `text`. In a search it is the stretch around the first hit. The text comes from the note or, when absent, the transcript. It holds up to 280 UTF-16 code units cut at a grapheme boundary. The title falls back to the first line or a label until a generated title is available.

@@ -16,11 +16,11 @@ export const tellOfDevices = (list: Pick<KeyList, "told" | "untold">) =>
     if (untold.length === 0 || !(yield* deviceTakesNotices)) {
       return;
     }
-    for (const { key, nr, says } of untold) {
+    for (const { key, let_in_at, nr, reads, says } of untold) {
       const print = fingerprint(key);
       const told = yield* noticeToDevice({
-        body: `"${says}" has a key for your captures now (${print}). If that wasn't you, take device ${nr} off.`,
-        deliveryId: `capture-key-${nr}-${print}`,
+        body: `"${says}" has a key ${reads === 1 ? "to read your captures" : "to put captures in"} now (${print}). If that wasn't you, take device ${nr} off.`,
+        deliveryId: `capture-key-${nr}-${print}-${let_in_at}`,
         title: "A device can use Capture",
         urgency: "normal",
       });

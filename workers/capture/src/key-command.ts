@@ -6,9 +6,10 @@ import { fingerprint } from "./key-list.ts";
 import type { KeyList } from "./key-list.ts";
 import { addressesOf, keyPlace, openList } from "./key-place.ts";
 
-const USAGE = `keys new                 a code that lets one device in, once, for ten minutes
-keys new --for ADDRESS   the same, only from this address (or several, with commas)
-keys list                the devices, their fingerprints and when they were let in
+const USAGE = `keys new                 a code that lets one device put captures in, once, for ten minutes
+keys new --reads         the same for a device that reads captures too, such as a phone's app
+  --for ADDRESS          with either: only from this address (or several, with commas)
+keys list                the devices, their fingerprints, what they may and since when
 keys remove NR           take a device off; its transfers end within seconds
 `;
 
@@ -20,10 +21,14 @@ interface Terminal {
 const day = (time: number) =>
   `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
+const may = (reads: boolean) =>
+  reads ? "reads captures too" : "only puts captures in";
+
 /** `keys new`. A code that any device could use goes to a person's eyes only. */
 const makeCode = (
   list: KeyList,
   machines: readonly string[],
+  reads: boolean,
   terminal: Terminal
 ) => {
   if (machines.length === 0 && !terminal.isTerminal) {
@@ -32,10 +37,10 @@ const makeCode = (
     );
     return 1;
   }
-  const { code, endsAt } = list.newCode(Date.now(), machines);
+  const { code, endsAt } = list.newCode(Date.now(), { machines, reads });
   terminal.say(
     terminal.isTerminal
-      ? `${code}\nGood once, until ${day(endsAt)}.\n`
+      ? `${code}\nGood once, until ${day(endsAt)}, for a device that ${may(reads)}.\n`
       : `${code}\n`
   );
   return 0;
@@ -43,11 +48,11 @@ const makeCode = (
 
 const listDevices = (list: KeyList, terminal: Terminal) => {
   const devices = list.devices();
-  for (const { key, let_in_at, nr, says, taken_back_at } of devices) {
+  for (const { key, let_in_at, nr, reads, says, taken_back_at } of devices) {
     const gone =
       taken_back_at === null ? "" : `, taken off ${day(taken_back_at)}`;
     terminal.say(
-      `${nr}  ${fingerprint(key)}  ${says}  let in ${day(let_in_at)}${gone}\n`
+      `${nr}  ${fingerprint(key)}  ${says}  ${may(reads === 1)}  let in ${day(let_in_at)}${gone}\n`
     );
   }
   if (devices.length === 0) {
@@ -72,6 +77,23 @@ const remove = (
   return done ? 0 : 1;
 };
 
+/** `keys new` with what comes after its kind: nothing, or `--for` and addresses. */
+const newCode = (
+  list: KeyList,
+  rest: readonly string[],
+  reads: boolean,
+  terminal: Terminal
+) => {
+  if (rest.length === 0) {
+    return makeCode(list, [], reads, terminal);
+  }
+  const machines =
+    rest.length === 2 && rest[0] === "--for" ? addressesOf(rest[1] ?? "") : [];
+  return machines === undefined || machines.length === 0
+    ? null
+    : makeCode(list, machines, reads, terminal);
+};
+
 /** What was asked for, or nothing when it is none of the commands. */
 const chosen = (
   list: KeyList,
@@ -79,17 +101,12 @@ const chosen = (
   terminal: Terminal,
   required: boolean
 ) => {
+  if (args[0] === "new") {
+    const reads = args[1] === "--reads";
+    return newCode(list, args.slice(reads ? 2 : 1), reads, terminal);
+  }
   const [, which = ""] = args;
   switch (`${args[0]} ${args.length}`) {
-    case "new 1": {
-      return makeCode(list, [], terminal);
-    }
-    case "new 3": {
-      const machines = which === "--for" ? addressesOf(args[2] ?? "") : [];
-      return machines === undefined || machines.length === 0
-        ? null
-        : makeCode(list, machines, terminal);
-    }
     case "list 1": {
       return listDevices(list, terminal);
     }
