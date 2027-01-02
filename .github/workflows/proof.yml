@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "iii's main: the first visit's size", cold: true, at: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find .. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median);if(r.visit==='first')for(const f of r.served.slice(0,70))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
+          - { name: "iii's main: the first visit's size", cold: true, at: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find ../.. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median);if(r.visit==='first')for(const f of r.served.slice(0,70))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
