@@ -16,7 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "layout: first visit", at: cf7f7ab34c734da0fe1be900de3c9024832aa71f, folder: ".", run: "(cd ade/web && pnpm test:cold-start)", cold: true, also: "ade" }
+          - { name: "traces: types and style", at: e66d1ecd533e5991a771bcfb1b7c21e473cafc49, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/App.page-visibility.test.tsx src/App.tsx src/pages/TracesV2/index.tsx src/pages/TracesV2/strip-still.test.tsx src/pages/TracesV2/visible.test.tsx && pnpm lint:design)" }
+          - { name: "traces: first visit", at: e66d1ecd533e5991a771bcfb1b7c21e473cafc49, folder: ".", run: "(cd ade/web && pnpm test:cold-start)", cold: true, also: "ade" }
+          - { name: "traces: its package", at: e66d1ecd533e5991a771bcfb1b7c21e473cafc49, folder: "packages/traces-ui", run: "pnpm typecheck && pnpm test && npx --yes @biomejs/biome@2.4.10 ci ." }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
