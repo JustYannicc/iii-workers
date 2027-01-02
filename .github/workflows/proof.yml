@@ -1,24 +1,44 @@
-name: Proof of a public commit
+name: Proof of harness commits of the workers fork
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  test:
+  harness:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 12
       matrix:
-        commit: # full hashes, pushed to the fork
-          - ba885ce41cf995693880ed6c5a81e3a710ccdf9a
-          - 8b2638fbb3ef30e2a85f33923c6792c02f749bc2
+        include:
+          - name: "why: provider-claude-code tests"
+            commit: ec50733c0cd4e06a8b4bdfd98c168eee3701eb4c
+            dir: provider-claude-code
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "why: provider-claude-code format and clippy"
+            commit: ec50733c0cd4e06a8b4bdfd98c168eee3701eb4c
+            dir: provider-claude-code
+            run: "f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f"
+          - name: "why: provider-anthropic tests"
+            commit: ec50733c0cd4e06a8b4bdfd98c168eee3701eb4c
+            dir: provider-anthropic
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "why: provider-anthropic format and clippy"
+            commit: ec50733c0cd4e06a8b4bdfd98c168eee3701eb4c
+            dir: provider-anthropic
+            run: "f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f"
+          - name: "why: provider-openai tests"
+            commit: ec50733c0cd4e06a8b4bdfd98c168eee3701eb4c
+            dir: provider-openai
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "why: provider-openai format and clippy"
+            commit: ec50733c0cd4e06a8b4bdfd98c168eee3701eb4c
+            dir: provider-openai
+            run: "f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: acp-client # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -26,14 +46,13 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's pages
         run: |
-          pages=$(ls -d "$FOLDER"/{ui,native-ui,web} 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir == '.' && 'harness' || matrix.dir }} harness
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -42,8 +61,28 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
+      - name: Build the workers the gate's tests start
+        if: matrix.dir == 'approval-gate' && endsWith(matrix.name, 'tests')
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          for w in state queue session-manager harness; do
+            (cd $w && cargo build --locked --bin $w) && [ -x $w/target/debug/$w ]
+            echo "III_$(echo $w | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find $w/target/debug -mindepth 1 -maxdepth 1 ! -name $w -exec rm -rf {} +
+          done
+      - name: Get the script of the tests that read the policy
+        if: endsWith(matrix.name, 'who may call what')
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          ${{ matrix.run }}
+      - name: Keep the program
+        if: matrix.name == 'binary'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-${{ matrix.commit }}
+          path: ${{ runner.temp }}/harness
+          retention-days: 3
