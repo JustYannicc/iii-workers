@@ -2,7 +2,7 @@
 // device authorization for the account's access portal, shows the person AWS's link and code,
 // and asks AWS for the token in the background at the pace AWS sets until the person approves,
 // declines or runs out of time. One sign-in per access portal: its start URL names the account.
-import { Clock, Context, Effect, Layer, Redacted } from "effect";
+import { Cause, Clock, Context, Effect, Layer, Redacted } from "effect";
 import type { Context as ContextType } from "effect";
 
 import {
@@ -303,7 +303,8 @@ export const deviceSignInsLive: Layer.Layer<
       named: boolean,
       site: string,
       region: string,
-      device: Device
+      device: Device,
+      expiresAt: number
     ) =>
       Effect.gen(function* waiting() {
         const ask = (interval: number): Effect.Effect<Tokens, PollFailure> =>
@@ -322,8 +323,12 @@ export const deviceSignInsLive: Layer.Layer<
             )
           );
         // Only the asking ends with the code: an account approved in time is saved whole.
+        const remaining = expiresAt - (yield* Clock.currentTimeMillis);
+        if (remaining <= 0) {
+          return yield* Effect.fail(new Cause.TimeoutError());
+        }
         const tokens = yield* ask(device.intervalSeconds).pipe(
-          Effect.timeout(`${device.expiresInSeconds} seconds`)
+          Effect.timeout(remaining)
         );
         const { forgetAt } = attempt;
         attempt.approved = true;
@@ -440,17 +445,18 @@ export const deviceSignInsLive: Layer.Layer<
               refused("service", notStarted(failure))
             )
           );
+        const codeAt = yield* Clock.currentTimeMillis;
+        const codeExpiresAt = codeAt + device.expiresInSeconds * 1000;
+        const expiresAt = Math.min(codeAt + minutes * 60_000, codeExpiresAt);
         const id = crypto.randomUUID();
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
-        const codeExpiresAt =
-          (yield* Clock.currentTimeMillis) + device.expiresInSeconds * 1000;
         // Keep the result available after the code expires.
         const forgetAt = Math.max(at + minutes * 60_000, codeExpiresAt);
         const attempt: Attempt = {
           approved: false,
           forgetAt,
-          progress: yield* states.start(given.id, codeExpiresAt, id, {
+          progress: yield* states.start(given.id, expiresAt, id, {
             timeout: codeExpired(given),
           }),
           service: given.id,
@@ -459,16 +465,22 @@ export const deviceSignInsLive: Layer.Layer<
           state: {
             _tag: "Waiting",
             code: device.userCode,
-            expiresAt: codeExpiresAt,
+            expiresAt,
             link: device.link,
             name: given.name,
           },
         };
         attempts.set(id, attempt);
-        yield* wait(attempt, given, account, named, chosen, where, device).pipe(
-          Effect.provideContext(env),
-          Effect.forkIn(scope)
-        );
+        yield* wait(
+          attempt,
+          given,
+          account,
+          named,
+          chosen,
+          where,
+          device,
+          expiresAt
+        ).pipe(Effect.provideContext(env), Effect.forkIn(scope));
         return id;
       }),
       state: (id, service) =>

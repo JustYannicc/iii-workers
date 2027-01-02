@@ -114,10 +114,34 @@ test("a late first read counts from code expiry even when the code page lasts lo
   assert.equal(stand.polls, 0);
 });
 
-/** Start a sign-in that the person approves one second before its code runs out. */
-const approvedLate = async (intercept: Intercept) => {
-  const world = await setup(service, 10, intercept);
-  world.stand.intervalSeconds = 599;
+test("a one-minute sign-in ends before AWS asks for the first poll at 90 seconds", async () => {
+  const { layer, register, stand, world } = await setup(service, 1);
+  stand.intervalSeconds = 90;
+  stand.answer = "approve";
+  await Effect.runPromise(
+    Effect.gen(function* shortLimit() {
+      yield* register;
+      const { attempt, expires_at } = yield* call(deviceStart, begin);
+      assert.equal(Date.parse(expires_at), 60_000);
+      yield* TestClock.adjust(59_999);
+      yield* expectWaiting(attempt, service);
+      yield* TestClock.adjust(1);
+      const result = yield* accountAttemptLive.handler({ attempt });
+      assert.equal(result.state, "failed");
+      assert.equal(result.reason.key, "device-sign-in.expired");
+      const owner = yield* call(deviceState, { service, attempt });
+      assert.equal(owner.state, "over");
+      yield* TestClock.adjust(deadline);
+      assert.equal(stand.polls, 0);
+      assert.deepEqual(world.records("connect.accounts"), []);
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
+  );
+});
+
+/** Start a sign-in that the person approves one second before its deadline. */
+const approvedLate = async (intercept: Intercept, minutes = 10) => {
+  const world = await setup(service, minutes, intercept);
+  world.stand.intervalSeconds = minutes * 60 - 1;
   world.stand.answer = "approve";
   const layer = world.layer.pipe(Layer.provideMerge(TestClock.layer()));
   /** `beforeApproval` runs once the code is shown, before the person approves. */
@@ -127,7 +151,7 @@ const approvedLate = async (intercept: Intercept) => {
     yield* world.register;
     const { attempt } = yield* call(deviceStart, begin);
     beforeApproval();
-    yield* TestClock.adjust(deadline - 1000);
+    yield* TestClock.adjust(minutes * 60_000 - 1000);
     return {
       attempt,
       owner: call(deviceState, { attempt, service }),
@@ -137,9 +161,10 @@ const approvedLate = async (intercept: Intercept) => {
   return { layer, start };
 };
 
-for (const [late, held] of [
-  ["just past the deadline", 2000],
-  ["for longer than a result is kept", 2 * resultWindow],
+for (const [late, held, minutes] of [
+  ["just past the deadline", 2000, 10],
+  ["past the one-minute sign-in limit", 2000, 1],
+  ["for longer than a result is kept", 2 * resultWindow, 10],
 ] as const) {
   test(`an account approved in time is saved when its save runs ${late}`, async () => {
     const saving = Effect.runSync(Deferred.make<true>());
@@ -151,7 +176,8 @@ for (const [late, held] of [
               Effect.andThen(Deferred.await(release)),
               Effect.andThen(proceed)
             )
-          : proceed
+          : proceed,
+      minutes
     );
     await Effect.runPromise(
       Effect.gen(function* heldSave() {
