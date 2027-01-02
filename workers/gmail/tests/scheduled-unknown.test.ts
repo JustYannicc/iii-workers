@@ -198,6 +198,33 @@ test.each([
   }
 );
 
+test.each(["no_gmail", "unknown"] as const)(
+  "a scheduled mail for which connect could not say the way at first goes out once (%s)",
+  async (at_first) => {
+    // Every answer from the mail's time on, for as long as the first try and a bit of the second.
+    let from = 0;
+    let answers = 0;
+    const { row, sends, told } = await scheduled(
+      (request) =>
+        isSend(request) ? ok({ id: "m10", threadId: "t9" }) : DRAFT,
+      ({ status }) => status === "sent",
+      {
+        onScheduled: () => {
+          from = answers;
+        },
+        wayAt: (nth) => {
+          answers = nth;
+          return from > 0 && nth > from && nth <= from + 3
+            ? at_first
+            : undefined;
+        },
+      }
+    );
+    assert.equal(row.may_have_gone_out, false);
+    assert.deepEqual({ sends, told }, { sends: 1, told: [] });
+  }
+);
+
 test("one for which connect never knows Gmail did not go out, and the person is told so", async () => {
   const { row, sends, told } = await whileUnknown(
     Array.from({ length: 20 }, (_, at) => at + 1),

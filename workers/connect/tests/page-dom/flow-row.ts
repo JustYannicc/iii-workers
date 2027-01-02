@@ -99,7 +99,7 @@ export const drawFlow = (
     deleteInput: () => assert.fail("no input is deleted"),
     discard: settled,
     finishSignIn: settled,
-    leaveOut: () => assert.fail("nothing is left out"),
+    saveUses: () => assert.fail("nothing is changed"),
     makeDefault: () => assert.fail("no default is set"),
     remove: (_suite, { account }) => {
       removed.push(account);

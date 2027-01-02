@@ -35,6 +35,20 @@ const find = (target) => {
 };
 `;
 
+// One reader for a preview and for the last look at an act's button: innerText follows the
+// page's CSS (upper case, no space between parts), so the two would not agree on the same button.
+const TEXT = `// An element's text, read from a copy without what a page keeps from the person: an element
+// that is not rendered (head, display:none) gives its whole content, inline scripts included.
+const HIDDEN = "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]";
+const textOf = (el) => {
+  const copy = el.cloneNode(true);
+  for (const inner of copy.querySelectorAll(HIDDEN)) inner.remove();
+  // Neighbouring elements read as separate words, as they show on the page.
+  for (const inner of copy.querySelectorAll("*")) inner.append(" ");
+  return (copy.textContent ?? "").replace(/\\s+/g, " ").trim();
+};
+`;
+
 /**
  * The centre of the target in viewport pixels, scrolled into view, or null. `blocked` says why a
  * click there would not reach it, by the test iii's browser makes before it clicks an element by
@@ -42,10 +56,14 @@ const find = (target) => {
  * the target, inside it, around it or its label. What covers it is named by its tag, and by its id
  * and first class where they are short plain names: a page can put a person's words in either.
  */
-export const locate = (target: Target, select: boolean): string =>
+export const locate = (
+  target: Target,
+  select: boolean,
+  button?: string
+): string =>
   withArgs(
-    { select, target },
-    `${FIND}
+    { button, select, target },
+    `${FIND}${TEXT}
 const el = find(args.target);
 if (el === null) return null;
 // At once, whatever the page's own scroll-behavior: the box and the hit test below are read now.
@@ -57,6 +75,14 @@ if (el.matches(":disabled") || el.closest('[aria-disabled="true"],[inert]')) ret
 // The target was found in the document, never in a shadow root, so this is its own tree.
 const hit = document.elementFromPoint(at.x, at.y);
 if (hit === null) return { ...at, blocked: "outside the visible page" };
+// The last look after spending an act's nonce. Check the actual target, including which
+// element receives the click, in the same script that returns the coordinates.
+if (args.button !== undefined) {
+  if (!el.contains(hit) || textOf(el) !== args.button) {
+    return { ...at, blocked: "no longer the button that was previewed" };
+  }
+  return at;
+}
 if (el.contains(hit) || hit.contains(el) || [...(el.labels ?? [])].some((l) => l.contains(hit))) return at;
 const [first] = (hit.getAttribute("class") ?? "").trim().split(/\\s+/);
 const plain = (mark, name) => (/^[A-Za-z0-9_-]{1,40}$/.test(name ?? "") ? mark + name : "");
@@ -87,17 +113,7 @@ export const read = (
 ): string =>
   withArgs(
     { each: each ?? null, fields, single },
-    `// An element's text, read from a copy without what a page keeps from the person: an element
-// that is not rendered (head, display:none) gives its whole content, inline scripts included.
-const HIDDEN = "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]";
-const textOf = (el) => {
-  const copy = el.cloneNode(true);
-  for (const inner of copy.querySelectorAll(HIDDEN)) inner.remove();
-  // Neighbouring elements read as separate words, as they show on the page.
-  for (const inner of copy.querySelectorAll("*")) inner.append(" ");
-  return (copy.textContent ?? "").replace(/\\s+/g, " ").trim();
-};
-// A hidden or password input holds what the page keeps from the person (a CSRF token, a
+    `${TEXT}// A hidden or password input holds what the page keeps from the person (a CSRF token, a
 // password): never read, whatever attribute is asked for.
 // So do a script (its text is its source, a page's state with its tokens), a meta tag (a CSRF
 // token), a template, a frame, and any attribute named like a credential (data-csrf, data-token).

@@ -3,7 +3,7 @@ import { Effect, Option, Schedule, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 
 import { GUEST } from "./account-of.ts";
-import { atTheClick } from "./at-the-click.ts";
+import { atTheClick, buttonAt } from "./at-the-click.ts";
 import type { ReadBefore } from "./at-the-click.ts";
 import type { BrowserFailed, Tab } from "./browser.ts";
 import {
@@ -95,6 +95,7 @@ export interface Run {
    * wait is compared with nothing any more.
    */
   readonly committing: boolean;
+  readonly button?: string | undefined;
   /** Signed out by design: a visitor's run. */
   readonly visitor: boolean;
   /** The tokens this run's json steps sent, to withhold from what it returns. */
@@ -133,7 +134,7 @@ const go = (r: Run, step: StepOf<"go">, requirePage = false) =>
  * anything is clicked.
  */
 const reach = (r: Run, target: Target, index: number) =>
-  r.tab.locate(target, false).pipe(
+  r.tab.locate(target, false, r.button).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.fail(r.changed(index, describe(target))),
@@ -522,7 +523,7 @@ export const runSteps = (
   used: string[] = [],
   intent: Intent = "read",
   /** Spends the approval's nonce right before the commit acts; false when it was spent before. */
-  spendOnce?: Effect.Effect<boolean, SiteUnavailable>,
+  spendOnce?: Effect.Effect<boolean, SiteUnavailable | NotAllowed>,
   undo?: Undo
 ) =>
   Effect.gen(function* run() {
@@ -587,6 +588,7 @@ export const runSteps = (
                     ? expected
                     : `${expected}; nothing was done there, but the approval is used up: ask the person again`
                 ),
+              button: buttonAt(before),
               committing: true,
               tab: watched(tab, step, acting),
             }
@@ -620,14 +622,8 @@ export const runSteps = (
           value: result.value,
         };
       }
-      if (result.preview === true) {
-        const next = atPreview(
-          intent,
-          site.id,
-          index + 1,
-          result.as,
-          result.value
-        );
+      if (result.preview === true && step.do === "preview") {
+        const next = atPreview(intent, site, index + 1, step, result.value);
         if (next === "stop") {
           waiting.stop = true;
         } else if (next !== "go") {

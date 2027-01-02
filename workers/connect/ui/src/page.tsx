@@ -92,7 +92,7 @@ import {
   giveInput,
   putAwayInputs,
   openingNow,
-  leaveOutHere,
+  saveUsesHere,
   consentHere,
   linkKeyHere,
   makeDefault,
@@ -950,7 +950,7 @@ export const AccountsPage = ({
   const setDefault = useAtomSet(makeDefault);
   const rename = useAtomSet(renameHere);
   const unname = useAtomSet(unnameHere);
-  const leaveOut = useAtomSet(leaveOutHere);
+  const saveUses = useAtomSet(saveUsesHere, { mode: "promise" });
   const remove = useAtomSet(removeHere);
   const endSignIn = useAtomSet(cancelSignIn);
   const askAgain = useAtomSet(checkAgain);
@@ -958,14 +958,13 @@ export const AccountsPage = ({
   const deleteOne = useAtomSet(deleteInput, { mode: "promise" });
   const manage = useMemo<Manage>(
     () => ({
-      leaveOut: (suite, row, services) => {
-        leaveOut({
+      saveUses: async (suite, row, change) =>
+        await saveUses({
+          ...change,
           account: row.account,
-          leftOut: services,
           suite,
           who: whoAloud(suite, row),
-        });
-      },
+        }),
       makeDefault: (suite, row) => {
         setDefault({
           account: row.account,
@@ -1032,7 +1031,7 @@ export const AccountsPage = ({
       drop,
       endSignIn,
       finish,
-      leaveOut,
+      saveUses,
       panels,
       remove,
       rename,

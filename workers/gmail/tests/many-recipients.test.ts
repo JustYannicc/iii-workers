@@ -30,8 +30,9 @@ const busy = {
   files: ["Minutes of the meeting.pdf (48213 bytes)"],
   is_answer: true,
   links_to: ["example.com", "docs.example.com", "a.example.com"],
-  more_characters: 900,
-  starts_with: "Dear all, happy holidays to every one of you. ".repeat(4),
+  text: "Dear all, happy holidays to every one of you. "
+    .repeat(24)
+    .slice(0, 1084),
   subject: "What we talked about on Thursday",
 };
 
@@ -418,7 +419,7 @@ const HOLDING = [
   [{ files: busy.files }, /with (?:"Minutes|1 FILE)/u],
   [{ pictures: 3 }, /3 PICTURES/u],
   [{ subject: null }, /no subject/u],
-  [{ starts_with: "" }, /a mail WITHOUT TEXT/u],
+  [{ text: "" }, /a mail WITHOUT TEXT/u],
   [
     { cc: ["c0@example.org", "c1@example.org", "c2@example.org"] },
     /3 cc.* at [^ ]*example\.com, (?:3|4|43) elsewhere|cc .*cc .*cc /u,

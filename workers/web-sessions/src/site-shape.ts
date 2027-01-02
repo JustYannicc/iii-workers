@@ -209,14 +209,18 @@ export type Api = typeof Api.Type;
  * `code_from` and `only` on a token: one that ignored them would send the wrong token, or none. 6
  * adds `in_body` and `signed_out_status` on a token: one that ignored them would send no token, or
  * never ask the person to sign in. 7 adds declared fragments and the step that opens one.
+ * 8 adds fixed button words per function. An older worker must refuse the description.
  */
-export const CONTRACT = 7;
+export const CONTRACT = 8;
 
 /** Older descriptions are accepted without the fields added after their version. */
-export const CONTRACTS: readonly number[] = [1, 2, 3, 4, 5, 6, CONTRACT];
+export const CONTRACTS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, CONTRACT];
 
 /** The oldest worker that understands every field the site relies on. */
 export const leastContract = (site: Site) => {
+  if (site.acts !== undefined) {
+    return 8;
+  }
   if (site.fragments !== undefined) {
     return 7;
   }
@@ -256,6 +260,12 @@ export const registrationContract = (site: Site) =>
   Math.max(3, leastContract(site));
 
 export const Site = Schema.Struct({
+  acts: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Array(Schema.String)).annotate({
+      description:
+        "For a single approved click with no recipient or published content, the exact button spellings by function id of the site's owner",
+    })
+  ),
   apis: Schema.optionalKey(
     Schema.Array(Api).annotate({
       description:

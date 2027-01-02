@@ -129,7 +129,7 @@ const cases: readonly (readonly [
     call(getItem, { id: "300" }),
     [
       "GET /library/metadata/300?includeGuids=1",
-      "GET /library/metadata/300/children",
+      "GET /library/metadata/300/children?X-Plex-Container-Size=50&X-Plex-Container-Start=0",
     ],
   ],
   [
@@ -160,7 +160,9 @@ const cases: readonly (readonly [
   [
     "listing a collection's items",
     call(listCollectionItems, { collection: "77" }),
-    ["GET /library/collections/77/children?includeGuids=1"],
+    [
+      "GET /library/collections/77/children?X-Plex-Container-Size=50&X-Plex-Container-Start=0&includeGuids=1",
+    ],
   ],
   [
     "adding an item to a collection",

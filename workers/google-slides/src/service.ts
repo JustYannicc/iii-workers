@@ -23,5 +23,7 @@ export const service = defineService(
     // are inserted from public addresses, which needs no Drive scope; drive.file would reach only
     // the files this app made or a person picked, not the decks they already have.
     scopes: ["https://www.googleapis.com/auth/presentations"],
-  })
+  }),
+  // Google has a tool of its own for every one of its functions.
+  { withoutTool: [] }
 );

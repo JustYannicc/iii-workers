@@ -1465,6 +1465,18 @@ test("one still being created is put back after its conversation was archived, n
   await w.dispose();
 });
 
+test("a snooze whose archive never went out leaves nothing behind", async () => {
+  const w = world({
+    findsNobody: ({ path }) => path.endsWith("/batchModify"),
+  });
+  const made = await w.run(
+    call(createSnoozed, { account: "work", thread_id: "t1", until: at(HOUR) })
+  );
+  assert.equal(made._tag, "Failure");
+  assert.deepEqual(await w.snoozed(), []);
+  await w.dispose();
+});
+
 test("a waiting snooze that does not say whose it is makes it no count, and only connect may ask", async () => {
   const w = world();
   w.drop("gmail.snoozed", await w.snooze("home", HOUR), "owner");

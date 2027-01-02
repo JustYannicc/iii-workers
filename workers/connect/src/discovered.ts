@@ -43,6 +43,7 @@ import { observeRefusal, rateLimitObserver } from "./limits.ts";
 import { kindSaid, nameOf, say, statusSaid } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
+import { beforeUse } from "./token-use.ts";
 import { traceWithoutUrl } from "./traced.ts";
 
 /** One read of an account's items, and when it was made. */
@@ -169,6 +170,7 @@ const readItems = Effect.fnUntraced(function* readItems(
     );
   const { most_answer_megabytes: megabytes } = yield* settings.get;
   const most = Math.floor(megabytes * 1024 * 1024);
+  yield* beforeUse(record);
   const response = yield* traceWithoutUrl(
     "GET",
     undefined,

@@ -60,6 +60,7 @@ import {
 import type {
   MachineService,
   Service,
+  RequestRefused,
   ServiceUnavailable,
   SignedInService,
   SignInRequired,
@@ -130,6 +131,7 @@ import {
   tokenName,
   TokenStore,
 } from "./token-store.ts";
+import { beforeUse, mayTakeOut } from "./token-use.ts";
 
 /** The longest a refresh token rests before a scheduled check uses it. */
 const REST_MS = 7 * 86_400_000;
@@ -164,7 +166,8 @@ export interface CredentialsShape {
   /**
    * A token the service should accept for this account. `rejected` is a token the service just
    * refused: it is never handed back, so the caller gets a newer one or a failure. With `exact`,
-   * only a sign-in that says it is this account's, by its id, at the address the record has.
+   * only a sign-in that says it is this account's, by its id, at the address the record has. Refused
+   * where the account's agents use the service's own tools and nothing says otherwise (token-use.ts).
    */
   readonly token: (
     service: Service,
@@ -173,7 +176,7 @@ export interface CredentialsShape {
     exact?: boolean
   ) => Effect.Effect<
     Redacted.Redacted,
-    SignInRequired | ServiceUnavailable,
+    RequestRefused | SignInRequired | ServiceUnavailable,
     AccountsEnv | CurrentSettings
   >;
   /**
@@ -2016,6 +2019,7 @@ const credentialsOnly: Layer.Layer<
         if (exact === true && !stillThatAccount(stored.value, record)) {
           return yield* notThatAccount(record);
         }
+        yield* mayTakeOut(stored.value);
         // Already waiting for a person: asking the service again changes nothing.
         if (stored.value.status === "needs_sign_in") {
           return yield* yield* waiting(stored.value);
@@ -2053,7 +2057,8 @@ const credentialsOnly: Layer.Layer<
               failure._tag === "ServiceUnavailable" &&
               remembered.get(name) === known,
             () => Effect.succeed(Redacted.make(known?.access_token ?? ""))
-          )
+          ),
+          Effect.tap(() => beforeUse(stored.value))
         );
       }),
     });

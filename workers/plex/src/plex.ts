@@ -70,10 +70,29 @@ export const container = <F extends Schema.Struct.Fields>(fields: F) =>
 export const Hubs = container({
   Hub: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ Metadata: Schema.optionalKey(Schema.Array(Metadata)) })
+      Schema.Struct({
+        Metadata: Schema.optionalKey(Schema.Array(Metadata)),
+        // True, or 1, when Plex cut the group. Taken as it comes, so that no search fails for it.
+        more: Schema.optionalKey(Schema.Unknown),
+      })
     )
   ),
 });
+type Hub = NonNullable<(typeof Hubs.Type)["MediaContainer"]["Hub"]>[number];
+
+/**
+ * Whether a search may have more of what is wanted: a group with some of it that Plex says it cut,
+ * or that is as long as was asked for.
+ */
+export const mayHaveMore = (
+  groups: readonly Hub[],
+  most: number,
+  wanted: (row: Metadata) => boolean
+) =>
+  groups.some(
+    ({ Metadata: rows = [], more }) =>
+      (more === true || more === 1 || rows.length >= most) && rows.some(wanted)
+  );
 
 export const Page = container({
   Metadata: maybe(Schema.Array(Metadata)),

@@ -2,8 +2,14 @@
 // though every address it names is the provider's; those of the suite's own workers stay ticked.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { Effect, Exit, Layer } from "effect";
+import {
+  CurrentInvocation,
+  implement,
+  serve,
+  testLayer,
+  waitFor,
+} from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import * as confluence from "../../confluence/src/service.ts";
@@ -24,6 +30,7 @@ import * as desk from "../../jira-service-management/src/service.ts";
 import * as jira from "../../jira/src/service.ts";
 import * as youtube from "../../youtube/src/service.ts";
 import * as people from "../../zoho-people/src/service.ts";
+import { registerService } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
@@ -183,4 +190,51 @@ test("every service of the workers here belongs to its suite", () => {
     known.services.filter((service) => addedBy(service, known) !== undefined),
     []
   );
+});
+
+test("Google services register concrete ids for the functions left after excluding their tools", async () => {
+  const lists = new Map<string, readonly string[]>();
+  const connect = serve(
+    implement(registerService, (description) =>
+      Effect.sync(() => {
+        if (
+          "without_tool" in description &&
+          description.without_tool !== undefined
+        ) {
+          lists.set(description.id, description.without_tool);
+        }
+        return { service: description.id, sign_in_url: "" };
+      })
+    )
+  );
+  const workers = Layer.mergeAll(
+    admin.service.registered,
+    forms.service.registered,
+    meet.service.registered,
+    photos.service.registered,
+    photos.library.registered,
+    youtube.service.registered,
+    youtube.manage.registered
+  ).pipe(Layer.provide(connect), Layer.provide(testLayer()));
+  await Effect.runPromise(
+    waitFor("the seven service descriptions", () => lists.size === 7, {
+      seen: () => [...lists.keys()],
+    }).pipe(Effect.provide(workers))
+  );
+  for (const [service, included, excluded] of [
+    ["google-admin", "google-admin::groups::list", "google-admin::users::list"],
+    ["google-forms", "google-forms::forms::get", "google-forms::forms::copy"],
+    ["google-meet", "google-meet::spaces::get", "google-meet::spaces::create"],
+    ["google-photos", "google-photos::sessions::get"],
+    ["google-photos-library", "google-photos::albums::list"],
+    ["youtube", "youtube::on-upload::poll"],
+    ["youtube-manage", "youtube::videos::get"],
+  ] as const) {
+    const ids = lists.get(service);
+    assert.ok(ids);
+    assert.ok(ids.includes(included), included);
+    if (excluded !== undefined) {
+      assert.ok(!ids.includes(excluded), excluded);
+    }
+  }
 });

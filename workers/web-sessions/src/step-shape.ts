@@ -140,6 +140,12 @@ export const Step = Schema.Union([
   Schema.Struct({
     ...Reading,
     do: Schema.Literal("preview"),
+    act: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "The field that reads the button's text for a single approved click. The site's acts lists the spellings for the approved function",
+      })
+    ),
     total: Schema.optionalKey(
       Schema.Struct({
         amount: Schema.NonEmptyString.annotate({
@@ -157,7 +163,7 @@ export const Step = Schema.Union([
     recipient: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "The field that says to whom it goes, in a preview without each. A send's approval needs exactly one preview with a recipient or published, and the approved facts carry it",
+          "The field that says to whom it goes, in a preview without each. A send's approval needs exactly one preview with a recipient, published or act",
       })
     ),
     published: Schema.optionalKey(
@@ -176,7 +182,7 @@ export const Step = Schema.Union([
         ),
       }).annotate({
         description:
-          "For a send with no single recipient: which of this preview's fields are what is published, and who can see it, in a preview without each. A send's approval needs exactly one preview with a recipient or published, and the approved facts carry it",
+          "For a send with no single recipient: which of this preview's fields are what is published, and who can see it, in a preview without each. A send's approval needs exactly one preview with a recipient, published or act",
       })
     ),
     removed: Schema.optionalKey(
@@ -189,7 +195,7 @@ export const Step = Schema.Union([
     ),
   }).annotate({
     description:
-      "Reads what the person is to approve, as read does, and returns its digest in `previews`. In a write run with no approval for it the run stops here; with one (intent.approved) it goes on only if the page shows exactly what was approved, else NotAsAgreed",
+      "Reads what the person is to approve. A write without approval stops before the commit. With approval the page must match the approved facts or the registered button words",
   }),
   Schema.Struct({
     css: Schema.NonEmptyString.annotate({ description: "Where the text is" }),
@@ -222,12 +228,13 @@ export const Step = Schema.Union([
 export type Step = typeof Step.Type;
 
 /** The step marked as the one that commits a write, if any. */
-/** The fields a preview names as a write's terms: the total, the recipient, what is published or removed. */
+/** Fields that must read the same on every matching element, including an act’s button. */
 export const termFields = (step: Step): string[] =>
   step.do === "preview"
     ? [
         ...new Set(
           [
+            step.act,
             step.total?.amount,
             step.total?.currency,
             step.recipient,
@@ -282,6 +289,12 @@ export const unreadRequest = (steps: readonly Step[]): number | undefined => {
  * anything is sent and goes past each preview only if the page reads exactly what it says.
  */
 export const Approval = Schema.Struct({
+  act_digest: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).annotate({
+      description:
+        "For an act only, the kit's digest of this write and the approved function's button spellings. Checked against the registered site",
+    })
+  ),
   account: Schema.NonEmptyString.annotate({
     description:
       "The account the approval is for: a run as another account is refused before anything is sent",

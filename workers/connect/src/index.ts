@@ -24,6 +24,7 @@ import { accountDeviceLive } from "./account-device.ts";
 import { Announce, PublicUrl } from "./accounts.ts";
 import { agentKeyMadePageLive, agentKeyPageLive } from "./agent-key-page.ts";
 import { agentToolSignIns } from "./agent-tool-sign-ins.ts";
+import { agentsWayLayer } from "./agents-way-choose.ts";
 import { amazonSignInsLive } from "./amazon-sign-in.ts";
 import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
@@ -661,7 +662,7 @@ runMain(
     consolesChecked,
     iconSchedule.layer
   ).pipe(
-    Layer.provide(functions),
+    Layer.provide(Layer.merge(functions, agentsWayLayer)),
     Layer.provide(services),
     Layer.provide(worker)
   )

@@ -1330,7 +1330,52 @@ const VendorSites = Schema.Array(
       "Fixed public product hosts, optionally scoped to one path segment. No scheme, account, setup page or API.",
   });
 
+// Share just what the service list shows, so the page need not load the registration schema.
+const serviceDetails = {
+  about: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What it is for, in a few plain words (Read, sort and send mail), shown beside its name where a person chooses the services of a sign-in. At most 120 letters, digits, spaces and .,&'()/-, and no dot inside a word (v2.0, e.g.), which could be an address.",
+    })
+  ),
+  limited_to: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Which accounts it can work with, when not every account of the suite can use it, such as Only for Workspace administrators. The same plain words as about.",
+    })
+  ),
+  unticked_because: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Why the page does not tick it by itself, for a service that costs the account something the person should choose, such as Off by default. Your organisation may ask for a new sign-in every day. Shown beside its name. The same plain words as about.",
+    })
+  ),
+  not_for: Schema.optionalKey(
+    Schema.Array(
+      Schema.String.check(Schema.isPattern(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u))
+    ).annotate({
+      description:
+        "For a service only some accounts can use: the mail domains whose accounts never can, such as gmail.com for one that needs a Google Workspace. Such an account leaves the service off by itself, and the page says so with limited_to.",
+    })
+  ),
+  known_limit: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What may keep it from working though it is on, such as a provider that refuses it beside other access. Shown in the list and on every account that has it on. The same plain words as about.",
+    })
+  ),
+} as const;
+
+const FunctionWithNoTool = Schema.String.check(
+  Schema.isPattern(/^[a-z\d-]+(?:::[a-z\d-]+)+$/u)
+);
+
 export const Service = Schema.Struct({
+  without_tool: Schema.optionalKey(
+    Schema.Array(FunctionWithNoTool).annotate({
+      description: "Functions for which this service has no tool of its own.",
+    })
+  ),
   lasts: Schema.optionalKey(
     Lasts.annotate({
       description:
@@ -1587,42 +1632,11 @@ export const Service = Schema.Struct({
     })
   ),
   name: Schema.String.annotate({ description: "What people call it." }),
-  about: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "What it is for, in a few plain words (Read, sort and send mail), shown beside its name where a person chooses the services of a sign-in. At most 120 letters, digits, spaces and .,&'()/-, and no dot inside a word (v2.0, e.g.), which could be an address.",
-    })
-  ),
+  ...serviceDetails,
   accounts_in: Schema.optionalKey(
     Schema.Array(ServiceId).check(Schema.isMaxLength(4)).annotate({
       description:
         "Other services whose accounts this one's functions use beside its own, such as one for an API token that serves several products. connect::accounts::list then answers those too when asked for this service. It opens nothing: it counts only where this service's worker may send as those accounts, because it registered them too or whoever runs the engine lists it in CONNECT_SENDERS.",
-    })
-  ),
-  limited_to: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Which accounts it can work with, when not every account of the suite can use it, such as Only for Workspace administrators. The same plain words as about.",
-    })
-  ),
-  unticked_because: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Why the page does not tick it by itself, for a service that costs the account something the person should choose, such as Off by default. Your organisation may ask for a new sign-in every day. Shown beside its name. The same plain words as about.",
-    })
-  ),
-  not_for: Schema.optionalKey(
-    Schema.Array(
-      Schema.String.check(Schema.isPattern(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u))
-    ).annotate({
-      description:
-        "For a service only some accounts can use: the mail domains whose accounts never can, such as gmail.com for one that needs a Google Workspace. Such an account leaves the service off by itself, and the page says so with limited_to.",
-    })
-  ),
-  known_limit: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "What may keep it from working though it is on, such as a provider that refuses it beside other access. Shown in the list and on every account that has it on. The same plain words as about.",
     })
   ),
   removal_costs: Schema.optionalKey(
@@ -2150,8 +2164,7 @@ export type Account = typeof Account.Type;
 
 /**
  * An account as `connect::accounts::get` answers it, and so the kit's `find`: with the account's
- * own id, for a worker that keys something of its own on the account. Listings and the page do not
- * carry it.
+ * own id, for a worker that keys something of its own on the account.
  */
 export const AccountWithId = Schema.Struct({
   ...Account.fields,
@@ -2165,6 +2178,12 @@ export const AccountWithId = Schema.Struct({
     Schema.String.annotate({
       description:
         "The account's own id, a UUID connect made when it first kept the account and keeps through renames and sign-ins again: what a worker keys a cache on. It can still change: removing the account and connecting it again makes a new one, and a connect from before ids that rewrites the account drops it, and a new one is made. Left out only by a connect from before ids.",
+    })
+  ),
+  agents_use: Schema.optionalKey(
+    Schema.Literals(["tools", "unknown"]).annotate({
+      description:
+        "tools: agents reach the account's services through the services' own tools, and connect refuses a request to the API that does not say why. unknown: which way they go could not be read just now, so ask again. Left out where they use the API.",
     })
   ),
 });
@@ -2434,12 +2453,17 @@ const ProposedId = Schema.String.annotate({
     "1 to 32 lowercase letters, digits and dashes, starting with a letter or digit.",
 });
 
+/** The page watches registrations by id. It needs no schema for registering a service. */
+export const serviceRegistration = {
+  id: "connect::services::register",
+} as const;
+
 export const registerService = defineFunction({
   callerBound: true,
   description:
     "Registers or updates a service: how people sign in to it and where its API lives, or, with auth.type worker_steps, that the registering worker signs its accounts in itself, step by step, and keeps their sessions. Service workers call it when they start. Not for agents.",
   error: ServiceRejected,
-  id: "connect::services::register",
+  id: serviceRegistration.id,
   // Service workers call it as they start; agents are denied it.
   onBehalf: "nobody_else",
   input: Schema.Union([
@@ -2888,17 +2912,13 @@ export const listServices = defineFunction({
           })
         ),
         name: Schema.String,
-        about: Service.fields.about,
+        ...serviceDetails,
         accounts_in: Schema.optionalKey(
           Schema.Array(ServiceId).annotate({
             description:
               "Other services whose accounts its functions use too, beside those in accounts. No account in accounts does not mean it has none: connect::accounts::list with this service answers all of them.",
           })
         ),
-        limited_to: Service.fields.limited_to,
-        known_limit: Service.fields.known_limit,
-        unticked_because: Service.fields.unticked_because,
-        not_for: Service.fields.not_for,
         asks_before_off: Schema.optionalKey(
           Schema.Literal(true).annotate({
             description:
@@ -3282,9 +3302,67 @@ export const KeptSignIn = Schema.Struct({
   }),
 });
 
+/** What agents do on an account of a suite whose services have tools of their own for them. */
+export const AgentsWayFields = Schema.Struct({
+  agents_after_untick: Schema.Literals(["by_date", "api", "refuse"]).annotate({
+    description:
+      "What agents do with a service once the person has turned its tools off for the account: api goes on with the service's API, refuse stops them, and by_date is api until 31 January 2027 and refuse from then on.",
+  }),
+  agents_use: Schema.Literals(["api", "tools"]).annotate({
+    description:
+      "Choose the API or the service's own tools with a separate sign-in for agents.",
+  }),
+  without_tool: Schema.Literals(["undecided", "api", "refuse"]).annotate({
+    description:
+      "On tools, what agents do with a function the service has no tool for: api goes to the service's API, refuse refuses it. undecided is as api, and says that nobody has chosen.",
+  }),
+});
+
+/** A return to the API that the person has not seen yet. */
+export const WentBack = Schema.Struct({
+  at: Schema.NonEmptyString,
+  by: Schema.NonEmptyString,
+  without_tool: AgentsWayFields.fields.without_tool,
+});
+
+export const MAX_WENT_BACK = 20;
+
+/** The account's saved choice and its unseen changes, oldest first. */
+export const KeptAgentsWay = Schema.Struct({
+  ...AgentsWayFields.fields,
+  account_id: Schema.NonEmptyString,
+  chosen_at: Schema.String,
+  suite: Schema.NonEmptyString,
+  went_back: Schema.optionalKey(
+    Schema.Array(WentBack).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_WENT_BACK)
+    )
+  ),
+  older: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+});
+export type KeptAgentsWay = typeof KeptAgentsWay.Type;
+
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
   ...Account.fields,
+  account_id: AccountWithId.fields.account_id,
+  agents_tools: Schema.optionalKey(
+    Schema.Struct({
+      ready: Schema.Boolean,
+      switched_off: Schema.optionalKey(Schema.Literal(true)),
+      api_until: Schema.optionalKey(Schema.String),
+    }).annotate({
+      description:
+        "Whether the sign-in for agents is ready and, after unticking tools, when the ordinary sign-in stops working for agents.",
+    })
+  ),
+  agents_way: Schema.optionalKey(
+    Schema.Union([KeptAgentsWay, Schema.Literal("unknown")]).annotate({
+      description:
+        "How agents use the account and any switches back to the API still to review. Unknown while the choice cannot be read.",
+    })
+  ),
   also_for: Schema.optionalKey(
     Schema.Array(ServiceId).annotate({
       description:
@@ -5322,6 +5400,66 @@ export const leaveOutServices = defineFunction({
   output: Account,
 });
 
+export const chooseAgentsWay = defineFunction({
+  description:
+    "Save how agents use this account and what they do when a tool is missing or turned off. Choosing tools starts taking back copies and deliveries of the ordinary sign-in. The answer counts those still pending.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    ServiceUnavailable,
+    SignInFailed,
+  ]),
+  id: "connect::accounts::agents-way",
+  callers: "app",
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    ...AgentsWayFields.fields,
+    ...AccountById.fields,
+    account: AccountLabel,
+    service: ServiceId,
+  }),
+  output: Schema.Struct({
+    ...AgentsWayFields.fields,
+    still_out: Schema.Struct({
+      copies: Schema.NullOr(Schema.Int),
+      deliveries: Schema.NullOr(Schema.Int),
+    }).annotate({
+      description:
+        "Copies and deliveries of this account's sign-in still to take back. A null count means Connect could not check it. Connect tries again at the next check.",
+    }),
+  }),
+});
+
+export class NotInList extends Schema.TaggedError<NotInList>()(
+  "NotInList",
+  {}
+) {
+  override readonly message =
+    "That change is no longer in the list. Read the list again.";
+}
+
+export const agentsWaySeen = defineFunction({
+  id: "connect::accounts::agents-way-seen",
+  description:
+    "Mark this return to the API and all earlier ones on this account as seen.",
+  callers: "app",
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    ...AccountById.fields,
+    account: AccountLabel,
+    service: ServiceId,
+    at: Schema.String,
+  }),
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    ServiceUnavailable,
+    SignInFailed,
+    NotInList,
+  ]),
+  output: Schema.Struct({}),
+});
+
 /** A client's name as the person gives it: connect's name rules. */
 const ClientName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9 .&'+()-]{1,48}$/u),
@@ -6140,6 +6278,16 @@ export const signInHereFn = defineFunction({
   visibility: ["app"],
 });
 
+/** Why a request goes to a service's API on an account whose agents use the service's own tools. */
+const InsteadOfTools = Schema.Union([
+  Schema.Struct({
+    function: FunctionWithNoTool,
+    reason: Schema.Literal("no_tool"),
+  }),
+  Schema.Struct({ reason: Schema.Literals(["tools_off", "watch"]) }),
+]);
+export type InsteadOfTools = typeof InsteadOfTools.Type;
+
 /**
  * `connect::accounts::on-sign-in-ended`: a sign-in started in iii's browser that ended at its
  * callback without connecting. It says which suite and account and how, in a word: never the
@@ -6249,6 +6397,12 @@ export const request = defineFunction({
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
           "Protocol headers this request carries, only those the service's api.send_headers names, such as mcp-session-id. Never a credential.",
+      })
+    ),
+    instead_of_tools: Schema.optionalKey(
+      InsteadOfTools.annotate({
+        description:
+          "The reason for using the API. The service lists a function without a tool (no_tool), the person turned tools off (tools_off), or a watch is checking for changes (watch).",
       })
     ),
     method: Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"]),

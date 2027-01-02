@@ -9,10 +9,11 @@ import type { ReactNode } from "react";
 import type { Give } from "../actions.ts";
 import { namesIn } from "../choices.ts";
 import { calledIn } from "../look.ts";
-import type { Manage } from "../manage.ts";
+import type { Manage, UsesChange } from "../manage.ts";
 import { endsWhenOff, nothingElse } from "../removal.ts";
 import { askedLast } from "../state.ts";
 import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
+import { useAgentsWay } from "./agents-way.tsx";
 import { useReplaceInput } from "./ahead-dialog.tsx";
 import { AccountName } from "./covered.tsx";
 import { MENU_WORDS } from "./flow.ts";
@@ -65,6 +66,88 @@ const TakenOut = ({
   );
 };
 
+type Save = (change: UsesChange, close: boolean) => Promise<void>;
+type AgentsEdit = ReturnType<typeof useAgentsWay>;
+
+const AgentsControl = ({
+  agents: { back, control },
+  save,
+  saving,
+}: {
+  readonly agents: AgentsEdit;
+  readonly save: Save;
+  readonly saving: boolean;
+}) =>
+  back === undefined ? (
+    control
+  ) : (
+    <div className="flex flex-wrap items-center gap-2">
+      {control}
+      <Button
+        disabled={saving}
+        onClick={() => {
+          void save({ leftOut: undefined, way: back }, false);
+        }}
+        size="sm"
+        variant="outline"
+      >
+        Back to normal
+      </Button>
+    </div>
+  );
+
+const UsesFooter = ({
+  adds,
+  agents,
+  blocked,
+  closeAfter,
+  kept,
+  onAdd,
+  onClose,
+  save,
+  saving,
+}: {
+  readonly adds: boolean;
+  readonly agents: AgentsEdit;
+  readonly blocked: boolean;
+  readonly closeAfter: boolean;
+  readonly kept: readonly string[] | undefined;
+  readonly onAdd: () => void;
+  readonly onClose: () => void;
+  readonly save: Save;
+  readonly saving: boolean;
+}) => {
+  const changed = kept !== undefined || agents.change !== undefined;
+  return (
+    <>
+      {(adds || changed) && (
+        <Button disabled={saving} onClick={onClose} variant="ghost">
+          Cancel
+        </Button>
+      )}
+      {adds && !changed ? (
+        <Button disabled={agents.blocked || saving} onClick={onAdd}>
+          Sign in to add
+        </Button>
+      ) : (
+        <Button
+          disabled={blocked || saving || (changed && agents.blocked)}
+          onClick={() => {
+            if (!changed) {
+              onClose();
+              return;
+            }
+            // Leave the ticks in place for the next press, Sign in to add.
+            void save({ leftOut: kept, way: agents.change }, closeAfter);
+          }}
+        >
+          {changed ? "Save" : "Done"}
+        </Button>
+      )}
+    </>
+  );
+};
+
 export const UsesDialog = ({
   app,
   give,
@@ -95,6 +178,9 @@ export const UsesDialog = ({
   // service keeps is asked about for each.
   const oneAtATime = suite.providerTab !== true || suite.declared !== undefined;
   const [leftOut, setLeftOut] = useState(() => untickedFor(suite, row, last));
+  const agents = useAgentsWay(suite, row, leftOut);
+  const [saving, setSaving] = useState(false);
+  const [remaining, setRemaining] = useState<string>();
   const turnsOn = turnedOn(uses, leftOut);
   const given: Mutable<Given> = { asked: {}, leftOut, turnsOn };
   if (app !== undefined && app.outdated !== true) {
@@ -136,42 +222,33 @@ export const UsesDialog = ({
   if (inPlace !== undefined) {
     return inPlace;
   }
+  const save = async (change: UsesChange, close: boolean) => {
+    setSaving(true);
+    const answer = await manage.saveUses(suite, row, change);
+    setSaving(false);
+    setRemaining(answer.remaining);
+    if (!answer.saved || (close && answer.remaining === undefined)) {
+      onClose();
+    }
+  };
   return (
     <Dialog
       description={<AccountName called={calledIn(suite, row)} />}
       footer={
-        <>
-          {(adds || kept !== undefined) && (
-            <Button onClick={onClose} variant="ghost">
-              Cancel
-            </Button>
-          )}
-          {adds ? (
-            <Button
-              onClick={() => {
-                onClose();
-                onTurnOn(given, reviewed);
-              }}
-            >
-              Sign in to add
-            </Button>
-          ) : (
-            <Button
-              disabled={none || goesToo.asking}
-              onClick={() => {
-                if (kept !== undefined) {
-                  manage.leaveOut(suite, row, kept);
-                }
-                // With something to add as well, the sign-in for it is next.
-                if (turnsOn.length === 0) {
-                  onClose();
-                }
-              }}
-            >
-              {kept === undefined ? "Done" : "Save"}
-            </Button>
-          )}
-        </>
+        <UsesFooter
+          adds={adds}
+          agents={agents}
+          blocked={none || goesToo.asking}
+          closeAfter={turnsOn.length === 0}
+          kept={kept}
+          onAdd={() => {
+            onClose();
+            onTurnOn(given, reviewed);
+          }}
+          onClose={onClose}
+          save={save}
+          saving={saving}
+        />
       }
       logo={logo}
       onClose={onClose}
@@ -194,6 +271,8 @@ export const UsesDialog = ({
         }}
         uses={uses}
       />
+      <AgentsControl agents={agents} save={save} saving={saving} />
+      {remaining !== undefined && <output>{remaining}</output>}
       <TakenOut
         gone={signInsGone(row, leftOut)}
         none={none}

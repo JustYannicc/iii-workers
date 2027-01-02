@@ -13,14 +13,20 @@ import {
   searchItems,
 } from "./contracts.ts";
 import type { Session } from "./contracts.ts";
-import { container, Directory, Hubs, Page, toItem } from "./plex.ts";
+import { childrenPage, metadataOf, who } from "./paging.ts";
+import {
+  container,
+  Directory,
+  Hubs,
+  mayHaveMore,
+  Page,
+  toItem,
+} from "./plex.ts";
 import type { Metadata } from "./plex.ts";
 import { choose, machineId, server, serversOf, toServer } from "./server.ts";
 import type { PlexServer } from "./server.ts";
 import { settings } from "./settings.ts";
 
-const who = (account: string | undefined) =>
-  account === undefined ? {} : { account };
 const note = (fields: Record<string, unknown>) =>
   Effect.gen(function* noting() {
     const log = yield* EvlogLogger;
@@ -114,39 +120,46 @@ export const listLibraryItemsLive = implement(
     })
 );
 
-export const getItemLive = implement(getItem, ({ account, id }) =>
-  Effect.gen(function* item() {
-    const machine = yield* machineId(account);
-    const page = yield* toServer({
-      ...who(account),
-      method: "GET",
-      params: { id },
-      path: `/library/metadata/{id}`,
-      query: { includeGuids: 1 },
-    }).pipe(server.as(Page));
-    const metadata = page.MediaContainer.Metadata?.[0] ?? { ratingKey: id };
-    const parent = metadata.type === "show" || metadata.type === "season";
-    const children = parent
-      ? yield* toServer({
-          ...who(account),
-          method: "GET",
-          params: { id },
-          path: `/library/metadata/{id}/children`,
-        }).pipe(server.as(Page))
-      : undefined;
-    yield* note({ item: id, kind: metadata.type });
-    return {
-      children: (children?.MediaContainer.Metadata ?? []).map((child) =>
-        toItem(child, machine)
-      ),
-      finished:
-        (metadata.viewCount ?? 0) > 0 && metadata.viewOffset === undefined,
-      item: toItem(metadata, machine),
-      position_seconds: Math.round((metadata.viewOffset ?? 0) / 1000),
-      ...(metadata.summary === undefined ? {} : { summary: metadata.summary }),
-      view_count: Math.round(metadata.viewCount ?? 0),
-    };
-  })
+export const getItemLive = implement(
+  getItem,
+  ({ account, children_cursor, id }) =>
+    Effect.gen(function* item() {
+      const machine = yield* machineId(account);
+      const page = yield* toServer({
+        ...who(account),
+        method: "GET",
+        params: { id },
+        path: `/library/metadata/{id}`,
+        query: { includeGuids: 1 },
+      }).pipe(server.as(Page));
+      const metadata = page.MediaContainer.Metadata?.[0] ?? { ratingKey: id };
+      const parent = metadata.type === "show" || metadata.type === "season";
+      const section = childrenPage(children_cursor);
+      const children = parent
+        ? yield* toServer({
+            ...who(account),
+            method: "GET",
+            params: { id },
+            path: `/library/metadata/{id}/children`,
+            query: section.query,
+          }).pipe(server.as(Page))
+        : undefined;
+      const found = children === undefined ? [] : metadataOf(children);
+      yield* note({ children: found.length, item: id, kind: metadata.type });
+      return {
+        children: found.map((child) => toItem(child, machine)),
+        next_children_cursor:
+          children === undefined ? null : section.next(children),
+        finished:
+          (metadata.viewCount ?? 0) > 0 && metadata.viewOffset === undefined,
+        item: toItem(metadata, machine),
+        position_seconds: Math.round((metadata.viewOffset ?? 0) / 1000),
+        ...(metadata.summary === undefined
+          ? {}
+          : { summary: metadata.summary }),
+        view_count: Math.round(metadata.viewCount ?? 0),
+      };
+    })
 );
 
 /** What a search gives: films and shows, and no songs or people. */
@@ -169,10 +182,7 @@ export const searchItemsLive = implement(
       const more =
         matches.length > limit ||
         // A full group of what is not shown here, such as songs, hides nothing.
-        hubs.some(
-          ({ Metadata: group = [] }) =>
-            group.length >= limit && group.some(isShown)
-        );
+        mayHaveMore(hubs, limit, isShown);
       const items = matches
         .slice(0, limit)
         .map((metadata) => toItem(metadata, machine));

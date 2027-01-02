@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import { atService } from "../called.ts";
 import { isPersonal } from "../personal.ts";
 import { useRowPress } from "../row-presses.tsx";
+import { AgentsWayNotice } from "./agents-way-notice.tsx";
 import { AheadLines } from "./ahead-lines.tsx";
 import type { AheadAt } from "./ahead.ts";
 import { AS_LINK, CheckNow } from "./check-now.tsx";
@@ -570,6 +571,7 @@ export const AccountLine = ({
               </PageButton>
             </span>
           )}
+          <AgentsWayNotice check={check} locked={locked} />
           <KeptLine account={account} called={called} onCheck={onKept} />
           <AheadLines
             asked={account.asked}

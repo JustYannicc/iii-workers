@@ -7,10 +7,12 @@ import type { OnBehalf } from "iii-effect/contract";
 import { approvalOf } from "person-approval";
 import type { Approval, ApprovalSpec, PersonApproved } from "person-approval";
 
+import { actRefusal, isAct, spellingsOf } from "./act.ts";
 import { NotAllowed } from "./contracts.ts";
-import type { Step } from "./contracts.ts";
+import type { Site, Step } from "./contracts.ts";
 import { isReadable, tellsWhat } from "./deletion.ts";
-import { canonical } from "./preview.ts";
+import { actDigestOf, canonical } from "./preview.ts";
+import { stepsRefusal } from "./run-rules.ts";
 import { unreadRequest } from "./step-shape.ts";
 import type { Approval as WireApproval } from "./step-shape.ts";
 
@@ -44,7 +46,7 @@ export interface ApprovedWrite {
   readonly write: string;
   /**
    * What each preview must show, by its `as`: the facts the person approved, rebuilt from the
-   * function's own arguments, never taken from a caller.
+   * function's own arguments. Leave out an act's button words, which the site supplies.
    */
   readonly shows: Readonly<Record<string, Schema.Json>>;
   /**
@@ -142,8 +144,12 @@ export const carriesTheTerms = (
   const naming = previews.filter((p) => namedIn(onBehalf, p).length > 0);
   const [p] = naming;
   if (naming.length !== 1 || p === undefined) {
+    const click =
+      kind === "send"
+        ? ". A single click with neither names its button instead, with act and the site's acts"
+        : "";
     return refuse(
-      `a ${kind} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way`
+      `a ${kind} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way${click}`
     );
   }
   const keys = namedIn(onBehalf, p);
@@ -245,19 +251,19 @@ export const issuedApproval = (
     return approval.value;
   });
 
-/**
- * What a write's approval must hold, checked by the kit as it builds one and by web-sessions
- * before a run: every fact a preview must show is among the approved arguments, every preview has
- * one, and the terms (the total, the recipient, or what a send publishes or a deletion takes) are
- * among them. From its commit on, a write sends no request of its own.
- */
+/** Both sides check every fact against the arguments. Only a button's words come from the site. */
 export const approvalHolds = (
   site: string,
-  mark: Mark,
-  approvedFacts: ReadonlySet<string>,
-  input: Pick<ApprovedWrite, "audience" | "shows" | "steps">
+  approval: WireApproval,
+  steps: readonly Step[],
+  write: string,
+  listed: Site["acts"]
 ) =>
   Effect.gen(function* holds() {
+    const { contract, audience, shows } = approval;
+    const mark = contract.on_behalf;
+    const input = { audience, shows, steps };
+    const approvedFacts = new Set(factsIn(approval.arguments));
     const stray = Object.entries(input.shows).find(([, shown]) =>
       factsIn(shown).some((fact) => !approvedFacts.has(fact))
     );
@@ -268,7 +274,9 @@ export const approvalHolds = (
       });
     }
     const previews = input.steps.filter(isPreview);
-    const unshown = previews.find((p) => !Object.hasOwn(input.shows, p.as));
+    const unshown = previews.find(
+      (p) => !isAct(p) && !Object.hasOwn(shows, p.as)
+    );
     if (previews.length === 0 || unshown !== undefined) {
       return yield* new NotAllowed({
         reason:
@@ -285,18 +293,45 @@ export const approvalHolds = (
         site,
       });
     }
+    const act = previews.find(isAct);
+    const words = spellingsOf(listed, contract.id);
+    if (act !== undefined) {
+      if (words === undefined) {
+        return yield* new NotAllowed({
+          site,
+          reason: "the site lists no button words for this function",
+        });
+      }
+      const reason =
+        stepsRefusal(steps, { approval, write }) ??
+        actRefusal(act, approval, words);
+      if (reason !== undefined) {
+        return yield* new NotAllowed({ site, reason });
+      }
+      return {
+        ...approval,
+        act_digest: actDigestOf(site, approval, steps, write, words),
+      };
+    }
+    if (words !== undefined || approval.act_digest !== undefined) {
+      return yield* new NotAllowed({
+        site,
+        reason: "an approval for an act needs its button preview",
+      });
+    }
     yield* carriesTheTerms(site, mark, input, previews, approvedFacts);
+    return approval;
   });
 
 /** The kit's approved write from an approval: refused unless it holds what an approval must. */
 export const approvedIntent = (
   site: string,
   approval: Approval,
-  input: ApprovedWrite
+  input: ApprovedWrite,
+  listed?: Site["acts"]
 ) =>
   Effect.gen(function* approve() {
     const onBehalf = yield* markOf(site, approval);
-    yield* approvalHolds(site, onBehalf, approvedFactsOf(approval), input);
     // When the person decided, on the trace of the write it lets go ahead.
     yield* Effect.annotateCurrentSpan({ approvedAt: approval.decidedAt });
     const bare: WireApproval = {
@@ -309,30 +344,52 @@ export const approvedIntent = (
     // The origin it runs on, when the run names one: a run on another is refused.
     const wire: WireApproval =
       input.origin === undefined ? bare : { ...bare, origin: input.origin };
+    const approved =
+      input.audience === undefined
+        ? wire
+        : { ...wire, audience: input.audience };
+    const checked = yield* approvalHolds(
+      site,
+      approved,
+      input.steps,
+      input.write,
+      listed
+    );
     const intent: ApprovedIntent = {
       [Issued]: true,
-      approval:
-        input.audience === undefined
-          ? wire
-          : { ...wire, audience: input.audience },
+      approval: checked,
       steps: input.steps,
       write: input.write,
     };
     return intent;
   });
 
+// Do not mint a second nonce from the same proof, even through another site's kit.
+const usedForAct = new WeakSet<PersonApproved<ApprovalSpec>>();
+
 /**
  * The kit's write from person-approval's proof: refused unless `requirePersonApproval` issued it
  * in this process, then built for the contract the proof is for and the arguments it carries.
  */
 export const approvedWriteOf = (
-  site: string,
+  site: Site,
   proof: PersonApproved<ApprovalSpec>,
   input: ApprovedWrite
 ) =>
-  issuedApproval(site, proof).pipe(
-    Effect.flatMap((approval) => approvedIntent(site, approval, input))
-  );
+  Effect.gen(function* build() {
+    const approval = yield* issuedApproval(site.id, proof);
+    const intent = yield* approvedIntent(site.id, approval, input, site.acts);
+    if (usedForAct.has(proof)) {
+      return yield* new NotAllowed({
+        site: site.id,
+        reason: "this proof already built an act",
+      });
+    }
+    if (intent.approval.act_digest !== undefined) {
+      usedForAct.add(proof);
+    }
+    return intent;
+  });
 
 /** What the kit's `run` takes: a read, a write to show the person, or one approvedWrite built. */
 export type KitIntent =

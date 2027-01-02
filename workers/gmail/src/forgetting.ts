@@ -4,7 +4,7 @@
 // history goes, then the row, which is what says there is more to delete: cut short anywhere, the
 // next look finds the row and goes on.
 import { fromConnect } from "connect/removal-costs";
-import { Route } from "connect/tools";
+import { onItsWay, Route } from "connect/tools";
 import { Duration, Effect, Layer, Schedule } from "effect";
 import { EvlogLogger, implement, saidOnce, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -131,7 +131,11 @@ const settleSending = (found: Scheduled) =>
     if (yield* History.use((history) => history.isRunning(run))) {
       return;
     }
-    const route = yield* Route;
+    const route = yield* Route.pipe(
+      onItsWay(service, found.account),
+      // Swallowed on purpose: the send is over either way, and this only words what the person is told.
+      Effect.orElseSucceed(() => "api" as const)
+    );
     const { moved, row } = yield* scheduled.rows.move(found.id, (each) =>
       each.status === "sending" && each.sending_since === found.sending_since
         ? {

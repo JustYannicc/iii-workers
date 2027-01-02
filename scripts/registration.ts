@@ -29,11 +29,19 @@ export const expectedRegistrations = async (
       ? monitoring
       : existsSync(path.join(dir, "src/settings.ts"));
   const named = await namedContracts(dir);
-  // Gateway answers for the pool's console port only when it is started for one.
-  const contracts =
-    name === "gateway" && env.GATEWAY_MANAGED_CONSOLE !== "1"
-      ? named.filter(({ spec }) => !spec.id.startsWith("gateway::console::"))
-      : named;
+  // Gateway answers for the pool's console port only when it is started for one, and connect lets an
+  // account's agents be set to a service's own tools only where a sign-in for agents is allowed.
+  const unserved = [
+    ...(name === "gateway" && env.GATEWAY_MANAGED_CONSOLE !== "1"
+      ? ["gateway::console::"]
+      : []),
+    ...(name === "connect" && env.CONNECT_AGENT_SIGN_IN !== "1"
+      ? ["connect::accounts::agents-way"]
+      : []),
+  ];
+  const contracts = named.filter(
+    ({ spec }) => !unserved.some((start) => spec.id.startsWith(start))
+  );
   return [
     ...contracts.map(({ spec }) => spec.id),
     ...generatedRegistrations(name, dir, contracts),

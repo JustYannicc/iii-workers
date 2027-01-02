@@ -83,9 +83,11 @@ const parse = (html: string): Doc =>
 const run = <A>(what: string, f: () => Promise<A> | A) =>
   Effect.tryPromise({
     catch: (e) =>
-      new BrowserFailed({
-        reason: `${what}: ${e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause)}` : String(e)}`,
-      }),
+      e instanceof BrowserFailed
+        ? e
+        : new BrowserFailed({
+            reason: `${what}: ${e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause)}` : String(e)}`,
+          }),
     try: async () => await f(),
   });
 
@@ -224,6 +226,8 @@ export const fakeBrowser = (
     /** Where an origin a page's answer names is served, for a site played on this machine. */
     readonly servedAt?: (origin: string) => string;
     readonly beforeStorage?: (area: string, url: URL) => string | undefined;
+    readonly beforeHandoff?: (tab: Tab) => Effect.Effect<void, BrowserFailed>;
+    readonly beforeClose?: (tab: Tab) => Effect.Effect<void>;
     /** A browser can take time to open the next tab after sign-in has started. */
     readonly beforeOpen?: (
       number: number
@@ -679,6 +683,7 @@ export const fakeBrowser = (
       }),
       handoff: (instructions, timeoutMs) =>
         Effect.gen(function* handingOff() {
+          yield* through.beforeHandoff?.(tab) ?? Effect.void;
           if (!tabs.has(id)) {
             return yield* new BrowserFailed({ reason: "no such tab" });
           }
@@ -711,7 +716,8 @@ export const fakeBrowser = (
           : Deferred.succeed(oldest, true);
       }),
       id,
-      locate: (target, select) =>
+      listed: Effect.sync(() => tabs.has(id)),
+      locate: (target, select, button) =>
         run("locate", () => {
           const el = find(target);
           if (el === null) {
@@ -729,6 +735,16 @@ export const fakeBrowser = (
             return Option.some({ ...at, blocked: "disabled" });
           }
           const over = through.covers?.(target, live);
+          if (
+            button !== undefined &&
+            "css" in target &&
+            fieldValue(el, target) !== button
+          ) {
+            return Option.some({
+              ...at,
+              blocked: "no longer the button that was previewed",
+            });
+          }
           return Option.some(
             over === undefined ? at : { ...at, blocked: `covered by ${over}` }
           );
@@ -899,7 +915,8 @@ export const fakeBrowser = (
               return tab;
             }),
             (tab) =>
-              Effect.sync(() => {
+              Effect.gen(function* closing() {
+                yield* through.beforeClose?.(tab) ?? Effect.void;
                 state.opened.open -= 1;
                 state.tabs.delete(tab.id);
               })

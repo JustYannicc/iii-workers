@@ -132,3 +132,15 @@ test("Gateway registers the console port's checks only when started for a consol
     checks
   );
 });
+
+test("Connect takes a choice of the tools only where agents may sign in", async () => {
+  const dir = path.resolve("workers/connect");
+  const ordinary = await expectedRegistrations("connect", dir, {});
+  const agents = await expectedRegistrations("connect", dir, {
+    CONNECT_AGENT_SIGN_IN: "1",
+  });
+  assert.deepEqual(agents.filter((id) => !ordinary.includes(id)).toSorted(), [
+    "connect::accounts::agents-way",
+    "connect::accounts::agents-way-seen",
+  ]);
+});

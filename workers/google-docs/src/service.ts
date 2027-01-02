@@ -3,6 +3,8 @@
 // on.
 import { defineService, suites } from "connect/service";
 
+import { WITHOUT_TOOL } from "./without-tool.ts";
+
 export const service = defineService(
   suites.google({
     limits: {
@@ -20,5 +22,6 @@ export const service = defineService(
     // public address, so no Drive scope is needed.
     // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate
     scopes: ["https://www.googleapis.com/auth/documents"],
-  })
+  }),
+  { withoutTool: WITHOUT_TOOL }
 );

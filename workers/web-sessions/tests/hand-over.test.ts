@@ -9,6 +9,7 @@ import { loggerLayer, withLogger } from "evlog/effect";
 import { call } from "iii-effect";
 import { afterAll, test } from "vitest";
 
+import { BrowserFailed } from "../src/browser.ts";
 import type { Tab } from "../src/browser.ts";
 import {
   handOverCancel,
@@ -22,6 +23,7 @@ import {
   readHandOver,
   startHandOver,
 } from "../src/hand-over.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { asWorker, harness, until } from "./harness.ts";
 import type { Intercepted } from "./harness.ts";
 import {
@@ -588,6 +590,101 @@ test("a hand-over expires after sign_in_minutes", async () => {
   assert.equal(bridge.requests.length, 0);
   assert.equal(h.browser.opened.open, 0);
 });
+
+/** What a look into the tab fails by now, if anything. */
+interface Unseen {
+  by?: "a login on the page" | "a refusal";
+}
+
+/** A hand-over in time the test moves, whose looks fail as `unseen.by` says while it says something. */
+const unseenTab = () => {
+  const unseen: Unseen = {};
+  const browser = fakeBrowser({
+    beforeProbe: async (): Promise<undefined> => {
+      await Promise.resolve();
+      if (unseen.by === "a refusal") {
+        throw new BrowserFailed({ reason: "not yours", refused: true });
+      }
+      if (unseen.by === "a login on the page") {
+        throw new BrowserFailed({ reason: "not now" });
+      }
+    },
+  });
+  const h = harness({
+    browser,
+    handOver: { "stand-in-shop": [bridge.origin] },
+    settings: { sign_in_minutes: 5 },
+    testClock: true,
+    vault,
+  });
+  const started = registered().pipe(
+    Effect.andThen(call(handOverStart, input()))
+  );
+  return { browser, h, started, unseen };
+};
+
+/** Its status after `seconds`, passed in short steps. */
+const statusAfter = (id: string, seconds: number) =>
+  Effect.gen(function* later() {
+    for (let tick = 0; tick < seconds * 4; tick += 1) {
+      yield* TestClock.adjust(250);
+    }
+    return yield* call(handOverStatus, { id });
+  });
+
+for (const [by, seconds] of [
+  ["a refusal", 5],
+  ["a login on the page", 120],
+] as const) {
+  test(`looks that fail for ${seconds} seconds by ${by} do not end a hand-over`, async () => {
+    bridge.reset();
+    const w = unseenTab();
+    const result = await w.h.run(
+      Effect.gen(function* flow() {
+        const { id, tab } = yield* w.started;
+        w.unseen.by = by;
+        const during = yield* statusAfter(id, seconds);
+        delete w.unseen.by;
+        const open = w.browser.tabs.get(tab);
+        assert.ok(open, "the tab is still open");
+        yield* personSignsIn(open);
+        const after = yield* until(
+          "the bridge submission",
+          statusAfter(id, 1),
+          (seen) => seen.state !== "waiting"
+        );
+        return { after, during };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.during.state, "waiting");
+    assert.equal(result.success.after.state, "submitted");
+  });
+}
+
+for (const [how, seconds] of [
+  ["nobody here may look at any more", 15],
+  ["the person closed", 3],
+] as const) {
+  test(`a tab ${how} ends its hand-over within ${seconds} seconds`, async () => {
+    bridge.reset();
+    const w = unseenTab();
+    const result = await w.h.run(
+      Effect.gen(function* flow() {
+        const { id } = yield* w.started;
+        if (how === "the person closed") {
+          w.browser.close();
+        }
+        w.unseen.by = "a refusal";
+        return yield* statusAfter(id, seconds);
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.state, "refused");
+    assert.equal(result.success.reason, "the hand-over could not be completed");
+    assert.equal(bridge.requests.length, 0);
+  });
+}
 
 test("bridge error text and malformed errcodes never reach output or events", async () => {
   const errorText = "bridge-error-text-marker-7f54";

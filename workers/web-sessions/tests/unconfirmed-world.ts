@@ -98,7 +98,13 @@ interface ShopSide {
   status?: number;
 }
 
-export const world = (minutes = 15) => {
+export const world = (
+  minutes = 15,
+  browserHooks: Pick<
+    NonNullable<Parameters<typeof fakeBrowser>[0]>,
+    "beforeClose" | "beforeHandoff" | "beforeProbe"
+  > = {}
+) => {
   const site: ShopSide = {
     /** The account page. */
     shows: SHOWS.unsure,
@@ -153,6 +159,7 @@ export const world = (minutes = 15) => {
     });
   };
   const browser = fakeBrowser({
+    ...browserHooks,
     beforeOpen: () =>
       hooks.noTab === true
         ? Effect.fail(new BrowserFailed({ reason: "no tab" }))

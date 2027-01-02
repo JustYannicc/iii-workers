@@ -139,7 +139,7 @@ export interface RolesCalls {
     role: string
   ) => Effect.Effect<
     Held,
-    SignInRequired | ServiceUnavailable,
+    RequestRefused | SignInRequired | ServiceUnavailable,
     AccountsEnv | CurrentSettings
   >;
   /** Drop every role's keys of an account: it was removed or signed out. */

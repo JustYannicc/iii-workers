@@ -44,6 +44,12 @@ export const account = (name: string, services = ["gmail"]): Account => ({
 });
 
 export interface Options {
+  /** The accounts whose agents use Google's own tools, as connect says it. */
+  readonly onTools?: readonly string[];
+  /** What connect says of the way at its nth answer about an account; `no_gmail`: it does not know Gmail. */
+  readonly wayAt?: (
+    nth: number
+  ) => "no_gmail" | "tools" | "unknown" | undefined;
   /** The accounts connect lists; none unless given. */
   readonly accounts?: readonly Account[];
   readonly maxBodyChars?: number;
@@ -97,6 +103,8 @@ export const gmail = (
   options: Options = {}
 ) => {
   const sent: Sent[] = [];
+  /** How often connect was asked about an account. */
+  let asked = 0;
   const events: WideEvent[] = [];
   const told: (typeof notify.input.Type)[] = [];
   /** The ids of the notices taken back. */
@@ -138,7 +146,20 @@ export const gmail = (
     options.connected?.layer ??
     serve(
       implement(getAccount, (given) =>
-        Effect.succeed(account(given.account ?? "personal"))
+        Effect.gen(function* answered() {
+          const name = given.account ?? "personal";
+          asked += 1;
+          const way =
+            options.onTools?.includes(name) === true
+              ? "tools"
+              : options.wayAt?.(asked);
+          return way === "no_gmail"
+            ? yield* new UnknownService({ known: [], service: "gmail" })
+            : {
+                ...account(name),
+                ...(way !== undefined && { agents_use: way }),
+              };
+        })
       ),
       implement(listAccounts, (given) =>
         Effect.succeed({

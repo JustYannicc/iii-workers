@@ -1,0 +1,424 @@
+{
+  "read_on": "2026-12-30",
+  "asks_nothing": [
+    "gmail::accounts::removal-costs",
+    "gmail::on-account-removed",
+    "gmail::profile::storage",
+    "gmail::scheduled::cancel",
+    "gmail::scheduled::list",
+    "gmail::settings::delegates::list",
+    "gmail::settings::display::get",
+    "gmail::snoozed::list",
+    "gmail::templates::list",
+    "google-calendar::calendars::print",
+    "google-calendar::calendars::secret-address",
+    "google-calendar::event::unwatch",
+    "google-calendar::event::watch-status",
+    "google-calendar::on-account-removed",
+    "google-calendar::rooms::list",
+    "google-calendar::tasks::list",
+    "google-contacts::delegates::list",
+    "google-contacts::file-as::get",
+    "google-contacts::people::frequent",
+    "google-contacts::people::history",
+    "google-contacts::settings::get",
+    "google-contacts::trash::list",
+    "google-docs::documents::activity",
+    "google-docs::spelling::check",
+    "google-drive::activity::list",
+    "google-drive::computers::list",
+    "google-drive::folders::download",
+    "google-drive::label-definitions::list",
+    "google-drive::on-account-removed",
+    "google-drive::settings::get",
+    "google-drive::spam::list",
+    "google-sheets::activity::get",
+    "google-sheets::cells::history",
+    "google-sheets::comments::list",
+    "google-sheets::named-functions::list",
+    "google-sheets::spelling::check",
+    "google-sheets::versions::list",
+    "google-slides::comments::list",
+    "google-slides::presentations::history"
+  ],
+  "tools": {
+    "gmail": {
+      "apply_sensitive_message_label": [],
+      "apply_sensitive_thread_label": [],
+      "create_draft": ["gmail::drafts::create", "gmail::scheduled::create"],
+      "create_filter": [
+        "gmail::filters::create",
+        "gmail::filters::create-any",
+        "gmail::senders::block"
+      ],
+      "create_label": ["gmail::labels::create"],
+      "forward": [],
+      "get_draft": [
+        "gmail::drafts::delete",
+        "gmail::drafts::get",
+        "gmail::scheduled::create"
+      ],
+      "get_message": [
+        "gmail::messages::get",
+        "gmail::messages::how-to-unsubscribe",
+        "gmail::messages::original",
+        "gmail::messages::read",
+        "gmail::messages::unsubscribe"
+      ],
+      "get_thread": ["gmail::threads::read"],
+      "label_message": [],
+      "label_thread": [
+        "gmail::accounts::before-removal",
+        "gmail::snoozed::cancel",
+        "gmail::threads::modify"
+      ],
+      "list_drafts": ["gmail::drafts::list"],
+      "list_filters": ["gmail::filters::list", "gmail::senders::blocked"],
+      "list_labels": ["gmail::labels::list"],
+      "mark_message_spam": ["gmail::messages::modify", "gmail::spam::report"],
+      "mark_thread_spam": ["gmail::threads::modify"],
+      "reply": [],
+      "search_threads": [
+        "gmail::messages::list",
+        "gmail::messages::search",
+        "gmail::threads::list"
+      ],
+      "send_message": [
+        "gmail::drafts::send",
+        "gmail::messages::send",
+        "gmail::messages::unsubscribe",
+        "gmail::scheduled::create"
+      ],
+      "trash_message": ["gmail::drafts::delete", "gmail::messages::modify"],
+      "trash_thread": ["gmail::threads::modify"],
+      "unlabel_message": [],
+      "unlabel_thread": ["gmail::snoozed::create", "gmail::threads::modify"],
+      "unmark_message_spam": ["gmail::messages::modify"],
+      "unmark_thread_spam": ["gmail::threads::modify"],
+      "untrash_message": ["gmail::messages::modify"],
+      "untrash_thread": ["gmail::threads::modify"],
+      "update_draft": ["gmail::drafts::update", "gmail::drafts::update-any"],
+      "update_label": ["gmail::labels::update"],
+      "update_message_labels": ["gmail::messages::modify"]
+    },
+    "calendar": {
+      "create_event": [
+        "google-calendar::birthdays::create",
+        "google-calendar::events::create",
+        "google-calendar::events::create-any",
+        "google-calendar::events::duplicate",
+        "google-calendar::events::duplicate-any",
+        "google-calendar::events::import",
+        "google-calendar::events::import-ics",
+        "google-calendar::events::quick-add",
+        "google-calendar::focus-time::create",
+        "google-calendar::focus-time::create-declining",
+        "google-calendar::out-of-office::create",
+        "google-calendar::working-location::set",
+        "google-meet::spaces::create",
+        "google-meet::spaces::create-any"
+      ],
+      "delete_event": [
+        "google-calendar::calendars::clear",
+        "google-calendar::events::delete",
+        "google-calendar::events::delete-any"
+      ],
+      "get_event": [
+        "google-calendar::event::watch",
+        "google-calendar::event::watch-look",
+        "google-calendar::events::duplicate",
+        "google-calendar::events::get"
+      ],
+      "list_calendars": [
+        "google-calendar::agenda",
+        "google-calendar::calendar-list::get",
+        "google-calendar::calendars::export",
+        "google-calendar::calendars::get",
+        "google-calendar::calendars::list"
+      ],
+      "list_events": [
+        "google-calendar::agenda",
+        "google-calendar::calendars::clear",
+        "google-calendar::calendars::export",
+        "google-calendar::events::instances",
+        "google-calendar::events::list",
+        "google-calendar::free-busy"
+      ],
+      "respond_to_event": ["google-calendar::events::respond"],
+      "search_events": [],
+      "suggest_time": ["google-calendar::free-busy"],
+      "update_event": [
+        "google-calendar::events::update",
+        "google-calendar::events::update-any"
+      ]
+    },
+    "drive": {
+      "add_comment_reply": ["google-drive::replies::create"],
+      "copy_file": [
+        "google-docs::documents::copy",
+        "google-drive::files::copy",
+        "google-drive::files::copy-any",
+        "google-forms::forms::copy",
+        "google-slides::presentations::copy"
+      ],
+      "create_file": [
+        "google-docs::documents::create",
+        "google-drive::files::create",
+        "google-drive::files::create-any",
+        "google-drive::files::upload",
+        "google-sheets::spreadsheets::create",
+        "google-sheets::spreadsheets::import",
+        "google-slides::presentations::create"
+      ],
+      "download_file_content": [
+        "google-docs::documents::export",
+        "google-drive::files::download",
+        "google-drive::files::read",
+        "google-drive::files::replace",
+        "google-drive::revisions::download",
+        "google-drive::revisions::restore",
+        "google-sheets::spreadsheets::export",
+        "google-slides::presentations::export"
+      ],
+      "get_file_metadata": [
+        "google-docs::documents::details",
+        "google-drive::files::get",
+        "google-drive::labels::list",
+        "google-meet::recordings::get",
+        "google-meet::recordings::list"
+      ],
+      "get_file_permissions": [
+        "google-drive::files::readers",
+        "google-drive::permissions::get",
+        "google-drive::permissions::list"
+      ],
+      "get_shared_drive_metadata": ["google-drive::drives::get"],
+      "list_file_revisions": [
+        "google-docs::versions::list",
+        "google-drive::revisions::get",
+        "google-drive::revisions::list"
+      ],
+      "list_recent_files": [],
+      "list_shared_drives": ["google-drive::drives::list"],
+      "read_file_content": [
+        "google-drive::comments::get",
+        "google-drive::comments::list",
+        "google-drive::files::read",
+        "google-drive::replies::get",
+        "google-drive::replies::list",
+        "google-meet::smart-notes::get",
+        "google-meet::smart-notes::list",
+        "google-meet::transcript-entries::list",
+        "google-meet::transcripts::get",
+        "google-meet::transcripts::list"
+      ],
+      "request_access": [],
+      "resolve_comment_thread": ["google-drive::replies::create"],
+      "search_files": [
+        "google-drive::files::empty-trash::preview",
+        "google-drive::files::list",
+        "google-drive::files::search",
+        "google-meet::recordings::get",
+        "google-meet::recordings::list",
+        "google-meet::smart-notes::get",
+        "google-meet::smart-notes::list",
+        "google-meet::transcript-entries::list",
+        "google-meet::transcripts::get",
+        "google-meet::transcripts::list"
+      ],
+      "share_file": [
+        "google-drive::permissions::create",
+        "google-drive::permissions::update"
+      ],
+      "trash_file": [
+        "google-docs::documents::trash",
+        "google-drive::files::update",
+        "google-forms::forms::trash",
+        "google-forms::forms::trash-any",
+        "google-slides::presentations::trash"
+      ],
+      "update_file": [
+        "google-docs::documents::move",
+        "google-docs::documents::rename",
+        "google-docs::documents::star",
+        "google-drive::files::update",
+        "google-drive::files::update-any",
+        "google-forms::forms::rename",
+        "google-slides::presentations::rename"
+      ],
+      "upload_file_revision": [
+        "google-drive::files::replace",
+        "google-drive::files::upload",
+        "google-drive::revisions::restore"
+      ]
+    },
+    "docs": {
+      "read_doc": [
+        "google-docs::comments::list",
+        "google-docs::documents::count",
+        "google-docs::documents::get",
+        "google-docs::documents::text",
+        "google-docs::suggestions::list",
+        "google-docs::text::find"
+      ],
+      "update_doc": [
+        "google-docs::comments::create",
+        "google-docs::comments::reply",
+        "google-docs::comments::update",
+        "google-docs::content::delete",
+        "google-docs::date-chips::insert",
+        "google-docs::documents::batch-update",
+        "google-docs::documents::update-style",
+        "google-docs::footers::create",
+        "google-docs::footers::delete",
+        "google-docs::footnotes::create",
+        "google-docs::headers::create",
+        "google-docs::headers::delete",
+        "google-docs::images::insert",
+        "google-docs::images::replace",
+        "google-docs::link-chips::insert",
+        "google-docs::named-ranges::create",
+        "google-docs::named-ranges::delete",
+        "google-docs::named-ranges::replace",
+        "google-docs::named-styles::update",
+        "google-docs::page-breaks::insert",
+        "google-docs::paragraphs::bullets",
+        "google-docs::paragraphs::remove-bullets",
+        "google-docs::paragraphs::update-style",
+        "google-docs::person-chips::insert",
+        "google-docs::positioned-objects::delete",
+        "google-docs::sections::insert",
+        "google-docs::sections::update-style",
+        "google-docs::suggestions::accept",
+        "google-docs::suggestions::create",
+        "google-docs::suggestions::delete",
+        "google-docs::suggestions::reject",
+        "google-docs::table-cells::merge",
+        "google-docs::table-cells::unmerge",
+        "google-docs::table-cells::update-style",
+        "google-docs::table-columns::delete",
+        "google-docs::table-columns::insert",
+        "google-docs::table-columns::update",
+        "google-docs::table-rows::delete",
+        "google-docs::table-rows::insert",
+        "google-docs::table-rows::update-style",
+        "google-docs::tables::insert",
+        "google-docs::tables::pin-header-rows",
+        "google-docs::tabs::create",
+        "google-docs::tabs::delete",
+        "google-docs::tabs::update",
+        "google-docs::text::append",
+        "google-docs::text::insert",
+        "google-docs::text::replace-all",
+        "google-docs::text::update-style",
+        "google-drive::comments::create",
+        "google-drive::comments::update",
+        "google-drive::replies::update"
+      ]
+    },
+    "sheets": {
+      "append_values": ["google-sheets::values::append"],
+      "batch_clear_values": [
+        "google-sheets::values::batch-clear",
+        "google-sheets::values::batch-clear-by-data-filter",
+        "google-sheets::values::clear"
+      ],
+      "copy_sheet_to_another_spreadsheet": [
+        "google-sheets::tabs::copy",
+        "google-sheets::tabs::copy-any"
+      ],
+      "get_spreadsheet": [
+        "google-sheets::cells::get",
+        "google-sheets::developer-metadata::get",
+        "google-sheets::developer-metadata::search",
+        "google-sheets::spreadsheets::get",
+        "google-sheets::spreadsheets::get-by-data-filter",
+        "google-sheets::spreadsheets::read",
+        "google-sheets::spreadsheets::structure",
+        "google-sheets::values::batch-clear-by-data-filter",
+        "google-sheets::values::batch-get",
+        "google-sheets::values::batch-get-by-data-filter",
+        "google-sheets::values::batch-update-by-data-filter",
+        "google-sheets::values::get"
+      ],
+      "get_values": [
+        "google-sheets::spreadsheets::get-by-data-filter",
+        "google-sheets::spreadsheets::read",
+        "google-sheets::values::batch-get",
+        "google-sheets::values::batch-get-by-data-filter",
+        "google-sheets::values::get"
+      ],
+      "insert_dimension": [],
+      "update_formulas": [
+        "google-sheets::values::batch-update",
+        "google-sheets::values::update",
+        "google-sheets::values::update-any-formula"
+      ],
+      "update_spreadsheet": [
+        "google-drive::comments::create",
+        "google-drive::comments::delete",
+        "google-drive::comments::update",
+        "google-drive::replies::delete",
+        "google-drive::replies::update",
+        "google-sheets::protected-ranges::change",
+        "google-sheets::spreadsheets::batch-update",
+        "google-sheets::spreadsheets::create",
+        "google-sheets::tabs::add",
+        "google-sheets::tabs::delete",
+        "google-sheets::tabs::rename"
+      ],
+      "update_values": [
+        "google-sheets::values::batch-update",
+        "google-sheets::values::batch-update-by-data-filter",
+        "google-sheets::values::update"
+      ]
+    },
+    "slides": {
+      "read_presentation": [
+        "google-slides::presentations::get",
+        "google-slides::presentations::read"
+      ],
+      "read_slide_page": ["google-slides::pages::get"],
+      "read_slide_page_thumbnail": ["google-slides::pages::thumbnail"],
+      "update_presentation": [
+        "google-drive::comments::create",
+        "google-drive::comments::update",
+        "google-drive::replies::update",
+        "google-slides::images::create",
+        "google-slides::lines::create",
+        "google-slides::notes::update",
+        "google-slides::objects::alt-text",
+        "google-slides::objects::delete",
+        "google-slides::objects::duplicate",
+        "google-slides::objects::group",
+        "google-slides::objects::order",
+        "google-slides::objects::transform",
+        "google-slides::objects::ungroup",
+        "google-slides::presentations::batch-update",
+        "google-slides::shapes::create",
+        "google-slides::slides::background",
+        "google-slides::slides::create",
+        "google-slides::slides::move",
+        "google-slides::slides::skip",
+        "google-slides::tables::create",
+        "google-slides::text::align",
+        "google-slides::text::bullets",
+        "google-slides::text::delete",
+        "google-slides::text::insert",
+        "google-slides::text::replace",
+        "google-slides::text::style",
+        "google-slides::videos::create"
+      ]
+    },
+    "people": {
+      "get_user_profile": ["gmail::profile::get", "google-drive::about::get"],
+      "search_contacts": ["google-contacts::people::search"],
+      "search_directory_people": [
+        "google-admin::users::get",
+        "google-admin::users::list",
+        "google-contacts::directory::search"
+      ]
+    }
+  },
+  "unlisted": {}
+}

@@ -17,7 +17,7 @@ import { call } from "iii-effect/client";
 import {
   accountChanged,
   checksFinished,
-  registerService,
+  serviceRegistration,
   removeService,
   stepsCancel,
   stepsForget,
@@ -90,7 +90,7 @@ export const stepRows = keepingOnly(
   [
     accountChanged,
     checksFinished,
-    registerService,
+    serviceRegistration,
     removeService,
     stepsRename,
     stepsWorkersChanged,

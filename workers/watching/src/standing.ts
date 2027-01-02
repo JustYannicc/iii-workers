@@ -93,12 +93,18 @@ const availabilityLive = implement(getAvailability, ({ item, ...narrowed }) =>
     const said = [...problems];
     for (const { source, value } of results) {
       const { service } = source;
-      const { account, items, looked_in, looked_up } = value;
+      const { account, items, looked_in, looked_up, more } = value;
       // A backend's word is not enough: what it found has to share an exact id.
       const same = stamped(account, items).filter(isIt);
       here.push(...same);
       if (items.length === 0) {
-        notFound.push({ account, looked_in, looked_up, service });
+        notFound.push({
+          account,
+          looked_in,
+          looked_up,
+          ...(more && { more }),
+          service,
+        });
       } else if (same.length === 0) {
         said.push(notCertain(service, account));
       }

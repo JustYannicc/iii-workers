@@ -2,6 +2,9 @@
 // suite: one Google sign-in serves Gmail, Drive, Forms and any other Google service a person turns
 // on.
 import { defineService, suites } from "connect/service";
+import { functionsOf } from "google-suite";
+
+import { WITH_TOOL } from "./with-tool.ts";
 
 export const service = defineService(
   suites.google({
@@ -23,5 +26,14 @@ export const service = defineService(
       "https://www.googleapis.com/auth/forms.body",
       "https://www.googleapis.com/auth/forms.responses.readonly",
     ],
-  })
+  }),
+  {
+    withoutTool: {
+      allBut: WITH_TOOL,
+      of: functionsOf(
+        "google-forms",
+        async () => await import("./contracts.ts")
+      ),
+    },
+  }
 );

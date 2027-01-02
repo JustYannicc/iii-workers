@@ -36,6 +36,7 @@ import {
 } from "./people.ts";
 import type { Person } from "./people.ts";
 import {
+  draftStart,
   FORMATTED,
   hiddenPlaces,
   MOST_PLACES,
@@ -46,10 +47,11 @@ import type { Sendable } from "./sendable.ts";
 import { unusualIn } from "./words.ts";
 
 type Mail = Sendable & { readonly account?: string | undefined };
+type Source = "draft" | "written";
 
 /** What follows the number of characters of a text that was cut. */
 const CHARACTERS = shorter(own(" characters"), nothing);
-/** How a text begins, and how long all of it is when that is more; `more` is what the call leaves out. */
+/** How a text begins, and how long all of it is when that is more; `more` counts what follows the excerpt. */
 const beginning = (starts: string, more = 0) =>
   more === 0
     ? cutSized(starts, CHARACTERS)
@@ -150,17 +152,13 @@ const linksSaid = (mail: Mail) => {
 };
 
 /** How the text begins; of a formatted mail nobody here can say that it has none. */
-const textSaid = ({
-  formatted,
-  links_to,
-  more_characters,
-  starts_with,
-}: Mail) => {
-  if (starts_with !== "") {
-    const text = beginning(starts_with, more_characters);
-    // The line names where they lead, and of a longer text the call does not hold all of them.
-    const said =
-      links_to.length > 0 || more_characters > 0 ? linksNamed(text) : text;
+const textSaid = ({ formatted, links_to, text }: Mail, source: Source) => {
+  if (text !== "") {
+    const { start, more } =
+      source === "draft" ? draftStart(text) : { start: text, more: 0 };
+    const words = beginning(start, more);
+    // A draft excerpt alone cannot tell how many links follow.
+    const said = links_to.length > 0 || more > 0 ? linksNamed(words) : words;
     return formatted
       ? mayGo(1, said, own("it"))
       : mayGo(2, said, own("a mail"));
@@ -203,13 +201,14 @@ const IN_THE_CALL = goes(
   own("answers go where Gmail's settings say for that address")
 );
 
-const mailSaid = (mail: Mail, people: Said, unset: Said, links?: Said) => {
+const mailSaid = (mail: Mail, people: Said, source: Source, links?: Said) => {
+  const unset = source === "draft" ? IN_A_DRAFT : IN_THE_CALL;
   const { from, other_headers, subject } = mail;
   const opens = shorter(own(FORMATTED.ample), own(FORMATTED.short));
   const re = shorter(own("subject"), own("subject"), own("re"));
   return joined(
     [
-      line`${mail.formatted ? opens : nothing}Send ${textSaid(mail)} to ${people}`,
+      line`${mail.formatted ? opens : nothing}Send ${textSaid(mail, source)} to ${people}`,
       subject === null
         ? stands(own("no subject"))
         : stands(line`${re} ${beginning(subject)}`),
@@ -251,7 +250,7 @@ const aboutThem = (domain: string | undefined, people: readonly Person[]) => {
     : line`${inside === 0 ? shorter(own("Nobody"), own("None")) : shorter(count(inside, "person", "people"), line`${inside}`)} at ${bare(domain)}, ${outside} elsewhere. ${looksLike}`;
 };
 
-const lineOf = (mail: Mail, unset: Said): ElseTotals => {
+const lineOf = (mail: Mail, source: Source): ElseTotals => {
   const { bcc, cc, links_to, to } = mail;
   const entries = joined([
     ...to.map(person),
@@ -260,7 +259,7 @@ const lineOf = (mail: Mail, unset: Said): ElseTotals => {
   ]);
   const actsFor = { account: mail.account };
   const full = approvalLine(
-    mailSaid(mail, entries, unset, linksSaid(mail)),
+    mailSaid(mail, entries, source, linksSaid(mail)),
     actsFor
   );
   if (!isCountable(mail)) {
@@ -289,7 +288,7 @@ const lineOf = (mail: Mail, unset: Said): ElseTotals => {
   const rest = otherPlaces(mail);
   return elseTotals(full, {
     actsFor,
-    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"), unset, others)}`,
+    always: line`${aboutThem(domain, all)}${mailSaid(mail, own("them"), source, others)}`,
     parts: [
       named(inTo.map(byNumber), "person", "people", isFirst),
       named(inCc.map(byNumber), "cc", "cc", isFirst),
@@ -303,7 +302,7 @@ const lineOf = (mail: Mail, unset: Said): ElseTotals => {
 };
 
 /** The line of a draft that is sent. */
-export const sendLine = (mail: Mail) => lineOf(mail, IN_A_DRAFT);
+export const sendLine = (mail: Mail) => lineOf(mail, "draft");
 
 /** What a call writes that sends a mail of its own: its text whole, and nothing beside it. */
 export interface Written {
@@ -331,14 +330,13 @@ export const writtenLine = (written: Written) =>
       links_shown_as: [],
       links_to: [],
       message_id: "",
-      more_characters: 0,
       other_headers: [],
       other_plain_text: false,
       pictures: 0,
       reply_to: [],
-      starts_with: written.body,
       subject: written.subject,
+      text: written.body,
       to: written.to.map(withoutQuotes),
     },
-    IN_THE_CALL
+    "written"
   );

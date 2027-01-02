@@ -3,6 +3,8 @@
 // person turns on.
 import { defineService, suites } from "connect/service";
 
+import { WITHOUT_TOOL } from "./without-tool.ts";
+
 const google = suites.google({
   limits: {
     headers: [],
@@ -27,9 +29,12 @@ const google = suites.google({
   scopes: ["https://www.googleapis.com/auth/calendar"],
 });
 
-export const service = defineService({
-  ...google,
-  // The version of an event a change is meant for: Google refuses it once the event has another.
-  // https://developers.google.com/workspace/calendar/api/guides/version-resources
-  api: { ...google.api, send_headers: ["if-match"] },
-});
+export const service = defineService(
+  {
+    ...google,
+    // The version of an event a change is meant for: Google refuses it once the event has another.
+    // https://developers.google.com/workspace/calendar/api/guides/version-resources
+    api: { ...google.api, send_headers: ["if-match"] },
+  },
+  { withoutTool: WITHOUT_TOOL }
+);

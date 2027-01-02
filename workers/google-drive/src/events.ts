@@ -103,7 +103,13 @@ const ask = <A>(
   schema: Schema.Codec<A, unknown>
 ) =>
   service
-    .sendWithHeaders({ account, method: "GET", ...at(template), query })
+    .sendWithHeaders({
+      account,
+      insteadOfTools: { reason: "watch" },
+      method: "GET",
+      ...at(template),
+      query,
+    })
     .pipe(
       Effect.flatMap(({ body, headers }) =>
         Effect.succeed(body).pipe(

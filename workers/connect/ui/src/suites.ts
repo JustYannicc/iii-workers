@@ -4,6 +4,7 @@
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import type {
+  KeptAgentsWay,
   ServiceAccountRow,
   listAccounts,
   listClients,
@@ -157,7 +158,52 @@ export interface OpenSignInRow {
   readonly over?: Action;
 }
 
+type ListedWay = NonNullable<Account["agents_tools"]> &
+  Pick<
+    KeptAgentsWay,
+    | "account_id"
+    | "agents_after_untick"
+    | "without_tool"
+    | "went_back"
+    | "older"
+  > & {
+    readonly agents_use: KeptAgentsWay["agents_use"] | "unknown";
+  };
+
+const agentsChoice = (
+  { account_id, agents_tools, agents_way, service }: Account,
+  services: readonly ServiceEntry[]
+): Pick<AccountRow, "agentsWay"> => {
+  if (account_id === undefined || agents_tools === undefined) {
+    return {};
+  }
+  const saved = agents_way === "unknown" ? undefined : agents_way;
+  // Only an account still on tools has a switched_off flag. For a return to the
+  // ordinary sign-in the service list says whether signing in again is offered.
+  const off =
+    saved?.agents_use === "api" &&
+    !agents_tools.ready &&
+    !services.some(
+      ({ apart }) => apart?.with === service && apart.ended !== undefined
+    );
+  return {
+    agentsWay: {
+      ...agents_tools,
+      ...(off && { switched_off: true as const }),
+      account_id,
+      agents_use:
+        agents_way === "unknown" ? "unknown" : (saved?.agents_use ?? "api"),
+      agents_after_untick: saved?.agents_after_untick ?? "by_date",
+      without_tool: saved?.without_tool ?? "undecided",
+      ...(saved?.went_back !== undefined && { went_back: saved.went_back }),
+      ...(saved?.older !== undefined && { older: saved.older }),
+    },
+  };
+};
+
 export interface AccountRow {
+  /** The choice the page may show for this account, even after its sign-in for agents ends. */
+  readonly agentsWay?: ListedWay;
   /** For a suite with a checklist: its services by id, on, left out by the person, or withheld. */
   readonly choice?: {
     readonly on: readonly string[];
@@ -1713,6 +1759,7 @@ export const signInsOf = (
             withOpenSignIn(
               {
                 ...accountRow(account, sorted, peers, atApp),
+                ...agentsChoice(account, services),
                 ...appNamesOf(atApp),
               },
               account

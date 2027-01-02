@@ -2,6 +2,7 @@
 import { Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import {
   act,
@@ -14,6 +15,7 @@ import {
   handoffConfirm,
   navigate,
   networkRead,
+  sessionsList,
   start,
   stop,
 } from "./browser-contracts.ts";
@@ -58,6 +60,14 @@ const failed =
   (what: string) =>
   (failure: { readonly message: string }): BrowserFailed =>
     new BrowserFailed({ reason: `${what}: ${failure.message}` });
+
+/** A script the browser did not let run, apart from one that ran and failed. */
+const notRun = (failure: CallFailed): BrowserFailed => {
+  const { reason } = failed("running in the page")(failure);
+  return failure.code === "invocation_failed"
+    ? new BrowserFailed({ reason, refused: true })
+    : new BrowserFailed({ reason });
+};
 
 const isObject = (value: Schema.Json): value is Schema.JsonObject =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -129,7 +139,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           { code, session_id, timeout_ms },
           { timeout: timeout_ms + 10_000 }
         ).pipe(
-          Effect.mapError(failed("running in the page")),
+          Effect.mapError(notRun),
           Effect.flatMap((out) =>
             out.ok
               ? Effect.succeed(out.result ?? null)
@@ -213,8 +223,15 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           provide
         ),
         id: session_id,
-        locate: (target, select) =>
-          exec(session_id, script.locate(target, select)).pipe(
+        listed: call(sessionsList, {}, { timeout: "3 seconds" }).pipe(
+          Effect.mapError(failed("listing tabs")),
+          Effect.map(({ sessions }) =>
+            sessions.some((row) => row.session_id === session_id)
+          ),
+          provide
+        ),
+        locate: (target, select, button) =>
+          exec(session_id, script.locate(target, select, button)).pipe(
             Effect.map(pointOf)
           ),
         press: (key) =>

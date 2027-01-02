@@ -125,7 +125,10 @@ export const lifeOf = async (
         servicesOnPage: yield* listServicesLive
           .handler({})
           .pipe(by("browser:console-1")),
-        stored: SCOPES.map((scope) => [scope, made.records(scope)]),
+        // A scope that holds nothing is not named: what nobody chose leaves nothing behind.
+        stored: SCOPES.map(
+          (scope) => [scope, made.records(scope)] as const
+        ).filter(([, records]) => records.length > 0),
       };
       lines.push(step, ...linesOf(JSON.stringify(seen, undefined, 1)));
     });

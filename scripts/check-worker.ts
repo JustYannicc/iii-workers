@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { Option, Result, Schema } from "effect";
 import { parse as parseJsonc } from "jsonc-parser";
@@ -168,6 +169,11 @@ import {
 import type { LoadedTsconfig, Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
 import { sweepProblems, workflowSweeps } from "./workflow-sweep.ts";
+import {
+  contractModules,
+  writeBeforeQuestionProblems,
+  writesAmong,
+} from "./write-before-question.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const realRoot = realpathSync(root);
@@ -535,6 +541,24 @@ const functionNamed = async (
       };
 };
 
+/** The writes of the modules of contracts a worker imports, each module found as the worker finds it. */
+const writesOf = async (dir: string, names: readonly string[]) => {
+  const { resolve } = createRequire(path.join(dir, "package.json"));
+  return new Map(
+    await Promise.all(
+      names.map(async (name) => {
+        const exported: unknown = await import(
+          pathToFileURL(resolve(name)).href
+        );
+        return [
+          name,
+          writesAmong(isRecord(exported) ? Object.entries(exported) : []),
+        ] as const;
+      })
+    )
+  );
+};
+
 const panelProblems = async (
   name: string,
   settingsPath: string,
@@ -779,6 +803,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...jsonWriteProblems(name, acts, sources),
     ...toolStepProblems(name, sources, testSources(dir)),
+    ...writeBeforeQuestionProblems(
+      sources,
+      named,
+      await writesOf(dir, contractModules(sources))
+    ),
     ...kitProblems(name, sources),
     ...keyGuardProblems(name, sources, KEY_GUARD_MODES),
     ...callerBoundProblems(sources, named),

@@ -21,8 +21,16 @@ import {
 import type { Types } from "effect";
 import { call, sayOnChange } from "iii-effect";
 
-import { accountsOf, keyOf } from "./accounts.ts";
+import {
+  accountsOf,
+  calledOf,
+  keyOf,
+  sameAccount,
+  storedAccount,
+} from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { keptWayOf } from "./agents-way.ts";
+import { agentsSuiteOf } from "./apart.ts";
 import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
@@ -94,7 +102,13 @@ type UnusedTold = typeof UnusedNote.Type;
 type UncheckedTold = typeof UncheckedNote.Type;
 type SignedOutTold = typeof SignedOutNote.Type;
 /** Kept apart, so an account that drops for a moment is not told of its end again. */
+const BackNote = Schema.Struct({
+  ...attempt,
+  account_id: Schema.String,
+  at: Schema.String,
+});
 const Notes = Schema.Struct({
+  back: Schema.optionalKey(BackNote),
   ends: Schema.optionalKey(EndNote),
   signed_out: Schema.optionalKey(SignedOutNote),
   // An older connect ignores it, and drops it when it writes the note back.
@@ -112,8 +126,8 @@ const over = noticesOver("connect.told-over", "a notice about a sign-in");
 
 /**
  * Why an account needs its person right after something they did on the page themselves, which
- * told them there: a sign-in left open or not confirmed, a removal or a sign-out that did not go
- * through.
+ * told them there: a sign-in left open, interrupted or not confirmed, a removal or a sign-out
+ * that did not go through.
  */
 const THEIR_OWN: ReadonlySet<string> = new Set([
   "functions.not-removed",
@@ -123,10 +137,18 @@ const THEIR_OWN: ReadonlySet<string> = new Set([
   "web-accounts.reason.never-signed-in",
   "web-accounts.reason.not-confirmed",
   "web-accounts.reason.sign-in-incomplete",
+  "web-accounts.reason.sign-in-interrupted",
 ]);
 
 /** An account as the message needs it. */
 export interface Watched {
+  readonly back?:
+    | {
+        readonly account_id: string;
+        readonly at: string | null | undefined;
+        readonly label: string;
+      }
+    | undefined;
   /** Why it needs its person: the sentence connect's page says, and the phrase it is. */
   readonly because?:
     | { readonly key: string; readonly text: string }
@@ -247,17 +269,38 @@ export const unusedNow = (
     : before;
 };
 
+/** Keep trying an outstanding notice even if the person has seen the entry meanwhile. */
+const backNow = ({ back }: Watched, before: Note["back"], now: number) => {
+  if (back === undefined) {
+    return;
+  }
+  const same = before?.account_id === back.account_id ? before : undefined;
+  if (back.at === null) {
+    return same;
+  }
+  if (back.at === undefined) {
+    return same?.told_at === undefined || same.unsure === true
+      ? same
+      : undefined;
+  }
+  return same?.at === back.at
+    ? same
+    : { account_id: back.account_id, at: back.at, seen_at: now };
+};
+
 const noteNow = (
   row: Watched,
   before: Note,
   now: number,
   after: number
 ): Note => {
+  const back = backNow(row, before.back, now);
   const ends = endNow(row, before.ends, now);
   const signedOut = signedOutNow(row, before.signed_out, now);
   const unchecked = uncheckedNow(row, before.unchecked, now, after);
   const unused = unusedNow(row, before.unused, now);
   if (
+    back === before.back &&
     ends === before.ends &&
     signedOut === before.signed_out &&
     unchecked === before.unchecked &&
@@ -266,6 +309,9 @@ const noteNow = (
     return before;
   }
   const note: { -readonly [K in keyof Note]: Note[K] } = {};
+  if (back !== undefined) {
+    note.back = back;
+  }
   if (ends !== undefined) {
     note.ends = ends;
   }
@@ -281,7 +327,7 @@ const noteNow = (
   return note;
 };
 
-type Topic = "ends" | "signed_out" | "unchecked" | "unused";
+type Topic = "back" | "ends" | "signed_out" | "unchecked" | "unused";
 
 const withAbout = (
   note: Note,
@@ -292,7 +338,7 @@ const withAbout = (
     ? note
     : { ...note, [topic]: { ...note[topic], ...change } };
 
-const TOPICS = ["ends", "signed_out", "unchecked", "unused"] as const;
+const TOPICS = ["back", "ends", "signed_out", "unchecked", "unused"] as const;
 
 /** The notices that told of what is no longer so. */
 const overNow = (before: Note, after: Note): readonly string[] =>
@@ -325,8 +371,11 @@ const untoldWhere = (
   note: Note,
   goes: (about: Partial<SignedOutTold>) => boolean
 ): Note => {
-  const { ends, signed_out, unchecked, unused } = note;
+  const { back, ends, signed_out, unchecked, unused } = note;
   const next: Types.Mutable<Note> = { ...note };
+  if (back !== undefined && goes(back)) {
+    next.back = untold(back);
+  }
   if (ends !== undefined && goes(ends)) {
     next.ends = untold(ends);
   }
@@ -416,6 +465,23 @@ const isDaily = (record: AccountRecord | undefined, { at }: typeof Ends.Type) =>
   record?.web_session_at !== undefined &&
   Date.parse(at) - Date.parse(record.began_at ?? record.connected_at) <= DAY;
 
+const backOf = Effect.fnUntraced(function* backOf(
+  record: AccountRecord | undefined
+) {
+  if (
+    record?.account_id === undefined ||
+    agentsSuiteOf(record.service) === undefined
+  ) {
+    return;
+  }
+  const kept = yield* keptWayOf(record).pipe(Effect.option);
+  return {
+    account_id: record.account_id,
+    at: Option.isNone(kept) ? null : kept.value?.went_back?.at(-1)?.at,
+    label: calledOf(record),
+  };
+});
+
 /** Every account, with why connect's page says it needs its person. */
 const watched = Effect.gen(function* watching() {
   const records = new Map(
@@ -424,30 +490,37 @@ const watched = Effect.gen(function* watching() {
       record,
     ])
   );
-  return (yield* accountsIncludingSteps()).map((row) => {
-    const key = keyOf(row.service, row.account);
-    const { reason } = row;
-    const because =
-      reason === undefined || Schema.is(Schema.String)(reason)
-        ? {
-            key: records.get(key)?.reason?.id ?? "",
-            text: reason ?? "Sign in again.",
-          }
-        : reason;
-    const record = records.get(key);
-    const { ends, ...rest } = row;
-    const said = {
-      ...rest,
-      because,
-      by_key: record?.secret !== undefined,
-      checked_at: record?.web_checked_at,
-      looks_again: record?.web_looks_again,
-      unchecked_since: record?.web_missed_since,
-    };
-    const shown: Watched =
-      ends === undefined || isDaily(record, ends) ? said : { ...said, ends };
-    return { key, row: shown };
-  });
+  return yield* Effect.all(
+    (yield* accountsIncludingSteps()).map((row) =>
+      Effect.gen(function* watchAccount() {
+        const key = keyOf(row.service, row.account);
+        const { reason } = row;
+        const because =
+          reason === undefined || Schema.is(Schema.String)(reason)
+            ? {
+                key: records.get(key)?.reason?.id ?? "",
+                text: reason ?? "Sign in again.",
+              }
+            : reason;
+        const record = records.get(key);
+        const { ends, ...rest } = row;
+        const said = {
+          ...rest,
+          back: yield* backOf(record),
+          because,
+          by_key: record?.secret !== undefined,
+          checked_at: record?.web_checked_at,
+          looks_again: record?.web_looks_again,
+          unchecked_since: record?.web_missed_since,
+        };
+        const shown: Watched =
+          ends === undefined || isDaily(record, ends)
+            ? said
+            : { ...said, ends };
+        return { key, row: shown };
+      })
+    )
+  );
 });
 
 /** What of an account a message may tell now, the first that is due going out. */
@@ -462,7 +535,7 @@ const topicsOf = (row: Watched): readonly Topic[] => {
 
 /** What a message about it says now, if one goes out. */
 const dueNow = (row: Watched, note: Note, now: number): Topic | undefined =>
-  topicsOf(row).find((topic) => {
+  (["back", ...topicsOf(row)] as const).find((topic) => {
     const about = note[topic];
     if (about === undefined) {
       return false;
@@ -514,6 +587,13 @@ const toDo = ({ row, topic }: Due, service: string): string => {
 /** The notice about one account and one reason. Which account it is stays in iii. */
 const noticeOf = (due: Due, service: string) => {
   const { row, topic } = due;
+  if (topic === "back") {
+    return {
+      body: "Agents switched back to the API. Review this change in Connections.",
+      details: `Agents switched back to the API for ${whoIs(service, row.back?.label)}.`,
+      title: `How agents use ${service} changed`,
+    };
+  }
   const body = toDo(due, service);
   if (topic === "unchecked") {
     return {
@@ -612,6 +692,50 @@ const tellOne = Effect.fnUntraced(function* tellOne(
   yield* sayOnChange(TELLING, isDone ? undefined : codeOf(sent.failure));
   return isDone;
 });
+
+/** Try this account now. The usual check picks up an interrupted or failed attempt. */
+export const tellWentBack = Effect.fnUntraced(
+  function* tellWentBack(record: AccountRecord, service: string, at: string) {
+    if (!(yield* settings.get).tell_person) {
+      return;
+    }
+    const current = yield* storedAccount(record);
+    if (
+      Option.isNone(current) ||
+      !sameAccount(current.value, record) ||
+      current.value.account_id === undefined
+    ) {
+      return;
+    }
+    const row: Watched = {
+      back: {
+        account_id: current.value.account_id,
+        at,
+        label: calledOf(current.value),
+      },
+      service: record.service,
+      status: record.status,
+    };
+    const key = keyOf(record.service, record.account);
+    const before = Option.getOrElse(yield* told.get(key), () => NOTHING);
+    const now = yield* Clock.currentTimeMillis;
+    const back = backNow(row, before.back, now);
+    if (
+      back === undefined ||
+      (before.back !== undefined && before.back.at >= at)
+    ) {
+      return;
+    }
+    const note = { ...before, back };
+    yield* over.add(overNow(before, note));
+    yield* told.set(key, note);
+    yield* tellOne({ key, note, row, topic: "back" }, service, now);
+  },
+  Semaphore.withPermits(looks, 1),
+  Effect.catchCause(() =>
+    Effect.logWarning("The change of sign-in is still to be told.")
+  )
+);
 
 /** The person wants no notices any more: those that stand go. */
 const wantsNone = Effect.gen(function* takingAllBack() {

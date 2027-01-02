@@ -6,6 +6,9 @@ export const vercel = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://api.vercel.com",
+    // GET /v2/user with a made-up token returns 403. Only this flag says the token itself
+    // is wrong: a token without access can get the same status.
+    token_refused: { field: "error.invalidToken", values: ["true"] },
     // When Vercel answered, by its own clock: what the events go on from (team-deployments.ts).
     pass_headers: ["date"],
     // The usual headers, which name no window: Vercel has a limit for each kind of request.

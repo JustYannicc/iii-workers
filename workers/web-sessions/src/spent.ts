@@ -8,9 +8,12 @@ import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 
+import { spellingsOf } from "./act.ts";
 import { freshNonce } from "./approval.ts";
-import { SiteUnavailable } from "./contracts.ts";
-import type { Intent } from "./contracts.ts";
+import { NotAllowed, SiteUnavailable } from "./contracts.ts";
+import type { Intent, Site } from "./contracts.ts";
+import { canonical } from "./preview.ts";
+import { siteEntry } from "./registry.ts";
 
 const SPENT = "web-sessions.spent";
 
@@ -49,10 +52,35 @@ export const spend = (site: string, account: string, nonce: string) =>
  * The spend a run makes at its commit: none for a read or an unapproved write; for an approved
  * write, its approval's nonce.
  */
-export const spendingOf = (site: string, account: string, intent: Intent) =>
+export const spendingOf = (site: Site, account: string, intent: Intent) =>
   Effect.gen(function* spending() {
     if (intent === "read" || intent.approval === undefined) {
-      return Option.none<Effect.Effect<boolean, SiteUnavailable>>();
+      return Option.none<
+        Effect.Effect<boolean, SiteUnavailable | NotAllowed>
+      >();
     }
-    return Option.some(yield* spend(site, account, intent.approval.nonce));
+    const { approval } = intent;
+    const once = yield* spend(site.id, account, approval.nonce);
+    if (approval.act_digest === undefined) {
+      return Option.some(once);
+    }
+    // Registration can change while the page loads or the button is covered.
+    const { id } = approval.contract;
+    const context = yield* Effect.context<IIIWorker>();
+    const checked = Effect.gen(function* checkRegistration() {
+      const entry = yield* siteEntry(site.id);
+      const current = Option.getOrUndefined(entry)?.value.site;
+      const words = spellingsOf(current?.acts, id);
+      if (
+        words === undefined ||
+        canonical(words) !== canonical(spellingsOf(site.acts, id))
+      ) {
+        return yield* new NotAllowed({
+          site: site.id,
+          reason: "the site's button words changed before the click",
+        });
+      }
+      return yield* once;
+    });
+    return Option.some(checked.pipe(Effect.provide(context)));
   });

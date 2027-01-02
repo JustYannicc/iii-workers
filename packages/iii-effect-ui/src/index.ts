@@ -9,6 +9,7 @@ export {
 } from "./connection.ts";
 export type { ConnectionState } from "./connection.ts";
 export { consoleWorker } from "./console.ts";
+export { PageInputError } from "./input-words.ts";
 export { events } from "./events.ts";
 export {
   action,

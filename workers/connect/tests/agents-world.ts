@@ -23,6 +23,7 @@ import { startProvider } from "./provider.ts";
 export const provider = await startProvider();
 export const ADA = { email: "ada@example.com", id: "u-1" };
 afterEach(() => {
+  provider.onRefresh = undefined;
   provider.withhold = [];
   provider.person = ADA;
 });
@@ -180,4 +181,12 @@ export const withholds = (...scopes: string[]) => {
 /** Another person is signed in at Google in the browser from now on, until the test is over. */
 export const someoneElse = () => {
   provider.person = { email: "eve@example.com", id: "u-9" };
+};
+
+/** Run while the local provider is renewing a sign-in. */
+export const onNextRefresh = (run: () => void) => {
+  provider.onRefresh = () => {
+    provider.onRefresh = undefined;
+    run();
+  };
 };

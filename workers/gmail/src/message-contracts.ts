@@ -77,7 +77,7 @@ export const ReadMessage = Schema.Struct({
   }),
   truncated: Schema.Boolean.annotate({
     description:
-      "The text was longer than the worker's maxBodyChars setting and was cut there.",
+      "The text was cut at maxBodyChars or earlier to fit a draft answer. When message.text repeats sendable.text, it shows at most 500 characters.",
   }),
 });
 export type ReadMessage = typeof ReadMessage.Type;
@@ -313,7 +313,7 @@ export const listDrafts = defineFunction({
 export const getDraft = defineFunction({
   ...reads,
   description:
-    "Reads a draft of a Gmail account: its message's headers, text and attachments, and its HTML whole up to the worker's maxBodyChars setting (html_left_out says when it is longer). Fails with DraftNotFound when it is gone.",
+    "Reads a draft of a Gmail account: its message's headers, text and attachments, and its HTML when it fits. A sendable draft includes the whole text for approval even when message.text is cut. Fails with DraftNotFound when it is gone.",
   error: Schema.Union([Failure, DraftNotFound]),
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
@@ -333,17 +333,18 @@ export const getDraft = defineFunction({
     }),
     html: Schema.NullOr(Schema.String).annotate({
       description:
-        "Its HTML whole, to be changed and given back to gmail::drafts::update; null where it has none, or where it is longer than the worker's maxBodyChars setting.",
+        "Its HTML whole, to be changed and given back to gmail::drafts::update; null when absent, incomplete, longer than maxBodyChars or too large for the answer.",
     }),
     html_left_out: Schema.Boolean.annotate({
-      description: "Whether it has HTML that is too long to be given here.",
+      description:
+        "Whether the draft has HTML that could not be returned whole.",
     }),
     id: Schema.String,
     deletable,
     message: ReadMessage,
     sendable: Schema.NullOr(Sendable).annotate({
       description:
-        "What gmail::drafts::send and gmail::scheduled::create take beside the id; null when not_sendable says why.",
+        "Give all of this, including text, with the draft id to gmail::drafts::send or gmail::scheduled::create. When null, not_sendable says why.",
     }),
     not_sendable: NotSendable,
     hidden_parts: Schema.Array(Schema.String).annotate({

@@ -1,18 +1,14 @@
 // How the wait for a person in their sign-in tab ends: they press the button, iii notices that
-// they are in, a newer sign-in replaces this one, the tab is closed, or the time is up.
+// they are in, a newer sign-in replaces this one, the tab closes or becomes unreadable, or time runs out.
 import { Clock, Deferred, Effect } from "effect";
 
 import type { BrowserFailed, Tab } from "./browser.ts";
-import { lookedAgain } from "./turned-away.ts";
+import type { SignInTab } from "./sign-in-tab.ts";
 
 /** What the button says, where the browser lets a caller name it. */
 const LABEL = "I'm signed in";
 /** A wait that ended sooner than any browser's own limit is the end of the sign-in. */
 const SHORT_MS = 5000;
-
-/** Whether the tab is still there: a page on the move cuts one look off, a closed tab every one. */
-export const isOpen = (tab: Tab) =>
-  lookedAgain(tab.probe({})).pipe(Effect.isSuccess);
 
 /**
  * The button as the browser answers it, or, when it was pressed from outside the tab and the
@@ -53,12 +49,12 @@ export const pressable = (tab: Tab) =>
   });
 
 export const waitForEnd = <R>(
-  tab: Tab,
+  tab: SignInTab,
   handoff: (
     words: string,
     left: number
   ) => Effect.Effect<boolean, BrowserFailed, R>,
-  others: Effect.Effect<"noticed" | "replaced">,
+  others: Effect.Effect<"interrupted" | "noticed" | "replaced">,
   deadline: number
 ) => {
   const handedOff = (words: string) =>
@@ -74,8 +70,9 @@ export const waitForEnd = <R>(
         if (end === true) {
           return "pressed" as const;
         }
-        if (!(yield* isOpen(tab))) {
-          return "closed" as const;
+        const status = yield* tab.status;
+        if (status !== "open") {
+          return status;
         }
         // The browser ends every wait at a limit of its own, which can be shorter than ours.
         const at = yield* Clock.currentTimeMillis;

@@ -3,6 +3,8 @@
 import { defineService, suites } from "connect/service";
 import { googleTools } from "google-suite";
 
+import { WITHOUT_TOOL } from "./without-tool.ts";
+
 const google = suites.google({
   limits: {
     headers: [],
@@ -49,104 +51,107 @@ export const TOOL_MARKS = {
 export const SMIME_PATH =
   "/gmail/v1/users/me/settings/sendAs/{sendAsEmail}/smimeInfo";
 
-export const service = defineService({
-  ...google,
-  // Scheduled sends and snoozes end with the account (src/forgetting.ts), its snoozed conversations
-  // put back in the inbox first (src/before-removal.ts). With only Gmail off they
-  // stay, and one that comes due meanwhile fails and is not tried again. A failed snooze is the
-  // same either way.
-  removal_costs: [
-    {
-      id: "mails",
-      one: "This also cancels 1 planned mail.",
-      several: "This also cancels {count} planned mails.",
-      off: {
-        one: "1 planned mail won't be sent if Gmail is off when it is due.",
-        several:
-          "{count} planned mails won't be sent if Gmail is off when they are due.",
-      },
-    },
-    {
-      id: "conversations",
-      one: "1 snoozed conversation goes back to the inbox now.",
-      several: "{count} snoozed conversations go back to the inbox now.",
-      off: {
-        one: "1 snoozed conversation stays archived if Gmail is off when it is due back.",
-        several:
-          "{count} snoozed conversations stay archived if Gmail is off when they are due back.",
-      },
-      undone: {
-        one: "1 snoozed conversation stays archived in Gmail.",
-        several: "{count} snoozed conversations stay archived in Gmail.",
-      },
-    },
-    {
-      id: "not_put_back",
-      one: "iii tries again to put 1 snoozed conversation back in the inbox.",
-      several:
-        "iii tries again to put {count} snoozed conversations back in the inbox.",
-      undone: {
-        one: "1 snoozed conversation may still be archived in Gmail.",
-        several:
-          "{count} snoozed conversations may still be archived in Gmail.",
-      },
-    },
-    {
-      id: "untold",
-      one: "1 planned mail did not go out, or may not have, and you have not been told yet.",
-      several:
-        "{count} planned mails did not go out, or may not have, and you have not been told yet.",
-    },
-  ],
-  api: {
-    ...google.api,
-    tools: googleTools({
-      // https://developers.google.com/workspace/gmail/api/reference/quota, "Gmail MCP toolset quotas"
-      counts: { search_threads: 10 },
-      names: Object.keys(TOOL_MARKS),
-      scopes: [
-        "https://www.googleapis.com/auth/gmail.readonly",
-        "https://www.googleapis.com/auth/gmail.compose",
-        "https://www.googleapis.com/auth/gmail.modify",
-        "https://www.googleapis.com/auth/gmail.settings.basic",
-      ],
-      url: "https://gmailmcp.googleapis.com/mcp/v1",
-    }),
-    // What only the person holds: given once on the Connections page, put in the request by
-    // connect, gone after the upload that carried it. No caller, and no function input, sees it.
-    inputs: [
+export const service = defineService(
+  {
+    ...google,
+    // Scheduled sends and snoozes end with the account (src/forgetting.ts), its snoozed conversations
+    // put back in the inbox first (src/before-removal.ts). With only Gmail off they
+    // stay, and one that comes due meanwhile fails and is not tried again. A failed snooze is the
+    // same either way.
+    removal_costs: [
       {
-        kind: "file",
-        label: "Your S/MIME certificate (.p12 file)",
-        name: "smime-pkcs12",
-        needed: "on_demand",
-        once: true,
-        purpose:
-          "Only for signing and decrypting mail with a certificate, as some companies require.",
-        fills: [
-          {
-            doing: "add an S/MIME certificate to Gmail",
-            path: SMIME_PATH,
-            pointers: ["/pkcs12"],
-          },
-        ],
+        id: "mails",
+        one: "This also cancels 1 planned mail.",
+        several: "This also cancels {count} planned mails.",
+        off: {
+          one: "1 planned mail won't be sent if Gmail is off when it is due.",
+          several:
+            "{count} planned mails won't be sent if Gmail is off when they are due.",
+        },
       },
       {
-        kind: "text",
-        label: "The password of your S/MIME certificate file",
-        name: "smime-key-password",
-        needed: "on_demand",
-        once: true,
-        purpose:
-          "Only if you add a certificate and its file is locked with a password.",
-        fills: [
-          {
-            doing: "add a password-protected S/MIME certificate to Gmail",
-            path: SMIME_PATH,
-            pointers: ["/encryptedKeyPassword"],
-          },
-        ],
+        id: "conversations",
+        one: "1 snoozed conversation goes back to the inbox now.",
+        several: "{count} snoozed conversations go back to the inbox now.",
+        off: {
+          one: "1 snoozed conversation stays archived if Gmail is off when it is due back.",
+          several:
+            "{count} snoozed conversations stay archived if Gmail is off when they are due back.",
+        },
+        undone: {
+          one: "1 snoozed conversation stays archived in Gmail.",
+          several: "{count} snoozed conversations stay archived in Gmail.",
+        },
+      },
+      {
+        id: "not_put_back",
+        one: "iii tries again to put 1 snoozed conversation back in the inbox.",
+        several:
+          "iii tries again to put {count} snoozed conversations back in the inbox.",
+        undone: {
+          one: "1 snoozed conversation may still be archived in Gmail.",
+          several:
+            "{count} snoozed conversations may still be archived in Gmail.",
+        },
+      },
+      {
+        id: "untold",
+        one: "1 planned mail did not go out, or may not have, and you have not been told yet.",
+        several:
+          "{count} planned mails did not go out, or may not have, and you have not been told yet.",
       },
     ],
+    api: {
+      ...google.api,
+      tools: googleTools({
+        // https://developers.google.com/workspace/gmail/api/reference/quota, "Gmail MCP toolset quotas"
+        counts: { search_threads: 10 },
+        names: Object.keys(TOOL_MARKS),
+        scopes: [
+          "https://www.googleapis.com/auth/gmail.readonly",
+          "https://www.googleapis.com/auth/gmail.compose",
+          "https://www.googleapis.com/auth/gmail.modify",
+          "https://www.googleapis.com/auth/gmail.settings.basic",
+        ],
+        url: "https://gmailmcp.googleapis.com/mcp/v1",
+      }),
+      // What only the person holds: given once on the Connections page, put in the request by
+      // connect, gone after the upload that carried it. No caller, and no function input, sees it.
+      inputs: [
+        {
+          kind: "file",
+          label: "Your S/MIME certificate (.p12 file)",
+          name: "smime-pkcs12",
+          needed: "on_demand",
+          once: true,
+          purpose:
+            "Only for signing and decrypting mail with a certificate, as some companies require.",
+          fills: [
+            {
+              doing: "add an S/MIME certificate to Gmail",
+              path: SMIME_PATH,
+              pointers: ["/pkcs12"],
+            },
+          ],
+        },
+        {
+          kind: "text",
+          label: "The password of your S/MIME certificate file",
+          name: "smime-key-password",
+          needed: "on_demand",
+          once: true,
+          purpose:
+            "Only if you add a certificate and its file is locked with a password.",
+          fills: [
+            {
+              doing: "add a password-protected S/MIME certificate to Gmail",
+              path: SMIME_PATH,
+              pointers: ["/encryptedKeyPassword"],
+            },
+          ],
+        },
+      ],
+    },
   },
-});
+  { withoutTool: WITHOUT_TOOL }
+);

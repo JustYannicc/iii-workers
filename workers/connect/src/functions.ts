@@ -45,6 +45,8 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { dropAgentsOf, sweepAgents } from "./agents-account.ts";
+import { withAgentsTools } from "./agents-way-list.ts";
+import { forgetAgentsWay, keptWayOf, sweepAgentsWays } from "./agents-way.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
 import { sharesApp } from "./apart.ts";
@@ -98,6 +100,7 @@ import {
 } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
 import { GitHubTokens } from "./github-tokens.ts";
+import { REDIRECTS } from "./http-redirects.ts";
 import { lookThroughInputs } from "./input-over.ts";
 import { isPast } from "./inputs-ahead.ts";
 import { forgetInputs } from "./inputs.ts";
@@ -109,7 +112,7 @@ import { whyNotMedia } from "./media.ts";
 import { forgetTold, tellPerson } from "./notices.ts";
 import { Operator } from "./operator.ts";
 import { isOwnLabel } from "./own-label.ts";
-import { isOwnId, seeingOwn } from "./own-services.ts";
+import { agentsOn, isOwnId, seeingOwn } from "./own-services.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { rereadConnections, rereadPages } from "./pages-reread.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -127,7 +130,10 @@ import { eventIdOf } from "./status-id.ts";
 import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
+import { TokenUseNow, withAgentsWay } from "./token-use.ts";
+import type { TokenUse } from "./token-use.ts";
 import { DELETING_COPIES, sweepVaultCopies } from "./vault-copies.ts";
+import { isWatchRequest } from "./watch-requests.ts";
 import { keptSignIns } from "./web-kept.ts";
 import { appAccounts, changingAccount, requireUnlinked } from "./web-links.ts";
 import { openSignIns } from "./web-open.ts";
@@ -202,6 +208,20 @@ const withCopy = (
     : { ...row, use_checking: true };
 };
 
+const withChoice = (row: ServiceAccountRow, enabled: boolean) =>
+  Effect.gen(function* listChoice() {
+    if (row.account_id === undefined) {
+      return row;
+    }
+    const agents_way = yield* keptWayOf(row).pipe(
+      Effect.orElseSucceed(() => "unknown" as const)
+    );
+    if (agents_way !== undefined) {
+      return { ...row, agents_way };
+    }
+    return enabled ? row : Struct.omit(row, ["account_id"]);
+  });
+
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
@@ -235,8 +255,17 @@ export const listAccountsLive = implement(listAccounts, (input) =>
           .map((ahead) => Struct.omit(ahead, ["key"])),
       ])
     );
+    const enabled = yield* agentsOn;
+    const toolsFor = withAgentsTools(stored, enabled);
+    const pageRows = yield* Effect.all(
+      rows.map((row) =>
+        isServiceAccount(row)
+          ? withChoice(row, enabled).pipe(Effect.map(toolsFor))
+          : Effect.succeed(row)
+      )
+    );
     return {
-      accounts: rows.map((row) => {
+      accounts: pageRows.map((row) => {
         if (!isServiceAccount(row)) {
           return row;
         }
@@ -382,6 +411,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     const log = yield* EvlogLogger;
     yield* sweepRefusals;
     yield* sweepAgents;
+    yield* sweepAgentsWays;
     // Before the checks, which would say of a key lost at its renewal only that it is refused.
     yield* settleRenewals;
     // Before the checks, which then say at once whether a key taken over works.
@@ -599,6 +629,14 @@ export const removeAccountLive = implement(removeAccount, (input) =>
           )
         )
       );
+      yield* forgetAgentsWay(record).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "what was chosen for agents on it was not forgotten yet; the next check does",
+            cause
+          )
+        )
+      );
       return gone;
     }).pipe(changingAccount(input.service));
     return yield* Effect.gen(function* firstThenGone() {
@@ -749,7 +787,10 @@ export const getAccountLive = implement(getAccount, (input) =>
         ? { account: row.account, service: input.service }
         : { service: input.service, worker_driven: true },
     });
-    return row;
+    if (!isServiceAccount(row)) {
+      return row;
+    }
+    return yield* withAgentsWay(row);
   })
 );
 
@@ -839,6 +880,22 @@ export const namedRedirect = (
   return named;
 };
 
+const useForRequest = (
+  service: Service,
+  input: typeof request.input.Type
+): TokenUse => {
+  const why = input.instead_of_tools;
+  if (
+    why === undefined ||
+    (why.reason === "no_tool" &&
+      service.without_tool?.includes(why.function) !== true) ||
+    (why.reason === "watch" && !isWatchRequest(service, input))
+  ) {
+    return { for: "unsaid" };
+  }
+  return { for: "request", why };
+};
+
 /**
  * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a
  * path the description's api.secret_answers selects goes through that door alone.
@@ -859,7 +916,9 @@ const requestBody = (
     if (secret) {
       log.set({ connect: { secret } });
     }
-    const carried = yield* serviceForRequest(input.service, secret);
+    const why = input.instead_of_tools;
+    const watch = why?.reason === "watch";
+    const carried = yield* serviceForRequest(input.service, secret, why);
     // The door is judged on the path filled in, before any account or token is read.
     const refused =
       whyNotSent(carried, input) ??
@@ -886,13 +945,22 @@ const requestBody = (
     // A signed request goes to the origin it names, as the role; one with a target to that
     // item's address, with its token; one with a site to that store; the rest to the API, as
     // the account.
-    const response = yield* routed(
-      service,
-      record,
-      input,
-      discovered,
-      store?.origin
-    );
+    const use = useForRequest(service, input);
+    if (why !== undefined) {
+      log.set({ connect: { instead_of_tools: why } });
+    }
+    const response = yield* Effect.gen(function* sent() {
+      return yield* routed(
+        service,
+        record,
+        watch ? { ...input, redirects: "none" } : input,
+        discovered,
+        store?.origin
+      );
+    }).pipe(Effect.provideService(TokenUseNow, use));
+    if (watch && REDIRECTS.has(response.status)) {
+      return yield* unavailable(service.id, say("tools.redirected"));
+    }
     yield* observeAnswer(record, service.id, response);
     log.set({ connect: { status: response.status } });
     if (input.target !== undefined) {

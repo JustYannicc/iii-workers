@@ -1,6 +1,6 @@
 // A draft looked at and sent through Google's own tools instead of Gmail's API: both or neither, so
-// that nothing on this way asks the API. It is what sendApproved is given where the route says so,
-// which is nowhere for now (connect/tools, Route).
+// that nothing on this way asks the API. It is what sendApproved is given where the account's agents
+// use the tools (connect/tools, onItsWay).
 //
 // What Google shows of a draft here is less than what a person approves: not its reply address, not
 // its other headers, not its files. So a draft approved by what it says is not sent this way at all;

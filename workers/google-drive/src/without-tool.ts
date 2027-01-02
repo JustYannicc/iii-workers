@@ -1,0 +1,37 @@
+// The functions of this worker that Google has no tool of its own for, as Google's tool lists were on
+// 30 December 2026. On an account whose agents use Google's tools these still ask Drive's API, where what
+// was chosen for the account allows it; every other function has a tool and does not. Which tool does
+// what each of the others does is in google-suite/testing, and a test holds the two together.
+export const WITHOUT_TOOL = [
+  "google-drive::access-proposals::get",
+  "google-drive::access-proposals::list",
+  "google-drive::access-proposals::resolve",
+  "google-drive::approvals::approve",
+  "google-drive::approvals::cancel",
+  "google-drive::approvals::comment",
+  "google-drive::approvals::decline",
+  "google-drive::approvals::get",
+  "google-drive::approvals::list",
+  "google-drive::approvals::reassign",
+  "google-drive::approvals::start",
+  "google-drive::apps::get",
+  "google-drive::apps::list",
+  "google-drive::changes::list",
+  "google-drive::changes::start",
+  "google-drive::drives::create",
+  "google-drive::drives::delete",
+  "google-drive::drives::hide",
+  "google-drive::drives::unhide",
+  "google-drive::drives::update",
+  "google-drive::drives::update-any",
+  "google-drive::files::cse-key-service",
+  "google-drive::files::delete",
+  "google-drive::files::empty-trash",
+  "google-drive::files::generate-ids",
+  "google-drive::labels::modify",
+  "google-drive::operations::get",
+  "google-drive::permissions::delete",
+  "google-drive::revisions::delete",
+  "google-drive::revisions::update",
+  "google-drive::revisions::update-any",
+] as const;

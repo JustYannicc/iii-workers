@@ -119,6 +119,9 @@ rules:
   - "!connect::keeper::status"
   - "!connect::accounts::label"
   - "!connect::accounts::leave-out"
+  # How agents reach an account's services is for the person to say, never for an agent.
+  - "!connect::accounts::agents-way"
+  - "!connect::accounts::agents-way-seen"
   - "!connect::accounts::check-all"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.
   - "!connect::inputs::*"

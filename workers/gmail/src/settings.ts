@@ -84,7 +84,7 @@ export const settings = defineSettings({
       ).annotate({
         title: "Text per message (characters)",
         description:
-          "How much text of each message or text attachment an answer holds before the rest is cut off.",
+          "How much text of each message or text attachment an answer holds before the rest is cut off, except that you always see the whole text when approving a draft.",
       }),
       20_000
     ),

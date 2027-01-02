@@ -1,5 +1,5 @@
 // Reading mail: lists, searches across accounts, messages and conversations as text, attachments.
-import { byRoute } from "connect/tools";
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
@@ -46,9 +46,16 @@ export const summaryOf = (message: GmailMessage): Message => {
   };
 };
 
-/** A message as a person reads it, its text cut at `most` characters. */
-export const readOf = (message: GmailMessage, most: number): ReadMessage => {
+/** A message as a person reads it, its text cut at maxBodyChars or earlier if already given. */
+export const readOf = (
+  message: GmailMessage,
+  maxBodyChars: number,
+  alreadyGiven?: string
+): ReadMessage => {
   const { attachments, text } = bodyOf(message.payload);
+  // A draft can have a different plain text. Shorten only an exact copy of sendable.text.
+  const most =
+    text === alreadyGiven ? Math.min(500, maxBodyChars) : maxBodyChars;
   const headers = message.payload?.headers ?? [];
   return {
     ...summaryOf(message),
@@ -146,7 +153,7 @@ export const searchMessagesLive = implement(searchMessages, (input) =>
         return byRoute({
           api: () => searchByApi(account, input.query, limit),
           tools: () => searchByTools(account, input.query, limit),
-        });
+        }).pipe(onItsWay(service, account));
       }
     );
     const messages = results
