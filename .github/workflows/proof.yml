@@ -44,7 +44,7 @@ jobs:
           s=open('../.github/workflows/ci.yml').read(); i=s.index('- name: Install pinned iii engine and build State (cron, cockpit, workflow)'); s=s[i:s.index('- name: Saved schedules',i)]
           print(re.sub(r'(?m)^ {10}','',s[s.index('run: |')+7:]))
           E
-          cat "$RUNNER_TEMP/step.sh"; bash "$RUNNER_TEMP/step.sh"
+          cat "$RUNNER_TEMP/step.sh"; env -u SKIP_UI_BUILD bash "$RUNNER_TEMP/step.sh"
       - name: Runs and their events end to end
         if: matrix.what == 'ci'
         working-directory: workflow
