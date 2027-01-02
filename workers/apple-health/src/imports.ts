@@ -17,7 +17,7 @@ import {
   Layer,
   Option,
 } from "effect";
-import { call, CurrentInvocation, defineSession } from "iii-effect";
+import { call, CurrentInvocation, defineSession, raise } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 import { stateGet, stateList, stateSet } from "iii-effect/state";
 
@@ -26,8 +26,9 @@ import {
   ImportRefused,
   ImportRunning,
   NoSuchImport,
+  onImportFinished,
 } from "./contracts.ts";
-import type { ImportProgress } from "./contracts.ts";
+import type { ImportProgress, listImports } from "./contracts.ts";
 import { Run } from "./run.ts";
 import type { ReadOptions } from "./run.ts";
 import { settings } from "./settings.ts";
@@ -74,7 +75,7 @@ export class Imports extends Context.Service<
       id: string
     ) => Effect.Effect<ImportProgress, NoSuchImport | CallFailed, IIIWorker>;
     readonly list: Effect.Effect<
-      readonly ImportProgress[],
+      typeof listImports.output.Type,
       CallFailed,
       IIIWorker
     >;
@@ -133,17 +134,18 @@ export const importsLayer = (options: ImportsOptions = {}) =>
 
       const stored = Effect.gen(function* readStored() {
         const values = yield* call(stateList, { scope: SCOPE });
-        return values.flatMap((value) =>
+        const imports = values.flatMap((value) =>
           Option.toArray(decodeStored(value)).map(fromStored)
         );
+        return { imports, unreadable_imports: values.length - imports.length };
       });
 
       // Anything a predecessor left running was cut short: say so in the store too.
       yield* Effect.forkScoped(
         stored.pipe(
-          Effect.flatMap((all) =>
+          Effect.flatMap(({ imports }) =>
             Effect.forEach(
-              all.filter((progress) => progress.status === "running"),
+              imports.filter((progress) => progress.status === "running"),
               (progress) =>
                 call(stateSet, {
                   key: progress.import,
@@ -203,6 +205,20 @@ export const importsLayer = (options: ImportsOptions = {}) =>
               busy = undefined;
               yield* save(run);
               yield* importSession.close(run.id, { import: run.summary() });
+              yield* raise(onImportFinished, {
+                changed: run.changed,
+                event_id: `apple-health:finished:${run.id}`,
+                import: run.id,
+                records_sent: run.recordsSent,
+                refused: run.refused,
+                status: run.status,
+              }).pipe(
+                Effect.catchTag("CallFailed", ({ code }) =>
+                  Effect.logWarning(
+                    `${onImportFinished.id} was not raised (${code})`
+                  )
+                )
+              );
             })
           )
         );
@@ -273,13 +289,17 @@ export const importsLayer = (options: ImportsOptions = {}) =>
         });
 
       const list = Effect.gen(function* listing() {
-        const all = (yield* stored)
+        const { imports, unreadable_imports } = yield* stored;
+        const all = imports
           .filter((progress) => !runs.has(progress.import))
           .map((progress) => settled(progress, busy));
         const live = [...runs.values()].map((run) => run.snapshot());
-        return [...live, ...all].toSorted((a, b) =>
-          b.started.localeCompare(a.started)
-        );
+        return {
+          imports: [...live, ...all].toSorted((a, b) =>
+            b.started.localeCompare(a.started)
+          ),
+          unreadable_imports,
+        };
       });
 
       const cancel = (id: string) =>

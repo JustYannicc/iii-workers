@@ -169,7 +169,7 @@ const ImportId = Schema.String.annotate({
 
 export const importExport = defineFunction({
   description:
-    "Starts importing an Apple Health export (export.zip, or the export.xml inside it) into the health layer from an object in iii's storage worker, by bucket and key. Returns straight away; follow it with apple-health::imports::get. Records keep their keys, so importing the same export again changes nothing; importing never deletes, so a record deleted or edited in Apple Health stays (health::sources::forget, then a new import, starts clean).",
+    "Starts importing an Apple Health export (export.zip, or the export.xml inside it) into the health layer from an object in iii's storage worker, by bucket and key. Returns straight away. Observe apple-health::on-import-finished and check apple-health::imports::get. Records keep their keys, so importing the same export again changes nothing; importing never deletes, so a record deleted or edited in Apple Health stays (health::sources::forget, then a new import, starts clean).",
   error: Schema.Union([ImportRunning, ImportRefused, CallFailed]),
   id: "apple-health::import",
   input: takesOnly(ExportObject),
@@ -214,6 +214,30 @@ export const listImports = defineFunction({
   error: CallFailed,
   id: "apple-health::imports::list",
   input: Schema.Struct({}),
-  output: Schema.Struct({ imports: Schema.Array(Progress) }),
+  output: Schema.Struct({
+    imports: Schema.Array(Progress),
+    unreadable_imports: Count.annotate({
+      description: "Saved progress records that could not be read.",
+    }),
+  }),
   readOnly: true,
+});
+
+const ImportFinished = Schema.Struct({
+  changed: Count,
+  event_id: Schema.String,
+  import: ImportId,
+  records_sent: Count,
+  refused: Count,
+  status: Schema.Literals(["done", "failed", "cancelled"]),
+});
+
+export const onImportFinished = defineFunction({
+  title: "Apple Health import finished",
+  description:
+    "Raised when an import ends. Match input.import with the id from apple-health::import. Check apple-health::imports::get once the observer is active in case it ended earlier.",
+  id: "apple-health::on-import-finished",
+  input: ImportFinished,
+  output: ImportFinished,
+  private: true,
 });

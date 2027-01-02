@@ -59,17 +59,40 @@ export const listEcgs = defineFunction({
 const optionalText = (description: string) =>
   Schema.optionalKey(Schema.String.annotate({ description }));
 
+// Even 25 bytes per JSON number and separator leave room for the header.
+export const SAMPLE_LIMIT = 3600;
+
 export const getEcg = defineFunction({
   description:
-    "One ECG from an Apple Health export.zip in iii's storage worker: when it was recorded, Apple's classification (such as Sinus Rhythm or Atrial Fibrillation), the symptoms the person noted, the device, the sampling rate, and every voltage sample in order. The CSV's name and date of birth lines are never returned. Fields Apple wrote in another language than English are left out; the voltages are always there.",
+    "One ECG from an Apple Health export.zip in iii's storage worker: when it was recorded, Apple's classification (such as Sinus Rhythm or Atrial Fibrillation), the symptoms the person noted, the device, the sampling rate, and a page of voltage samples in order. Pass next_offset as offset until it is absent. The CSV's name and date of birth lines are never returned. Fields Apple wrote in another language than English are left out; the voltages are always there.",
   error: Schema.Union([ExportUnreadable, NoSuchEcg]),
   id: "apple-health::ecgs::get",
-  input: Schema.Struct({ ...ExportObject.fields, ecg: EcgName }),
+  input: Schema.Struct({
+    ...ExportObject.fields,
+    ecg: EcgName,
+    limit: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ minimum: 1, maximum: SAMPLE_LIMIT })
+      ).annotate({
+        description: `Samples per page, up to ${SAMPLE_LIMIT} (the default).`,
+      })
+    ),
+    offset: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description: "Number of voltage samples to skip. Starts at zero.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     classification: optionalText("Apple's classification of the rhythm."),
     device: optionalText("The Watch that recorded it, such as Watch6,2."),
     ecg: EcgName,
     lead: optionalText("The lead, such as Lead I."),
+    next_offset: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "Offset of the next sample, absent at the end.",
+      })
+    ),
     recorded: optionalText(
       "When it was recorded, as Apple wrote it, with the phone's offset."
     ),
@@ -80,7 +103,7 @@ export const getEcg = defineFunction({
     symptoms: optionalText("The symptoms the person noted, if any."),
     unit: optionalText("The voltages' unit, as Apple wrote it (µV)."),
     voltages: Schema.Array(Schema.Finite).annotate({
-      description: "Every sample, in order, at sample_rate_hz.",
+      description: "This page of samples, in order, at sample_rate_hz.",
     }),
   }),
   readOnly: true,
