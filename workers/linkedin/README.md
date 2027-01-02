@@ -153,6 +153,8 @@ The worker waits up to `save_wait_ms` for an entry or an empty list and names ev
 
 A read only goes to pages and reads them: `web-sessions` refuses a read that clicks. So nothing is opened by clicking ("Show all", "see more"): the top of the profile is read at `/in/me/`, and each list at its own details page (`/in/<profile>/details/experience/` and the like), which shows every entry with its edit link. That costs one page per list, at the account's pace: a full read is five pages, about 20 seconds at the default `pace_ms`, and the first read of an account learns its profile's address first. Pass `sections` to read only the lists needed.
 
+A page on which no name is found was not read: LinkedIn lets nobody be without one. The read then fails with `UnexpectedPage`, never as an empty profile.
+
 The profile's address is read off the top card's "Contact info" link, not the page's canonical `<link>`, which `web-sessions` withholds like every `link`, `meta` and `script` element. The worker never reads a credential: LinkedIn's CSRF token is in its forms and pages, where `web-sessions` withholds it, and its forms post it themselves.
 
 ## LinkedIn's terms, and a person's pace

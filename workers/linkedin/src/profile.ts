@@ -215,6 +215,14 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
       "the top of the profile"
     )(first.results.top);
     const { name } = yield* learned(input.account, first.account, top.link);
+    // LinkedIn lets nobody be without a name: none read means that nothing else was either, which
+    // an empty profile would hide.
+    if (top.name === null || top.name.trim() === "") {
+      return yield* new UnexpectedPage({
+        site: linkedin.site.id,
+        what: "the top of the profile (no name was found on it, so nothing of it was read)",
+      });
+    }
     const results =
       known === undefined && lists.length > 0
         ? (yield* readPages(
