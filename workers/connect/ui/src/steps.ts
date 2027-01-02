@@ -266,7 +266,10 @@ export const stepCalled = (
         return {
           id: each.account,
           name: title,
-          who,
+          who:
+            who ??
+            readable(each.name) ??
+            (isUnnamed(each) ? undefined : readable(each.display_name)),
           email: stepEmailOf(each),
           isGiven: each.title !== undefined,
           service: isUnnamed(each) ? row.name : undefined,
@@ -286,7 +289,8 @@ export const tidyTitle = (typed: string): string =>
 export const whyNotStepTitle = (
   row: StepRow,
   account: StepAccountRow,
-  title: string
+  title: string,
+  live = false
 ): string | null => {
   if (title === "") {
     return "Give it a name, such as work or personal.";
@@ -297,13 +301,16 @@ export const whyNotStepTitle = (
   if (title === account.title) {
     return "It has that name already.";
   }
-  return row.accounts.some(
+  const other = row.accounts.find(
     (each) =>
       each.account !== account.account &&
       accountCalled(each, row.name) === title
-  )
-    ? `${row.name} has an account called ${title} already.`
-    : null;
+  );
+  if (other === undefined) {
+    return null;
+  }
+  const shown = live ? stepCalled(row, other, true).tag : title;
+  return `${row.name} has an account called ${shown} already.`;
 };
 
 /** What the person does with what is shown, in one sentence. */

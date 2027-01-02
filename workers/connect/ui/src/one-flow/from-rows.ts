@@ -15,7 +15,6 @@ import {
 import { OLD_WORKS } from "../failure-words.ts";
 import {
   NOTHING_TO_RENEW,
-  accountTitle,
   calledIn,
   canCheckNow,
   isNameless,
@@ -497,14 +496,6 @@ const aboutOf = (
   { state }: Status
 ): readonly string[] =>
   [
-    // Live an email or a phone number stands covered above these, else whoever it is stands there
-    // readable: but no login where the email is known. A website is its app account's.
-    suite.live !== true ||
-    row.appAccount !== undefined ||
-    row.email !== undefined ||
-    called.details.length > 0
-      ? undefined
-      : accountTitle(row).who,
     saysFixedName(suite, row, called)
       ? `Approvals may call it ${row.account}.`
       : undefined,

@@ -1,6 +1,5 @@
 // What on the Connections page is a personal detail: an email address or a phone number, alone or
-// inside a sentence. Everything the page covers goes by personalParts. A login, a workspace, a
-// person's name, a version, a day and an account's number are none.
+// inside a sentence. Everything the page covers goes by personalParts. The account list supplies plain logins.
 
 /** What a personal detail is, as a screen reader says it. */
 export type Personal = "email" | "name" | "phone number";
@@ -41,18 +40,23 @@ const AT_HOME = new RegExp(
 );
 
 const NUMBER = `${CHAT_ID.source}|${ABROAD.source}|${AT_HOME.source}`;
-const DETAIL = new RegExp(`(?<number>${NUMBER})|${EMAIL.source}`, "gu");
+const HANDLE = /(?<![\p{L}\p{N}.@])@[\p{L}\p{N}_-]+(?:[.@:][\p{L}\p{N}_-]+)*/u;
+const DETAIL = new RegExp(
+  `(?<number>${NUMBER})|(?<handle>${HANDLE.source})|${EMAIL.source}`,
+  "gu"
+);
 
 const detailsIn = (text: string): readonly Part[] => {
   const parts: Part[] = [];
   let read = 0;
   for (const found of text.matchAll(DETAIL)) {
     const [detail] = found;
+    const kind = found.groups?.handle === undefined ? "email" : "name";
     parts.push(
       { text: text.slice(read, found.index) },
       {
         text: detail,
-        what: found.groups?.number === undefined ? "email" : "phone number",
+        what: found.groups?.number === undefined ? kind : "phone number",
       }
     );
     read = found.index + detail.length;
@@ -65,8 +69,7 @@ const NONE: readonly string[] = [];
 /**
  * What of a text is personal. `made`: names made from such a detail, which the text itself doesn't
  * show to be one (ada-example-com). `words`: those of them that count only as a word of their own,
- * since one made from a login can be as short as ada, which Canada holds. They are letters, digits
- * and dashes alone, as isMadeFrom takes them.
+ * since one made from a login can be as short as ada, which Canada holds. A login itself may contain punctuation.
  */
 export const personalParts = (
   text: string,
@@ -77,8 +80,9 @@ export const personalParts = (
   if (name === undefined || name === "") {
     return detailsIn(text).filter((part) => part.text !== "");
   }
+  const literal = name.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   const between = words.includes(name)
-    ? new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, "u")
+    ? new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "u")
     : name;
   return text
     .split(between)
@@ -95,7 +99,9 @@ export const isPersonal = (text: string): boolean =>
 /** Whether it is one, and nothing beside it. */
 export const isDetail = (text: string | undefined): text is string => {
   const [only, another] = personalParts(text ?? "");
-  return only?.what !== undefined && another === undefined;
+  return (
+    only?.what !== undefined && only.what !== "name" && another === undefined
+  );
 };
 
 /** The shortest a name is cut to: labelFrom in src/keys.ts keeps 28 characters, Rename 32. */
@@ -156,7 +162,7 @@ export const calledAgain = (
   if (own === undefined) {
     return `${account} goes by its service's name again.`;
   }
-  return live && isPersonal(own)
+  return live
     ? `${account} goes by its ${whatIs(own)} again.`
     : `${account} goes by ${own} again.`;
 };

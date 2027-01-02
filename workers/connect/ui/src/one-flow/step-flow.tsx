@@ -305,7 +305,7 @@ export const StepFlow = ({
           onClose={closeMenu}
           onRename={(typed) => {
             const title = tidyTitle(typed);
-            const why = whyNotStepTitle(row, picked, title);
+            const why = whyNotStepTitle(row, picked, title, live);
             if (why === null) {
               rename({ account: menu.account, service: id, title });
             }

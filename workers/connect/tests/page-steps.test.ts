@@ -655,6 +655,20 @@ test("a new account's name and a Rename are checked as connect takes them", () =
     "Chat has an account called Work phone already."
   );
   assert.equal(whyNotStepTitle(ROW, unnamed, "Personal"), null);
+  const login = {
+    account: unnamed.account,
+    name: "chat-login",
+    status: "connected" as const,
+  };
+  assert.equal(
+    whyNotStepTitle(
+      { ...ROW, accounts: [login, named] },
+      named,
+      "chat-login",
+      true
+    ),
+    "Chat has an account called Account 1 already."
+  );
 });
 
 test("a step waiting for input stops if the account was removed elsewhere", async ({

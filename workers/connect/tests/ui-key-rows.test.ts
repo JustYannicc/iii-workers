@@ -164,7 +164,7 @@ test("Rename sends the account id even when the displayed name is different", ()
   });
   const suite = exaSuite(account);
   const input = renameInput(suite, only(suite), "New");
-  assert.equal(input.who, "Displayed");
+  assert.deepEqual(input.who, { live: "", open: "Displayed" });
   assert.equal(input.account, "internal");
 });
 

@@ -3,7 +3,7 @@
 // place, numbered where the service has several apps. The name itself stays with the app
 // (OAuthApp.name) for whatever is sent, and nothing draws it. A Client ID that gives one away is
 // marked, and only said to be hidden.
-import { emailOf } from "./account-name.ts";
+import { emailOf, identityName } from "./account-name.ts";
 import type { McpRow } from "./mcp-accounts.ts";
 import { holdsMadeFrom, isPersonal, personalParts } from "./personal.ts";
 import type { StepRow } from "./steps.ts";
@@ -29,6 +29,10 @@ export const detailsOnPage = (
   return [
     ...accounts.flatMap((account) =>
       account.from_email === true ? [account.title ?? account.account] : []
+    ),
+    ...accounts.flatMap((account) => identityName(account) ?? []),
+    ...steps.flatMap((step) =>
+      step.accounts.flatMap((account) => account.name ?? [])
     ),
     ...new Set(
       texts.flatMap((text = "") =>
