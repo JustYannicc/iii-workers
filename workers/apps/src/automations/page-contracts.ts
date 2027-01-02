@@ -169,6 +169,9 @@ export const Id = Schema.String.annotate({
 });
 
 export const listAutomations = defineFunction({
+  callerBound: {
+    no: "Only the page is shown what was written into an automation and which chat holds a run; everyone else gets the same list without it.",
+  },
   description:
     "The person's automations: what starts each, whether it is on, when it last ran and what came of it. leftOutUnavailable means the count of missed chats and early ends could not be read.",
   error: CallFailed,
@@ -193,6 +196,7 @@ export const listAutomations = defineFunction({
 });
 
 export const getAutomation = defineFunction({
+  callerBound: true,
   description:
     "One automation whole: its definition, to read or to change and save again, its diagram and its latest 20 runs. runsLeft counts older saved runs. For the page and the chat that made or last changed it, a helper's included.",
   error: Schema.Union([NoSuchAutomation, OnlyItsChat, CallFailed]),
@@ -208,6 +212,9 @@ export const getAutomation = defineFunction({
 });
 
 export const switchAutomation = defineFunction({
+  callerBound: {
+    no: "It is switched the same whoever asks; who asks decides only whether a refusal names the automation's steps.",
+  },
   description:
     "Switches an automation on or off, or takes it out of the list (remove). One that was taken out comes back when it is switched on or off. Off and remove also stop its runs under way, those that wait for the person included; a call already made is not taken back.",
   error: Schema.Union([
@@ -227,6 +234,9 @@ export const switchAutomation = defineFunction({
 });
 
 export const runAutomation = defineFunction({
+  callerBound: {
+    no: "Only the page and the chat that made it, an agent's in iii, may hand it an event. From anywhere else it starts the same whoever asks, and is kept as begun by nobody known.",
+  },
   description:
     "Starts an automation now, switched on or not, and answers at once, without a result: that goes to the person. Its steps still ask the person where they would.",
   error: Schema.Union([

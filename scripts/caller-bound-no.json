@@ -1,8 +1,33 @@
 [
   {
     "worker": "apps",
+    "id": "apps::automations::list",
+    "why": "Only the page is shown what was written into an automation and which chat holds a run; everyone else gets the same list without it."
+  },
+  {
+    "worker": "apps",
+    "id": "apps::automations::run",
+    "why": "Only the page and the chat that made it, an agent's in iii, may hand it an event. From anywhere else it starts the same whoever asks, and is kept as begun by nobody known."
+  },
+  {
+    "worker": "apps",
     "id": "apps::automations::save",
     "why": "Only an agent's chat in iii is kept with it, as where it was saved; anyone else's automation is saved the same, without one."
+  },
+  {
+    "worker": "apps",
+    "id": "apps::automations::switch",
+    "why": "It is switched the same whoever asks; who asks decides only whether a refusal names the automation's steps."
+  },
+  {
+    "worker": "apps",
+    "id": "apps::get",
+    "why": "Only the page is shown what was written into an automation; everyone else gets the same answer without it."
+  },
+  {
+    "worker": "apps",
+    "id": "apps::list",
+    "why": "Only the page is shown what was written into the person's automations; everyone else gets the same list, with their names alone."
   },
   {
     "worker": "apps",
