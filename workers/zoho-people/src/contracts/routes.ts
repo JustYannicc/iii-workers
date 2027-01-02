@@ -21,9 +21,9 @@ export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
   }
 }
 
-/** iii's browser worker on Zoho People's own pages, signed in with zoho-people::pages::sign-in. */
+/** iii's browser worker on Zoho People's own pages, signed in on Connections. */
 export const BROWSER =
-  "iii's browser worker on Zoho People's own page, signed in through zoho-people::pages::sign-in";
+  "iii's browser worker on Zoho People's own page, signed in on Connections";
 
 interface Planned<I, O> {
   readonly capability: string;
@@ -128,7 +128,7 @@ export const {
       as
     ),
   output: Schema.Struct({ id: Id }),
-  route: `${BROWSER}: the Approvals page (zoho-people::pages::read shows what waits), or Zoho Flow's Approve record`,
+  route: `${BROWSER}: the Approvals page, or Zoho Flow's Approve record`,
 });
 
 export const {

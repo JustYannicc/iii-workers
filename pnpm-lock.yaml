@@ -4234,6 +4234,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
       zoho-suite:
         specifier: workspace:*
         version: link:../../packages/zoho-suite

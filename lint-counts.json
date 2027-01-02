@@ -426,8 +426,7 @@
     "workers/web-sessions/src/tokens.ts": 1,
     "workers/zendesk/live/prove.ts": 1,
     "workers/zendesk/tests/harness.ts": 1,
-    "workers/zoho-people/live/hosts.ts": 3,
-    "workers/zoho-people/tests/pages.test.ts": 1
+    "workers/zoho-people/live/hosts.ts": 3
   },
   "anti-slop/no-runtime-typeof": {
     "packages/atlassian/scripts/openapi.ts": 11,
@@ -913,7 +912,6 @@
     "workers/zoho-people/src/leave.ts": 1,
     "workers/zoho-people/src/requests.ts": 3,
     "workers/zoho-people/src/time.ts": 2,
-    "workers/zoho-people/tests/pages.test.ts": 1,
     "workers/zoho-people/tests/stand-in.ts": 1
   },
   "anti-slop/no-unknown-returns": {

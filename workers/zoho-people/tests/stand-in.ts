@@ -5,7 +5,6 @@ import type { Answer, Sent } from "connect/testing";
 import { Layer } from "effect";
 import { serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import * as attendanceChanges from "../src/attendance-changes.ts";
 import * as attendance from "../src/attendance.ts";
@@ -13,7 +12,6 @@ import * as describing from "../src/describing.ts";
 import * as leaveChanges from "../src/leave-changes.ts";
 import * as leave from "../src/leave.ts";
 import * as pages from "../src/pages.ts";
-import { WEB_SCOPE } from "../src/pages.ts";
 import * as requestChanges from "../src/request-changes.ts";
 import * as requests from "../src/requests.ts";
 import * as routes from "../src/routes.ts";
@@ -32,7 +30,6 @@ const handlers = [
   ...Object.values(requestChanges),
   ...Object.values(requests),
   pages.readPageLive,
-  pages.signInLive,
   ...Object.values(routes),
   ...Object.values(time),
   ...Object.values(timers),
@@ -118,6 +115,7 @@ export const standIn = (
   answer: Answer | ((sent: Sent) => Answer),
   options: {
     readonly dateFormat?: string;
+    readonly websites?: Record<string, string>;
     /** Date formats of single accounts, by name. */
     readonly dateFormats?: Record<string, string>;
     /** Stand-ins for other workers' functions, such as the browser's. */
@@ -134,13 +132,10 @@ export const standIn = (
       ? served
       : Layer.mergeAll(served, options.others)
   ).pipe(
-    Layer.provide(keyValueStore({ scope: WEB_SCOPE })),
     Layer.provide(
       settings.of({
         date_format: options.dateFormat ?? "dd-MMM-yyyy",
         date_formats: options.dateFormats ?? {},
-        page_wait_seconds: 1,
-        sign_in_minutes: 1,
       })
     )
   );
@@ -148,6 +143,7 @@ export const standIn = (
     account: {
       identity: { id: "7001", name: "ada@example.com" },
       site: "zoho.eu",
+      web_accounts: options.websites ?? {},
     },
     service: service.service,
   };

@@ -116,7 +116,10 @@ const asked = async (
         isPage(request) ? (other(request) ?? page(request)) : answer(request),
     }
   );
-  const kit = await withWebSessions({ site }, pages);
+  const worker = sites.find((one) => one.site === site)?.worker ?? site.id;
+  // A site of another name than its worker's is pinned to it by whoever runs the engine.
+  const owners = worker === site.id ? {} : { [site.id]: worker };
+  const kit = await withWebSessions({ owners, site }, pages);
   onTestFinished(async () => {
     await kit.close();
   });

@@ -12,8 +12,7 @@ const Format = Schema.String.check(
 });
 
 export const settings = defineSettings({
-  description:
-    "How zoho-people reads and writes dates for each Zoho account, and how long it waits on the web app.",
+  description: "How zoho-people reads and writes dates for each Zoho account.",
   schema: Schema.Struct({
     date_format: Format.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("dd-MMM-yyyy"))
@@ -25,24 +24,6 @@ export const settings = defineSettings({
           "The date format of each account whose organisation uses a different one, by the account's name.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-    page_wait_seconds: Schema.Int.check(
-      Schema.isBetween({ maximum: 120, minimum: 1 })
-    )
-      .annotate({
-        title: "Web page timeout (seconds)",
-        description:
-          "How long a Zoho People web page may take to open, and again to finish loading, before the call gives up.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
-    sign_in_minutes: Schema.Int.check(
-      Schema.isBetween({ maximum: 60, minimum: 1 })
-    )
-      .annotate({
-        title: "Wait for your sign-in (minutes)",
-        description:
-          "How long to wait for you to sign in to Zoho People in the browser when a call does not say.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
   }),
 });
 

@@ -3,6 +3,7 @@
 // API, which speaks the organisation's date format both ways.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import type { ApprovalSpec, PersonApproved } from "person-approval";
 import { requirePersonApproval } from "person-approval";
 
 import { given, PERMISSION_CODES, string } from "./answers.ts";
@@ -31,7 +32,8 @@ const refusedForRole = (failure: ServiceRefused) =>
   (failure.code !== undefined && PERMISSION_CODES.has(failure.code));
 
 const punch =
-  (direction: "in" | "out") => (input: { account?: string; note?: string }) =>
+  (direction: "in" | "out", proof: PersonApproved<ApprovalSpec>) =>
+  (input: { account?: string; note?: string }) =>
     Effect.gen(function* check() {
       const log = yield* EvlogLogger;
       return yield* ask({
@@ -48,7 +50,11 @@ const punch =
           () =>
             Effect.gen(function* viaPage() {
               log.set({ "zoho-people": { route: "browser" } });
-              const pressed = yield* pressCheck(input.account, direction);
+              const pressed = yield* pressCheck(
+                input.account,
+                direction,
+                proof
+              );
               // The button takes no note: the answer says that one was left out.
               return input.note === undefined
                 ? pressed
@@ -60,14 +66,14 @@ const punch =
 
 export const checkInLive = implement(checkIn, (input) =>
   Effect.gen(function* comeIn() {
-    yield* requirePersonApproval(checkIn);
-    return yield* punch("in")(input);
+    const proof = yield* requirePersonApproval(checkIn);
+    return yield* punch("in", proof)(input);
   })
 );
 export const checkOutLive = implement(checkOut, (input) =>
   Effect.gen(function* leave() {
-    yield* requirePersonApproval(checkOut);
-    return yield* punch("out")(input);
+    const proof = yield* requirePersonApproval(checkOut);
+    return yield* punch("out", proof)(input);
   })
 );
 
