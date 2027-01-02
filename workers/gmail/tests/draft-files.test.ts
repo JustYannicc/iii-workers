@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 import { test } from "vitest";
 
+import type { InlineCompose } from "../src/compose-contracts.ts";
 import {
   AsksFirst,
   describeUpdateAnyDraft,
@@ -63,7 +64,7 @@ const NOTE = lines("Content-Type: text/plain", "", "SECRET NOTE");
 const BUNDLE = "bundle (holds text/plain (11 bytes), Pl\u00E4ne.pdf (5 bytes))";
 const BUNDLED = multi("mixed", "mix", PLAIN, bundled(NOTE, PDF));
 
-type Change = Omit<typeof updateDraft.input.Type, "id">;
+type Change = typeof InlineCompose.Type;
 
 /** Each draft, a change of it, and what that takes out: its places, the files, and the pictures. */
 const LOSING: readonly (readonly [
@@ -225,6 +226,34 @@ const READ = {
   pictures_gone: [],
   subject_now: "Re: Plans",
 };
+
+const largeFile = (size: number) =>
+  gmailWith(
+    draftOf(
+      multi(
+        "mixed",
+        "mix",
+        PLAIN,
+        PDF.replace("JVBERi0=", Buffer.alloc(size).toString("base64"))
+      )
+    )
+  );
+
+test("removing a file still needs its exact size when the line rounds it", async () => {
+  const gmail = largeFile(48_213);
+  const input = { attachments: [], id: "r1" };
+  const first = await runs(updateDraft, input, gmail);
+  assert.ok(first.failure instanceof AsksFirst);
+  const named = await goingOf(gmail, first.failure);
+  assert.deepEqual(named.files_gone, ["Pl\u00E4ne.pdf (47 KB)"]);
+  assert.deepEqual(named.file_bytes, [48_213]);
+  const asked = { ...input, ...named };
+  const same = await allowed(updateAnyDraft, asked, gmail);
+  assert.equal(same.changes.length, 1);
+  const changed = await allowed(updateAnyDraft, asked, largeFile(48_214));
+  assert.ok(changed.failure instanceof NotWhatWasApproved);
+  assert.deepEqual(changed.changes, []);
+});
 
 test("nothing changes when something else would go than the person read, or the draft is another by now", async () => {
   const gmail = gmailWith(draftOf(TWO));

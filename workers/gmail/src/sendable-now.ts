@@ -10,6 +10,7 @@ import { heldTo } from "./asks.ts";
 import {
   areFilesClear,
   decoded,
+  exactSizes,
   filesOf,
   isLegible,
   isReadWhole,
@@ -199,6 +200,7 @@ export const sendableOf = (
     sendable: {
       bcc: all("bcc"),
       cc: all("cc"),
+      ...exactSizes(payload),
       files: filesOf(payload),
       formatted,
       from: all("from").join(", ") || null,

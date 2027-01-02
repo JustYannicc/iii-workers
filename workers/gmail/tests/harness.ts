@@ -53,6 +53,7 @@ export interface Options {
   /** The accounts connect lists; none unless given. */
   readonly accounts?: readonly Account[];
   readonly maxBodyChars?: number;
+  readonly maxMessageMegabytes?: number;
   readonly keepFinishedDays?: number;
   /** As a worker is before the configuration worker answered it: on the defaults. */
   readonly settingsUnread?: boolean;
@@ -185,7 +186,7 @@ export const gmail = (
         keepFinishedDays: options.keepFinishedDays ?? 30,
         maxAttachmentMegabytes: 10,
         maxBodyChars: options.maxBodyChars ?? 20_000,
-        maxMessageMegabytes: 25,
+        maxMessageMegabytes: options.maxMessageMegabytes ?? 25,
         searchLimit: 20,
       });
   const layer = Layer.mergeAll(

@@ -133,23 +133,32 @@ const Addresses = (what: string) =>
     })
   );
 
-export const Compose = Schema.Struct({
+const Inline = Schema.Struct({
+  data: Schema.String.annotate({
+    description: "The file's bytes as base64 (standard or URL-safe).",
+  }),
+  filename: Schema.String,
+  mime_type: Schema.String.annotate({
+    description: "Such as application/pdf or image/png.",
+  }),
+});
+const ChatFile = Schema.Struct({
+  attachment_id: Schema.NonEmptyString.annotate({
+    description: "The id of a file attached to this chat.",
+  }),
+  sha256: Schema.String.annotate({
+    description: "The SHA-256 of that file's bytes in lowercase hexadecimal.",
+  }),
+});
+const LIMIT =
+  "The whole message must fit maxMessageMegabytes (10 by default, up to 25). A message over 5 MiB travels by Gmail's upload endpoint.";
+const SOURCES =
+  "For each attachment give filename, mime_type and base64 data, or in this chat give only attachment_id and sha256 to use the stored file, name and type.";
+
+export const InlineCompose = Schema.Struct({
   account,
   attachments: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        data: Schema.String.annotate({
-          description: "The file's bytes as base64 (standard or URL-safe).",
-        }),
-        filename: Schema.String,
-        mime_type: Schema.String.annotate({
-          description: "Such as application/pdf or image/png.",
-        }),
-      })
-    ).annotate({
-      description:
-        "Files to attach. The whole message may be at most the worker's maxMessageMegabytes setting (10 unless changed; Gmail takes up to 25); one over 5 MiB travels by Gmail's upload endpoint.",
-    })
+    Schema.Array(Inline).annotate({ description: LIMIT })
   ),
   bcc: Addresses("Blind copies"),
   body: Schema.optionalKey(
@@ -191,6 +200,14 @@ export const Compose = Schema.Struct({
   subject: Schema.optionalKey(Schema.String),
   to: Addresses("Recipients; on a reply, given instead of the ones worked out"),
 });
+export const Compose = Schema.Struct({
+  ...InlineCompose.fields,
+  attachments: Schema.optionalKey(
+    Schema.Array(Schema.Union([Inline, ChatFile], { mode: "oneOf" })).annotate({
+      description: `${SOURCES} ${LIMIT}`,
+    })
+  ),
+});
 export type Compose = typeof Compose.Type;
 
 export const MessageSent = Schema.Struct({
@@ -204,8 +221,8 @@ const ComposeFailure = Schema.Union([WriteFailure, InvalidMessage, TooLarge]);
 export const createDraft = defineFunction({
   title: "Write a draft",
   ...writes,
-  description:
-    "Keeps an email as a draft in a Gmail account: a new message, or a reply that stays in its conversation (reply_all for everyone on it), with text or HTML, copies, blind copies, files and a send-as address. Send it with gmail::drafts::send, now or when the time comes.",
+  callerBound: true,
+  description: `Keeps an email as a draft in a Gmail account: a new message, or a reply that stays in its conversation (reply_all for everyone on it), with text or HTML, copies, blind copies, files and a send-as address. Send it with gmail::drafts::send, now or when the time comes. ${SOURCES}`,
   error: Schema.Union([ComposeFailure, HasHiddenParts]),
   id: "gmail::drafts::create",
   onBehalf: "nobody_else",
@@ -224,7 +241,6 @@ export const DraftChange = Schema.Struct({
   ...Compose.fields,
   id: Id,
 });
-export type DraftChange = typeof DraftChange.Type;
 
 /** What a change of a draft can fail with, before anybody is asked about it. */
 export const ChangeFailure = Schema.Union([
@@ -262,7 +278,8 @@ export const DraftChanged = Schema.Struct({
 export const updateDraft = defineFunction({
   title: "Change a draft",
   ...writes,
-  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files and other headers stay as they are otherwise, and so does its conversation, though Gmail may move it to another when its subject changes: thread_id says where it is. A list given is all of that field: attachments, given, are all its files, and [] takes them away; a picture the HTML shows is part of the text. A change that would take a file or a picture out for good fails with AsksFirst, changing nothing: gmail::drafts::update-any does it; a file given again with the same type and bytes stays. body or html, given, is all of its text. Where the draft has a signature, a quoted or forwarded mail, links or pictures that the new text does not have, it fails with FormattingGoes, which names them and changes nothing: take over what should stay, written otherwise or not, from html of gmail::drafts::get, or from its text where it has no html, or have gmail::drafts::update-any take it out, which asks the person. In plain lines a signature is what follows a line of two hyphens, a quoted mail lines that begin with >, and a link an address. html says how the text looks; body alone takes the place of plain lines, and where the draft has more, such as bold words, a list or a table, it fails with FormattingGoes too. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, or a signed or encrypted mail, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
+  callerBound: true,
+  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files and other headers stay as they are otherwise, and so does its conversation, though Gmail may move it to another when its subject changes: thread_id says where it is. A list given is all of that field: attachments, given, are all its files, and [] takes them away; a picture the HTML shows is part of the text. ${SOURCES} A change that would take a file or a picture out for good fails with AsksFirst, changing nothing: gmail::drafts::update-any does it; a file given again with the same type and bytes stays. body or html, given, is all of its text. Where the draft has a signature, a quoted or forwarded mail, links or pictures that the new text does not have, it fails with FormattingGoes, which names them and changes nothing: take over what should stay, written otherwise or not, from html of gmail::drafts::get, or from its text where it has no html, or have gmail::drafts::update-any take it out, which asks the person. In plain lines a signature is what follows a line of two hyphens, a quoted mail lines that begin with >, and a link an address. html says how the text looks; body alone takes the place of plain lines, and where the draft has more, such as bold words, a list or a table, it fails with FormattingGoes too. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, or a signed or encrypted mail, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
   error: Schema.Union([ChangeFailure, AsksFirst, FormattingGoes]),
   id: "gmail::drafts::update",
   onBehalf: "nobody_else",

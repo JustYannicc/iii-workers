@@ -13,7 +13,7 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
-import { Compose, MessageSent } from "./compose-contracts.ts";
+import { InlineCompose, MessageSent } from "./compose-contracts.ts";
 import { NotOffered } from "./not-offered.ts";
 import { SendAs } from "./send-as-contracts.ts";
 import { service } from "./service.ts";
@@ -132,7 +132,7 @@ export const sendConfidential = defineFunction({
   approvalDescribe: describeId({ id: "gmail::messages::send-confidential" }),
   id: "gmail::messages::send-confidential",
   input: Schema.Struct({
-    ...Compose.fields,
+    ...InlineCompose.fields,
     expires_in_days: Schema.Literals([1, 7, 30, 90, 1825]).annotate({
       description:
         "1 day, a week, a month, 3 months or 5 years, as Gmail offers.",

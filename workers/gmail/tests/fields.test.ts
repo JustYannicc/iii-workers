@@ -122,6 +122,7 @@ const mailFields = {
   account,
   bcc: [{ bcc: ["cy@example.com"] }],
   cc: [{ cc: ["cy@example.com"] }],
+  file_bytes: KNOWN_BY_WHAT_IS_IN_IT,
   files: [{ files: ["plan.pdf"] }, { files: ["plan.pdf", "text/calendar"] }],
   from: [{ from: "team@example.com" }, { from: null }],
   formatted: [{ formatted: true }],
@@ -215,6 +216,7 @@ const cases: readonly Case[] = [
       cc: [{ cc: ["cy@example.com"] }],
       // It goes with formatting_gone, which the line says, or the call is refused.
       drop_formatting: [],
+      file_bytes: KNOWN_BY_WHAT_IS_IN_IT,
       files_gone: [
         { files_gone: ["plan.pdf (9 bytes)"] },
         { files_gone: ["plan.pdf (8 bytes)", "text/calendar"] },

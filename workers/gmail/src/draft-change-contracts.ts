@@ -1,6 +1,7 @@
 // Changing a draft in a way that takes a file, a picture or formatting out of it for good, on the
 // person's approval of exactly that call (`onBehalf: "deletes_for_good"`). gmail::drafts::update makes
 // every other change.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -19,9 +20,10 @@ import {
 import { ASKS, SendFailure } from "./asks.ts";
 import {
   ChangeFailure,
-  DraftChange,
+  InlineCompose,
   DraftChanged,
 } from "./compose-contracts.ts";
+import { fileBytes } from "./sendable.ts";
 
 const HELD =
   "The person reads it when approving, and nothing changes when it is otherwise.";
@@ -29,7 +31,9 @@ const DRAFT_GET = "gmail::drafts::get";
 
 const ANY = { id: "gmail::drafts::update-any" };
 const AnyChange = Schema.Struct({
-  ...DraftChange.fields,
+  ...InlineCompose.fields,
+  id: Id,
+  file_bytes: fileBytes,
   drop_formatting: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:

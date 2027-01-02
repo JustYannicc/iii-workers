@@ -236,25 +236,33 @@ test("from must be one of the account's verified send-as addresses", async () =>
   assert.doesNotMatch(JSON.stringify(event), /@/u);
 });
 
-test("failures that name a field never carry what it holds onto the wide event", async () => {
-  const { eventOf, run } = gmail(routes);
-  const bad = await run(
-    call(createDraft, {
-      attachments: [
-        { data: "!!", filename: "secret-plan.txt", mime_type: "text/plain" },
-      ],
-      to: ["ada@example.com", "ada@example"],
-    })
-  );
-  assert.ok(bad._tag === "Failure" && bad.failure instanceof InvalidMessage);
-  assert.equal(
-    bad.failure.reason,
-    "to[1] is not surely one email address: give one entry for each person"
-  );
-  const event = await eventOf("gmail::drafts::create");
-  assert.equal(event?.failure, "InvalidMessage");
-  assert.doesNotMatch(JSON.stringify(event), /ada@|secret-plan/u);
-});
+test.each([
+  [
+    "aGk=",
+    "ada@example",
+    "to[1] is not surely one email address: give one entry for each person",
+  ],
+  ["!!", "bo@example.com", "attachments[0].data is not base64"],
+] as const)(
+  "a failure names only the field on the wide event %#",
+  async (data, address, reason) => {
+    const { eventOf, run, sent } = gmail(routes);
+    const bad = await run(
+      call(createDraft, {
+        attachments: [
+          { data, filename: "secret-plan.txt", mime_type: "text/plain" },
+        ],
+        to: ["ada@example.com", address],
+      })
+    );
+    assert.ok(bad._tag === "Failure" && bad.failure instanceof InvalidMessage);
+    assert.equal(bad.failure.reason, reason);
+    assert.deepEqual(sent, []);
+    const event = await eventOf("gmail::drafts::create");
+    assert.equal(event?.failure, "InvalidMessage");
+    assert.doesNotMatch(JSON.stringify(event), /ada@|bo@|secret-plan|aGk=|!!/u);
+  }
+);
 
 test("a reply to mail sent to an alias comes from that alias", async () => {
   const { run, sent } = gmail((request) =>

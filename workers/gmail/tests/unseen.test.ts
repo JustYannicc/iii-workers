@@ -21,7 +21,8 @@ test("every line writes out what a call puts into it", async () => {
         {
           bcc: [],
           cc: [],
-          files: ["a.pdf (12 bytes)"],
+          file_bytes: [48_213],
+          files: ["a.pdf (47 KB)"],
           formatted: false,
           from: "Bo <bo@example.com>",
           id: "d1",
