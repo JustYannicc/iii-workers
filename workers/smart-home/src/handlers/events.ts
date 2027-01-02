@@ -1,6 +1,14 @@
 // smart-home::on-change: every state change a backend reports, raised as an iii event in layer ids.
+import { randomUUID } from "node:crypto";
+
 import { Effect } from "effect";
-import { callerName, EvlogLogger, implement, raise } from "iii-effect";
+import {
+  callerName,
+  EvlogLogger,
+  implement,
+  isObserved,
+  raise,
+} from "iii-effect";
 
 import { Refused } from "../contracts/errors.ts";
 import { onChange } from "../contracts/events.ts";
@@ -34,6 +42,9 @@ export const reportChangesLive = implement(reportChanges, ({ changes }) =>
           "smart-home::changes::report takes changes from a backend worker only",
       });
     }
+    if (!(yield* isObserved(onChange))) {
+      return { raised: 0 };
+    }
     const current = yield* settings.get;
     const raising = changes
       .map((change) => changeIn(backend, change))
@@ -46,7 +57,7 @@ export const reportChangesLive = implement(reportChanges, ({ changes }) =>
     const raised = yield* Effect.forEach(
       raising,
       (change) =>
-        raise(onChange, change).pipe(
+        raise(onChange, { ...change, event_id: randomUUID() }).pipe(
           Effect.as({ code: null }),
           // The engine's message may quote the change: the code alone.
           Effect.catch(({ code }) =>

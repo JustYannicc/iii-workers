@@ -22,6 +22,7 @@ import {
   deviceIn,
   fanOut,
   join,
+  missingTarget,
   split,
   splitTarget,
   stateIn,
@@ -173,7 +174,7 @@ export const backendFor = (asked: string | undefined) =>
     if (asked !== undefined) {
       return known.includes(asked)
         ? asked
-        : yield* new NotFound({ id: asked, kind: "backend" });
+        : yield* missingTarget(asked, asked, "backend");
     }
     const [only, ...more] = known;
     if (only === undefined) {
@@ -200,7 +201,7 @@ export const partsOf = (
     const known = yield* usable;
     for (const name of byBackend.keys()) {
       if (!known.includes(name)) {
-        return yield* new NotFound({ id: name, kind: "backend" });
+        return yield* missingTarget(name, name, "backend");
       }
     }
     return new Map<string, Target | undefined>(byBackend);

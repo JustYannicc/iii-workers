@@ -40,6 +40,8 @@ iii call smart-home::actions::call --json '{"action":"lock.unlock","target":{"en
 
 The vocabulary is Home Assistant's, which most home software already speaks: kinds (`light`, `cover`, `media_player`), actions as `kind.verb` (`light.turn_on`), and attribute names (`brightness`, `media_title`, `fan_speed_list`). A backend that is not Home Assistant maps to it.
 
+A lookup returns `Unavailable` when a configured backend is offline. If discovery fails, `smart-home::backends::list` also returns `Unavailable`. Check `problems` even on lists of vacuums, appliances, players, scenes and automations.
+
 Every id is `<backend>:<the backend's own id>`, so several backends can sit side by side. A list asks every backend and answers what each gave, plus a `problems` entry for each that could not answer. Every list but `smart-home::backends::list` comes a page at a time: pass `next_cursor` back as `cursor`, and `limit` for the page's size (100 unless given).
 
 ## Configuration
@@ -296,7 +298,7 @@ A write refuses a call with a field it does not take, names the field (`it takes
 
 ## Events
 
-`smart-home::on-change` is a signal of the moment: raised once through the engine for each change a backend reports, it may be lost, as when an observer fails, the engine is busy, or a backend is reconnecting and reports nothing in that gap. A raise that fails is counted on the wide event with its code (`notRaised`, `notRaisedCodes`). The record is `smart-home::states::list` and `smart-home::history`: read the states again after a gap, never count on having seen every change.
+`smart-home::on-change` is a signal of the moment: raised only while observed, with an `event_id` for deduplication, it may be lost, as when an observer fails, the engine is busy, or a backend is reconnecting and reports nothing in that gap. A raise that fails is counted on the wide event with its code (`notRaised`, `notRaisedCodes`). The record is `smart-home::states::list` and `smart-home::history`: read the states again after a gap, never count on having seen every change.
 
 ## Adding a backend
 

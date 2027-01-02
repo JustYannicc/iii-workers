@@ -194,6 +194,7 @@ test("reported changes are raised under the calling backend's ids; noise is not"
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success.raised, 2);
+  assert.equal(new Set(raised.map((change) => change.event_id)).size, 2);
   assert.deepEqual(
     raised.map((c) => [c.entity, c.previous, c.state]),
     [
@@ -324,4 +325,20 @@ test("a group joins in the backend's own ids, and only on one backend", async ()
     })
   );
   assert.ok(mixed._tag === "Failure" && mixed.failure._tag === "Refused");
+});
+
+test("a report without observers raises nothing", async () => {
+  const { live } = fakeBackend("fake");
+  const { raised, run } = withHome([...live, relayLive], {
+    observed: false,
+    workerName: "fake",
+  });
+  const result = await run(
+    call(relay, {
+      changes: [changeOf("light.ceiling", "on", "off")],
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.raised, 0);
+  assert.deepEqual(raised, []);
 });

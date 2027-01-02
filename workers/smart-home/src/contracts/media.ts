@@ -14,6 +14,7 @@ import {
   Sensitive,
   Unavailable,
 } from "./errors.ts";
+import { problems } from "./read.ts";
 import { Found, HomeId, NextCursor, optional, paging } from "./shapes.ts";
 
 const write = { facts: () => ({ effect: "write" as const }) };
@@ -58,12 +59,14 @@ export const players = defineFunction({
     "Lists every media player (speakers, TVs, music servers' players) with what it is playing, its volume and its group.",
   error: Failure,
   id: "smart-home::media::players",
+  title: "List media players",
   input: Schema.Struct({
     area: optional(HomeId, "Only this area."),
     ...paging,
   }),
   output: Schema.Struct({
     next_cursor: NextCursor,
+    problems,
     players: Schema.Array(Player),
   }),
   readOnly: true,
@@ -95,6 +98,7 @@ export const play = defineFunction({
   ]),
   guard: write,
   id: "smart-home::media::play",
+  title: "Play media",
   input: takesOnly(
     Schema.Struct({
       announce: optional(
@@ -152,6 +156,7 @@ export const playFromStorage = defineFunction({
     refusalHint: `Only ${PLAYS_FROM_OWN_STORAGE} can allow this call. Check players and buckets in rules.${PLAYS_FROM_OWN_STORAGE}.`,
   },
   id: "smart-home::media::play-from-storage",
+  title: "Play a file from storage",
   input: takesOnly(
     Schema.Struct({
       announce: optional(
@@ -198,6 +203,7 @@ export const control = defineFunction({
   ]),
   guard: write,
   id: "smart-home::media::control",
+  title: "Control media players",
   input: takesOnly(
     Schema.Struct({
       command: Schema.Literals([
@@ -239,6 +245,7 @@ export const search = defineFunction({
     "Searches music and media the home's players can play, through the player's backend (a music server's providers when it has one, else the player's own search), a page at a time.",
   error: Failure,
   id: "smart-home::media::search",
+  title: "Search for media",
   input: Schema.Struct({
     ...paging,
     player: optional(
@@ -271,6 +278,7 @@ export const browse = defineFunction({
     "Browses what a player can play, a level at a time: favourites, playlists, radio, a library. Without id, the top level.",
   error: Failure,
   id: "smart-home::media::browse",
+  title: "Browse media",
   input: Schema.Struct({
     id: optional(Schema.String, "A child's id from an earlier browse."),
     player: HomeId,

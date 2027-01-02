@@ -26,8 +26,8 @@ import {
 } from "iii-effect-adapters/storage";
 
 import manifest from "../package.json" with { type: "json" };
+import { onChange } from "./contracts/events.ts";
 import { parseProviderId } from "./contracts/provider.ts";
-import { Change } from "./contracts/shapes.ts";
 import { functions } from "./functions.ts";
 import { HOME_PICTURES_BUCKET_DEFAULT, HomeMachine } from "./machine.ts";
 import { setWhenPresent } from "./model.ts";
@@ -44,7 +44,7 @@ export type SettingsOverride = Partial<Omit<Settings, "sensitive">> & {
   sensitive?: Partial<Settings["sensitive"]>;
 };
 
-const isChange = Schema.is(Change);
+const isChange = Schema.is(onChange.input);
 const storageAddress = (bucket: string, key: string) => `${bucket}\u0000${key}`;
 
 /** A picture stored by the in-memory storage worker used in home tests. */
@@ -103,6 +103,8 @@ export interface HomeOptions {
   readonly caller?: { readonly worker: string };
   /** How many raises of smart-home::on-change fail, as the engine reports a failed call. */
   readonly failRaises?: number;
+  readonly discoveryFails?: boolean;
+  readonly observed?: boolean;
   /** The in-memory storage worker shared with a fake backend, when it stores pictures. */
   readonly storage?: HomeTestStorage;
   /** The machine's HOME_PICTURES_BUCKET value, supplied through HomeMachine in tests. */
@@ -128,6 +130,8 @@ export const withHomeOver = <R>(
   {
     caller,
     failRaises = 0,
+    discoveryFails = false,
+    observed = true,
     settings: override = {},
     storage: suppliedStorage,
     picturesBucket = HOME_PICTURES_BUCKET_DEFAULT,
@@ -140,7 +144,7 @@ export const withHomeOver = <R>(
   const events: WideEvent[] = [];
   const state = memoryState();
   const presigns: (typeof presignUrl.input.Type)[] = [];
-  const raised: Change[] = [];
+  const raised: (typeof onChange.input.Type)[] = [];
   const objectStore = suppliedStorage ?? new HomeTestStorage();
   const ids = providers.map((each) => each.spec.id);
   const defaults = Schema.decodeUnknownSync(settings.schema)({});
@@ -189,7 +193,17 @@ export const withHomeOver = <R>(
   );
   const options: Types.Mutable<NonNullable<Parameters<typeof testLayer>[0]>> = {
     // Every smart-home::on-change raised, as observers would receive it.
+    observed: (id) => observed && id === onChange.id,
     intercept: (sent, proceed) => {
+      if (discoveryFails && sent.functionId === listFunctions.id) {
+        return Effect.fail(
+          new CallFailed({
+            code: "TIMEOUT",
+            functionId: sent.functionId,
+            message: "Discovery timed out",
+          })
+        );
+      }
       if (
         sent.functionId !== "smart-home::on-change" ||
         !isChange(sent.payload)

@@ -88,15 +88,13 @@ export const playerOf = (state: State): Player => {
   };
 };
 
-const readPlayers = (only?: readonly string[]) =>
-  (only === undefined
-    ? everyState.pipe(Effect.map(({ states }) => states))
-    : statesById(only)
-  ).pipe(
-    Effect.map((states) =>
-      states.filter((state) => state.kind === "media_player").map(playerOf)
-    )
+const playersOf = (states: readonly State[]) =>
+  states.flatMap((state) =>
+    state.kind === "media_player" ? [playerOf(state)] : []
   );
+
+const readPlayers = (only: readonly string[]) =>
+  statesById(only).pipe(Effect.map(playersOf));
 
 export const requirePlayers = (entities: readonly string[]) =>
   Effect.gen(function* require() {
@@ -111,13 +109,14 @@ export const requirePlayers = (entities: readonly string[]) =>
 
 export const playersLive = implement(players, ({ area, cursor, limit }) =>
   Effect.gen(function* list() {
-    const found = (yield* readPlayers()).filter(
+    const { problems, states } = yield* everyState;
+    const found = playersOf(states).filter(
       (player) => area === undefined || player.area === area
     );
     const log = yield* EvlogLogger;
     log.set({ home: { byArea: area !== undefined, players: found.length } });
     const { next_cursor, page } = pageOf(found, cursor, limit);
-    return { next_cursor, players: page };
+    return { next_cursor, players: page, problems };
   })
 );
 

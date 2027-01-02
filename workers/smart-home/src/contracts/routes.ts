@@ -29,6 +29,7 @@ export const pairDevice = defineFunction({
     "Pairing a new device. Always refuses with NotPossible: pairing starts at the device, and the backend's own interface takes it from there.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "smart-home::devices::pair",
+  title: "How to pair a device",
   input: takesOnly(
     Schema.Struct({
       backend: optional(BackendId, "The backend the device would join."),
@@ -45,6 +46,7 @@ export const streamCamera = defineFunction({
     "A camera's live stream. Always refuses with NotPossible: smart-home::image gives the current picture; a stream is watched in the backend's own interface.",
   error: NotPossible,
   id: "smart-home::cameras::stream",
+  title: "How to stream a camera",
   input: Schema.Struct({ camera: HomeId }),
   output: never,
   readOnly: true,
@@ -57,6 +59,7 @@ export const editAutomation = defineFunction({
     "Creating or editing an automation, a script or a scene. Always refuses with NotPossible: they are written in the backend's own interface or through its MCP server.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "smart-home::automations::edit",
+  title: "How to edit an automation",
   input: takesOnly(
     Schema.Struct({
       automation: optional(
@@ -76,6 +79,7 @@ export const confirmPlayed = defineFunction({
     "Whether a speaker really played a clip. Always refuses with NotPossible: a backend reports only that it accepted the clip.",
   error: NotPossible,
   id: "smart-home::media::confirm",
+  title: "How to confirm playback",
   input: Schema.Struct({ player: HomeId }),
   output: never,
   readOnly: true,
@@ -88,6 +92,7 @@ export const startAppliance = defineFunction({
     "Starting an appliance's programme from afar when nobody armed it for remote start. Always refuses with NotPossible; an armed one starts through smart-home::actions::ask.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "smart-home::appliances::start",
+  title: "How to start an appliance",
   input: takesOnly(
     Schema.Struct({
       appliance: HomeId,
@@ -105,6 +110,7 @@ export const editDashboard = defineFunction({
     "Creating or changing a dashboard. Always refuses with NotPossible: dashboards are drawn in the backend's own interface.",
   error: NotPossible,
   id: "smart-home::dashboards::edit",
+  title: "How to edit a dashboard",
   input: takesOnly(
     Schema.Struct({
       backend: optional(BackendId, "The backend whose dashboard it is."),
@@ -124,6 +130,7 @@ export const installAddon = defineFunction({
     "Installing, removing or configuring an add-on of the backend's host. Always refuses with NotPossible; starting, stopping or restarting one is an action, through smart-home::actions::ask.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "smart-home::addons::install",
+  title: "How to install an add-on",
   input: takesOnly(
     Schema.Struct({
       backend: optional(BackendId, "The backend whose host it is."),
@@ -146,6 +153,7 @@ export const restoreBackup = defineFunction({
     "Restoring a backup. Always refuses with NotPossible: it replaces the whole home's setup, so a person does it in the backend's own interface; taking a backup is an action, through smart-home::actions::ask.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "smart-home::backups::restore",
+  title: "How to restore a backup",
   input: takesOnly(
     Schema.Struct({
       backend: optional(BackendId, "The backend the backup is of."),
@@ -168,6 +176,7 @@ export const manageUsers = defineFunction({
     "Adding, removing or changing who may use the home's backend. Always refuses with NotPossible: accounts are a person's to manage, in the backend's own interface.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "smart-home::users::manage",
+  title: "How to manage home users",
   input: takesOnly(
     Schema.Struct({
       backend: optional(BackendId, "The backend whose users they are."),
