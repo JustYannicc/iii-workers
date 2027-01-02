@@ -105,8 +105,10 @@ const start = (machine: Machine) =>
       child.kill();
       end("sherpa-onnx did not start within a minute");
     }, READY_MS);
-    // Native diagnostics can quote the entire hotword list. Failures come back on stdout by id.
-    child.stderr.resume();
+    // Its diagnostics go to the worker's output, never onto a wide event: they can quote text.
+    child.stderr.on("data", (chunk: Buffer) => {
+      process.stderr.write(chunk);
+    });
     child.stdin.on("error", () => {
       end("the sherpa-onnx process stopped taking requests");
     });
