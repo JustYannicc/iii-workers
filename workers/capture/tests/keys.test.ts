@@ -82,9 +82,9 @@ const start = async (env: Record<string, string> = {}, file = keyFile()) => {
     const { said } = await post("value", {});
     return said.random ?? "";
   };
-  const letIn = async (device: Device) =>
+  const letIn = async (device: Device, reads = true) =>
     await post("code", {
-      code: list.newCode(Date.now()).code,
+      code: list.newCode(Date.now(), { reads }).code,
       proof: { ...device.signs("capture-pair", await value()) },
       says: "Phone",
     });
@@ -129,6 +129,49 @@ test("a device is let in with a code, signs in and uses its bearer beside the lo
   // The login alone still works, and so does an older app's own token.
   assert.equal(await statusOf(history(OWNER)), 200);
   assert.equal(await statusOf(history(OWNER, bearing("mine"))), 200);
+});
+
+test("a key that only puts captures in reads none, its own included", async () => {
+  const { bearerOf, letIn, send, statusOf } = await start();
+  const [phone, sender] = [makeDevice(), makeDevice()];
+  await letIn(phone);
+  await letIn(sender, false);
+  const puts = await bearerOf(sender);
+  assert.equal(await statusOf(save(ID, OWNER, puts)), 201);
+  assert.equal(await statusOf(save(ID, OWNER, puts)), 200);
+  const digest = "0".repeat(64);
+  const same = `/v1/items/${ID}/same/${digest}`;
+  assert.equal(await statusOf(get(same, [OWNER, puts])), 200);
+  const reads = await bearerOf(phone);
+  for (const path of [
+    "/v1/recent",
+    "/v1/previews",
+    "/v1/captures",
+    "/v1/captures?q=same",
+    `/v1/items/${ID}`,
+    `/v1/items/${ID}/audio`,
+    `/v1/items/${ID}/checksum`,
+    `/v1/items/${ID}/pictures/${digest}`,
+    `/v1/items/${ID}?x=/same/1`,
+    "/v1/anything",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another, so a failure names its path
+    const refused = await send(get(path, [OWNER, puts]));
+    assert.deepEqual(
+      refused,
+      { said: { code: "ONLY_PUTS_IN" }, status: 403 },
+      path
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    assert.notEqual(await statusOf(get(path, [OWNER, reads])), 403, path);
+  }
+  const marks = request(
+    "PUT",
+    `/v1/items/${ID}/marks`,
+    [OWNER, puts, ["Content-Length", "13"]],
+    Buffer.from('{"marks":[1]}')
+  );
+  assert.equal(await statusOf(marks), 403);
 });
 
 test("a key never stands in for the login, and a bearer that isn't good is refused", async () => {
@@ -278,7 +321,9 @@ test("with a key required the login alone is refused, except from the addresses 
 
 test("one code asked for twice at once lets one device in, and only from its address", async () => {
   const { list, post, value } = await start();
-  const { code } = list.newCode(Date.now(), ["192.0.2.7"]);
+  const { code } = list.newCode(Date.now(), {
+    machines: ["192.0.2.7"],
+  });
   const asking = async (address: string) =>
     await post(
       "code",
@@ -351,9 +396,16 @@ test("the person is told of a new device once, also when that works only later",
   await tell();
   await tell();
   assert.equal(queue.handed.length, 2);
-  assert.match(queue.handed[1]?.body ?? "", /^"Phone" has a key/u);
+  assert.match(queue.handed[1]?.body ?? "", /^"Phone" has a key to put/u);
   assert.ok((queue.handed[1]?.body ?? "").includes(fingerprint(key)));
   assert.equal(queue.handed[0]?.deliveryId, queue.handed[1]?.deliveryId);
+  // That it may read from now on is news.
+  const more = list.newCode(2, { reads: true });
+  list.letIn({ code: more.code, from: undefined, key, says: "Phone" }, 2);
+  await tell();
+  assert.equal(queue.handed.length, 3);
+  assert.match(queue.handed[2]?.body ?? "", /^"Phone" has a key to read/u);
+  assert.notEqual(queue.handed[2]?.deliveryId, queue.handed[1]?.deliveryId);
 });
 
 test("after a restart the device is still on the list and signs in again", async () => {

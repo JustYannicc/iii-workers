@@ -85,16 +85,17 @@ Each device can have a key of its own, which you can take back alone. It comes o
 **Let a device in** with a code. On the machine the worker runs on, as its user, with the same variables set:
 
 ```sh
-node dist/index.js keys new
+node dist/index.js keys new --reads   # an app that shows captures
+node dist/index.js keys new           # an app that only puts them in
 ```
 
-This prints a code that works once, for ten minutes, and only into a terminal. Type it into the app. To hand the code on without showing it, name the device's address. Such a code counts only when it comes from there, and may go into a pipe:
+Give a device that only sends the second kind: whoever gets at its key can't read a single capture with it. To change what a device may, let it in again with the other kind of code. Devices let in before there were two kinds go on reading. This prints a code that works once, for ten minutes, and only into a terminal. Type it into the app. To hand the code on without showing it, name the device's address. Such a code counts only when it comes from there, and may go into a pipe:
 
 ```sh
-node dist/index.js keys new --for 192.0.2.7
+node dist/index.js keys new --reads --for 192.0.2.7
 ```
 
-Then compare: `keys list` shows each device with a short fingerprint of its key, and the app shows the same one. Capture also sends you a notice for every new device through the `notify` worker, with the device's name. If that isn't there, it says so in its log and tries again every five minutes.
+Then compare: `keys list` shows each device with a short fingerprint of its key and what it may, and the app shows the same one. Capture also sends you a notice for every new device through the `notify` worker, with the device's name. If that isn't there, it says so in its log and tries again every five minutes.
 
 **Take one off** with `keys remove 2`. Its next request is refused, and running transfers end within about a second. A recording that had arrived whole by then is still kept. That key never comes back. The device makes a new one for a new code. While `CAPTURE_KEY_REQUIRED` isn't `yes`, the login alone is still enough, and the command says so.
 
@@ -104,7 +105,7 @@ No function on the engine makes a code or shows the list.
 
 `CAPTURE_KEY_EXEMPT` and `--for` trust the `X-Forwarded-For` header. Tailscale Serve writes it from the connection and drops one the caller sent. Don't use them behind a proxy that passes the caller's own on. Capture doesn't check who connects to it, on a Unix socket either: there the folder's permissions decide.
 
-Turn the requirement on when every device has a key. An app that is refused keeps its captures and sends them later. [WIRE.md](WIRE.md#keys) has the requests, for whoever writes an app.
+Turn the requirement on when every device has a key. Until then a device whose key only puts captures in could leave the key away and read with the login alone, and so could one at an exempt address. An app that is refused keeps its captures and sends them later. [WIRE.md](WIRE.md#keys) has the requests, for whoever writes an app.
 
 ### Disk and download limits
 
@@ -166,6 +167,6 @@ iii call compose::status
 
 Wait for removal to finish and confirm Capture is no longer running before applying the previous definition. Retire the Serve route before reusing its target. Keep pending items on devices.
 
-An older version still reads captures that have word times, marks, a length or a cleaned transcript. It ignores those fields and can't add a title or a transcript to such a capture. The same goes for captures with marked text or a picture: it shows the rest of them, leaves their records as they are, and refuses new ones, so keep those pending on devices. Go forward again rather than editing records.
+An older version still reads captures that have word times, marks, a length or a cleaned transcript. It ignores those fields and can't add a title or a transcript to such a capture. The same goes for captures with marked text or a picture: it shows the rest of them, leaves their records as they are, and refuses new ones, so keep those pending on devices. Go forward again rather than editing records. An older version also lets every key read, and so does a device let in by its codes.
 
 Preserve the state index and storage bucket together. If restoring from backup, restore both from the same point in time. A missing object can make detail or history return 503.

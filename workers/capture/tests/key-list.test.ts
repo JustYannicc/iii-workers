@@ -44,7 +44,14 @@ test("a code lets one key in, once, within ten minutes", () => {
   assert.equal(letIn(list, typed, key, NOW + 1), 1);
   assert.equal(letIn(list, code, makeDevice().key, NOW + 2), undefined);
   assert.deepEqual(list.devices(), [
-    { key, let_in_at: NOW + 1, nr: 1, says: "Phone", taken_back_at: null },
+    {
+      key,
+      let_in_at: NOW + 1,
+      nr: 1,
+      reads: 0,
+      says: "Phone",
+      taken_back_at: null,
+    },
   ]);
   assert.deepEqual(list.standing(key), { is: "in", nr: 1 });
 });
@@ -84,10 +91,46 @@ test("letting a device in happens whole or not at all", () => {
   beside.exec("ROLLBACK");
 });
 
+test("whoever was let in before there were two kinds goes on reading", () => {
+  const file = keyFile();
+  keyList(file).close();
+  const { key } = makeDevice();
+  const before = new DatabaseSync(file);
+  before.exec("ALTER TABLE devices DROP COLUMN reads");
+  before.exec("ALTER TABLE code DROP COLUMN reads");
+  before
+    .prepare("INSERT INTO devices (key, says, let_in_at) VALUES (?, ?, ?)")
+    .run(key, "Phone", NOW);
+  before.close();
+  const list = keyList(file);
+  assert.equal(list.reads(1), true);
+  const other = makeDevice().key;
+  assert.equal(letIn(list, list.newCode(NOW).code, other, NOW), 2);
+  assert.equal(list.reads(2), false);
+});
+
+test("a new code for a known device says anew what it may, and the person hears of it", () => {
+  const list = keyList();
+  const { key } = makeDevice();
+  const again = (reads: boolean, now: number) => {
+    const { code } = list.newCode(now, { reads });
+    assert.equal(letIn(list, code, key, now), 1);
+    const told = list.untold().length === 0;
+    list.told(1, now);
+    return { reads: list.reads(1), told };
+  };
+  assert.deepEqual(again(false, NOW), { reads: false, told: false });
+  assert.deepEqual(again(false, NOW + 1), { reads: false, told: true });
+  assert.deepEqual(again(true, NOW + 2), { reads: true, told: false });
+  assert.deepEqual(again(false, NOW + 3), { reads: false, told: false });
+});
+
 test("a code for one device counts only from its addresses", () => {
   const list = keyList();
   const { key } = makeDevice();
-  const { code } = list.newCode(NOW, [PHONE, "2001:db8::7"]);
+  const { code } = list.newCode(NOW, {
+    machines: [PHONE, "2001:db8::7"],
+  });
   assert.equal(letIn(list, code, key, NOW), undefined);
   assert.equal(letIn(list, code, key, NOW, "192.0.2.8"), undefined);
   assert.equal(letIn(list, code, key, NOW, "2001:db8::7"), 1);
@@ -273,7 +316,16 @@ test("the terminal command makes a code, lists devices and takes one off", () =>
   assert.equal(letIn(list, code, key, Date.now(), "192.0.2.8"), undefined);
   assert.equal(letIn(list, code, key, Date.now(), PHONE), 1);
   const listed = run(["list"]).said;
-  assert.ok(listed.startsWith(`1  ${fingerprint(key)}  Phone  let in `));
+  assert.ok(
+    listed.startsWith(
+      `1  ${fingerprint(key)}  Phone  only puts captures in  let in `
+    )
+  );
+  // The same device again, with a code that lets it read.
+  const more = run(["new", "--reads", "--for", PHONE], false).said.trim();
+  assert.equal(letIn(list, more, key, Date.now(), PHONE), 1);
+  assert.match(run(["list"]).said, /Phone {2}reads captures too {2}let in/u);
+  assert.match(run(["new", "--reads"]).said, /that reads captures too\.\n$/u);
   assert.deepEqual(run(["remove", "2"], true, "yes"), {
     code: 1,
     said: "No device 2 is in.\n",
@@ -295,6 +347,9 @@ test("the terminal command makes a code, lists devices and takes one off", () =>
     ["remove", "x"],
     ["new", "--for"],
     ["new", "--for", "phone"],
+    ["new", "--read"],
+    ["new", "--reads", "--for"],
+    ["new", "--for", PHONE, "--reads"],
   ]) {
     assert.equal(run(wrong).code, 2);
   }
