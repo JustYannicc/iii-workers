@@ -6,62 +6,55 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: c4f9c79ea93bd0097eeac87ccfdfb0c7193969d8
+  BEFORE: 0707d4a7c60be3a7124e615d5153575465f897b6
+  AFTER: 0707d4a7c60be3a7124e615d5153575465f897b6
+  HARNESS: 3b10da3d52dd0823dabfa6192b4dfad4e2b1eff5
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  rust:
+  programs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { commit: c4f9c79ea93bd0097eeac87ccfdfb0c7193969d8, workers: llm-router }
-          - { commit: 94c50734eee65724846b8ba71921e65300a2d4fb, workers: llm-router }
+        which: [BEFORE, AFTER, HARNESS]
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      SKIP_UI_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      WORKERS: ${{ matrix.workers }}
-      COMMIT: ${{ matrix.commit }}
+    timeout-minutes: 60
     steps:
-      - &commit
-        name: Get the commit
+      - name: Get the commit
         run: |
+          COMMIT="${!WHICH}"
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$COMMIT"
-          git log --oneline -1
-      - &node
-        uses: actions/setup-node@v5
+        env: { WHICH: "${{ matrix.which }}" }
+      - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the pages the worker embeds
+      - name: Build
+        env: { WHICH: "${{ matrix.which }}" }
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" $WORKERS state
-      - name: Engine and state worker for the engine-backed tests
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+          npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          if [ "$WHICH" = HARNESS ]; then
+            .github/scripts/harness_stack_build.sh --profile ci --bin-dir programs harness session-manager
+          else
+            curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+            bash "$RUNNER_TEMP/pages.sh" llm-router provider-openai provider-openai-codex
+            export SKIP_UI_BUILD=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR="$RUNNER_TEMP/target"; mkdir -p programs
+            for w in llm-router provider-openai provider-openai-codex; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; cp "$RUNNER_TEMP/target/debug/$w" programs/; done
+          fi
+          ls -la programs; tar -cf programs.tar -C programs .
+      - uses: actions/upload-artifact@v6
+        with: { name: "programs-${{ matrix.which }}", path: programs.tar, retention-days: 1 }
+  mix:
+    needs: programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { path: programs }
+      - name: Before and after, beside iii's released providers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-          rustup show active-toolchain || rustup toolchain install
-          if [ "$WORKERS" = llm-router ] || [ "$WORKERS" = provider-openai ]; then
-            cargo build --locked --manifest-path state/Cargo.toml --bin state
-            echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
-          fi
-      - name: Format, Clippy and tests
-        run: |
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
-          failed=""
-          check() {
-            echo "::group::$WORKER: $*"
-            if "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$WORKER: $* failed"; failed=1; fi
-          }
-          for WORKER in $WORKERS; do
-            cd "$GITHUB_WORKSPACE/$WORKER"
-            check cargo fmt --all -- --check
-            check cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-            check cargo test --locked --workspace --all-features --no-fail-fast
-          done
-          [ -z "$failed" ]
+          III=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$III" --version
+          for w in BEFORE AFTER HARNESS; do mkdir -p "$RUNNER_TEMP/$w" && tar -xf programs/programs-$w/programs.tar -C "$RUNNER_TEMP/$w"; done
+          timeout 1200 python3 mix.py "$III" "$RUNNER_TEMP/BEFORE" "$RUNNER_TEMP/AFTER" "$RUNNER_TEMP/HARNESS" "$RUNNER_TEMP/mix"
