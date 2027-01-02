@@ -28,6 +28,13 @@ import {
   signInStatusLive,
 } from "../src/account-actions.ts";
 import { AccountChanges } from "../src/account-changes.ts";
+import {
+  claudeAccountsDescribeLive,
+  claudeAccountsListLive,
+  codexAccountsDescribeLive,
+  codexAccountsListLive,
+  OwnerReadings,
+} from "../src/account-owners.ts";
 import { AccountEmails } from "../src/accounts.ts";
 import { balanceShares } from "../src/balance-contract.ts";
 import type { SharesOfVendor } from "../src/balance-contract.ts";
@@ -309,6 +316,10 @@ export const harness = (
   const own = serve(
     statusLive,
     accountsListLive,
+    claudeAccountsDescribeLive,
+    claudeAccountsListLive,
+    codexAccountsDescribeLive,
+    codexAccountsListLive,
     modelsListLive,
     usageReadLive,
     setEnabledLive,
@@ -433,6 +444,7 @@ export const harness = (
     Layer.provide(
       Layer.mergeAll(
         balanceStoreLayer,
+        OwnerReadings.layer,
         Layer.succeed(ResetLooks)(new Map()),
         Layer.succeed(GivenNotes)(
           Option.some(options.resetNote ?? noteInMemory())

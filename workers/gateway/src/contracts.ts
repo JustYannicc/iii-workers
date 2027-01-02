@@ -8,6 +8,12 @@ import { EnteredKeys } from "./entered-keys-contract.ts";
 import { ReadFailure } from "./failures.ts";
 import { Instant, Limits } from "./limits-contract.ts";
 
+export {
+  claudeAccountsDescribe,
+  claudeAccountsList,
+  codexAccountsDescribe,
+  codexAccountsList,
+} from "./owner-contract.ts";
 export { CapReadFailure, capsList } from "./cap-contract.ts";
 export { DestinationNotAllowed } from "./destination-error.ts";
 
