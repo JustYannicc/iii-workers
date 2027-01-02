@@ -1,36 +1,39 @@
-name: Proof of public commits
+name: Running command output in Chromium
 on:
   push:
     branches: ["proof/**"]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
+  COMMIT: c3923c7da68cbe4d15366e24e47732a5095b6701
   III_TELEMETRY_ENABLED: "false"
+  III_URL: ws://127.0.0.1:27630
+  III_ENGINE_WS_URL: ws://127.0.0.1:27630
+  III_ENGINE_URL: ws://127.0.0.1:27630
+  III_CONSOLE_URL: http://127.0.0.1:27631
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_BUILD_JOBS: "2"
 jobs:
-  green:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "live rows: harness, all tests", at: c3923c7da68cbe4d15366e24e47732a5095b6701, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && (cd .. && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" harness) && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "live rows: harness, style, and who builds on it", at: c3923c7da68cbe4d15366e24e47732a5095b6701, folder: "harness", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && (cd .. && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" harness eval approval-gate harness-tui) && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && (cd .. && for w in eval approval-gate harness-tui; do cargo check --locked --tests --manifest-path $w/Cargo.toml || exit 1; done)" }
-          - { name: "live rows: approval-gate, its settings", at: c3923c7da68cbe4d15366e24e47732a5095b6701, folder: "approval-gate", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && (cd .. && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" approval-gate state) && cargo build --locked --manifest-path ../state/Cargo.toml --bin state && export III_STATE_BIN=\"$PWD/../state/target/debug/state\" && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib configuration" }
+  look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 59
     steps:
-      - name: Get the commit
+      - name: Get the candidate and the proof
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          mkdir -p harness/examples "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/project"
+          git show "$GITHUB_SHA:fixture.rs" > harness/examples/fixture.rs
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs
+          git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+          echo "PROJECT=$RUNNER_TEMP/project" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -39,18 +42,56 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: The ADE and a browser
-        if: matrix.cold
+      - name: Start released dependencies
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        working-directory: ${{ runner.temp }}/stack
         run: |
-          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
-          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
-          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
-          cargo build --locked --manifest-path ../session-manager/Cargo.toml
-          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
-      - name: Run it
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        working-directory: ${{ matrix.folder }}
+          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: Build the pages and workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        shell: bash
         run: |
-          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          command -v rg >/dev/null || sudo apt-get install -y ripgrep
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+          npm install -g pnpm@11.13.1
+          pnpm install --frozen-lockfile --ignore-scripts
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness ide session-manager
+          (cd harness && cargo build --locked --bin harness --example fixture) & h=$!
+          (cd ide && cargo build --locked --bin ide) & i=$!
+          (cd session-manager && cargo build --locked --bin session-manager) & s=$!
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium)
+          wait "$h"
+          wait "$i"
+          wait "$s"
+      - name: Run the workers and open the console
+        shell: bash
+        run: |
+          root=$PWD
+          cd "$RUNNER_TEMP/stack"
+          trap 'tail -n 40 ./*.log' ERR
+          "$III_ENGINE_BIN" call --engine "$III_URL" engine::functions::list --json '{"include_internal":true}' > functions.json
+          for id in state::get queue::define directory::search_functions context::assemble; do grep -q "$id" functions.json; done
+          echo '{"default_filesystem_root":"off"}' > harness.yaml
+          echo '{"env":{"inherit":false,"allow":["PATH","HOME"]},"fs":{"allow_unjailed":true}}' > ide.yaml
+          echo '{"adapter":{"name":"fs","config":{"data_dir":"sessions"}}}' > sessions.yaml
+          nohup "$root/session-manager/target/debug/session-manager" --url "$III_URL" --config sessions.yaml > sessions.log 2>&1 &
+          nohup "$root/harness/target/debug/harness" --url "$III_URL" --config harness.yaml --masking-hooks none > harness.log 2>&1 &
+          nohup "$root/ide/target/debug/ide" --url "$III_URL" --config ide.yaml > ide.log 2>&1 &
+          export FIXTURE="$root/harness/target/debug/examples/fixture"
+          nohup "$FIXTURE" > fixture.log 2>&1 &
+          for i in {1..60}; do test ! -f "$PROJECT/ready" || break; sleep 1; done
+          test -f "$PROJECT/ready"
+          cd "$root/ade/web"
+          nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/stack/vite.log" 2>&1 &
+          trap 'tail -n 30 "$RUNNER_TEMP"/stack/*.log' ERR
+          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:27633/ -o /dev/null
+          timeout 480 node look.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: running-command
+          path: ${{ runner.temp }}/pictures/*.png
+          if-no-files-found: error
+          retention-days: 7
