@@ -8,7 +8,7 @@ permissions:
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
   L0: fb931819dc326953c7d49b62fd730d5d1566d763
-  L16: e21fe7e73d4ce7991adc3774bf74ee7f1216a1ba
+  L16: 1e1a1488fc0b11c9cb6711b3095c9c13f514c93b
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -30,6 +30,8 @@ jobs:
       matrix:
         include:
           - { name: provider-claude-code, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: acp-client, layers: "16", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: harness, layers: "16", kind: harness, pages: harness, engine: true }
           - { name: checks, layers: "16", kind: checks }
           - { name: with-the-real-claude-code, layers: "16", kind: real }
     runs-on: ubuntu-24.04
