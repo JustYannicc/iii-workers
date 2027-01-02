@@ -87,7 +87,7 @@ const receipt = Schema.Struct({ created: Schema.Boolean, id: Schema.String });
 export const put = defineFunction({
   callers: "app",
   description:
-    "Keep an original text capture or a short WAV with optional text. Reuse the same id only for an identical retry.",
+    "Keep an original text capture or a short WAV with optional text. Reuse the same id only for an identical retry. New captures that exceed the stored originals limit return unavailable. Capture warns your device near the limit and when a capture does not fit.",
   error: CaptureError,
   id: "capture::put",
   input: takesOnly(
@@ -220,9 +220,16 @@ export const transcriptionMoved = defineFunction({
 
 export const status = defineFunction({
   description:
-    "Read capture protocol capabilities without reading any captures.",
+    "Read the protocol version and speech function. Set includeStorage to total the original bytes in the index and read the storage limit, without fetching any contents.",
+  error: CaptureError,
   id: "capture::status",
-  input: Schema.Struct({}),
-  output: Schema.Struct({ protocol: Schema.Int, voice: Schema.String }),
+  input: Schema.Struct({ includeStorage: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({
+    protocol: Schema.Int,
+    storage: Schema.optionalKey(
+      Schema.Struct({ maxBytes: Schema.Int, usedBytes: Schema.Int })
+    ),
+    voice: Schema.String,
+  }),
   readOnly: true,
 });

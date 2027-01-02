@@ -59,10 +59,13 @@ export const startListener = async (
       await storage.close();
     },
     claims: world.claims,
+    delivery: world.delivery,
     disk: world.disk,
     itemHeader: "x-flint-item",
     port: address.port,
+    queue: world.queue,
     records: world.records,
+    sent: world.sent,
     server,
     storage,
   };

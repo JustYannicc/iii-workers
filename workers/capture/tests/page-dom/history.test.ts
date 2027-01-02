@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
+import { configChangeId } from "iii-effect/client";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
@@ -14,7 +15,9 @@ import {
   get,
   list,
   RECENT_LIMIT,
+  saved,
   search,
+  status as captureStatus,
   transcribe,
   transcriptionMoved,
 } from "../../src/contracts.ts";
@@ -25,6 +28,8 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const capabilities = { protocol: 1, voice: "speech" };
 
 const note: Preview = {
   audio: "",
@@ -44,6 +49,9 @@ const open = async (
   let status = initial;
   const item = recording ? { ...note, audio: "wav" } : note;
   const host = fakeConsole(async (id, input) => {
+    if (id === captureStatus.id) {
+      return capabilities;
+    }
     if (id === list.id) {
       if (progress?.offline === true) {
         throw new Error("history offline");
@@ -236,6 +244,9 @@ test("more than the newest captures: the page says so, loads older ones and come
   let offline = false;
   const host = fakeConsole(async (id, input) => {
     await Promise.resolve();
+    if (id === captureStatus.id) {
+      return capabilities;
+    }
     if (id === list.id) {
       return all.slice(0, RECENT_LIMIT);
     }
@@ -295,4 +306,45 @@ test("more than the newest captures: the page says so, loads older ones and come
 test("a page that shows every capture offers no older ones", async () => {
   const page = await pane();
   assert.doesNotMatch(page.textContent, /newest captures|older/u);
+});
+
+test("the list warns at 90%, says when full and clears after raising the limit", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let usedBytes = 89;
+  let maxBytes = 100;
+  const host = fakeConsole((id, input) => {
+    if (id === list.id) {
+      return [note];
+    }
+    assert.equal(id, captureStatus.id);
+    assert.deepEqual(input, { includeStorage: true });
+    return { ...capabilities, storage: { maxBytes, usedBytes } };
+  });
+  const page = await mount(host);
+  const refresh = async (event: string) => {
+    await act(async () => {
+      await host.fire(event);
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  };
+  assert.doesNotMatch(page.textContent, /Stored originals/u);
+  usedBytes = 90;
+  await refresh(saved.id);
+  assert.match(
+    page.textContent,
+    /Capture storage is nearly full\. Raise “Stored originals \(MiB\)”/u
+  );
+  assert.match(page.textContent, /wait on your device until then\.Keys/u);
+  usedBytes = 100;
+  await refresh(saved.id);
+  assert.match(
+    page.textContent,
+    /Capture storage is full\. Raise “Stored originals \(MiB\)”/u
+  );
+  maxBytes = 200;
+  await refresh(configChangeId("capture"));
+  assert.doesNotMatch(page.textContent, /Stored originals/u);
 });

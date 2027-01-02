@@ -7,10 +7,28 @@ import { ChevronRight, Mic2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { nearlyFull, storageAdvice } from "../../src/capacity.ts";
 import { cursorOf, RECENT_LIMIT } from "../../src/contracts.ts";
 import type { Preview } from "../../src/contracts.ts";
 import { CaptureDetail } from "./detail.tsx";
-import { captures, olderThan, when } from "./state.ts";
+import { capacity, captures, olderThan, when } from "./state.ts";
+
+const StorageWarning = () => {
+  const result = useAtomValue(capacity);
+  const usage = Option.getOrUndefined(AsyncResult.value(result))?.storage;
+  if (!usage || !nearlyFull(usage.usedBytes, usage.maxBytes)) {
+    return null;
+  }
+  return (
+    <output className="capture-history-warning">
+      <strong>
+        Capture storage is{" "}
+        {usage.usedBytes >= usage.maxBytes ? "full" : "nearly full"}.
+      </strong>{" "}
+      {storageAdvice}
+    </output>
+  );
+};
 
 const previewText = (item: Preview) => {
   if (item.quote !== undefined && item.text === "…") {
@@ -214,6 +232,7 @@ export const History = ({ empty }: { readonly empty: ReactElement | null }) => {
   return (
     <>
       {age}
+      <StorageWarning />
       <div className="capture-history-pages" ref={list}>
         <Rows items={rows} label="Recent captures" onOpen={openCapture} />
         {last === undefined ? null : (

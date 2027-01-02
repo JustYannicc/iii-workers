@@ -107,6 +107,17 @@
   color: var(--color-muted-foreground);
 }
 
+[data-iii-ui="capture"] .capture-history-warning {
+  display: block;
+  margin-block: 0 12px;
+  padding: 10px 13px;
+  border: 1px solid var(--color-control-edge);
+  border-radius: 6px;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
 [data-iii-ui="capture"] .capture-history-pages {
   display: grid;
   justify-items: start;

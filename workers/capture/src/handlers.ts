@@ -16,7 +16,7 @@ import { WakeTitles } from "./enrichment.ts";
 import { isCursor, walk } from "./pages.ts";
 import { wordsOf } from "./search.ts";
 import type { Recording } from "./spool.ts";
-import { detail, recent, save } from "./store.ts";
+import { detail, recent, save, storageUsage } from "./store.ts";
 import { voice, WakeTranscription } from "./transcription.ts";
 import { audioSeconds, maxInline, validId, validItem } from "./validation.ts";
 
@@ -104,8 +104,15 @@ export const searchLive = implement(
   }
 );
 
-export const statusLive = implement(status, () =>
-  Effect.succeed({ protocol: 1, voice: voice.id })
+export const statusLive = implement(status, ({ includeStorage }) =>
+  Effect.gen(function* captureStatus() {
+    const capabilities = { protocol: 1, voice: voice.id };
+    if (includeStorage !== true) {
+      return capabilities;
+    }
+    const storage = yield* storageUsage.pipe(Effect.mapError(storageFailure));
+    return { ...capabilities, storage };
+  })
 );
 
 export const savedLive = implement(saved, (event) => Effect.succeed(event));

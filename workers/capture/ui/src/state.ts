@@ -1,5 +1,6 @@
 import * as Atom from "effect/reactivity/Atom";
 import { action, noAnswer, query, tabReturn } from "iii-effect-ui";
+import { configChangeId } from "iii-effect/client";
 import type { CallFailed } from "iii-effect/contract";
 
 import {
@@ -8,6 +9,7 @@ import {
   list,
   saved,
   search,
+  status,
   transcribe,
   transcriptionMoved,
 } from "../../src/contracts.ts";
@@ -16,6 +18,13 @@ import {
 const unavailable = (failure: CallFailed | CaptureError) =>
   noAnswer(failure) ||
   (failure instanceof CaptureError && failure.reason === "unavailable");
+
+export const capacity = query(
+  status,
+  { includeStorage: true },
+  [saved, configChangeId("capture"), tabReturn],
+  { remember: false, unavailable }
+);
 
 export const captures = query(
   list,
