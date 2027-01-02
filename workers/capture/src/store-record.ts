@@ -2,7 +2,7 @@
 // storage. Small and free of the person's words: text and audio are only refs by hash.
 import { Schema } from "effect";
 
-import { TranscriptionStatusSchema } from "./contracts.ts";
+import { PictureSchema, TranscriptionStatusSchema } from "./contracts.ts";
 
 const TranscriptionSchema = Schema.Struct({
   status: TranscriptionStatusSchema,
@@ -44,6 +44,12 @@ export const StoredCapture = Schema.Struct({
   heard: Schema.optionalKey(StoredObject),
   /** Moments marked while recording, in seconds from the start. */
   marks: Schema.optionalKey(Schema.Array(Schema.Int)),
+  /** Pictures the capture was sent with, in their order. */
+  pictures: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ ...StoredObject.fields, type: PictureSchema.fields.type })
+    )
+  ),
   /** Text marked in another app. Part of the original, and never the person's own words. */
   quote: Schema.optionalKey(StoredObject),
   sample: Schema.optionalKey(StoredObject),
@@ -81,7 +87,16 @@ export const sameRecord = (a: CaptureRecord, b: CaptureRecord): boolean =>
   a.audio === b.audio &&
   sameObject(a.text, b.text) &&
   sameObject(a.quote ?? null, b.quote ?? null) &&
-  sameObject(a.wav, b.wav);
+  sameObject(a.wav, b.wav) &&
+  (a.pictures?.length ?? 0) === (b.pictures?.length ?? 0) &&
+  (a.pictures ?? []).every((picture, at) => {
+    const other = b.pictures?.[at];
+    return (
+      other !== undefined &&
+      picture.type === other.type &&
+      sameObject(picture, other)
+    );
+  });
 
 /** Until when a clean-up waits for the model's usage limit. A try under way is no such wait. */
 export const limitedUntil = ({ cleanup }: CaptureRecord) =>
@@ -98,4 +113,5 @@ export const keysOf = (record: CaptureRecord): readonly string[] =>
     record.transcript?.key,
     record.heard?.key,
     record.words?.key,
+    ...(record.pictures ?? []).map(({ key }) => key),
   ].filter((key): key is string => key !== undefined);

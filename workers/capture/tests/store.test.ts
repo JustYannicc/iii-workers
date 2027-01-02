@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { Effect, Exit, Schema, Semaphore } from "effect";
 import { onTestFinished, test } from "vitest";
@@ -172,6 +173,25 @@ test("the same id with other metadata, text or audio is a conflict and the winne
   );
   assert.deepEqual(valueOf(await run(read(ID))), winner);
   assert.deepEqual(storage.objects, objects);
+});
+
+test("the engine hears that there is a picture, and nothing else about it", async () => {
+  const { run } = await world();
+  const picture = Buffer.from("89504e470d0a1a0a00", "hex");
+  const sha256 = createHash("sha256").update(picture).digest("hex");
+  const item = textItem();
+  const pictures = [
+    { bytes: picture.length, sha256, type: "image/png" },
+  ] as const;
+  valueOf(
+    await run(save({ ...item, pictures }, undefined, undefined, [picture]))
+  );
+  const { title } = valueOf(await run(detail(ID)));
+  assert.deepEqual(valueOf(await run(detail(ID))), {
+    ...item,
+    pictureCount: 1,
+    title,
+  });
 });
 
 test("two different writers racing for one id: one wins, the loser's objects go, the winner's stay", async () => {

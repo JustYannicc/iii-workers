@@ -25,9 +25,17 @@ export const storageFailure = (error: {
 }) => new CaptureError({ reason: error.reason });
 const invalid = () => new CaptureError({ reason: "invalid" });
 
-export const accept = (item: Item, bytes?: Buffer | Recording) =>
+export const accept = (
+  item: Item,
+  bytes?: Buffer | Recording,
+  pictures: readonly Buffer[] = []
+) =>
   Effect.gen(function* acceptCapture() {
-    if (!validItem(item) || (item.audio === "wav") !== (bytes !== undefined)) {
+    if (
+      !validItem(item) ||
+      (item.audio === "wav") !== (bytes !== undefined) ||
+      (item.pictures?.length ?? 0) !== pictures.length
+    ) {
       return yield* invalid();
     }
     const seconds =
@@ -40,7 +48,7 @@ export const accept = (item: Item, bytes?: Buffer | Recording) =>
     if (bytes !== undefined && seconds === undefined) {
       return yield* invalid();
     }
-    const result = yield* save(item, bytes, seconds).pipe(
+    const result = yield* save(item, bytes, seconds, pictures).pipe(
       Effect.mapError(storageFailure)
     );
     if (result.created) {

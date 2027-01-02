@@ -25,6 +25,7 @@ export const digestOf = (record: CaptureRecord) =>
         record.text?.sha256 ?? EMPTY,
         record.quote?.sha256 ?? ABSENT,
         record.wav?.sha256 ?? ABSENT,
+        ...(record.pictures ?? []).map(({ sha256 }) => `picture ${sha256}`),
       ].join("\n")
     )
     .digest("hex");
@@ -45,7 +46,12 @@ export const hasExactly = (id: string, digest: string) =>
       return yield* unavailable;
     }
     const bucket = yield* StoreBucket;
-    for (const ref of [record.text, record.quote, record.wav]) {
+    for (const ref of [
+      record.text,
+      record.quote,
+      record.wav,
+      ...(record.pictures ?? []),
+    ]) {
       if (ref) {
         yield* readBack(bucket, ref);
       }

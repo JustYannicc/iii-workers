@@ -33,6 +33,7 @@ import {
   removeObject,
   TransferFailed,
 } from "./store-objects.ts";
+import type { Kind } from "./store-objects.ts";
 import { keysOf, limitedUntil, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 import { createRef, enrich, getRef, listRefs } from "./store-state.ts";
@@ -66,7 +67,8 @@ const fromCall = (failed: CallFailed | TransferFailed) =>
 
 const recordOf = (
   item: Item,
-  audio: Uint8Array | Recording | undefined
+  audio: Uint8Array | Recording | undefined,
+  pictures: readonly Uint8Array[]
 ): CaptureRecord => {
   const text = new TextEncoder().encode(item.text);
   const original = {
@@ -78,9 +80,19 @@ const recordOf = (
     version: 1,
     wav: audio === undefined ? null : refOf(item.id, "wav", audio),
   } as const;
-  return item.quote === undefined
-    ? original
-    : { ...original, quote: derivedText(item.id, "quote", item.quote).ref };
+  const quoted =
+    item.quote === undefined
+      ? original
+      : { ...original, quote: derivedText(item.id, "quote", item.quote).ref };
+  return item.pictures === undefined
+    ? quoted
+    : {
+        ...quoted,
+        pictures: item.pictures.map(({ type }, at) => ({
+          ...refOf(item.id, "picture", pictures[at] ?? new Uint8Array()),
+          type,
+        })),
+      };
 };
 
 // A record whose own id is not the key it sits under is damage, not this capture.
@@ -95,7 +107,8 @@ const recordAt = (id: string) =>
 const sizeOf = (record: CaptureRecord) =>
   (record.text?.bytes ?? 0) +
   (record.quote?.bytes ?? 0) +
-  (record.wav?.bytes ?? 0);
+  (record.wav?.bytes ?? 0) +
+  (record.pictures ?? []).reduce((sum, { bytes }) => sum + bytes, 0);
 
 const usedBytes = listRefs.pipe(
   Effect.map((records) =>
@@ -153,7 +166,8 @@ const withWriter = <A, E, R>(work: Effect.Effect<A, E, R>) =>
 const piecesOf = (
   item: Item,
   record: CaptureRecord,
-  audio: Uint8Array | Recording | undefined
+  audio: Uint8Array | Recording | undefined,
+  pictures: readonly Uint8Array[]
 ) => {
   const encoder = new TextEncoder();
   const parts = [
@@ -164,6 +178,11 @@ const piecesOf = (
       ref: record.quote ?? null,
     },
     { bytes: audio, kind: "wav", ref: record.wav },
+    ...(record.pictures ?? []).map((ref, at) => ({
+      bytes: pictures[at],
+      kind: ref.type,
+      ref,
+    })),
   ] as const;
   return parts.flatMap(({ bytes, kind, ref }) =>
     ref === null || bytes === undefined ? [] : [{ bytes, kind, ref }]
@@ -173,7 +192,7 @@ const piecesOf = (
 /** Whether storage still has exactly these contents; if not, put them there again. */
 const mend = (
   bucket: string,
-  kind: "text" | "wav",
+  kind: Kind,
   ref: ObjectRef,
   bytes: Uint8Array | Recording
 ) =>
@@ -192,7 +211,8 @@ const mend = (
 export const save = (
   item: Item,
   audio: Uint8Array | Recording | undefined,
-  seconds?: number
+  seconds?: number,
+  pictures: readonly Uint8Array[] = []
 ): Effect.Effect<
   { readonly id: string; readonly created: boolean },
   StoreError,
@@ -206,7 +226,7 @@ export const save = (
     if (audio !== undefined && audio.byteLength > MAX_WAV_BYTES) {
       return yield* conflict;
     }
-    const original = recordOf(item, audio);
+    const original = recordOf(item, audio, pictures);
     const kept = yield* recordAt(item.id);
     if (Option.isSome(kept)) {
       if (sameRecord(kept.value, original)) {
@@ -216,7 +236,12 @@ export const save = (
         // The record outlives contents that a power cut took. Whoever asks again still has them,
         // and may delete its own copy on the strength of this answer.
         const bucket = yield* StoreBucket;
-        for (const { bytes, kind, ref } of piecesOf(item, original, audio)) {
+        for (const { bytes, kind, ref } of piecesOf(
+          item,
+          original,
+          audio,
+          pictures
+        )) {
           yield* mend(bucket, kind, ref, bytes);
         }
         return { created: false, id: item.id };
@@ -238,7 +263,7 @@ export const save = (
         ? { ...indexedOriginal, transcription: requested }
         : indexedOriginal;
     const bucket = yield* StoreBucket;
-    for (const { bytes, kind, ref } of piecesOf(item, mine, audio)) {
+    for (const { bytes, kind, ref } of piecesOf(item, mine, audio, pictures)) {
       yield* putObject(bucket, kind, ref, bytes);
     }
     const sample =
@@ -325,6 +350,25 @@ export const audioBytes = (
     return yield* getObject(yield* StoreBucket, found.value.wav);
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
 
+/** A picture kept with `id`, by its digest; `missing` when the capture has none like it. */
+export const pictureOf = (
+  id: string,
+  digest: string,
+  reserve?: (bytes: number) => boolean
+) =>
+  Effect.gen(function* readPicture() {
+    const found = Option.getOrUndefined(yield* recordAt(id));
+    const ref = found?.pictures?.find(({ sha256 }) => sha256 === digest);
+    if (ref === undefined) {
+      return yield* missing;
+    }
+    if (reserve && !reserve(ref.bytes)) {
+      return yield* unavailable;
+    }
+    const bytes = yield* getObject(yield* StoreBucket, ref);
+    return { bytes, type: ref.type };
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+
 type DetailDraft = { -readonly [Key in keyof Detail]: Detail[Key] };
 
 /**
@@ -374,6 +418,9 @@ export const detail = (
     };
     if (found.value.quote !== undefined) {
       original.quote = yield* readText(bucket, found.value.quote);
+    }
+    if (found.value.pictures !== undefined) {
+      original.pictureCount = found.value.pictures.length;
     }
     if (seconds !== undefined) {
       original.seconds = seconds;

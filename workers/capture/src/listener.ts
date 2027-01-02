@@ -31,6 +31,7 @@ import type { Bound } from "./socket.ts";
 import {
   audioBytes,
   originalRef,
+  pictureOf,
   recent,
   recentRefs,
   recordingChecksum,
@@ -52,7 +53,8 @@ const reply = (
   res: ServerResponse,
   delivery: Delivery,
   code: number,
-  value?: Uint8Array | readonly Item[] | Schema.JsonObject | Page
+  value?: Uint8Array | readonly Item[] | Schema.JsonObject | Page,
+  type = "audio/wav"
 ) => {
   if (res.destroyed || res.writableEnded) {
     return;
@@ -61,13 +63,20 @@ const reply = (
     res.destroy();
     return;
   }
-  const audio = value instanceof Uint8Array;
-  const data = audio ? value : Buffer.from(JSON.stringify(value ?? {}));
-  beginResponse(res, code, data.byteLength, audio, delivery);
+  const raw = value instanceof Uint8Array;
+  const data = raw ? value : Buffer.from(JSON.stringify(value ?? {}));
+  beginResponse(
+    res,
+    code,
+    data.byteLength,
+    raw ? type : "application/json",
+    delivery
+  );
   sendBytes(res, data);
 };
 
 const SAME = "/same/";
+const PICTURES = "/pictures/";
 const MAX_MARKS_BYTES = 64 * 1024;
 const CAPTURES = "/v1/captures";
 const isCaptures = (path: string) =>
@@ -82,6 +91,7 @@ const SLOTS = {
   history: 2,
   key: 4,
   marks: 2,
+  picture: 2,
   previews: 1,
   upload: 1,
 };
@@ -126,6 +136,12 @@ const routeItem = (
           reply(res, delivery, 200, { same: yield* hasExactly(id, digest) });
           return;
         }
+        if (req.method === "GET" && part?.startsWith(PICTURES) === true) {
+          const digest = part.slice(PICTURES.length);
+          const found = yield* pictureOf(id, digest, delivery.reserve);
+          reply(res, delivery, 200, found.bytes, found.type);
+          return;
+        }
         reply(res, delivery, 404);
       }
     }
@@ -159,7 +175,7 @@ const route = (
       return;
     }
     const match =
-      /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/checksum|\/marks|\/same\/[\da-f]{64})?$/u.exec(
+      /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/checksum|\/marks|\/(?:same|pictures)\/[\da-f]{64})?$/u.exec(
         path
       );
     const id = match?.groups?.id;
@@ -180,6 +196,9 @@ const transferKind = (req: IncomingMessage) => {
   // Both read a whole recording back from storage.
   if (/\/checksum$|\/same\/[^/]*$/u.test(req.url ?? "")) {
     return "checksum";
+  }
+  if (req.url?.includes(PICTURES) === true) {
+    return "picture";
   }
   if (isCaptures(req.url ?? "")) {
     return "captures";
@@ -223,6 +242,7 @@ export const makeListener = (
       history: 0,
       key: 0,
       marks: 0,
+      picture: 0,
       previews: 0,
       upload: 0,
     };

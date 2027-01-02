@@ -5,6 +5,7 @@ import { Effect } from "effect";
 
 import { CaptureError } from "./contracts.ts";
 import { accept, storageFailure } from "./handlers.ts";
+import { readWhole, WHOLE } from "./parts.ts";
 import { spool } from "./spool.ts";
 import { checkRecordingRoom } from "./store.ts";
 import { maxAudio, validItem } from "./validation.ts";
@@ -65,6 +66,15 @@ export const upload = (req: IncomingMessage, id: string) =>
       ?.trim()
       .toLowerCase();
     const header = req.headers["x-flint-item"];
+    if (type === WHOLE && header === undefined) {
+      const total = yield* declared(req, constants.MAX_STRING_LENGTH);
+      const whole = yield* readWhole(req, id, total, metadata).pipe(
+        Effect.catchTag("StoreError", (error) =>
+          Effect.fail(storageFailure(error))
+        )
+      );
+      return yield* accept(whole.item, whole.recording, whole.pictures);
+    }
     if (type === "application/json" && header === undefined) {
       const item = yield* metadata(
         yield* body(req, yield* declared(req, constants.MAX_STRING_LENGTH))

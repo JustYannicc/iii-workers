@@ -137,6 +137,14 @@ export const CaptureDetail = ({
         </section>
       )}
 
+      {item.pictureCount === undefined ? null : (
+        <p className="capture-detail-transcription-state">
+          {item.pictureCount === 1
+            ? "A picture belongs to this. This page can’t show it."
+            : `${item.pictureCount} pictures belong to this. This page can’t show them.`}
+        </p>
+      )}
+
       {transcript ? (
         <section aria-live="polite" className="capture-detail-section">
           <h3>Transcript</h3>

@@ -3,7 +3,13 @@
 import { Effect } from "effect";
 
 import type { Preview } from "./contracts.ts";
-import { clippedQuote, labelOf, readText, readTitle } from "./history.ts";
+import {
+  clippedQuote,
+  counted,
+  labelOf,
+  readText,
+  readTitle,
+} from "./history.ts";
 import { graphemePrefix } from "./sample.ts";
 import { getSample } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
@@ -74,6 +80,7 @@ export const find = (
       text,
       title: title || labelOf(note || speech, record),
       truncated: text.length < note.length + speech.length,
+      ...counted(record),
     };
     // Beside the person's words, never among them: whoever reads a result must tell them apart.
     return quote === ""
