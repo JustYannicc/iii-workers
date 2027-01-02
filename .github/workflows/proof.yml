@@ -1,35 +1,32 @@
-name: The tests are red without the change
-on: { push: { branches: ["proof/**"] } }
-permissions: { contents: read }
-env: { COMMIT: 6f422658be600c9892e0e58415f0afdbabde8c22 }
+name: A chat is found by the branch of a linked pull request
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
 jobs:
-  without:
-    name: with the sources of ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: main, at: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33, repo: iii-hq/workers, want: "a_command_in_a_prompt_that_stays_away|a_message_in_a_prompt_that_stays_away|a_prompt_that_stays_away_gets_no_message|nor_in_a_prompt_that_stays_away|their_words_in_a_prompt_drawn_late|what_is_put_back_in_a_prompt_drawn_late" }
-          - { name: the last push, at: e33fce905b241bd8123e96a5c4ec98989f5b5834, repo: JustYannicc/workers, want: "a_prompt_that_stays_away_gets_no_message|one_more_is_kept_behind_a_message" }
+  scenarios:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 60
     steps:
-      - name: The commit, with the older sources
+      - name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e1aa508f0b785ebb5e2bb9e8e02a8332433b0e90 && git checkout -q FETCH_HEAD
+      - name: Engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ matrix.repo }}.git ${{ matrix.at }} && git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/pane.rs provider-claude-code/src/cli/message.rs && git diff --cached --stat
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
           rustup show active-toolchain || rustup toolchain install
-      - name: Each of them is red
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" approval-gate ide
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database approval-gate ide harness harness-integration
+      - name: Scenarios
         run: |
-          cd provider-claude-code; cargo test --locked --all-features --lib --no-run
-          L="$RUNNER_TEMP/w.log"; cargo test --locked --all-features --lib --no-fail-fast prompt > "$L" 2>&1 || true
-          grep -hE "^test .* \.\.\. |^ +left:|^ +right:" "$L" | grep -E "prompt|left|right" | cut -c1-300
-          n=$(grep -cE "(${{ matrix.want }}).* \.\.\. FAILED" "$L" || true); all=$(echo "${{ matrix.want }}" | tr '|' '\n' | wc -l)
-          echo "RESULT with the sources of ${{ matrix.name }}: $n of $all red" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$n" = "$all" ]
+          for s in INT-069; do
+            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
+          done
+          [ -z "${bad:-}" ]
