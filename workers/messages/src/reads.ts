@@ -13,8 +13,8 @@ import type { SqlError } from "effect/sql";
 import { implement } from "iii-effect";
 
 import { mayRead, reader } from "./agents.ts";
-import { ask, gather, silentAt } from "./backends.ts";
-import type { Gathered } from "./backends.ts";
+import { ask, gather, missingAt } from "./backends.ts";
+import type { Gathered, SaysMissing } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { directoryEntry } from "./display.ts";
 import {
@@ -75,14 +75,9 @@ const remember = <E extends SqlError.SqlError | Schema.SchemaError, R>(
   });
 
 /** The backends that could not list their accounts, and the networks those that did could not ask. */
-const unansweredOf = ({
-  answers,
-  unanswered,
-}: Gathered<{ readonly silent_networks?: readonly string[] }>) => [
+const unansweredOf = ({ answers, unanswered }: Gathered<SaysMissing>) => [
   ...unanswered,
-  ...answers.flatMap(({ answer, backend }) =>
-    silentAt(backend, answer.silent_networks)
-  ),
+  ...answers.flatMap(({ answer, backend }) => missingAt(backend, answer)),
 ];
 
 export const backendsListLive = implement(c.backendsList, () =>

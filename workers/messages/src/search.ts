@@ -5,6 +5,7 @@ import type { Types } from "effect";
 
 import { reader } from "./agents.ts";
 import { ask } from "./backends.ts";
+import type { SaysMissing } from "./backends.ts";
 import type * as c from "./contracts.ts";
 import { timeOr } from "./history.ts";
 import { tag } from "./ids.ts";
@@ -21,7 +22,7 @@ import {
 } from "./route.ts";
 import type { Asked } from "./route.ts";
 
-type Found = typeof SearchPage.Type;
+type Found = typeof SearchPage.Type & SaysMissing;
 
 /** The messages a search gives unless it says how many. */
 const SEARCH_LIMIT = 20;
@@ -50,6 +51,8 @@ const filled = <E, R>(
   Effect.gen(function* filling() {
     const first = yield* one({ ...from, limit });
     const messages = [...first.messages];
+    const silent = new Set(first.silent_networks);
+    const unconnected = new Set(first.unconnected_networks);
     const fresh = (page: Found) =>
       page.messages.filter(
         ({ chat, id }) =>
@@ -76,6 +79,12 @@ const filled = <E, R>(
       if (looked._tag === "Failure") {
         break;
       }
+      for (const network of looked.success.silent_networks ?? []) {
+        silent.add(network);
+      }
+      for (const network of looked.success.unconnected_networks ?? []) {
+        unconnected.add(network);
+      }
       const more = fresh(looked.success);
       if (more.length > room) {
         break;
@@ -83,7 +92,12 @@ const filled = <E, R>(
       messages.push(...more);
       cursor = looked.success.has_more ? looked.success.older : undefined;
     }
-    const page = { has_more: cursor !== undefined, messages };
+    const page = {
+      has_more: cursor !== undefined,
+      messages,
+      silent_networks: [...silent],
+      unconnected_networks: [...unconnected],
+    };
     return cursor === undefined ? page : { ...page, older: cursor };
   });
 

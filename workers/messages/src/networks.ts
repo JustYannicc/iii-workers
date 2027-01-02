@@ -109,9 +109,10 @@ const couldNotSay = (failed: { readonly _tag: string }) =>
 /** One backend's accounts with the hub's ids, learned, and its networks that did not answer. */
 const accountsOf = (backend: string) =>
   ask(backend, (b) => b.accounts, {}).pipe(
-    Effect.map(({ accounts, silent_networks = [] }) => ({
+    Effect.map(({ accounts, silent_networks = [], unconnected_networks }) => ({
       accounts: accounts.map(tag(backend).account),
       silent: silent_networks,
+      unconnected: unconnected_networks,
     })),
     Effect.tap(({ accounts }) => learnAccounts(accounts))
   );
@@ -126,13 +127,14 @@ export const accountsSeen = (backends: readonly string[]) =>
   gather(
     (backend) =>
       Effect.gen(function* listing() {
-        const { silent } = yield* accountsOf(backend);
+        const { silent, unconnected } = yield* accountsOf(backend);
         const { accounts } = yield* Known;
         return {
           accounts: [...accounts].flatMap(([id, network]) =>
             id.startsWith(`${backend}:`) ? [{ backend, id, network }] : []
           ),
           silent,
+          unconnected,
         };
       }).pipe(
         Effect.mapError((failed) => ({

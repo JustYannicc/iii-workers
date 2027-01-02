@@ -158,6 +158,14 @@ export const healthOf = (
     : "fault";
 };
 
+/**
+ * Whether a login gets nothing now: signed out, gone from its bridge, held back, failing, or between
+ * two connections. One that is fetching older messages is connected.
+ */
+export const isCutOff = (network: string, login: BridgeLogin | undefined) =>
+  login?.state?.state_event !== "BACKFILLING" &&
+  healthOf(network, login) !== "works";
+
 /** A login as an account of the model. One held back needs the person too: in the network's app. */
 export const accountOf = (network: string, login: BridgeLogin): Account => {
   const status = statusOf(login.state?.state_event);

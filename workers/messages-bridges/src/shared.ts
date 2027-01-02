@@ -16,6 +16,7 @@ import {
   accountParts,
   botOf,
   everyLogin,
+  isCutOff,
   networkName,
   portalInfo,
   selfOf,
@@ -82,27 +83,64 @@ export const snapshot = (rooms?: readonly string[]) =>
     since: undefined,
   }).pipe(Effect.map((answer) => answer.rooms?.join ?? {}));
 
+/** Every joined room, with the homeserver's token of that moment. */
+export const snapshotNow = sync({
+  filter: snapshotFilter(),
+  fullState: true,
+  seconds: 0,
+  since: undefined,
+}).pipe(
+  Effect.map(({ next_batch, rooms }) => ({
+    rooms: rooms?.join ?? {},
+    token: next_batch,
+  }))
+);
+
+/** The joined rooms something came to after a token of the homeserver's. */
+export const changedSince = (token: string) =>
+  sync({ filter: snapshotFilter(), seconds: 0, since: token }).pipe(
+    Effect.map(({ rooms }) => new Set(Object.keys(rooms?.join ?? {})))
+  );
+
+const keptHere = keptLogins.pipe(
+  Effect.mapError(
+    () =>
+      new BackendUnavailable({
+        backend: BACKEND,
+        reason: "iii's state did not say which accounts are kept here",
+      })
+  )
+);
+
 /**
  * The bridges' logins that an account here keeps, by bridge: all the hub is ever offered. A login
  * no account keeps (made some other way, or whose record was lost) is found, listed only by
  * messages-bridges::account::check, and nothing of it reaches the hub. When iii's state cannot say
  * which are kept, none is offered. `all` is every login each bridge answered, for status reads.
  * `silent` are the networks an account here is on whose bridge did not answer: a bridge nobody
- * signed in to, or one left out on this machine, has nothing that could be missing.
+ * signed in to, or one left out on this machine, has nothing that could be missing. `unconnected`
+ * are the kept logins whose bridge answered that they get nothing now, `<network>/<login>`: only
+ * those kept before the bridges were asked, since one signed in meanwhile is not in their answer.
  */
 export const everyKeptLogin = Effect.gen(function* keptOnly() {
+  const before = yield* keptHere;
   const every = yield* everyLogin;
-  const kept = yield* keptLogins.pipe(
-    Effect.mapError(
-      () =>
-        new BackendUnavailable({
-          backend: BACKEND,
-          reason: "iii's state did not say which accounts are kept here",
-        })
+  const kept = yield* keptHere;
+  const unconnected = new Set(
+    every.answered.flatMap(({ bridge: { network }, logins }) =>
+      [...kept]
+        .filter((key) => before.has(key) && key.startsWith(`${network}/`))
+        .filter((key) =>
+          isCutOff(
+            network,
+            logins.find(({ id }) => key === `${network}/${id}`)
+          )
+        )
     )
   );
   return {
     kept,
+    unconnected,
     all: every.answered,
     answered: every.answered.map(({ bridge, logins }) => ({
       bridge,
@@ -125,11 +163,41 @@ export const silentNetworks = (silent: ReadonlySet<string>) =>
     ? {}
     : { silent_networks: [...silent].map(networkName).toSorted() };
 
+/**
+ * The networks on which a kept login, or the one `account` names, gets nothing new just now, as the
+ * hub hands them on: their chats are as they were when it was last connected.
+ */
+export const unconnectedNetworks = (
+  unconnected: ReadonlySet<string>,
+  account?: string
+) => {
+  const networks = new Set(
+    [...unconnected].flatMap((key) => {
+      const cut = key.indexOf("/");
+      const network = key.slice(0, cut);
+      return account === undefined ||
+        account === accountId(network, key.slice(cut + 1))
+        ? [networkName(network)]
+        : [];
+    })
+  );
+  return networks.size === 0
+    ? {}
+    : { unconnected_networks: [...networks].toSorted() };
+};
+
 /** Of an account or chat that is there, while its bridge does not answer. */
 const notAnswering = (network: string) =>
   new BackendUnavailable({
     backend: BACKEND,
     reason: `${networkName(network)} did not answer just now`,
+  });
+
+/** Of an account kept here that its bridge no longer has, and of its chats: no waiting helps. */
+const signedOut = (network: string) =>
+  new Refused({
+    backend: BACKEND,
+    reason: `${networkName(network)} is signed out here: it needs a new sign-in`,
   });
 
 /**
@@ -171,6 +239,8 @@ export interface LoginsNow extends Logins {
   /** Every kept login as iii's state has it, `<network>/<login>`, whether its bridge answered or not. */
   readonly here: ReadonlySet<string>;
   readonly silent: ReadonlySet<string>;
+  /** The kept logins that get nothing now, `<network>/<login>`, those gone from their bridge too. */
+  readonly unconnected: ReadonlySet<string>;
 }
 
 /** Only the sole kept login may use an unbound room, even if the bridge stopped listing the others. */
@@ -211,7 +281,7 @@ const ownerUnchecked = () =>
   });
 
 export const loginsByNetwork = Effect.gen(function* reading() {
-  const { all, answered, kept, silent } = yield* everyKeptLogin;
+  const { all, answered, kept, silent, unconnected } = yield* everyKeptLogin;
   const atBridge = new Map<string, readonly BridgeLogin[]>();
   for (const { bridge, logins } of all) {
     const eligible = yield* fallbackLogins(bridge.network, logins, kept).pipe(
@@ -226,6 +296,7 @@ export const loginsByNetwork = Effect.gen(function* reading() {
     ),
     here: kept,
     silent,
+    unconnected,
   } satisfies LoginsNow;
 });
 
@@ -278,16 +349,27 @@ export const portalOf = (
   };
 };
 
-/** The silent network a room is on, when the room can be a kept login's: its bridge alone could say. */
-const silentAt = (joined: Joined, { here, silent }: LoginsNow) =>
+/**
+ * Why nothing can be said of a room that is a kept login's: its bridge, which alone could say, does
+ * not answer, or no longer has the login. None for any other room.
+ */
+const awayAt = (joined: Joined, { here, silent, unconnected }: LoginsNow) =>
   Effect.gen(function* finding() {
     const info = portalInfo(joined.state?.events ?? []);
-    if (info === undefined || !silent.has(info.network)) {
+    if (info === undefined) {
       return;
     }
     const there = `${info.network}/`;
+    if (!silent.has(info.network)) {
+      return info.receiver !== undefined &&
+        unconnected.has(`${there}${info.receiver}`)
+        ? signedOut(info.network)
+        : undefined;
+    }
     if (info.receiver !== undefined) {
-      return here.has(`${there}${info.receiver}`) ? info.network : undefined;
+      return here.has(`${there}${info.receiver}`)
+        ? notAnswering(info.network)
+        : undefined;
     }
     // A room that names no receiver can only be the sole kept login's, as when its bridge answers.
     const sole = [...here].find((key) => key.startsWith(there));
@@ -296,13 +378,14 @@ const silentAt = (joined: Joined, { here, silent }: LoginsNow) =>
       (yield* eligibleOwner(info.network, sole.slice(there.length), here).pipe(
         Effect.mapError(ownerUnchecked)
       ));
-    return canBe ? info.network : undefined;
+    return canBe ? notAnswering(info.network) : undefined;
   });
 
 /**
  * One room as a portal, judged against `logins`; a room the account
  * is not in, no bridge's, or a portal of a login no account keeps, is `Refused`. One whose bridge
- * does not answer is `BackendUnavailable`: it is there, and nothing can be said of it now.
+ * does not answer is `BackendUnavailable`: it is there, and nothing can be said of it now. One whose
+ * login its bridge no longer has is `Refused` with that reason.
  */
 export const onePortalWith = (id: string, logins: LoginsNow) =>
   Effect.gen(function* finding() {
@@ -314,15 +397,16 @@ export const onePortalWith = (id: string, logins: LoginsNow) =>
     if (portal !== undefined) {
       return portal;
     }
-    const silent =
-      joined === undefined ? undefined : yield* silentAt(joined, logins);
-    return yield* silent === undefined
-      ? new Refused({
-          backend: BACKEND,
-          reason: "no chat of a bridge here has that id",
-          status: 404,
-        })
-      : notAnswering(silent);
+    const away =
+      joined === undefined ? undefined : yield* awayAt(joined, logins);
+    return yield* (
+      away ??
+      new Refused({
+        backend: BACKEND,
+        reason: "no chat of a bridge here has that id",
+        status: 404,
+      })
+    );
   });
 
 /** One room as a portal; a room the account is not in, no bridge's, or a found login's, is `Refused`. */
@@ -332,20 +416,25 @@ export const onePortal = (id: string) =>
 /**
  * An account id the hub named, as its network and login, when an account here keeps it; else
  * `Refused` as an account this backend never gave out, as a found login's is. One that is kept and
- * whose bridge does not answer is `BackendUnavailable`.
+ * whose bridge does not answer is `BackendUnavailable`; one its bridge no longer has is `Refused`
+ * as signed out.
  */
 export const keptAccountIn = (
   account: string,
-  { here, kept, silent }: LoginsNow
+  { here, kept, silent, unconnected }: LoginsNow
 ) =>
   Effect.gen(function* keptOnly() {
     const parts = accountParts(account);
     if (
       parts !== undefined &&
-      silent.has(parts.network) &&
-      here.has(`${parts.network}/${parts.login}`)
+      here.has(`${parts.network}/${parts.login}`) &&
+      !isKept(kept, account)
     ) {
-      return yield* notAnswering(parts.network);
+      // In neither: signed in after its bridge was asked.
+      return yield* !silent.has(parts.network) &&
+      unconnected.has(`${parts.network}/${parts.login}`)
+        ? signedOut(parts.network)
+        : notAnswering(parts.network);
     }
     if (parts === undefined || !isKept(kept, account)) {
       return yield* new Refused({

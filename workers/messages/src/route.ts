@@ -7,7 +7,14 @@ import type { FunctionSpec } from "iii-effect/contract";
 
 import { reader, uncheckedReason } from "./agents.ts";
 import type { BackendContracts } from "./backend.ts";
-import { ask, running, silentAt } from "./backends.ts";
+import {
+  ask,
+  missingAt,
+  running,
+  silentAt,
+  unconnectedAt,
+} from "./backends.ts";
+import type { SaysMissing } from "./backends.ts";
 import {
   cursorOf,
   joinCursors,
@@ -74,7 +81,7 @@ interface Missing {
   readonly reason: string;
 }
 
-/** A network that did not answer its backend, as a listing says it. */
+/** A network that did not answer its backend, or has an account cut off, as a listing says it. */
 type Silent = ReturnType<typeof silentAt>[number];
 
 /** What each asked answered, and what is missing. */
@@ -132,11 +139,12 @@ export const askEach = <A, E extends { readonly message: string }, R>(
  * with the cursor that asks it again where it was; it does not keep `has_more` true.
  */
 export const pageAcross = (
-  gathered: Answers<{
-    readonly older?: string;
-    readonly has_more: boolean;
-    readonly silent_networks?: readonly string[];
-  }>,
+  gathered: Answers<
+    {
+      readonly older?: string;
+      readonly has_more: boolean;
+    } & SaysMissing
+  >,
   planned: {
     readonly leftOut: ReadonlySet<string>;
     readonly own: (key: string) => { readonly cursor?: string };
@@ -167,7 +175,7 @@ export const pageAcross = (
   for (const each of [
     ...planned.silent,
     ...gathered.answers.flatMap(({ answer, asked }) =>
-      silentAt(asked.backend, answer.silent_networks)
+      missingAt(asked.backend, answer)
     ),
   ]) {
     if (!planned.leftOut.has(each.network)) {
@@ -236,9 +244,10 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
       const seen = accountsBy.get(asked.backend);
       const accounts = seen?.accounts;
       const kept = accounts?.filter((each) => !shut(each)) ?? [];
+      const noAnswer = silentAt(asked.backend, seen?.silent);
       const missing =
         asked.account === undefined
-          ? silentAt(asked.backend, seen?.silent)
+          ? [...noAnswer, ...unconnectedAt(asked.backend, seen?.unconnected)]
           : [];
       silent.push(...missing.filter((each) => !shut(each)));
       for (const { network } of [...(accounts ?? []), ...missing].filter(
@@ -261,7 +270,7 @@ const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
       } else if (![...accounts, ...missing].some(shut)) {
         asks.push(asked);
       } else if (cursor === undefined) {
-        for (const { id } of answering(kept, missing)) {
+        for (const { id } of answering(kept, noAnswer)) {
           asks.push(yield* askedBy(id));
         }
       } else {
