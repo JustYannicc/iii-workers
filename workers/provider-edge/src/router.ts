@@ -1,19 +1,10 @@
-// The worker as llm-router's speech provider `edge`, the way iii's own provider workers do it
-// (provider-elevenlabs' register.rs): declare with `router::provider::register`, keep the
-// registration token it returns in `state` under the worker's name, declare again on every
-// `router::on-ready`, and tell the router the model's languages with `router::models::reconcile`.
+// Edge declares itself to llm-router at start and on every router::on-ready.
 // https://github.com/iii-hq/workers/tree/main/llm-router
+import { randomUUID } from "node:crypto";
+
+import { Effect, Layer, Queue, Ref, Schedule, Schema, Scope } from "effect";
 import {
-  Effect,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Schedule,
-  Schema,
-  Scope,
-} from "effect";
-import {
+  CallFailed,
   call,
   EvlogLogger,
   implement,
@@ -22,7 +13,7 @@ import {
   serve,
 } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
-import { stateGet, stateSet } from "iii-effect/state";
+import { stateGet, stateSwap } from "iii-effect/state";
 
 import {
   MODEL_ID,
@@ -34,7 +25,7 @@ import { settings } from "./settings.ts";
 import { languagesOf, Voices } from "./voices.ts";
 
 const WORKER = "provider-edge";
-const TOKEN_KEY = "registration_token";
+const TOKEN_SLOT = { key: "registration_token", scope: WORKER };
 const ROUTER_TIMEOUT = "15 seconds";
 /** How long after a round without Edge's list the next one starts. */
 const LANGUAGES_AGAIN = "1 minute";
@@ -64,16 +55,14 @@ const speechModel = (
   speech: { languages, modality: "tts", streaming: false },
 });
 
-const token = Schema.optionalKey(
-  Schema.String.annotate({
-    description: "The registration token the router issued before.",
-  })
-);
+class MalformedRegistrationToken extends Schema.TaggedError<MalformedRegistrationToken>()(
+  "MalformedRegistrationToken",
+  {}
+) {}
 
 /** What the worker declares (`ProviderDeclaration`), the parts it sets. */
 export const routerRegister = defineFunction({
-  description:
-    "Declares a provider to llm-router; answers the registration token to keep.",
+  description: "Declares the Edge speech provider to llm-router.",
   id: "router::provider::register",
   input: Schema.Struct({
     credential_optional: Schema.Boolean,
@@ -83,12 +72,15 @@ export const routerRegister = defineFunction({
     models: Schema.Array(SpeechModel),
     supports_model_listing: Schema.Boolean,
     supports_voice_listing: Schema.Boolean,
-    token,
+    token: Schema.NonEmptyString,
     worker_id: Schema.String,
   }),
   output: Schema.Struct({
-    registration_token: Schema.optionalKey(Schema.String),
+    id: Schema.String,
+    ok: Schema.Boolean,
+    registration_token: Schema.String,
   }),
+  returnsCredential: "Only the provider uses its token to update the router.",
 });
 
 export const routerReconcile = defineFunction({
@@ -97,7 +89,7 @@ export const routerReconcile = defineFunction({
   input: Schema.Struct({
     models: Schema.Array(SpeechModel),
     provider: Schema.String,
-    token,
+    token: Schema.NonEmptyString,
   }),
   output: Schema.Struct({ count: Schema.optionalKey(Schema.Int) }),
 });
@@ -117,53 +109,54 @@ export const declaration = (languages: readonly string[]) => ({
   worker_id: WORKER,
 });
 
-const decodeToken = Schema.decodeUnknownOption(Schema.String);
-
-/** The kept token, or none: a router that holds one refuses the declaration until it is back. */
-const storedToken = call(stateGet, { key: TOKEN_KEY, scope: WORKER }).pipe(
-  sayingChanges("reading the kept registration token"),
-  Effect.option,
-  Effect.map((found) =>
-    Option.getOrUndefined(found.pipe(Option.flatMap(decodeToken)))
-  )
+// Never put the contents of a malformed slot in an error.
+const checkedToken = Effect.filterOrFail(
+  Schema.is(Schema.NonEmptyString),
+  () => new MalformedRegistrationToken()
 );
 
-const withToken = <T extends object>(payload: T, kept: string | undefined) =>
-  kept === undefined ? payload : { ...payload, token: kept };
-
-/** One declaration: with the kept token, keeping the one the router answers. */
+/** Claim before declaring so a lost reply, a restart and concurrent starts all keep one binding. */
 const declareOnce = (languages: readonly string[]) =>
   Effect.gen(function* declare() {
-    const kept = yield* storedToken;
+    const candidate = randomUUID();
+    const held = yield* call(stateSwap, {
+      ...TOKEN_SLOT,
+      value: candidate,
+    }).pipe(
+      Effect.map((slot) => (slot.swapped ? candidate : slot.current)),
+      checkedToken
+    );
     const answer = yield* call(
       routerRegister,
-      withToken(declaration(languages), kept),
+      { ...declaration(languages), token: held },
       { timeout: ROUTER_TIMEOUT }
     );
-    const issued = answer.registration_token;
-    if (issued !== undefined && issued !== kept) {
-      yield* call(stateSet, {
-        key: TOKEN_KEY,
-        scope: WORKER,
-        value: issued,
-      }).pipe(
-        Effect.retry({ schedule: Schedule.exponential("200 millis"), times: 4 })
-      );
+    if (
+      !answer.ok ||
+      answer.id !== PROVIDER_ID ||
+      answer.registration_token !== held
+    ) {
+      return yield* new CallFailed({
+        code: "invalid_output",
+        functionId: routerRegister.id,
+        message: "The router did not confirm Edge's registration.",
+      });
     }
+    return held;
   });
 
 /** The model's languages from Edge's list, told to the router. Answers how many models. */
-const reconcile = (fresh: boolean) =>
+const reconcile = (token: string, fresh: boolean) =>
   Effect.gen(function* reconcileModels() {
     const current = yield* settings.get;
     const rows = yield* (yield* Voices).list(current.voiceListHours, fresh);
-    const kept = yield* storedToken;
     yield* call(
       routerReconcile,
-      withToken(
-        { models: [speechModel(languagesOf(rows))], provider: PROVIDER_ID },
-        kept
-      ),
+      {
+        models: [speechModel(languagesOf(rows))],
+        provider: PROVIDER_ID,
+        token,
+      },
       { timeout: ROUTER_TIMEOUT }
     );
     return 1;
@@ -172,10 +165,14 @@ const reconcile = (fresh: boolean) =>
 export const refreshModelsLive = implement(refreshModels, () =>
   Effect.gen(function* refresh() {
     const log = yield* EvlogLogger;
-    const count = yield* reconcile(true).pipe(
-      Effect.catchTag("CallFailed", (failed) =>
+    const count = yield* call(stateGet, TOKEN_SLOT).pipe(
+      checkedToken,
+      Effect.flatMap((held) => reconcile(held, true)),
+      Effect.catchTag(["CallFailed", "MalformedRegistrationToken"], (failed) =>
         Effect.sync(() => {
-          log.set({ refresh: { router: failed.code } });
+          const router =
+            failed._tag === "CallFailed" ? failed.code : failed._tag;
+          log.set({ refresh: { router } });
           return 0;
         })
       )
@@ -235,7 +232,7 @@ export const routerLink = Layer.effectDiscard(
         )
       );
     const round = declareUntilAccepted.pipe(
-      Effect.andThen(reconcile(false)),
+      Effect.flatMap((held) => reconcile(held, false)),
       Effect.catch(askAgainLater)
     );
     yield* Queue.offer(kicks, "declare");
