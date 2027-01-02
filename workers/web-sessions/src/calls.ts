@@ -337,9 +337,12 @@ const callSite = (input: Request, kind: Kind) =>
               if (clash.length > 0) {
                 return yield* refuseClash(clash);
               }
+              // What the tokens turned over, kept before the wait for the turn.
+              yield* keep(guest ? undefined : yield* now);
+              yield* turnTaken;
+              // And what the page renewed during that wait.
               sent = guest ? undefined : yield* now;
               yield* keep(sent);
-              yield* turnTaken;
               // Another host's answer the page may not read (a refusal without CORS) looks like none,
               // and can have set a visitor's cookies: until one is read, what was before it stays, and a
               // cookie the page itself renews meanwhile is lost with it. On the site's own hosts what the
