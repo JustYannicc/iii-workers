@@ -9,7 +9,6 @@ import { SqlClient, SqlError } from "effect/sql";
 import { waitFor } from "iii-effect";
 import {
   acquire,
-  atEnd,
   check,
   createLeaseTable,
   fenced,
@@ -20,8 +19,8 @@ import {
   within,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { lastWrite } from "iii-effect-adapters/last-write";
 import {
-  both,
   named,
   nothing,
   question,
@@ -176,7 +175,7 @@ test("a lost lease is told once if the last packet fails beside its check", asyn
             yield* outlive;
             return {
               value: undefined,
-              last: statement(() => sql`SELECT 1 / (SELECT 0)`),
+              last: [lastWrite(() => sql`SELECT 1 / (SELECT 0)`)],
             };
           })
         )
@@ -194,14 +193,14 @@ test("work that fails without a savepoint is never saved, even if somebody catch
       const { token } = yield* setup;
       const half = Effect.andThen(write("half"), Effect.fail("no more"));
       const exit = yield* Effect.exit(
-        joined(token, Effect.ignore(within(token, half)))
+        joined(token, Effect.ignore(within(token, () => half)))
       );
       assert.ok(Exit.isFailure(exit));
       assert.deepEqual(yield* values, []);
       // In a transaction of its own it has a savepoint, which takes the half back.
       const { withTransaction } = yield* SqlClient.SqlClient;
       yield* withTransaction(
-        Effect.andThen(Effect.ignore(within(token, half)), write("other"))
+        Effect.andThen(Effect.ignore(within(token, () => half)), write("other"))
       );
       assert.deepEqual(yield* values, ["other"]);
     })
@@ -327,13 +326,34 @@ test("work beside another fiber's savepoint keeps a savepoint of its own", async
             Effect.ignore(rolledBack),
             Effect.andThen(
               Deferred.await(opened),
-              within(token, write("kept"))
+              within(token, () => write("kept"))
             ),
           ],
           { concurrency: 2 }
         )
       );
       assert.deepEqual(yield* values, ["kept"]);
+    })
+  );
+});
+
+test("a write kept for after its transaction is refused", async () => {
+  await run(() =>
+    Effect.gen(function* keepForLater() {
+      const { sql, token } = yield* setup;
+      const later = lastWrite(() => sql`INSERT INTO written VALUES ('later')`);
+      const joining = yield* joined(
+        token,
+        within(token, (atEnd) => Effect.succeed(atEnd))
+      );
+      const fencing = yield* within(token, (atEnd) => Effect.succeed(atEnd));
+      // Neither alone nor in somebody else's transaction.
+      for (const atEnd of [joining, fencing]) {
+        for (const use of [atEnd(later), sql.withTransaction(atEnd(later))]) {
+          assert.ok(Exit.isFailure(yield* Effect.exit(use)));
+        }
+      }
+      assert.deepEqual(yield* values, []);
     })
   );
 });
@@ -418,11 +438,13 @@ test("a conflict is told as one, and a lost lease beside it all the same", async
         fencedWith(guarded, one, () =>
           Effect.as(expire, {
             value: undefined,
-            last: question(
-              () => sql`UPDATE written SET value='x' RETURNING value`,
-              Schema.Unknown,
-              () => Effect.fail("conflict")
-            ),
+            last: [
+              lastWrite(
+                () => sql`UPDATE written SET value='x' RETURNING value`,
+                Schema.Unknown,
+                () => "conflict"
+              ),
+            ],
           })
         )
       );
@@ -499,11 +521,10 @@ test("a lost lease asks nothing more before its rollback", async () => {
       );
       assert.ok(isLost(exit));
       assert.equal(seen.faults, 1);
-      assert.deepEqual(
-        trips.slice(from).map((trip) => trip.length),
-        [1, 2, 1],
-        "BEGIN, the check with its question, ROLLBACK"
-      );
+      const sent = trips.slice(from);
+      assert.equal(sent.length, 3);
+      assert.deepEqual([sent[0], sent[2]], [["BEGIN"], ["ROLLBACK"]]);
+      assert.ok(sent[1]?.length === 2 && isLeaseCheck(sent[1][0] ?? ""));
     })
   );
 });
@@ -528,13 +549,16 @@ test.each([
           fencedWith(token, one, () =>
             Effect.succeed({
               value: undefined,
-              last: statement(() => sql`INSERT INTO written VALUES ('value')`),
+              last: [
+                lastWrite(() => sql`INSERT INTO written VALUES ('value')`),
+              ],
             })
           )
         );
         assert.ok(SqlError.isSqlError(failure));
         assert.equal(failure.reason._tag, kind);
         assert.deepEqual(failure.reason.cause, { code });
+        assert.equal(failure.reason.operation, "query");
         assert.ok(!/private/u.test(inspect(failure, { depth: null })));
       })
     );
@@ -598,14 +622,15 @@ test("a lease that runs out after the writes were decided saves none of them", a
           one,
           () =>
             Effect.gen(function* decide() {
-              yield* atEnd(
-                token,
-                statement(() => sql`INSERT INTO written VALUES ('hook')`)
+              yield* within(token, (atEnd) =>
+                atEnd(lastWrite(() => sql`INSERT INTO written VALUES ('hook')`))
               );
               yield* expire;
               return {
                 value: undefined,
-                last: statement(() => sql`INSERT INTO written VALUES ('own')`),
+                last: [
+                  lastWrite(() => sql`INSERT INTO written VALUES ('own')`),
+                ],
               };
             }),
           { sequential: true }
@@ -624,17 +649,29 @@ test("the next transaction on the same connection checks for itself", async () =
   await run((trips) =>
     Effect.gen(function* again() {
       const { sql, token } = yield* setup;
-      yield* joined(token, within(token, write("first")));
+      yield* joined(
+        token,
+        within(token, () => write("first"))
+      );
       const from = trips.length;
       yield* expire;
       assert.ok(
-        isLost(yield* Effect.exit(joined(token, within(token, write("no")))))
+        isLost(
+          yield* Effect.exit(
+            joined(
+              token,
+              within(token, () => write("no"))
+            )
+          )
+        )
       );
       assert.equal(trips.slice(from).flat().filter(isLeaseCheck).length, 1);
       // Ended by a rollback this time, and the proof did not outlive it either.
       assert.ok(
         isLost(
-          yield* Effect.exit(sql.withTransaction(within(token, write("no"))))
+          yield* Effect.exit(
+            sql.withTransaction(within(token, () => write("no")))
+          )
         )
       );
       assert.deepEqual(yield* values, ["first"]);
@@ -652,7 +689,7 @@ test("neither a bare check nor one in a savepoint lets work go unchecked", async
             sql.withTransaction(
               check(token).pipe(
                 Effect.andThen(expire),
-                Effect.andThen(within(token, write("no")))
+                Effect.andThen(within(token, () => write("no")))
               )
             )
           )
@@ -673,7 +710,7 @@ test("neither a bare check nor one in a savepoint lets work go unchecked", async
                 )
               ).pipe(
                 Effect.andThen(expire),
-                Effect.andThen(within(token, write("no")))
+                Effect.andThen(within(token, () => write("no")))
               )
             )
           )
@@ -690,7 +727,14 @@ test("another generation's token is never covered by this one's check", async ()
       const { token } = yield* setup;
       const old = { ...token, generation: token.generation + 1 };
       assert.ok(
-        isLost(yield* Effect.exit(joined(token, within(old, write("no")))))
+        isLost(
+          yield* Effect.exit(
+            joined(
+              token,
+              within(old, () => write("no"))
+            )
+          )
+        )
       );
       assert.deepEqual(yield* values, []);
     })
@@ -705,15 +749,13 @@ test("a statement that fails in the middle of a packet leaves nothing behind", a
         fencedWith(token, one, () =>
           Effect.succeed({
             value: undefined,
-            last: both(
-              statement(() => sql`INSERT INTO written VALUES ('before')`),
-              both(
-                statement(
-                  () => sql`INSERT INTO written VALUES ((1 / (SELECT 0))::text)`
-                ),
-                statement(() => sql`INSERT INTO written VALUES ('after')`)
-              )
-            ),
+            last: [
+              lastWrite(() => sql`INSERT INTO written VALUES ('before')`),
+              lastWrite(
+                () => sql`INSERT INTO written VALUES ((1 / (SELECT 0))::text)`
+              ),
+              lastWrite(() => sql`INSERT INTO written VALUES ('after')`),
+            ],
           })
         )
       );
@@ -735,14 +777,14 @@ test("a last write that changes too few rows ends the transaction", async () => 
           token,
           Effect.gen(function* book() {
             yield* write("first");
-            yield* atEnd(
-              token,
-              question(
-                () =>
-                  sql`UPDATE written SET value='x' WHERE value='missing' RETURNING value`,
-                Schema.Unknown,
-                (rows) =>
-                  rows.length === 1 ? Effect.void : Effect.fail("too few")
+            yield* within(token, (atEnd) =>
+              atEnd(
+                lastWrite(
+                  () =>
+                    sql`UPDATE written SET value='x' WHERE value='missing' RETURNING value`,
+                  Schema.Unknown,
+                  (rows) => (rows.length === 1 ? undefined : "too few")
+                )
               )
             );
           })
@@ -764,12 +806,12 @@ test("values travel beside the SQL text, whatever is in them", async () => {
         String.raw`back\slash \' \x00 \\`,
       ];
       const written = (index: number) =>
-        statement(() => sql`INSERT INTO written VALUES (${odd[index]})`);
+        lastWrite(() => sql`INSERT INTO written VALUES (${odd[index]})`);
       const from = trips.length;
       yield* fencedWith(token, one, () =>
         Effect.succeed({
           value: undefined,
-          last: both(written(0), both(written(1), written(2))),
+          last: [written(0), written(1), written(2)],
         })
       );
       assert.deepEqual((yield* values).toSorted(), odd.toSorted());
@@ -787,10 +829,10 @@ test("values travel beside the SQL text, whatever is in them", async () => {
         fencedWith(token, one, () =>
           Effect.succeed({
             value: undefined,
-            last: both(
-              statement(() => sql`INSERT INTO written VALUES ('beside')`),
-              statement(() => sql`INSERT INTO written VALUES (${"a\0b"})`)
-            ),
+            last: [
+              lastWrite(() => sql`INSERT INTO written VALUES ('beside')`),
+              lastWrite(() => sql`INSERT INTO written VALUES (${"a\0b"})`),
+            ],
           })
         )
       );

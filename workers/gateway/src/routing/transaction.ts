@@ -1,11 +1,8 @@
 import { Cause, Context, Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
-import {
-  betweenChecks,
-  leaseTransaction,
-} from "iii-effect-adapters/generation";
+import { leaseTransaction } from "iii-effect-adapters/generation";
 import type { Ending } from "iii-effect-adapters/generation";
-import { nothing } from "iii-effect-adapters/questions";
+import { ask, nothing, unread } from "iii-effect-adapters/questions";
 import type { Questions } from "iii-effect-adapters/questions";
 
 import { outage, rejected } from "./outage.ts";
@@ -81,7 +78,7 @@ export const transaction = <A>(
 export const transactionWith = <Q, A>(
   { pool, generation, check, lease }: Fence,
   questions: Questions<Q, unknown, SqlClient.SqlClient>,
-  work: (answer: Work<Q>) => Work<Ending<A, unknown, SqlClient.SqlClient>>,
+  work: (answer: Work<Q>) => Work<Ending<A, unknown>>,
   observer?: CommitObserver<A>,
   patience?: Patience<A>
 ) =>
@@ -139,7 +136,20 @@ export const transactionWith = <Q, A>(
         })
       : attempts.transaction(
           Effect.gen(function* checkAlone() {
-            const value = yield* betweenChecks(check, questions, begin);
+            yield* check;
+            const { last = [], value } = yield* begin(
+              yield* ask(unread(questions))
+            );
+            const answers = yield* sql.batch(
+              last.map(({ statement }) => statement(sql))
+            );
+            for (const [index, { refusal }] of last.entries()) {
+              const because = refusal(answers[index]);
+              if (because !== undefined) {
+                return yield* Effect.fail(because);
+              }
+            }
+            yield* check;
             yield* sql.afterCommit(
               Effect.sync(() => {
                 committed(value);

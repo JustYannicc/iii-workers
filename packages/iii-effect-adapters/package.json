@@ -15,6 +15,7 @@
     "./image-resize": "./src/image-resize.ts",
     "./key-value-store": "./src/key-value-store.ts",
     "./language-model": "./src/language-model.ts",
+    "./last-write": "./src/last-write.ts",
     "./lease-look": "./src/lease-look.ts",
     "./lock": "./src/lock.ts",
     "./managed-postgres": "./src/managed-postgres.ts",

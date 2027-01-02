@@ -152,7 +152,8 @@ export const named = <E, R, A, E2, R2>(
   };
 };
 
-/** Asks now, in one round trip. */
+/** Asks now, in one round trip: `sql.batch` with its answers read. It checks no lease, and
+ * outside a transaction a write is saved even if its answer refuses. */
 export const ask = <A, E, R>(questions: Questions<A, E, R>) =>
   Effect.gen(function* askTogether() {
     const sql = yield* SqlClient.SqlClient;

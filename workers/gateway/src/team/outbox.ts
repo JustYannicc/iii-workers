@@ -5,13 +5,14 @@ import { constUndefined } from "effect/Function";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
 import {
-  atEnd,
   check,
   fenced,
   lockCreation,
   within,
 } from "iii-effect-adapters/generation";
-import type { Generation } from "iii-effect-adapters/generation";
+import type { AtEnd, Generation } from "iii-effect-adapters/generation";
+import { lastWrite } from "iii-effect-adapters/last-write";
+import type { LastWrite } from "iii-effect-adapters/last-write";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { ask, both, question, statement } from "iii-effect-adapters/questions";
 import type { Turn } from "ledger/contracts";
@@ -54,9 +55,9 @@ const invalid = Effect.fail(new InvalidAttempt());
 const retention = 30 * day;
 
 /** A write that has to change exactly one row. */
-const one = (write: Parameters<typeof statement>[0]) =>
-  question(write, Schema.Unknown, (rows) =>
-    rows.length === 1 ? Effect.void : invalid
+const one = (write: LastWrite["statement"]) =>
+  lastWrite(write, Schema.Unknown, (rows) =>
+    rows.length === 1 ? undefined : new InvalidAttempt()
   );
 
 // Ledger tables belong to one pool. Recover only once per generation, even
@@ -131,10 +132,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
     const serial = Semaphore.makeUnsafe(1);
     // Route hooks must join the original client's transaction. Maintenance
     // must own the commit so its callbacks finish before the next pass.
-    const run = <A, E>(
-      hook: boolean,
-      body: Effect.Effect<A, E, SqlClient.SqlClient>
-    ) =>
+    const inPlace = <A, E, R>(hook: boolean, work: Effect.Effect<A, E, R>) =>
       Effect.gen(function* guardWriter() {
         if (
           sql.driver !== "pg" ||
@@ -145,14 +143,16 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         ) {
           return yield* invalid;
         }
-        // A hook that fails ends the route's transaction, whose own checks
-        // enclose it.
-        return yield* hook
-          ? within(token, body)
-          : serial.withPermits(1)(fenced(token, body));
+        return yield* work;
       }).pipe(privateSql);
+    const run = <A, E>(body: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      inPlace(false, serial.withPermits(1)(fenced(token, body)));
+    // A hook that fails ends the route's transaction, whose own checks enclose it.
+    const join = <A, E>(
+      work: (atEnd: AtEnd) => Effect.Effect<A, E, SqlClient.SqlClient>
+    ) => inPlace(true, within(token, work));
 
-    const { first, progress, pendingWeeks } = yield* run(false, recover(token));
+    const { first, progress, pendingWeeks } = yield* run(recover(token));
     const history = coverage(first);
     const tools = yield* openToolUsage(
       { tools: toolsEnabled, pool: token.pool },
@@ -161,7 +161,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
     );
     const flushWeeks =
       tools || pendingWeeks
-        ? run(false, deliverWeeks(token.pool))
+        ? run(deliverWeeks(token.pool))
         : Effect.succeed({ delivered: 0, conflict: false });
     const { record, seal } = ingestion(history.observe);
     const lock = (bucket: number) =>
@@ -209,8 +209,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       evidence?: DirectoryEvidence,
       now?: number
     ) =>
-      run(
-        true,
+      join((atEnd) =>
         Effect.gen(function* admit() {
           const bucket = yield* chooseQuarter(now);
           const delivery = yield* provisional(ticket, team, bucket, waitMs);
@@ -221,10 +220,9 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             yield* onRouteRetry(token)
           );
           if (progress) {
-            yield* admitUsage(token, progress, bucket, delivery.deliveryId);
+            yield* admitUsage(atEnd, progress, bucket, delivery.deliveryId);
           }
           yield* atEnd(
-            token,
             one(
               () => sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
           VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)
@@ -242,8 +240,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       stage: "terminal" | "reselecting" | "retried" = "terminal",
       caller?: string
     ) =>
-      run(
-        true,
+      join((atEnd) =>
         Effect.gen(function* settle() {
           const [row] =
             yield* sql<PendingRow>`SELECT delivery,bucket::float8,turn FROM gateway_outbox
@@ -258,7 +255,6 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             answer
           );
           yield* atEnd(
-            token,
             one(
               // Its own look, too: it may go out after a second settlement has read.
               () =>
@@ -341,7 +337,6 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       const rows = refused.of(bucket);
       const releases: (() => void)[] = [];
       return run(
-        false,
         Effect.gen(function* writeTogether() {
           yield* lock(bucket);
           const local = yield* Clock.currentTimeMillis;
@@ -406,7 +401,6 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
 
     let expired: boolean | undefined = false;
     const flush = run(
-      false,
       Effect.gen(function* flushUsage() {
         const now = yield* history.time;
         const cutoff = bucketTime(
@@ -441,7 +435,6 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
     // A cut after the first throttle commit can leave a retry pending.
     // A flush with no ready deliveries cannot establish settlement.
     const confirmSettled = run(
-      false,
       sql`SELECT 1 FROM gateway_outbox WHERE turn->>'kind' IS DISTINCT FROM 'tool_week' LIMIT 1`.pipe(
         Effect.flatMap((rows) => (rows.length ? invalid : Effect.void))
       )
@@ -468,7 +461,6 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         })
       );
     const close = run(
-      false,
       Effect.gen(function* closeUsage() {
         const bucket = history.next;
         if (bucket >= bucketTime(yield* Clock.currentTimeMillis)) {
@@ -535,14 +527,11 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       const waiting = refused.next();
       return waiting !== undefined && waiting < history.next
         ? Effect.void
-        : run(false, finalizeLosses(token, history.time));
+        : run(finalizeLosses(token, history.time));
     });
     const certify = progress ? Effect.andThen(reconcile, close) : close;
 
-    const expiredPending = run(
-      false,
-      Effect.sync(() => expired)
-    ).pipe(
+    const expiredPending = run(Effect.sync(() => expired)).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.catch(() => Effect.succeed(undefined))
     );

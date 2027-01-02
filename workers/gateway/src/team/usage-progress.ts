@@ -1,8 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { atEnd } from "iii-effect-adapters/generation";
-import type { Generation } from "iii-effect-adapters/generation";
-import { question } from "iii-effect-adapters/questions";
+import type { AtEnd, Generation } from "iii-effect-adapters/generation";
+import { lastWrite } from "iii-effect-adapters/last-write";
 import { bucketTime, quarter } from "ledger/contracts";
 import { day, retentionTime } from "ledger/ingest";
 
@@ -160,7 +159,7 @@ export const admissible = (
 
 /** One delivery, which the quarter has to take or the transaction ends. */
 export const admitUsage = (
-  token: Generation,
+  atEnd: AtEnd,
   progress: Progress,
   bucket: number,
   delivery: string
@@ -173,11 +172,10 @@ export const admitUsage = (
       return;
     }
     yield* atEnd(
-      token,
-      question(
+      lastWrite(
         (sql) => recordAdmissions(sql, progress, bucket, [delivery]),
-        Schema.Struct({ delivery: Schema.String }),
-        (taken) => (taken.length === 1 ? Effect.void : invalid)
+        Schema.Unknown,
+        (taken) => (taken.length === 1 ? undefined : new InvalidAttempt())
       )
     );
   });

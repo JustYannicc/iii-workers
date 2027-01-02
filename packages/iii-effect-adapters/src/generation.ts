@@ -15,15 +15,9 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
-import {
-  ask,
-  both,
-  nothing,
-  question,
-  unexpected,
-  unread,
-} from "./questions.ts";
-import type { Questions } from "./questions.ts";
+import type { LastWrite } from "./last-write.ts";
+import { ask, both, nothing, question, unread } from "./questions.ts";
+import type { Answers, Questions } from "./questions.ts";
 
 // Local only. Object spreads used by the journal and outbox retain the guard.
 // Serialized tokens carry identity alone and never authorize an external act.
@@ -326,7 +320,7 @@ const late = new LeaseLost();
 // next.
 interface Bound {
   readonly token: Generation;
-  last: Questions<unknown, SqlError.SqlError>;
+  readonly joined: LastWrite<unknown>[];
   /** Work without a savepoint of its own failed, and may have left half of it. */
   broken: boolean;
 }
@@ -352,42 +346,6 @@ const halfDone = () =>
       operation: "commit",
     }),
   });
-
-// Another error type would reach everybody who opens a transaction.
-const refusing =
-  <E>(write: Questions<unknown, E>): Questions<unknown, SqlError.SqlError> =>
-  (sql) => {
-    const { answer, failed, statements } = write(sql);
-    return {
-      failed,
-      statements,
-      answer: (answers) => answer(answers).pipe(Effect.mapError(unexpected)),
-    };
-  };
-
-// Whatever the writes answered, the check's own answer is read as well: a lost lease has
-// to be told, even where the caller hears of something else first.
-const thenCheck =
-  <A, E, R, E2, R2>(
-    writes: Questions<A, E, R>,
-    verdict: Questions<void, E2, R2>
-  ): Questions<void, E | E2, R | R2> =>
-  (sql) => {
-    const before = writes(sql);
-    const last = verdict(sql);
-    const split = before.statements.length;
-    return {
-      failed: before.failed,
-      statements: [...before.statements, ...last.statements],
-      answer: (answers) => {
-        const held = last.answer(answers.slice(split));
-        return before.answer(answers.slice(0, split)).pipe(
-          Effect.onError(() => Effect.ignoreCause(held)),
-          Effect.andThen(held)
-        );
-      },
-    };
-  };
 
 const sqlState = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -424,41 +382,25 @@ const wordless = ({ reason }: SqlError.SqlError) => {
 };
 
 /** What a transaction ends with. */
-export interface Ending<A, E = never, R = never> {
+export interface Ending<A, E = never> {
   readonly value: A;
   /** Its last writes. They go out with the last check, which comes behind them, and
-   * their answers are read before COMMIT. */
-  readonly last?: Questions<unknown, E, R>;
+   * their rows are judged before COMMIT. */
+  readonly last?: readonly LastWrite<E>[];
 }
 
-/** `body` between two checks, for a check that cannot travel with other statements. */
-export const betweenChecks = <
-  Q,
-  QE,
-  QR,
-  A,
-  E,
-  R,
-  E3,
-  R3,
-  E2 = never,
-  R2 = never,
->(
-  guard: Effect.Effect<void, E3, R3>,
-  questions: Questions<Q, QE, QR>,
-  body: (
-    answer: Effect.Effect<Q, QE, QR>
-  ) => Effect.Effect<Ending<A, E2, R2>, E, R>
-) =>
-  Effect.gen(function* checkTwice() {
-    yield* guard;
-    const { last, value } = yield* body(yield* ask(unread(questions)));
-    if (last) {
-      yield* ask(last);
+const firstRefusal = <E>(
+  writes: readonly LastWrite<E>[],
+  answers: Answers
+): { readonly because: E | SqlError.SqlError } | undefined => {
+  for (const [index, { refusal }] of writes.entries()) {
+    const because = refusal(answers[index]);
+    if (because !== undefined) {
+      return { because };
     }
-    yield* guard;
-    return value;
-  });
+  }
+  return undefined;
+};
 
 /**
  * What a caller hears of a transaction under the lease. It only hears: nobody can catch
@@ -478,19 +420,20 @@ interface Listener<A> {
   /** Once PostgreSQL has confirmed the COMMIT. */
   readonly committed?: (value: A) => void;
   /**
-   * The body does one thing after the other. Only then may `within` and `atEnd` join
-   * it: beside another fiber's savepoint their work would go back with that one.
+   * The caller promises that the body does one thing after the other. Only then may
+   * `within` join it: beside another fiber's savepoint its work would go back with
+   * that one. Nothing here can check that.
    */
   readonly sequential?: boolean;
 }
 
 // Everything between BEGIN and COMMIT.
-const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
+const leased = <Q, QE, QR, A, E, R, E2 = never>(
   token: Generation,
   questions: Questions<Q, QE, QR>,
   body: (
     answer: Effect.Effect<Q, QE, QR>
-  ) => Effect.Effect<Ending<A, E2, R2>, E, R>,
+  ) => Effect.Effect<Ending<A, E2>, E, R>,
   sequential: boolean
 ) =>
   Effect.gen(function* holdLease() {
@@ -501,19 +444,31 @@ const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
     }
     const level = active.value;
     if (level[1] > 0) {
-      return yield* betweenChecks(check(token), questions, body);
+      // A savepoint of somebody else's transaction checks before and after.
+      yield* check(token);
+      const { last = [], value } = yield* body(yield* ask(unread(questions)));
+      const answers = yield* sql.batch(
+        last.map((write) => write.statement(sql))
+      );
+      const refused = firstRefusal(last, answers);
+      if (refused) {
+        return yield* Effect.fail(refused.because);
+      }
+      yield* check(token);
+      return value;
     }
     const guard = token[local];
+    const judge = (rows: readonly { readonly generation: string }[]) =>
+      tokenFrom(token.pool, token.owner, rows).pipe(
+        Effect.flatMap(({ generation }) =>
+          generation === token.generation ? Effect.void : lost
+        ),
+        Effect.tapError(() => guard?.fault ?? Effect.void)
+      );
     const held = question(
       () => ownerRow(sql, token.pool, token.owner),
       Schema.Struct({ generation: Schema.String }),
-      (rows) =>
-        tokenFrom(token.pool, token.owner, rows).pipe(
-          Effect.flatMap(({ generation }) =>
-            generation === token.generation ? Effect.void : lost
-          ),
-          Effect.tapError(() => guard?.fault ?? Effect.void)
-        )
+      judge
     );
     const [, answer] = yield* ask(both(held, unread(questions)));
     if (guard) {
@@ -522,23 +477,38 @@ const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
       }
       guard.held.set(level[0], level);
     }
-    const binding: Bound = { token, last: nothing, broken: false };
+    const binding: Bound = { token, joined: [], broken: false };
     if (sequential) {
       bound.set(level, binding);
     }
-    const { last, value } = yield* body(answer).pipe(
+    const { last = [], value } = yield* body(answer).pipe(
       Effect.ensuring(Effect.sync(() => bound.delete(level)))
     );
     // Somebody caught the failure. Its first writes must not be saved all the same.
     if (binding.broken) {
       return yield* Effect.fail(halfDone());
     }
-    // The check is the last statement. Every answer is read before COMMIT.
-    yield* ask(thenCheck(both(binding.last, last ?? nothing), held)).pipe(
-      Effect.mapError((error) =>
-        SqlError.isSqlError(error) ? wordless(error) : error
-      )
-    );
+    // The check is the last statement. Every answer is read before COMMIT, and the
+    // check's own in any case: a lost lease has to be told, even where the caller hears
+    // of something else first.
+    const verdict = held(sql);
+    const answers = yield* sql
+      .batch([
+        ...binding.joined.map((write) => write.statement(sql)),
+        ...last.map((write) => write.statement(sql)),
+        ...verdict.statements,
+      ])
+      .pipe(Effect.mapError(wordless));
+    const own = answers.slice(binding.joined.length);
+    const stillHeld = verdict.answer(answers.slice(-1));
+    // In the order they went out: what joined, and then the caller's own.
+    const half = firstRefusal(binding.joined, answers);
+    const refused = half ? undefined : firstRefusal(last, own);
+    if (half || refused) {
+      yield* Effect.ignoreCause(stillHeld);
+      return yield* Effect.fail(refused ? refused.because : halfDone());
+    }
+    yield* stillHeld;
     return value;
   });
 
@@ -578,12 +548,12 @@ const mayHideLoss = (cause: Cause.Cause<unknown>) => {
  * transaction open and begins anew. Inside another transaction it is a savepoint that
  * checks as `check` does, before and after.
  */
-export const leaseTransaction = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
+export const leaseTransaction = <Q, QE, QR, A, E, R, E2 = never>(
   token: Generation,
   questions: Questions<Q, QE, QR>,
   body: (
     answer: Effect.Effect<Q, QE, QR>
-  ) => Effect.Effect<Ending<A, E2, R2>, E, R>,
+  ) => Effect.Effect<Ending<A, E2>, E, R>,
   listener: Listener<A> = {}
 ) =>
   Effect.gen(function* beginFresh() {
@@ -654,45 +624,74 @@ export const fenced = <A, E, R>(
   );
 
 /** `fenced`, with questions that go out with the first check. */
-export const fencedWith = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
+export const fencedWith = <Q, QE, QR, A, E, R, E2 = never>(
   token: Generation,
   questions: Questions<Q, QE, QR>,
-  body: (
-    answer: Effect.Effect<Q, QE, QR>
-  ) => Effect.Effect<Ending<A, E2, R2>, E, R>
+  body: (answer: Effect.Effect<Q, QE, QR>) => Effect.Effect<Ending<A, E2>, E, R>
 ) => leaseTransaction(token, questions, body);
+
+export type AtEnd = <E>(
+  write: LastWrite<E>
+) => Effect.Effect<void, E | SqlError.SqlError, SqlClient.SqlClient>;
+
+// Without a transaction to join the write goes out at once, and only in the fenced one
+// it was handed out for.
+const atOnce =
+  (level: Transaction | undefined): AtEnd =>
+  (write) =>
+    Effect.gen(function* writeNow() {
+      const sql = yield* SqlClient.SqlClient;
+      const active = yield* Effect.serviceOption(sql.transactionService);
+      if (Option.isNone(active) || active.value !== level) {
+        return yield* Effect.fail(halfDone());
+      }
+      const refused = firstRefusal(
+        [write],
+        yield* sql.batch([write.statement(sql)])
+      );
+      if (refused) {
+        return yield* Effect.fail(refused.because);
+      }
+    });
 
 /**
  * Work that may run in a sequential `leaseTransaction`. There it needs no check and
  * no savepoint of its own, and its failure ends the whole transaction, even if somebody
  * catches it. Anywhere else, also behind a bare `check` or in a savepoint, it is
  * fenced by itself.
+ *
+ * `atEnd` is for a write that nothing in this transaction reads any more: whoever asks
+ * for that row later in it still finds the old one. It goes out, in the order given,
+ * with the last lease check.
  */
 export const within = <A, E, R>(
   token: Generation,
-  effect: Effect.Effect<A, E, R>
+  work: (atEnd: AtEnd) => Effect.Effect<A, E, R>
 ) =>
-  Effect.flatMap(boundTo(token), (found) =>
-    found
-      ? effect.pipe(
-          Effect.onError(() =>
-            Effect.sync(() => {
-              found.broken = true;
-            })
-          )
-        )
-      : fenced(token, effect)
-  );
-
-/** A write that nothing in this transaction reads any more: whoever asks for that row
- * later in it still finds the old one. It goes out, in the order given, with the
- * last ones in a sequential `leaseTransaction`, and at once anywhere else. Its
- * answer can refuse, which ends the transaction. */
-export const atEnd = <E>(token: Generation, write: Questions<unknown, E>) =>
-  Effect.flatMap(boundTo(token), (found) =>
-    found
-      ? Effect.sync(() => {
-          found.last = both(found.last, refusing(write));
+  Effect.flatMap(boundTo(token), (found) => {
+    if (!found) {
+      return fenced(
+        token,
+        Effect.gen(function* workFenced() {
+          const sql = yield* SqlClient.SqlClient;
+          const active = yield* Effect.serviceOption(sql.transactionService);
+          return yield* work(atOnce(Option.getOrUndefined(active)));
         })
-      : Effect.asVoid(ask(write))
-  );
+      );
+    }
+    const atEnd: AtEnd = (write) =>
+      Effect.flatMap(boundTo(token), (still) => {
+        if (still !== found) {
+          return Effect.fail(halfDone());
+        }
+        found.joined.push(write);
+        return Effect.void;
+      });
+    return work(atEnd).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          found.broken = true;
+        })
+      )
+    );
+  });

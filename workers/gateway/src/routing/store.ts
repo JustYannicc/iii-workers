@@ -6,6 +6,7 @@ import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockCreation } from "iii-effect-adapters/generation";
 import type { Ending } from "iii-effect-adapters/generation";
+import { lastWrite } from "iii-effect-adapters/last-write";
 import { ask, both, nothing, question } from "iii-effect-adapters/questions";
 import type { Questions } from "iii-effect-adapters/questions";
 
@@ -98,7 +99,7 @@ export const decode = Schema.decodeUnknownEffect(
   Schema.fromJsonString(StateSchema)
 );
 type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
-type Closing<A> = Work<Ending<A, unknown, SqlClient.SqlClient>>;
+type Closing<A> = Work<Ending<A, unknown>>;
 
 export const prune = (state: State, now: number, maxAgeMs: number): State => ({
   ...state,
@@ -271,23 +272,18 @@ export const makeStore = (options: RouterOptions) => {
   ) => {
     const save = (body: string) =>
       observer
-        ? question(
+        ? lastWrite(
             (sql) => sql`UPDATE gateway_route_state SET body = ${body}
               WHERE pool = ${pool} RETURNING body`,
             Schema.Struct({ body: Schema.String }),
             ([saved]) =>
-              saved?.body === body
-                ? Effect.void
-                : Effect.fail(refusal("conflict"))
+              saved?.body === body ? undefined : refusal("conflict")
           )
-        : question(
+        : lastWrite(
             (sql) => sql`UPDATE gateway_route_state SET body = ${body}
               WHERE pool = ${pool} RETURNING pool`,
             Schema.Unknown,
-            (rows) =>
-              rows.length === 1
-                ? Effect.void
-                : Effect.fail(refusal("unavailable"))
+            (rows) => (rows.length === 1 ? undefined : refusal("unavailable"))
           );
     return asking(
       both(stored("write"), clock),
@@ -299,7 +295,7 @@ export const makeStore = (options: RouterOptions) => {
             prune(state, now, options.maxAgeMs),
             now
           );
-          return { last: save(JSON.stringify(next)), value };
+          return { last: [save(JSON.stringify(next))], value };
         }),
       observer,
       patience
