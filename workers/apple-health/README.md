@@ -152,16 +152,20 @@ iii call health::sources::forget provider=apple-health
 iii call apple-health::import bucket=files key=export.zip
 ```
 
+## Events
+
+`apple-health::on-import-finished` announces `done`, `failed` or `cancelled` with the import id and counts of records sent, changed and refused. Match `input.import`, ignore duplicate `event_id` values and check `apple-health::imports::get` once the observer is active. Delivery is best effort. A restart or a missed event requires another status check.
+
 ## Functions
 
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `apple-health::import` | Starts importing an export from `bucket` and `key` in `storage`; returns the import's id, the key and its hash straight away | `ImportRunning`, `ImportRefused`, `CallFailed` |
 | `apple-health::imports::get` | An import's progress: status, bytes read, XML read, records seen, sent, changed and refused, sleep sessions and nights skipped, workouts, elements left by name, and `failure` with `reason` when it failed; while the worker that ran it runs, also per kind the count with first and last day, skipped by type, and the layer's first refusals | `NoSuchImport`, `CallFailed` |
-| `apple-health::imports::list` | Every import, newest first, with its progress | `CallFailed` |
+| `apple-health::imports::list` | Readable imports newest first, with progress and a count of unreadable saved records in `unreadable_imports` | `CallFailed` |
 | `apple-health::imports::cancel` | Stops a running import and marks it cancelled; what was handed in stays | `NoSuchImport`, `ImportNotRunning`, `CallFailed` |
 | `apple-health::ecgs::list` | The ECGs in an export.zip: each one's name, day and size, by name, a page at a time (`limit`, 100 unless given, 1000 at most; `offset`) | `ExportUnreadable` |
-| `apple-health::ecgs::get` | One ECG by name: recorded, classification, symptoms, device, sample rate, lead, unit, and every voltage | `ExportUnreadable`, `NoSuchEcg` |
+| `apple-health::ecgs::get` | One ECG by name: recorded, classification, symptoms, device, sample rate, lead, unit, and up to 3600 voltages per page. Pass `next_offset` as `offset` until absent, or set a smaller `limit` | `ExportUnreadable`, `NoSuchEcg` |
 | `apple-health::characteristics::get` | Me: date of birth, biological sex, blood type, skin type, and every attribute | `ExportUnreadable` |
 | `apple-health::audiograms::list` | Hearing tests with their points, a page at a time | `ExportUnreadable` |
 | `apple-health::vision-prescriptions::list` | Glasses and contact lens prescriptions with their eyes, a page at a time | `ExportUnreadable` |

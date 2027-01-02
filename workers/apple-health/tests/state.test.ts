@@ -3,13 +3,13 @@
 // memory held is gone after a restart, and a failed import's reason is its code's sentence.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { strToU8, zipSync } from "fflate";
-import { call, memoryState } from "iii-effect";
+import { call, memoryState, waitFor } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
-import { getImport } from "../src/contracts.ts";
+import { getImport, onImportFinished } from "../src/contracts.ts";
 import { REASONS, Stored } from "../src/stored.ts";
 import { exportXml, PHONE_NAME, WATCH_NAME } from "./fixture.ts";
 import { bucket, importAndWait, run } from "./harness.ts";
@@ -124,4 +124,41 @@ test("every failure code has a stored reason that quotes nothing", () => {
       assert.doesNotMatch(reason, pattern, code);
     }
   }
+});
+
+test("a failed import announces its outcome without the reason or object", async () => {
+  const events: unknown[] = [];
+  const { result } = await run(
+    () =>
+      Effect.gen(function* failed() {
+        const progress = yield* importAndWait("notes.txt");
+        yield* waitFor("the failed import event", () => events.length > 0);
+        return progress;
+      }),
+    {
+      intercept: ({ functionId }, proceed) =>
+        functionId === onImportFinished.id
+          ? proceed.pipe(
+              Effect.tap((answer) =>
+                Effect.sync(() => {
+                  events.push(answer);
+                })
+              )
+            )
+          : proceed,
+      objects,
+    }
+  );
+  assert.ok(result._tag === "Success");
+  const id = result.success.import;
+  assert.deepEqual(events, [
+    {
+      changed: 0,
+      event_id: `apple-health:finished:${id}`,
+      import: id,
+      records_sent: 0,
+      refused: 0,
+      status: "failed",
+    },
+  ]);
 });

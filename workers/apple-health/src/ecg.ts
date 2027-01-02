@@ -5,6 +5,7 @@
 import { Effect } from "effect";
 import type { Types } from "effect";
 
+import { SAMPLE_LIMIT } from "./contracts/ecgs.ts";
 import type { getEcg } from "./contracts/ecgs.ts";
 import { ExportUnreadable } from "./failures/export-unreadable.ts";
 import { NoSuchEcg } from "./failures/no-such-ecg.ts";
@@ -12,7 +13,7 @@ import { openObject } from "./source.ts";
 import { readDirectory, readEntry } from "./zip-index.ts";
 import type { ReadRange } from "./zip-index.ts";
 
-type Ecg = typeof getEcg.output.Type;
+type Ecg = Omit<typeof getEcg.output.Type, "next_offset">;
 type EcgText = Exclude<keyof Ecg, "ecg" | "sample_rate_hz" | "voltages">;
 
 /** The header lines read, by Apple's English names; any other line, the name among them, is not. */
@@ -145,7 +146,7 @@ export const listEcgsIn = (
   });
 
 /** One ECG, read and parsed. */
-export const getEcgIn = (request: ExportRequest & { readonly ecg: string }) =>
+export const getEcgIn = (request: typeof getEcg.input.Type) =>
   Effect.gen(function* gettingEcg() {
     const { entries, read } = yield* ecgsIn(request);
     const entry = entries.find((each) => baseName(each.name) === request.ecg);
@@ -153,5 +154,12 @@ export const getEcgIn = (request: ExportRequest & { readonly ecg: string }) =>
       return yield* new NoSuchEcg({ ecg: request.ecg });
     }
     const bytes = yield* readEntry(read, entry);
-    return parseEcg(request.ecg, new TextDecoder().decode(bytes));
+    const { voltages, ...header } = parseEcg(
+      request.ecg,
+      new TextDecoder().decode(bytes)
+    );
+    const offset = request.offset ?? 0;
+    const end = offset + (request.limit ?? SAMPLE_LIMIT);
+    const page = { ...header, voltages: voltages.slice(offset, end) };
+    return end < voltages.length ? { ...page, next_offset: end } : page;
   });

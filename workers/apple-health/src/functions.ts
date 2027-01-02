@@ -17,12 +17,17 @@ import {
   listNestedRecords,
   listWorkoutRoutes,
   NOT_OFFERED,
+  onImportFinished,
 } from "./contracts.ts";
 import type { NotOffered } from "./contracts.ts";
 import { getEcgIn, listEcgsIn } from "./ecg.ts";
 import { Imports } from "./imports.ts";
 import { reads } from "./reads.ts";
 import { ExportReads } from "./scan.ts";
+
+const onImportFinishedLive = implement(onImportFinished, (event) =>
+  Effect.succeed(event)
+);
 
 const importLive = implement(importExport, (request) =>
   Effect.gen(function* importing() {
@@ -61,8 +66,13 @@ const listLive = implement(listImports, () =>
     const imports = yield* Imports;
     const all = yield* imports.list;
     const log = yield* EvlogLogger;
-    log.set({ imports: { count: all.length } });
-    return { imports: all };
+    log.set({
+      imports: {
+        count: all.imports.length,
+        unreadable: all.unreadable_imports,
+      },
+    });
+    return all;
   })
 );
 
@@ -115,6 +125,7 @@ const refuse = <I, O>(contract: FunctionSpec<I, O, NotOffered>) =>
 
 export const functions = [
   importLive,
+  onImportFinishedLive,
   getLive,
   listLive,
   cancelLive,

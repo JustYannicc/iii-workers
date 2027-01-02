@@ -40,10 +40,10 @@ Apple Health has no API a server can read, so its history comes in as an export:
 
 - `apple-health::import` — start importing an export from `bucket` and `key` in storage; returns the import's id straight away. Waits for a person's approval when an agent calls it.
 - `apple-health::imports::get` — an import's progress: status, bytes, records seen, sent and refused, elements left, and `failure` and `reason` when it failed; while its worker runs, per kind the first and last day and what was skipped by type.
-- `apple-health::imports::list` — every import, newest first, with its progress.
+- `apple-health::imports::list` — readable imports newest first, with progress. Check `unreadable_imports` for skipped records.
 - `apple-health::imports::cancel` — stop a running import; `ImportNotRunning` when it already ended. Waits for a person's approval when an agent calls it.
 - `apple-health::ecgs::list` — the ECGs in an export.zip, each with its name and day, a page at a time (`limit`, `offset`, `next_offset`); `ExportUnreadable` for an XML alone or a missing object.
-- `apple-health::ecgs::get` — one ECG by `ecg` name: recorded, classification, symptoms, device, sample rate and every voltage; `NoSuchEcg` for a name the export lacks.
+- `apple-health::ecgs::get` — one ECG by `ecg` name: recorded, classification, symptoms, device, sample rate and up to 3600 samples per page. Pass `next_offset` as `offset` until absent, optionally lowering `limit`. `NoSuchEcg` for a name the export lacks.
 - `apple-health::characteristics::get` — Me: date of birth, biological sex, blood type, skin type; `found` false when the export has none.
 - `apple-health::audiograms::list` — hearing tests with each frequency's thresholds per ear.
 - `apple-health::vision-prescriptions::list` — glasses and contact lens prescriptions with each eye's values.
@@ -54,3 +54,22 @@ Apple Health has no API a server can read, so its history comes in as an export:
 - `apple-health::workout-routes::list` — refuses with `NotOffered`: the GPX files stay in the zip in storage.
 - `apple-health::clinical-records::list` — refuses with `NotOffered`: the provider's patient portal holds them.
 - `apple-health::nested-records::list` — refuses with `NotOffered`: `health::samples::list` reaches them.
+- `apple-health::on-import-finished` — observe the outcome and record counts for one import.
+
+## Observing events
+
+Use the id returned by `apple-health::import`.
+
+```ts
+iii.registerFunction("consumer::finished", handleImport);
+iii.observe(
+  {
+    function_id: "apple-health::on-import-finished",
+    capture: ["input"],
+    filters: { "input.import": { $eq: id } },
+  },
+  "consumer::finished"
+);
+```
+
+Check `apple-health::imports::get` once the observer is active and again after a restart or missed event. Ignore duplicate `event_id` values. Read the progress for details on `done`, `failed` or `cancelled`.

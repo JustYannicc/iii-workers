@@ -7,7 +7,7 @@ import { ingest } from "health/contracts";
 import type { HealthRecord } from "health/contracts";
 import { call, memoryState, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -17,6 +17,7 @@ import {
   ImportNotRunning,
   listImports,
   NoSuchImport,
+  onImportFinished,
 } from "../src/contracts.ts";
 import { Translator } from "../src/records.ts";
 import { exportXml } from "./fixture.ts";
@@ -45,6 +46,8 @@ test("a running import can be cancelled: it stops, says cancelled, and lets the 
   const { promise: held, resolve: release } =
     Promise.withResolvers<undefined>();
   let batches = 0;
+  const finished: unknown[] = [];
+  assert.equal(onImportFinished.private, true);
   const state = memoryState();
   const { result } = await run(
     () =>
@@ -77,10 +80,14 @@ test("a running import can be cancelled: it stops, says cancelled, and lets the 
             Effect.provide(context)
           )
         );
+        yield* waitFor("both import events", () => finished.length === 2);
         return { again, cancelled, next, read, unknown };
       }),
     {
-      intercept: ({ functionId }, proceed) => {
+      intercept: ({ functionId, dispatch, payload }, proceed) => {
+        if (functionId === onImportFinished.id) {
+          finished.push({ dispatch, payload });
+        }
         if (functionId !== ingest.id) {
           return proceed;
         }
@@ -99,6 +106,20 @@ test("a running import can be cancelled: it stops, says cancelled, and lets the 
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { again, cancelled, next, read, unknown } = result.success;
+  assert.deepEqual(
+    finished,
+    [cancelled, next].map((progress) => ({
+      dispatch: "remote",
+      payload: {
+        event_id: `apple-health:finished:${progress.import}`,
+        import: progress.import,
+        records_sent: progress.records_sent,
+        changed: progress.changed,
+        refused: progress.refused,
+        status: progress.status,
+      },
+    }))
+  );
   assert.equal(cancelled.status, "cancelled");
   assert.match(cancelled.reason ?? "", /cannot be resumed/u);
   assert.equal(cancelled.failure, undefined);
@@ -180,4 +201,23 @@ test("a sample's key holds its unit and device, and not the device's address in 
   assert.notEqual(keys[0], keys[1], "another unit is another sample");
   assert.notEqual(keys[0], keys[2], "another device is another sample");
   assert.equal(keys[0], keys[3], "the same device in another export");
+});
+
+test("unreadable progress is counted alongside readable imports", async () => {
+  const { result } = await run(
+    () =>
+      Effect.gen(function* listing() {
+        yield* importAndWait("export.xml");
+        yield* call(stateSet, {
+          scope: "apple-health",
+          key: "broken",
+          value: {},
+        });
+        return yield* call(listImports, {});
+      }),
+    { objects }
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.imports.length, 1);
+  assert.equal(result.success.unreadable_imports, 1);
 });

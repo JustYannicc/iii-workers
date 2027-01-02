@@ -123,7 +123,9 @@ const readsEcgs = (key: string) => async () => {
   assert.equal(ecg.lead, "Lead I");
   assert.equal(ecg.unit, "µV");
   assert.equal(ecg.software_version, "1.90");
-  assert.deepEqual(ecg.voltages, voltages);
+  assert.deepEqual(ecg.voltages, voltages.slice(0, 3600));
+  assert.equal(ecg.next_offset, 3600);
+  assert.ok(Buffer.byteLength(JSON.stringify(ecg)) < 100_000);
 
   // The name and birth date are in the file and never in the answer.
   const text = JSON.stringify(ecg);
@@ -144,6 +146,33 @@ test(
   "the same from a zip in zip64 form, as an export past 4 GB is written",
   readsEcgs("export64.zip")
 );
+
+test("sample offsets reconstruct an entire ECG in order", async () => {
+  const { result } = await run(
+    () =>
+      Effect.gen(function* reading() {
+        const samples: number[] = [];
+        const input = {
+          bucket: BUCKET,
+          ecg: "ecg_2024-03-10.csv",
+          key: "export.zip",
+          limit: 3000,
+        };
+        let page = yield* call(getEcg, input);
+        samples.push(...page.voltages);
+        while (page.next_offset !== undefined) {
+          assert.equal(page.next_offset, samples.length);
+          assert.equal(page.voltages.length, input.limit);
+          page = yield* call(getEcg, { ...input, offset: page.next_offset });
+          samples.push(...page.voltages);
+        }
+        return samples;
+      }),
+    { objects }
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, voltages);
+});
 
 test("ECGs are listed a page at a time, by name, with next_offset", async () => {
   const { result } = await run(
