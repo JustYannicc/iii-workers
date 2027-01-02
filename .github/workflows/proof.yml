@@ -8,7 +8,7 @@ permissions:
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
   L0: fb931819dc326953c7d49b62fd730d5d1566d763
-  L16: 1e1a1488fc0b11c9cb6711b3095c9c13f514c93b
+  L16: 728d9a16f4228c61093b0361650c29b3a9d119b5
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -77,6 +77,12 @@ jobs:
           test -x "$PWD/state/target/debug/state"
           { echo "III_ENGINE_BIN=$(command -v iii)"; echo "III_STATE_BIN=$PWD/state/target/debug/state"; } >> "$GITHUB_ENV"
           { echo "$HOME/.local/bin"; echo "$HOME/.iii/bin"; } >> "$GITHUB_PATH"
+      - name: The workers of the harness's archive tests, built as iii's own CI does
+        if: matrix.kind == 'harness'
+        run: |
+          env -u SKIP_UI_BUILD .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-test-workers" state queue session-manager
+          ls -l target/harness-test-workers
+          echo "III_WORKER_BIN_DIR=$PWD/target/harness-test-workers" >> "$GITHUB_ENV"
       - name: Every layer
         shell: bash
         run: |
