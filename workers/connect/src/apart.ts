@@ -116,12 +116,38 @@ const APART: ReadonlyMap<string, Apart> = new Map([
           {
             scopes: [
               "https://www.googleapis.com/auth/gmail.compose",
-              "https://www.googleapis.com/auth/gmail.modify",
               "https://www.googleapis.com/auth/gmail.readonly",
-              "https://www.googleapis.com/auth/gmail.settings.basic",
             ],
             service: "gmail",
             url: "https://gmailmcp.googleapis.com/mcp/v1",
+          },
+          {
+            scopes: [
+              "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+              "https://www.googleapis.com/auth/calendar.events.readonly",
+            ],
+            service: "google-calendar",
+            url: "https://calendarmcp.googleapis.com/mcp/v1",
+          },
+          {
+            scopes: ["https://www.googleapis.com/auth/documents.readonly"],
+            service: "google-docs",
+            url: "https://docsmcp.googleapis.com/mcp/v1",
+          },
+          {
+            scopes: ["https://www.googleapis.com/auth/drive.readonly"],
+            service: "google-drive",
+            url: "https://drivemcp.googleapis.com/mcp/v1",
+          },
+          {
+            scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+            service: "google-sheets",
+            url: "https://sheetsmcp.googleapis.com/mcp/v1",
+          },
+          {
+            scopes: ["https://www.googleapis.com/auth/presentations.readonly"],
+            service: "google-slides",
+            url: "https://slidesmcp.googleapis.com/mcp/v1",
           },
         ],
         unticked_because: "Agents don't need it yet",
