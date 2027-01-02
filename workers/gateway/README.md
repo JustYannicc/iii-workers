@@ -157,7 +157,9 @@ Set an instance's optional `history.url` to the CPA Manager Plus panel base URL 
 
 With `history` configured, the gateway records model turns it relays through `trafficSocket` itself, including failed replies. It starts with the first such turn and saves the time it covers every two minutes while idle. Gaps before that turn and between runs stay visible. Requests sent to the plain origin still come from Manager Plus. The gateway skips its own refusals, model lists and dictation clean-ups.
 
-Each turn uses the proxy trace or WebSocket response ID to avoid counting a repeat. Without either, it gets a new ID. A valid HTTP trace identifies the account. ChatGPT requests over WebSocket have no account in the history and appear under **Unattributed**. The gateway uses the account’s latest recorded lab, then the model name if it recognizes it. Missing token counts stay unknown. Spending cap estimates never enter the history.
+Each turn uses the proxy trace or WebSocket response ID to avoid counting a repeat. Without either, it gets a new ID. A valid HTTP trace identifies the account. The gateway uses the account’s latest recorded lab, then the model name if it recognizes it. Missing token counts stay unknown. Spending cap estimates never enter the history.
+
+While counting turns for a proxy behind a door with `management.socket`, the gateway reads up to 200 records from the door’s usage feed every 15 seconds. A read empties those records from the queue. Only a unique match by model, token counts and start time fills in the account for a ChatGPT WebSocket turn. Other turns stay **Unattributed**. The feed never adds usage.
 
 The gateway writes after the reply. If the history file or key is unavailable or the calendar is being rebuilt, up to 10,000 turns wait in memory. The oldest go first when the queue fills. The gateway warns about lost turns and tries to finish pending writes during shutdown. A stop can lose turns still in memory.
 
@@ -490,7 +492,7 @@ To add a Unix socket, set `GATEWAY_UNIX_LISTEN` in the worker’s environment to
 - **Optional labels.** `X-Signalbox-Priority` sets `priority` to `high`, `normal` or `low`. `X-Signalbox-Box` sets `box` to a public label of 1–64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Keep secrets out of it. The door reads these headers once per HTTP request or WebSocket handshake, strips both before forwarding and ignores invalid values. The labels are recorded only and never affect routing or access.
 - **Conversations stay on their account** through the proxy's session affinity, keyed by the caller's own session headers, which pass through unchanged: `X-Claude-Code-Session-Id`, Claude Code's `metadata.user_id`, `Session-Id` (Codex), `X-Session-ID`, `X-Session-Affinity`, `X-Client-Request-Id`, then fields of the body. A caller without a session id of its own should send `X-Session-ID` with a stable conversation id; without one the proxy falls back to hashing the conversation's content.
 - **One wide event per conversation** as well: its model turns and failures add up (turns, failures, tokens, time) and come out when it has been quiet for an hour. A caller that sends no thread id has one conversation per key and tool.
-- **Which account served a turn** is available for imported usage where Manager Plus recorded the account.
+- **Which account served a turn** is shown in [usage history](#usage-history) when the gateway or Manager Plus identified it.
 
 ### Dictation apps
 
@@ -660,7 +662,7 @@ A family with no stock provider of its own that can be pointed here (an OpenAI-c
 
 ## Which management calls it makes
 
-Reads: `GET /v0/management/auth-files` (every function but the sign-in ones), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), `/routing/strategy` and `GET /v8/management/config/routing/session-affinity` (applied shares), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It never calls `usage-queue`, which removes the records it returns and would take them from any other collector, nor `latest-version` or `api-call`, which make the proxy call out.
+Reads: `GET /v0/management/auth-files` (every function but the sign-in ones), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), `/routing/strategy` and `GET /v8/management/config/routing/session-affinity` (applied shares), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It reads [the usage feed](#usage-history) only through a management socket. It never calls `latest-version` or `api-call`, which make the proxy call out.
 
 Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<one file>` (`remove`; never `all`), `GET /<vendor>-auth-url?is_webui=true` (`sign-in::start`), `POST /oauth-callback` (`sign-in::finish`), `GET /get-auth-status?state=` (`sign-in::finish` and `::status`) and `DELETE /oauth-session?state=` (`sign-in::cancel`). Once a person applies the shares: `PATCH /auth-files/fields` with one account's `weight`, `PUT /routing/strategy`, and `PATCH` or `DELETE /v8/management/config/routing/session-affinity`.
 

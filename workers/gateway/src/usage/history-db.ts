@@ -17,6 +17,7 @@ export interface HistoryEvent {
   readonly id: string;
   readonly at: number;
   readonly hour: number;
+  readonly opened?: number | undefined;
   readonly lab: string;
   readonly model: string;
   readonly account: string;
@@ -276,8 +277,9 @@ export const insertEvents = (
     throw new TypeError("History has no configured time zone");
   }
   let added = 0;
+  let remember: ReturnType<DatabaseSync["prepare"]> | undefined;
   for (const row of events) {
-    added += Number(
+    const inserted = Number(
       insert.run(
         source,
         row.id,
@@ -293,6 +295,13 @@ export const insertEvents = (
         ...row.tokens
       ).changes
     );
+    added += inserted;
+    if (inserted && row.opened !== undefined && row.lab === "codex") {
+      remember ??= db.prepare(
+        "INSERT INTO gateway_openings VALUES (?, ?, ?, ?)"
+      );
+      remember.run(source, row.id, row.opened, row.at);
+    }
   }
   return added;
 };

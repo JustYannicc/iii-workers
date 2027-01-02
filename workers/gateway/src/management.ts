@@ -37,6 +37,7 @@ import {
 import { readError } from "./fields.ts";
 import { settings } from "./settings.ts";
 
+export const USAGE_PAGE_SIZE = 200;
 const REFUSED_MINUTES = 30;
 /** Refusals by one proxy after which no refused key is sent again: a new one may be wrong once. */
 const MOST_REFUSALS = 3;
@@ -409,7 +410,28 @@ export const connect = (name: string | undefined) =>
       options: RequestOptions = {}
     ) => request(method, path, schema, options);
 
-    return { enteredKeys, instance, read, write };
+    // Reading removes records. Bind this operation to the transport chosen above,
+    // even if the instance switches back to its plain origin during the call.
+    const usageQueue =
+      socketPath === undefined
+        ? undefined
+        : keys
+            .guard(
+              guarded,
+              value,
+              send("GET", "observability/usage/queue", {
+                api: "v8",
+                query: { count: String(USAGE_PAGE_SIZE) },
+              })
+            )
+            .pipe(
+              Effect.map(({ status, text }) => ({
+                status,
+                text: status === 200 ? text : "",
+              }))
+            );
+
+    return { enteredKeys, instance, read, usageQueue, write };
   });
 
 /** An instance connected for one invocation. */

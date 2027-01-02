@@ -82,6 +82,18 @@ export const init = `
   ) STRICT, WITHOUT ROWID;
 
   CREATE INDEX IF NOT EXISTS events_time ON events(source, at);
+
+  CREATE TABLE IF NOT EXISTS gateway_openings (
+    source TEXT NOT NULL, id TEXT NOT NULL, opened INTEGER NOT NULL, finished INTEGER NOT NULL,
+    PRIMARY KEY (source, id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS gateway_opened ON gateway_openings(source, opened);
+  CREATE INDEX IF NOT EXISTS gateway_finished ON gateway_openings(finished);
+  CREATE TRIGGER IF NOT EXISTS forget_opening AFTER DELETE ON events
+  WHEN old.id GLOB 'gateway-ws:*' BEGIN
+    DELETE FROM gateway_openings WHERE source = old.source AND id = old.id;
+  END;
+
   CREATE TABLE IF NOT EXISTS days (
     source TEXT NOT NULL, day TEXT NOT NULL, lab TEXT NOT NULL, model TEXT NOT NULL,
     account TEXT NOT NULL, ${totalsColumns},

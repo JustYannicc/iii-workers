@@ -56,6 +56,13 @@ export const ownTurn = (facts: TurnFacts, at: number) => {
     at,
     model,
     ...identityOf(facts),
+    opened:
+      websocket &&
+      !facts.usageUnknown &&
+      facts.tokens?.input !== undefined &&
+      facts.tokens.output !== undefined
+        ? at - facts.durationMs
+        : undefined,
     messages: path.endsWith("/messages"),
     failed,
     status: status !== undefined && status >= 400 ? status : null,
@@ -93,6 +100,7 @@ export const ownEvent = (key: HistoryKey, turn: OwnTurn): HistoryEvent => {
   return {
     id: protectHistoryId(key, turn.id),
     at: turn.at,
+    opened: turn.opened,
     hour: Math.floor(turn.at / HOUR_MS) * HOUR_MS,
     model: historyName(key, turn.model),
     lab: labOf(turn.model),

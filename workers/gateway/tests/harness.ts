@@ -527,6 +527,8 @@ export const harness = (
   };
   return {
     beside,
+    config,
+    layer,
     changes,
     events,
     eventsOf,
