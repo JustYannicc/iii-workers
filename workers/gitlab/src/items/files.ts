@@ -87,14 +87,12 @@ const threadsOf = (
         ];
       }
     );
-    const { console_changes: isOn } = yield* settings.get;
+    const { console_changes: may } = yield* settings.get;
     return {
       at,
       isCut: value.isCut,
       isLong: isLongUnsaid(value.nodes),
-      talk: isOn
-        ? talk.map((entry) => offeredIn(entry, throughClick(room)))
-        : talk,
+      talk: talk.map((entry) => offeredIn(entry, throughClick(room, may))),
     };
   });
 

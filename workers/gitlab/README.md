@@ -29,7 +29,7 @@ Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `console_changes` | `false` | Whether a click on the pages of iii's console changes things on GitLab [without asking for an approval](#a-click-in-the-console). Whoever may call `configuration::set` can turn it on |
+| `console_changes` | `off` | What a click on the pages of iii's console changes on GitLab [without asking for an approval](#a-click-in-the-console): `off` nothing, `small` a new comment or an answer in a thread, labels, assignees and reviewers, `all` everything the page offers. Whoever may call `configuration::set` can change it |
 | `perPage` | `20` | How many items a page of a list holds when the caller does not say |
 | `logLines` | `200` | How many of the last lines of a job's log `gitlab::job::log` returns when the caller does not say |
 | `pollSeconds` | `60` | Seconds between two looks at an account while something observes its [events](#events) (30 to 3600) |
@@ -203,6 +203,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | `gitlab::items::files`, `gitlab::items::file` | What a merge request changes, with the threads on the code; one whole file, before or after | 3 for the files, and one for each 40 conversations after the first; with them the item itself when nobody read it in the last five minutes; 1 to 3 for a file |
 | `gitlab::items::choices` | People, labels or milestones to choose from | one for each project, then none for five minutes |
 | `gitlab::items::change` | One change that `can` offered, on the person's click. Only iii's console may call it ([below](#a-click-in-the-console)) | what the function behind it takes |
+| `gitlab::items::clicks` | What was changed from the console through it, the newest first, without what was written. Only iii's console may call it ([below](#a-click-in-the-console)) | none |
 
 - What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, an item after 25 seconds, unless `fresh` is given or something changed. A page needs no timer of its own: [`gitlab::items::on-change`](#events) says when to read again.
 - What could not be read is in `problems`, by account or project, beside what could; so is a part GitLab failed on within its answer. When GitLab does not answer, or says to wait, the last answer comes with `late`. What an account may no longer see is forgotten, and does not come back as an older answer.
@@ -219,7 +220,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 
 ### A click in the console
 
-With the setting `console_changes` on, which it is not by itself, a click on the pull requests or issues page of iii's console changes things on GitLab without an approval of its own. Every action that would be `blocked` with `needs_approval` then names `gitlab::items::change`, and its fixed input is `{ do, fixed }`. The page sends what somebody fills in beside them:
+With the setting `console_changes` at `all` or `small`, which is `off` by itself, a click on the pull requests or issues page of iii's console changes things on GitLab without an approval of its own. Every action that would be `blocked` with `needs_approval`, with `small` only [the small ones](#small-changes), then names `gitlab::items::change`, and its fixed input is `{ do, fixed }`. The page sends what somebody fills in beside them:
 
 ```json
 {
@@ -256,9 +257,18 @@ With the setting `console_changes` on, which it is not by itself, a click on the
 | `edit_comment` | `gitlab::comment::edit-any` | no |
 | `delete_comment` | `gitlab::comment::delete` | yes |
 
-- **Who may call it.** Only a page of the console. Another worker, an agent's chat, `mcp-apps`, `approval-gate`, `iii call` and the worker itself are refused, and so are a call through an observer, one with any metadata, one without a name, and every call while the engine does not say who made it. **The engine says that a page of the console called, not which one or who sat at it. Turn it on only where nobody else can connect to the engine.**
+- **Who may call it.** Only a page of the console. Another worker, an agent's chat, `mcp-apps`, `approval-gate`, `iii call` and the worker itself are refused, and so are a call through an observer, one with any metadata, one without a name, and every call while the engine does not say who made it. **The engine says that a page of the console called, not which one or who sat at it. Choose `all` only where nobody else can connect to the engine.**
+- **What was changed from the console** the worker writes down before it makes the change, in a scope of its own in iii's state worker (`gitlab.clicks`), and `gitlab::items::clicks` answers it, for a page alone: which change, of what, when, and whether GitLab took it, the newest 200. Never what was written, nor a title. What cannot be written down is not done (`unavailable`). So a person sees a change they did not make.
 - **What stays of it.** The call's wide event has `change`: `do`, the project's path and the number of the item, comment, thread or pipeline once the function's contract read them, and for one that failed `failed` with the failure's name and `code` or `status`. Its time and `outcome` stand beside it. No text, title or description is on it. The engine keeps its newest 1,000 log records, for an hour. For longer, run [events](https://github.com/JustYannicc/iii-workers/tree/main/workers/events), which keeps wide events and searches them.
 - Agents are denied it by name, in `agent-guard`'s default list and in `iii-permissions.yaml`. approval-gate never holds it.
+
+#### Small changes
+
+With `small` these alone are clicks, by their exact names in `src/contracts/items-click.ts`: `issue_comment`, `issue_labels`, `issue_assignees`, `mr_comment`, `mr_reply`, `mr_labels`, `mr_assignees` and `mr_reviewers`. Everybody sees them, and each can be taken back. Everything else stays `blocked` with `needs_approval`, and a call for it is refused. No setting adds to the list. Right before a small change the worker looks whether it may be made by a click alone:
+
+- **It starts nothing**, as far as GitLab says. Needs an approval: a line that begins with a slash or a dollar sign and a word, blanks before it or not, as bots read commands (GitLab's own are refused in either setting), and everybody it names, in the text, as assignee or as reviewer, whom GitLab does not say to be a person: a bot, a service account, a group, `@all`, or a name nobody has. More than ten names are not looked up, and need one too.
+- **The item is as it was shown:** the same number in the same project, and as open, closed or merged as the page showed it (`state_shown` in `fixed`). Otherwise, and where a call does not say how it was shown, nothing is changed (`changed`).
+- **Not too many.** After twenty within ten minutes each needs an approval for an hour. Going on makes that no longer.
 
 ### Downloading a file
 
@@ -862,7 +872,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `ServiceUnavailable` | GitLab or connect could not be reached, or did not answer in time | Try again later; for a change, look first whether it is there, since GitLab may have done it |
 | `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect that is not followed; `redirected_to` names another host when it leads to one, but not for `gitlab::api` | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
 | `LineNotPlaced` | A comment on a line has no place in the diff that was read, GitLab no longer has that diff, or `sha` alone does not say which it was; nothing was posted | Read `gitlab::mr::diff` again and comment with the `sha` and `version` it gives |
-| `ChangeRefused` | A click in the console was not even tried: `forbidden`, the call is not a page's own; `unsupported`, `console_changes` is off; `invalid`, this change does not take that input; `changed`, what the page showed is otherwise by now. Nothing was changed | Its message says which |
+| `ChangeRefused` | A click in the console was not even tried: `forbidden`, the call is not a page's own; `unsupported`, `console_changes` is off; `needs_approval`, with `small` a click alone is not enough for it; `unavailable`, it could not be written down; `invalid`, this change does not take that input; `changed`, what the page showed is otherwise by now. Nothing was changed | Its message says which |
 | `NotDone` | A change that is neither done nor simply refused; `code` says which way ([above](#how-a-change-ends)) | For `half_done`, `timeout` and `unavailable`, read the thing again before sending anything; for the others, read it again and ask anew |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |

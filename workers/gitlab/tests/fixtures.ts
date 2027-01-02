@@ -14,6 +14,8 @@ import type { WideEvent } from "evlog";
 import { implement, serve } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import type { ClicksChange } from "item-pages/click";
+import { stateStandIn } from "item-pages/testing";
 import { GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
 
@@ -313,11 +315,14 @@ export const gitlabWith = (
     accountAt("work", "git.example.com"),
   ],
   {
-    clicks = false,
+    clicks = "off",
+    state = stateStandIn("gitlab"),
     ...standIn
   }: Pick<TestLayerOptions, "caller" | "onEvent"> & {
     /** The person lets their clicks in the console change things. */
-    readonly clicks?: boolean;
+    readonly clicks?: ClicksChange;
+    /** What the worker writes down; one of its own unless given. */
+    readonly state?: ReturnType<typeof stateStandIn>;
   } = {}
 ) =>
   withConnect(
@@ -325,7 +330,8 @@ export const gitlabWith = (
       functions.pipe(
         Layer.provide(settings.of({ ...defaults, console_changes: clicks }))
       ),
-      serve(implement(listAccounts, () => Effect.succeed({ accounts })))
+      serve(implement(listAccounts, () => Effect.succeed({ accounts }))),
+      state.served
     ),
     answer,
     { account: { site: "gitlab.com" }, service: service.service, ...standIn }

@@ -377,7 +377,7 @@ const sites = Layer.mergeAll(
     event_accounts: [],
     event_attempts: 5,
     page_size: 25,
-    console_changes: false,
+    console_changes: "off" as const,
     poll_seconds: 60,
     watch_seconds: 60,
   }),

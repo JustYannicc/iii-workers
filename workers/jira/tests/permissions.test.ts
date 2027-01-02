@@ -10,7 +10,7 @@ import { denied, denyList, listed } from "../scripts/deny.ts";
 import { permissionsYaml } from "../scripts/permissions.ts";
 import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
 import { lookForItemChanges } from "../src/contracts/items-change.ts";
-import { changeItem } from "../src/contracts/items-click.ts";
+import { changeItem, listClicks } from "../src/contracts/items-click.ts";
 import { lookAtIssues } from "../src/contracts/watch.ts";
 
 test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
@@ -25,6 +25,7 @@ test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
   assert.ok(rules.includes("  - jira::worklogs::list"));
   assert.ok(!rules.includes("  - jira::api::delete-issue"));
   assert.ok(!rules.includes("  - jira::worklogs::add"));
+  assert.ok(!rules.includes("  - jira::items::clicks"));
 });
 
 test("whatever decides who may do what is denied to agents twice, before anything is allowed", () => {
@@ -34,7 +35,7 @@ test("whatever decides who may do what is denied to agents twice, before anythin
   const firstAllowed = rules.findIndex((rule) => !rule.includes('"!'));
   const ours = denied();
   // Before them what runs by itself: the settings hook, what deletes an event's places and the polls. Then
-  // the person's own click on a page.
+  // the person's own click on a page, and what was changed by it.
   // The event has no rule: a deny would keep a chat from observing it, and it is private.
   const byItself = [
     "jira::on-config-change",
@@ -43,6 +44,7 @@ test("whatever decides who may do what is denied to agents twice, before anythin
     lookAtIssues.id,
     lookForItemChanges.id,
     changeItem.id,
+    listClicks.id,
   ];
   assert.deepEqual(
     rules.slice(0, firstAllowed),

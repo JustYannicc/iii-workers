@@ -59,7 +59,7 @@ export {
 } from "./contracts/asked.ts";
 export { downloadAttachment } from "./contracts/attachments.ts";
 export { itemsChanged, lookForItemChanges } from "./contracts/items-change.ts";
-export { changeItem } from "./contracts/items-click.ts";
+export { changeItem, listClicks } from "./contracts/items-click.ts";
 export { readItem } from "./contracts/items-read.ts";
 export { itemChoices, itemSources, listItems } from "./contracts/items.ts";
 export { readLinkedItems } from "./contracts/linked.ts";

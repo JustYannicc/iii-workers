@@ -103,6 +103,7 @@ export const roomOf = (
     links: linksOf(item, place?.default_branch),
     mayResolve: mayChange || item.author?.id === who.me,
     me: who.me,
+    state: detail.state,
     writes:
       place === undefined || place.isArchived
         ? "no"

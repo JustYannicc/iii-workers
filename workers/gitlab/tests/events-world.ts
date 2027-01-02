@@ -119,7 +119,7 @@ export const eventsWorld = (options: WorldOptions = {}) => {
         eventAttempts: 5,
         logLines: 200,
         perPage: 20,
-        console_changes: false,
+        console_changes: "off",
         pollSeconds: 60,
         watchSeconds: 60,
       })

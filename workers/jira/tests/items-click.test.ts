@@ -27,7 +27,7 @@ const clicking = async (
   options: IssueOptions = {},
   pick: (action: Action) => boolean = () => true,
   inTalk = false
-) => await press({ caller: PAGE, clicks: true, ...options }, pick, inTalk);
+) => await press({ caller: PAGE, clicks: "all", ...options }, pick, inTalk);
 type Clicking = Awaited<ReturnType<typeof clicking>>;
 
 const wrote = ({ sent }: Clicking) =>
@@ -79,11 +79,15 @@ const refusedAs = async (
 };
 
 test("turned off, which it is by itself, nothing is a click and the function refuses", async () => {
-  const { console_changes: isOn } = Schema.decodeUnknownSync(settings.schema)(
-    {}
-  );
-  assert.equal(isOn, false);
-  const jira = await clicking({ clicks: false });
+  const read = Schema.decodeUnknownSync(settings.schema);
+  for (const stored of [undefined, false, true, "yes", "ALL"]) {
+    assert.equal(
+      read(stored === undefined ? {} : { console_changes: stored })
+        .console_changes,
+      "off"
+    );
+  }
+  const jira = await clicking({ clicks: "off" });
   assert.ok(
     jira.found.every(({ function_id }) => function_id !== changeItem.id)
   );

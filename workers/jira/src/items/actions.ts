@@ -3,7 +3,8 @@ import type { Schema } from "effect";
 // needs the person's approval of exactly that call, which a page cannot ask for yet: it is shown, and
 // says so. Which of them ask is read from the contracts, not kept here a second time.
 import type { FunctionSpec } from "iii-effect/contract";
-import { asClick } from "item-pages";
+import { asClick, SHOWN_STATE } from "item-pages";
+import type { ClicksChange } from "item-pages/click";
 import type { Action, Need } from "item-pages/format";
 
 import {
@@ -14,7 +15,7 @@ import {
   updateIssue,
   watchIssue,
 } from "../contracts.ts";
-import { changeItem, DOES } from "../contracts/items-click.ts";
+import { changeItem, DOES, SMALL } from "../contracts/items-click.ts";
 import type { Do } from "../contracts/items-click.ts";
 import { ON_A_REQUEST } from "../visibility.ts";
 
@@ -97,14 +98,24 @@ const CLICKS = new Map(
   )
 );
 
-/** The same action once the person lets their clicks change things: what needed an approval is a click. */
-export const throughClick = (action: Action): Action => {
-  const does = CLICKS.get(`${action.function_id} ${action.action}`);
-  return does === undefined
-    ? action
-    : asClick(action, {
-        asks: ASKS_ONCE_MORE.has(does),
-        do: does,
-        functionId: changeItem.id,
-      });
-};
+/**
+ * The same action once the person lets their clicks change things: what needed an approval is a click, with
+ * `small` only what is one of the small changes. Any other stays as it is, with why. `status` is the one the
+ * issue is shown in.
+ */
+export const throughClick =
+  (status: string | undefined, may: ClicksChange) =>
+  (action: Action): Action => {
+    const does = CLICKS.get(`${action.function_id} ${action.action}`);
+    return does === undefined ||
+      may === "off" ||
+      (may === "small" &&
+        (status === undefined || !SMALL.some((one) => one === does)))
+      ? action
+      : asClick(action, {
+          asks: ASKS_ONCE_MORE.has(does),
+          do: does,
+          functionId: changeItem.id,
+          ...(status !== undefined && { shown: { [SHOWN_STATE]: status } }),
+        });
+  };

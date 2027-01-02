@@ -7,6 +7,8 @@ import { productTestWorker } from "atlassian/testing";
 import { Layer } from "effect";
 import { call, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import type { ClicksChange } from "item-pages/click";
+import { stateStandIn } from "item-pages/testing";
 import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
@@ -24,7 +26,7 @@ export const worker = (
     /** Who calls; the agent harness unless given. */
     readonly caller?: string;
     /** The person lets their clicks in the console change things. */
-    readonly clicks?: boolean;
+    readonly clicks?: ClicksChange;
     /** Nothing is connected. */
     readonly none?: boolean;
     /** In place of the fake Jira's own answer; undefined for that one. */
@@ -36,13 +38,14 @@ export const worker = (
 ) => {
   const jira = fakeJira(options);
   const gate = new GateStandIn();
+  const state = stateStandIn("jira");
   const tested = productTestWorker({
     caller: { worker: options.caller ?? "harness" },
     fake: (request) => options.instead?.(request, jira) ?? jira.answer(request),
-    functions: Layer.mergeAll(served, serve(gate.consume)).pipe(
+    functions: Layer.mergeAll(served, serve(gate.consume), state.served).pipe(
       Layer.provide(
         settings.of({
-          console_changes: options.clicks === true,
+          console_changes: options.clicks ?? "off",
           default_site: options.default_site ?? "",
           due_limit: 1000,
           event_accounts: [],
@@ -66,6 +69,7 @@ export const worker = (
   });
   return {
     jira,
+    state,
     ...tested,
     /** A call an agent makes, once the person allowed exactly it. */
     approved: async <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) => {

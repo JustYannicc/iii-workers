@@ -5,10 +5,14 @@ export {
   asClick,
   change,
   clicked,
+  notSmall,
   offered,
   offeredIn,
   readBy,
+  SHOWN_STATE,
 } from "./clicked.ts";
+export type { Steps } from "./clicked.ts";
+export { clicksOf, mayCommand } from "./clicks.ts";
 export { cursorOf, placeOf } from "./cursor.ts";
 export type { Listing, Place } from "./cursor.ts";
 export {
