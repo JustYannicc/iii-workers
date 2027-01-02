@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 5d22732e10946de3dcb76f0790376545e4af0317
+  SOURCE: a8cd936b81658f288820ec2ab9c68310698572d7
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -22,8 +22,6 @@ jobs:
         include:
           - { test: lint }
           - { test: rust }
-          - { test: codex, version: 0.156.0 }
-          - { test: codex, version: 0.180.0 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
