@@ -6,11 +6,20 @@ permissions:
   contents: read
 jobs:
   test:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: lint, run: 'cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings' }
+          - { part: unit, run: 'cargo test --locked --lib --bins' }
+          - { part: engine, run: 'for i in 1 2 3; do cargo test --locked --test integration quick_navigations_arrive || exit 1; done; cargo test --locked --test integration' }
+          - { part: rest, run: 'set --; for f in tests/*.rs; do n=$(basename $f .rs); [ $n = integration ] || set -- "$@" --test $n; done; cargo test --locked --no-fail-fast "$@"' }
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: d312876940838e5037fab93c6711f08a8944f13f
+      COMMIT: 98b1e3480e416f50cb7fe4cddbbc94969897f353
       SKIP_UI_BUILD: "1"
       III_ENGINE_WS_URL: ws://127.0.0.1:9
       III_URL: ws://127.0.0.1:9
@@ -47,14 +56,8 @@ jobs:
           for i in 1 2 3 4 5 6; do timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break; echo "slow, try $((i + 1))"; done
           sudo apt-get install -yq --no-install-recommends ffmpeg && ffmpeg -version | head -1
           echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
-      - name: Check formatting and lint
+      - name: Run this part
         working-directory: browser
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo fmt --all -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-      - name: The crash tests three times, then every unit test and the integration suite
-        working-directory: browser
-        run: |
-          for round in {1..3}; do cargo test --locked --lib --test integration page_crash_; done
-          cargo test --locked --lib --test integration
+          ${{ matrix.run }}
