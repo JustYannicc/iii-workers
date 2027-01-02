@@ -7,7 +7,7 @@ permissions:
 env:
   AT: "a75c845a86b8092199d59ddbce8a60e14a2d42f3"
   BASE: "9c19f9ffa671463515879cc26db432960b5d08d7"
-  GATE: "c95e7d291b6b6b1de86c60a4ae68c0261becf020"
+  GATE: "13aac136549901ed6206f2e23dfc31784815bb35"
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Types, design and Biome", checks: true }
+          - { name: "First visit", cold: true }
           - { name: "Move a chat in Chromium", browser: true }
     defaults:
       run:
@@ -36,9 +36,11 @@ jobs:
           ref: ${{ env.AT }}
           persist-credentials: false
           show-progress: false
-      - name: Put the gate's commit on top
-        if: matrix.browser
+      - name: Put the gate's commit and one shared first file on top
         run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2675.diff" https://github.com/iii-hq/workers/pull/2675.diff
+          git apply --index --include=ade/web/vite.config.ts "$RUNNER_TEMP/2675.diff"
+          grep -n "initial" ade/web/vite.config.ts
           git fetch -q --no-tags --depth=2 origin "$GATE"
           git diff --binary "$GATE^" "$GATE" | git apply --index
           git diff --cached --stat

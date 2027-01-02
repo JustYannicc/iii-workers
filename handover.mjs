@@ -271,6 +271,8 @@ async function handover(page, id, failure) {
   await expect(result).toContainText('Finch got')
   await capture(page, result, 'opened')
   await page.reload()
+  // The console opens with a new chat.
+  await entry.press('Enter')
   await expect(chat).toHaveAttribute('data-chat-session-hydrated', 'true')
   await expect(result).toContainText('Handed over')
   await expect(result).toContainText('Finch')
