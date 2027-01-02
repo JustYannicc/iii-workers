@@ -6,8 +6,10 @@ import { EvlogLogger, implement } from "iii-effect";
 import { current, deviceAuthor, vaultIo } from "./context.ts";
 import {
   bringBack,
+  checkNote,
   NoteExists,
   NoteNotFound,
+  NotInFormat,
   onChange,
   pageNotes,
   pageText,
@@ -17,6 +19,8 @@ import {
 import { erasedOf } from "./erased.ts";
 import { absorbFolder } from "./folder.ts";
 import { git } from "./git.ts";
+import { isKnowledge } from "./keeping.ts";
+import { aboutOf, byPerson, isReserved, personActor } from "./knowledge.ts";
 import { EMPTY, lineageOf } from "./lineage.ts";
 import type { Deletion, Note } from "./lineage.ts";
 import { exclusively, fileAt } from "./repository.ts";
@@ -52,13 +56,33 @@ const madeAt = (note: Note, commit: string) => {
     : Effect.succeed(version);
 };
 
+/** More than this is no note to read on a page. */
+const MOST_SHOWN = 1_048_576;
+
+const textOf = (bytes: Buffer | undefined) => {
+  if (bytes === undefined || bytes.length > MOST_SHOWN) {
+    return null;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+};
+
+const blobOf = (dir: string, blob: string) =>
+  git(dir, ["cat-file", "blob", blob], { accept: [128] }).pipe(
+    Effect.map(({ exit, stdout }) => (exit === 0 ? stdout : undefined))
+  );
+
 export const pageNotesLive = implement(pageNotes, () =>
   Effect.gen(function* pageNotesHandler() {
     const log = yield* EvlogLogger;
-    const { dir } = yield* current;
+    const { dir, values } = yield* current;
     const notes = (yield* files(dir)).flatMap((note) => {
       const last = lastOf(note);
-      return last === undefined
+      return last === undefined ||
+        (isKnowledge(values) && isReserved(note.path))
         ? []
         : [
             {
@@ -80,14 +104,19 @@ export const pageNotesLive = implement(pageNotes, () =>
 export const pageVersionsLive = implement(pageVersions, ({ id }) =>
   Effect.gen(function* pageVersionsHandler() {
     const log = yield* EvlogLogger;
-    const { dir } = yield* current;
+    const { dir, values } = yield* current;
     const note = yield* byId(yield* files(dir), id);
     const erased = yield* erasedOf(dir);
     log.set({
       notes: { path: note.path, versions: note.versions.length },
     });
     const isThere = note.deleted === undefined;
+    const text =
+      isThere && isKnowledge(values)
+        ? textOf(yield* vaultIo(blobOf(dir, note.blob)))
+        : null;
     return {
+      checked: text === null ? null : (aboutOf(text)?.checked ?? null),
       deleted: note.deleted === undefined ? null : madeBy(note.deleted),
       path: note.path,
       versions: note.versions
@@ -103,25 +132,6 @@ export const pageVersionsLive = implement(pageVersions, ({ id }) =>
     };
   })
 );
-
-/** More than this is no note to read on a page. */
-const MOST_SHOWN = 1_048_576;
-
-const textOf = (bytes: Buffer | undefined) => {
-  if (bytes === undefined || bytes.length > MOST_SHOWN) {
-    return null;
-  }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-};
-
-const blobOf = (dir: string, blob: string) =>
-  git(dir, ["cat-file", "blob", blob], { accept: [128] }).pipe(
-    Effect.map(({ exit, stdout }) => (exit === 0 ? stdout : undefined))
-  );
 
 export const pageTextLive = implement(pageText, ({ commit, id }) =>
   Effect.gen(function* pageTextHandler() {
@@ -166,6 +176,42 @@ export const bringBackLive = implement(bringBack, ({ commit, id }) =>
   )
 );
 
+export const checkNoteLive = implement(checkNote, ({ commit, id }) =>
+  write(
+    "markdown-notes::page::check",
+    ({ dir, values }) =>
+      Effect.gen(function* planCheck() {
+        const note = yield* byId(yield* lineageOf(dir), id);
+        if (note.deleted !== undefined) {
+          return yield* new NoteNotFound({ path: note.path });
+        }
+        // What came after the version they saw, they have not checked.
+        if (note.versions.at(-1)?.at.commit !== commit) {
+          return yield* new RevisionNotFound({ revision: commit });
+        }
+        const text = textOf(yield* blobOf(dir, note.blob));
+        const checked =
+          text === null || !isKnowledge(values)
+            ? undefined
+            : byPerson(text, {
+                at: new Date().toISOString(),
+                by: personActor(values.personName),
+              });
+        if (checked === undefined) {
+          return yield* new NotInFormat({ path: note.path });
+        }
+        const bytes = Buffer.from(checked);
+        return {
+          created: false,
+          edits: [{ content: bytes, path: note.path }],
+          path: note.path,
+          size: bytes.length,
+        };
+      }),
+    PERSON
+  )
+);
+
 export const onChangeLive = implement(onChange, (change) =>
   Effect.succeed(change)
 );
@@ -175,5 +221,6 @@ export const paged = [
   pageVersionsLive,
   pageTextLive,
   bringBackLive,
+  checkNoteLive,
   onChangeLive,
 ] as const;

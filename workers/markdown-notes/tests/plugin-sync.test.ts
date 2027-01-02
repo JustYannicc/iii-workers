@@ -71,6 +71,8 @@ const onEngine = async <A, E>(
         dailyFormat: "YYYY-MM-DD",
         excluded: [],
         folder: root,
+        format: "plain",
+        personName: "me",
         maxFileBytes: 1_000_000,
         searchLimit: 20,
         timeZone: "UTC",

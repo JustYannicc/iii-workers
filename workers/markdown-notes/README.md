@@ -52,6 +52,8 @@ Entry `default-markdown-notes` in the default Compose namespace (`markdown-notes
 | `agentsFolder` | empty | Empty: agents make notes anywhere, and none is marked. With a name, such as `Agents`: the folder agents make their own notes in; see [The agents' folder](#the-agents-folder). With another name later, the notes in the old folder are no longer marked |
 | `maxFileBytes` | `52428800` | The largest file a device may push, in bytes; a larger one is refused and stays on the device. The plugin itself sends none above 8 MiB, so a higher value changes nothing for it |
 | `excluded` | `[]` | Folders left out of list, search, graph, tags and the notes scanned for backlinks, such as `Templates` |
+| `format` | `plain` | How notes are kept. `plain`: any Markdown. `knowledge`: in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format), with marks for who wrote a note and who checked it; see [The knowledge format](#the-knowledge-format) |
+| `personName` | `me` | The name in a note the person has checked, as `human:me` |
 | `binDays` | `30` | How long a note the person deleted on a device can still come back before it is erased; a smaller number erases what is older within the hour. See [Deleting for good](#deleting-for-good) |
 | `dailyFolder` | empty | The folder daily notes are in, such as `Daily`; empty for the top level. Set it as in Obsidian's own Daily notes options, or agents and Obsidian use different notes |
 | `dailyFormat` | `YYYY-MM-DD` | A daily note's name: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, other characters as they are (`/` makes folders), letters in `[brackets]`. Month and weekday names (`MMMM`, `dddd`) are refused. Match the Date format in Obsidian's Daily notes options |
@@ -80,6 +82,7 @@ What a person sees in Obsidian, and the functions that show it:
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
 | `markdown-notes::list` | `{ "folder"?, "limit"? }` | `{ "notes": Note[], "total" }`, newest first | `BadPath` |
+| `markdown-notes::contents` | `{ "folder"?, "limit"? }` | `{ "folders": { "path", "notes" }[], "notes": { "path", "title", "type", "description", "unchecked" }[], "total" }` |  |
 | `markdown-notes::search` | `{ "query", "limit"? }` | `{ "matches": (Note & { "lines" })[], "total" }` |  |
 | `markdown-notes::read` | `{ "path" }` | `Note & { "content", "properties", "tags", "links", "unresolved", "revision" }` | `BadPath`, `NoteNotFound` |
 | `markdown-notes::backlinks` | `{ "path" }` | `{ "path", "backlinks": (Note & { "lines" })[] }` | `BadPath`, `NoteNotFound` |
@@ -151,6 +154,32 @@ Each returns `{ "path", "erased", "kept" }`: how many texts went, and how many s
 - **Git here takes only the worker's own settings:** not the machine's or the user's, and in the vault's `.git/config` only what `git init` and the worker write, and `core.excludesFile`. Every command names that `.git`, so git never looks for a repository, and one inside the folder is never looked into. A vault with another setting there, or whose `.git` is no folder of its own, is refused with `FolderUnavailable` (code `git-settings`), which names it, and nothing is changed; `git config --unset` takes a setting out. Its hooks do not run.
 - **The folder follows `main` without ever being reset.** The worker records which commit the folder was last brought to (`refs/obsidian/folder`). Before each write, what differs from it (a change made in the folder by hand, outside the worker) is committed and merged like any write, and the folder is then moved to `main` with a two-tree `read-tree`, which leaves untouched files alone and stops rather than overwrite a file edited meanwhile. A change made in the folder is recorded there before it lands, so a process stopped anywhere in between leaves nothing behind that the next look or write does not finish.
 - **Who changed what** is in history: an agent's changes carry the `agentName` setting and the function that made them, a device's its name.
+
+## The knowledge format
+
+With `format` set to `knowledge`, what agents write is kept in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format), version 0.3: a Markdown file for each thing worth knowing, with a header that says what it is, who wrote it and who has checked it.
+
+```markdown
+---
+type: Person
+title: Ana
+description: My sister.
+generated: { by: "agent:Agent", at: "2027-01-02T10:00:00.000Z" }
+verified: { by: "human:me", at: "2027-01-02T11:00:00.000Z" }
+---
+
+Birthday: 9 March.
+```
+
+- **A note an agent makes or rewrites says its `type`,** any word. One without, or with a header that not every reader would read alike (a key twice, YAML aliases), is refused with `NotInFormat`. A day's note made by `daily::append` gets a header by itself.
+- **The worker writes `generated` and `verified`, never the agent.** What an agent writes there is replaced. A change by an agent makes the note unchecked again; the earlier check stays in the header, as one from before the change. Where Git put a text together, after an edit of an older version or a settled conflict, the marks are set on the result before it lands, so no version ever shows a person's check on an agent's words.
+- **Only the person says that they have checked a note,** with a button on the worker's page, and only for the version they see there. `unchecked` in `list`, `search`, `read`, `backlinks` and `daily::read` follows from it.
+- **A text brought back or moved stays as it was,** its marks included: they were made on exactly that text.
+- **What the person writes themselves gets no mark,** on a device or in the folder, and is never refused.
+- **`contents` says what is in a folder:** each note's title, type and description, and the folders below. It is put together for each call. The format's `index.md` with such a list is not written: it would keep words of a note that is later erased for good. The top folder gets an `index.md` that says the version of the format and nothing else. `index.md` and `log.md` are not notes here, and agents cannot write them.
+- **It is a record, not a lock.** A program that can write in the folder itself can write any mark. What holds is the history: it says who made each version.
+
+Turning it on changes no note that is there: a check an agent wrote into a note while `format` was `plain` counts from then on, so look through older notes that say `verified` first. Turning it off leaves the headers in the notes.
 
 ## Device sync
 

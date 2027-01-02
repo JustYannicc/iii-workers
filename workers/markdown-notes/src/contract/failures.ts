@@ -68,6 +68,15 @@ export class NoteChanged extends Schema.TaggedError<NoteChanged>()(
   }
 }
 
+export class NotInFormat extends Schema.TaggedError<NotInFormat>()(
+  "NotInFormat",
+  { path: Schema.String }
+) {
+  override get message() {
+    return `${JSON.stringify(this.path)} is refused: notes here are in the Open Knowledge Format, so the text starts with a YAML header between two lines of ---, which says at least the note's type, such as type: Person, each key once. Leave generated and verified out: the worker writes who wrote the note and who checked it`;
+  }
+}
+
 export class NoteExists extends Schema.TaggedError<NoteExists>()("NoteExists", {
   path: Schema.String,
 }) {
@@ -202,7 +211,7 @@ export const Summary = Schema.Struct({
   title: Schema.String.annotate({ description: "The file name without .md" }),
   unchecked: Schema.Boolean.annotate({
     description:
-      "In the agents' folder: an agent wrote it and the person has not taken it over. Never take it for what the person knows or thinks.",
+      "An agent wrote it and the person has not checked it as it is now: it is in the agents' folder, or, where notes are in the Open Knowledge Format, has no check of theirs since its last change. Never take it for what the person knows or thinks.",
   }),
 });
 

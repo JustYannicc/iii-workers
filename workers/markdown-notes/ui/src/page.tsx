@@ -37,6 +37,7 @@ import {
   MOST,
   notes,
   opened,
+  sayChecked,
   textOf,
   versionOf,
   versionsOf,
@@ -235,10 +236,46 @@ const VersionRow = ({
   );
 };
 
+/** Whether the person has checked the note as it is now, and the button that says so. */
+const Checked = ({
+  commit,
+  fresh,
+  id,
+  isChecked,
+}: {
+  /** The version they see: one that came since has to be looked at first. */
+  readonly commit: string;
+  readonly fresh: boolean;
+  readonly id: string;
+  readonly isChecked: boolean;
+}) => {
+  const [saying, say] = useAtom(sayChecked);
+  return isChecked ? (
+    <Tag>You have checked this</Tag>
+  ) : (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-muted-foreground text-sm">
+        Not checked by you since its last change.
+      </span>
+      <Button
+        disabled={!fresh || saying.waiting}
+        onClick={() => {
+          say({ commit, id });
+        }}
+        size="sm"
+        variant="outline"
+      >
+        I have checked this
+      </Button>
+    </div>
+  );
+};
+
 const Versions = ({ id }: { readonly id: string }) => {
   const result = useAtomValue(versionsOf(id));
   const choose = useAtomSet(chosen);
   const [brought] = useAtom(bringVersionBack);
+  const [said] = useAtom(sayChecked);
   const fresh = useStanding(result).kind === "fresh";
   const last = AsyncResult.value(result);
   return (
@@ -256,6 +293,7 @@ const Versions = ({ id }: { readonly id: string }) => {
         </Button>
       </div>
       <Failed result={brought} title="Not brought back" />
+      <Failed result={said} title="Not marked as checked" />
       {Option.isNone(last) ? (
         <>
           <Failed result={result} title="The versions could not be read" />
@@ -275,7 +313,15 @@ const Versions = ({ id }: { readonly id: string }) => {
                 : `Deleted: ${madeBy(last.value.deleted)}. Bring a version back and the note is there again.`}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-col gap-3">
+            {last.value.checked === null ? null : (
+              <Checked
+                commit={last.value.versions[0]?.commit ?? ""}
+                fresh={fresh}
+                id={id}
+                isChecked={last.value.checked}
+              />
+            )}
             <ul className="flex flex-col">
               {last.value.versions.map((version) => (
                 <VersionRow

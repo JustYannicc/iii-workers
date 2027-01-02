@@ -26,6 +26,8 @@ export interface Folder {
   readonly excluded: readonly string[];
   /** Where agents make their notes. */
   readonly agents: Agents;
+  /** Whether the notes are in the Open Knowledge Format. */
+  readonly isKnowledge: boolean;
 }
 
 /** Whether a note is in an excluded folder, so list, search and backlinks leave it out. */
@@ -87,7 +89,8 @@ const unlessMissing = <A>(effect: Effect.Effect<A, string>) =>
 export const openFolder = (
   folder: string,
   excluded: readonly string[],
-  agentsFolder: string
+  agentsFolder: string,
+  isKnowledge = false
 ) =>
   Effect.gen(function* openFolderEffect() {
     if (folder.trim() === "") {
@@ -114,6 +117,7 @@ export const openFolder = (
     return {
       agents: { name: agentsFolder.normalize("NFC") },
       excluded: cleaned,
+      isKnowledge,
       root,
     } satisfies Folder;
   });

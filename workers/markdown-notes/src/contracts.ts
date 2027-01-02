@@ -15,6 +15,7 @@ export {
   NoteExists,
   NoteChanged,
   NoteNotFound,
+  NotInFormat,
   OperationReused,
   RevisionNotFound,
 } from "./contract/failures.ts";
@@ -30,6 +31,7 @@ export {
 } from "./contract/bin.ts";
 export {
   bringBack,
+  checkNote,
   onChange,
   pageNotes,
   pageText,
@@ -38,6 +40,7 @@ export {
 export type { Known, Version } from "./contract/page.ts";
 export {
   backlinks,
+  contents,
   graph,
   list,
   read,

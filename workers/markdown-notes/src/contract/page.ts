@@ -11,6 +11,7 @@ import {
   Commit,
   NoteExists,
   NoteNotFound,
+  NotInFormat,
   RevisionNotFound,
   VaultFailures,
   Written,
@@ -56,6 +57,7 @@ export const pageNotes = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct({ notes: Schema.Array(KnownSchema) }),
   readOnly: true,
+  title: "List every file in the vault",
 });
 
 const VersionSchema = Schema.Struct({
@@ -80,11 +82,16 @@ export const pageVersions = defineFunction({
   id: "markdown-notes::page::versions",
   input: Schema.Struct({ id: Id }),
   output: Schema.Struct({
+    checked: Schema.NullOr(Schema.Boolean).annotate({
+      description:
+        "Whether the person has checked it as it is now; null where that cannot be said: deleted, or not in the knowledge format",
+    }),
     deleted: Schema.NullOr(Schema.Struct(Made)),
     path: Schema.String,
     versions: Schema.Array(VersionSchema),
   }),
   readOnly: true,
+  title: "List a file's versions",
 });
 
 export const pageText = defineFunction({
@@ -99,6 +106,7 @@ export const pageText = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Read an old version of a file",
 });
 
 export const bringBack = defineFunction({
@@ -116,4 +124,28 @@ export const bringBack = defineFunction({
   input: takesOnly(Schema.Struct({ commit: Commit, id: Id })),
   onBehalf: "nobody_else",
   output: Written,
+  title: "Bring back an old version of a file",
+});
+
+export const checkNote = defineFunction({
+  callers: "app",
+  description:
+    "Writes into a note that the person has checked it as it is now. Only for the version they saw: one that came since has to be looked at first.",
+  error: Schema.Union([
+    ...VaultFailures,
+    BadPath,
+    NoteNotFound,
+    NotInFormat,
+    RevisionNotFound,
+  ]),
+  id: "markdown-notes::page::check",
+  input: takesOnly(
+    Schema.Struct({
+      commit: Commit.annotate({ description: "The version they saw" }),
+      id: Id,
+    })
+  ),
+  onBehalf: "nobody_else",
+  output: Written,
+  title: "Say a note is checked",
 });

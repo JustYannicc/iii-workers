@@ -22,6 +22,7 @@ import {
 } from "./devices.ts";
 import { gitText } from "./git.ts";
 import { changesOf, historyOf } from "./history.ts";
+import { finishing } from "./keeping.ts";
 import { exclusively } from "./repository.ts";
 import { notePath } from "./vault.ts";
 
@@ -133,7 +134,15 @@ export const resolveLive = implement(resolve, ({ choices, conflict }) =>
         ? agent(values.agentName)
         : deviceAuthor(device, yield* deviceName(dir, device));
     const resolved = yield* vaultIo(
-      exclusively(resolveConflict(dir, conflict, choices, author))
+      exclusively(
+        resolveConflict(
+          dir,
+          conflict,
+          choices,
+          author,
+          device === undefined ? finishing(dir, values) : undefined
+        )
+      )
     ).pipe((landed) => announcingLanded(landed, dir));
     yield* announce(dir, resolved.commit);
     log.set({

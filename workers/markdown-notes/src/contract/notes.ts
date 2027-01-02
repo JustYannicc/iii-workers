@@ -35,6 +35,57 @@ export const list = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "List notes",
+});
+
+export const contents = defineFunction({
+  description:
+    "What is in the vault or one of its folders, to see where to look before opening notes: each note's title, type and one-sentence description from its header, and the folders below with how many notes each holds.",
+  error: Schema.Union([...VaultFailures, BadPath]),
+  id: "markdown-notes::contents",
+  input: Schema.Struct({
+    folder: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The folder to look in; the top one when absent",
+      })
+    ),
+    limit: Schema.optionalKey(
+      Limit.annotate({
+        description: "At most this many notes; 200 when absent",
+      })
+    ),
+  }),
+  output: Schema.Struct({
+    folders: Schema.Array(
+      Schema.Struct({
+        notes: Schema.Int.annotate({
+          description: "How many notes are in it and below",
+        }),
+        path: Schema.String,
+      })
+    ),
+    notes: Schema.Array(
+      Schema.Struct({
+        description: Schema.String.annotate({
+          description: "One sentence about it; empty when its header has none",
+        }),
+        path: Summary.fields.path,
+        title: Schema.String.annotate({
+          description: "From its header, else the file name",
+        }),
+        type: Schema.String.annotate({
+          description:
+            "What kind of note it is, such as Person or Decision; empty when it says none",
+        }),
+        unchecked: Summary.fields.unchecked,
+      })
+    ),
+    total: Schema.Int.annotate({
+      description: "How many notes are in the folder itself, before the limit",
+    }),
+  }),
+  readOnly: true,
+  title: "See what is in a folder",
 });
 
 export const search = defineFunction({
@@ -60,6 +111,7 @@ export const search = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Search notes",
 });
 
 export const read = defineFunction({
@@ -91,6 +143,7 @@ export const read = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Read a note",
 });
 
 export const backlinks = defineFunction({
@@ -106,6 +159,7 @@ export const backlinks = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "List notes that link here",
 });
 
 export const graph = defineFunction({
@@ -135,6 +189,7 @@ export const graph = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Show how notes link",
 });
 
 export const tags = defineFunction({
@@ -154,6 +209,7 @@ export const tags = defineFunction({
     ),
   }),
   readOnly: true,
+  title: "List tags",
 });
 
 export const readDaily = defineFunction({
@@ -174,4 +230,5 @@ export const readDaily = defineFunction({
     revision: Commit,
   }),
   readOnly: true,
+  title: "Read a day's note",
 });

@@ -17,6 +17,7 @@ import {
   Limit,
   NoteExists,
   NoteNotFound,
+  NotInFormat,
   Path,
   RevisionNotFound,
   VaultFailures,
@@ -33,6 +34,7 @@ export const append = defineFunction({
   onBehalf: "nobody_else",
   input: takesOnly(Schema.Struct({ path: Path, text: Text })),
   output: Written,
+  title: "Add to a note",
 });
 
 export const appendDaily = defineFunction({
@@ -53,12 +55,19 @@ export const appendDaily = defineFunction({
     })
   ),
   output: Written,
+  title: "Add to a day's note",
 });
 
 export const create = defineFunction({
   description:
     "Writes: creates a new note, and its folders when they do not exist. With an agents' folder set, only in it (Agents/Trip plan): the person moves it out once they have checked it. Fails when a note of that path exists.",
-  error: Schema.Union([...VaultFailures, BadPath, NoteExists, AgentsFolder]),
+  error: Schema.Union([
+    ...VaultFailures,
+    BadPath,
+    NoteExists,
+    AgentsFolder,
+    NotInFormat,
+  ]),
   id: "markdown-notes::create",
   onBehalf: "nobody_else",
   input: takesOnly(
@@ -68,6 +77,7 @@ export const create = defineFunction({
     })
   ),
   output: Written,
+  title: "Create a note",
 });
 
 export const edit = defineFunction({
@@ -79,6 +89,7 @@ export const edit = defineFunction({
     NoteNotFound,
     RevisionNotFound,
     Conflicted,
+    NotInFormat,
   ]),
   id: "markdown-notes::edit",
   onBehalf: "nobody_else",
@@ -94,6 +105,7 @@ export const edit = defineFunction({
     })
   ),
   output: Written,
+  title: "Edit a note",
 });
 
 export const move = defineFunction({
@@ -115,6 +127,7 @@ export const move = defineFunction({
     })
   ),
   output: Written,
+  title: "Rename or move a note",
 });
 
 export const remove = defineFunction({
@@ -127,6 +140,7 @@ export const remove = defineFunction({
   onBehalf: "nobody_else",
   input: takesOnly(Schema.Struct({ path: Path })),
   output: Written,
+  title: "Delete a note",
 });
 
 export const restore = defineFunction({
@@ -149,6 +163,7 @@ export const restore = defineFunction({
     })
   ),
   output: Written,
+  title: "Restore a note",
 });
 
 const Entry = Schema.Struct({
@@ -189,6 +204,7 @@ export const history = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Show what changed and when",
 });
 
 export const changes = defineFunction({
@@ -217,6 +233,7 @@ export const changes = defineFunction({
     ),
   }),
   readOnly: true,
+  title: "Compare two states of the vault",
 });
 
 const ConflictInfo = Schema.Struct({
@@ -247,6 +264,7 @@ export const conflicts = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct({ conflicts: Schema.Array(ConflictInfo) }),
   readOnly: true,
+  title: "List conflicts",
 });
 
 export const resolve = defineFunction({
@@ -288,6 +306,7 @@ export const resolve = defineFunction({
       description: "Each settled path, where it is now",
     }),
   }),
+  title: "Settle a conflict",
 });
 
 export const devices = defineFunction({
@@ -311,4 +330,5 @@ export const devices = defineFunction({
     ),
   }),
   readOnly: true,
+  title: "List devices that sync",
 });

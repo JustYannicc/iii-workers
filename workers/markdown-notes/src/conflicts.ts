@@ -25,7 +25,7 @@ import {
   treeOf,
   withOnly,
 } from "./repository.ts";
-import type { Author } from "./repository.ts";
+import type { Author, Finish } from "./repository.ts";
 
 export interface Conflict {
   readonly conflict: string;
@@ -202,7 +202,9 @@ export const resolveConflict = (
   dir: string,
   conflict: string,
   choices: readonly Choice[],
-  author: Author
+  author: Author,
+  /** What the settled texts still need before they land. */
+  finish?: Finish
 ) =>
   Effect.gen(function* resolveConflictEffect() {
     const commit = yield* gitText(
@@ -306,7 +308,7 @@ export const resolveConflict = (
     );
     const resolution = yield* commitTree(
       dir,
-      tree,
+      finish === undefined ? tree : yield* finish(head, tree),
       [head, commit],
       `Resolve conflict ${conflict}`,
       author
