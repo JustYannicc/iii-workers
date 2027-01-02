@@ -6,7 +6,7 @@ import { Effect, Option, Struct } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { leftOverFor, ways } from "./agents-way-left.ts";
-import type { Account } from "./agents-way-left.ts";
+import type { Account, unclaimedWays } from "./agents-way-left.ts";
 import { agentsSuiteOf, OWN } from "./apart.ts";
 import { MAX_WENT_BACK, NotInList } from "./contracts.ts";
 import type { AgentsWayFields, KeptAgentsWay, WentBack } from "./contracts.ts";
@@ -34,8 +34,10 @@ const unread = (suite: string) =>
   );
 
 /** What is left over for an account; a store that does not answer fails, as an unread choice does. */
-const leftFor = (record: Account) =>
-  leftOverFor(record).pipe(Effect.catchDefect(() => unread(record.service)));
+const leftFor = (record: Account, unclaimed?: typeof unclaimedWays) =>
+  leftOverFor(record, unclaimed).pipe(
+    Effect.catchDefect(() => unread(record.service))
+  );
 
 /**
  * What was chosen for an account, as it is stored now, and whether anybody chose. A choice that
@@ -43,7 +45,8 @@ const leftFor = (record: Account) =>
  * again: it is never taken for none.
  */
 export const keptWayOf = Effect.fnUntraced(function* keptWayOf(
-  record: Account
+  record: Account,
+  unclaimed?: typeof unclaimedWays
 ) {
   const { account_id: id, service: suite } = record;
   if (agentsSuiteOf(suite) === undefined) {
@@ -55,7 +58,7 @@ export const keptWayOf = Effect.fnUntraced(function* keptWayOf(
   }
   const read = yield* ways.read(id);
   if (read._tag === "absent") {
-    const { isUnsure, own } = yield* leftFor(record);
+    const { isUnsure, own } = yield* leftFor(record, unclaimed);
     return isUnsure
       ? yield* unavailable(
           suite,

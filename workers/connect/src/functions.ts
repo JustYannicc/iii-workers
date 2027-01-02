@@ -1,6 +1,6 @@
 // The functions other workers and agents call. Each puts what it learns on its wide event: the
 // service, the account by its name, the outcome. Never a token.
-import { Effect, Option, Struct } from "effect";
+import { Clock, Effect, Option, Struct } from "effect";
 import {
   appCaller,
   callerIs,
@@ -45,7 +45,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { dropAgentsOf, sweepAgents } from "./agents-account.ts";
-import { sweepAgentsWays } from "./agents-way-left.ts";
+import { sweepAgentsWays, unclaimedWays } from "./agents-way-left.ts";
 import { withAgentsTools } from "./agents-way-list.ts";
 import { forgetAgentsWay, keptWayOf, mayNeedApi } from "./agents-way.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
@@ -227,7 +227,11 @@ const withId = (row: ServiceAccountRow) =>
         Effect.catchCause(() => Effect.succeed(row))
       );
 
-const withChoice = (given: ServiceAccountRow, enabled: boolean) =>
+const withChoice = (
+  given: ServiceAccountRow,
+  enabled: boolean,
+  unclaimed: typeof unclaimedWays
+) =>
   Effect.gen(function* listChoice() {
     const row = yield* withId(given);
     if (row.account_id === undefined) {
@@ -237,7 +241,7 @@ const withChoice = (given: ServiceAccountRow, enabled: boolean) =>
         ? { ...row, agents_way: "unknown" as const }
         : row;
     }
-    const agents_way = yield* keptWayOf(row).pipe(
+    const agents_way = yield* keptWayOf(row, unclaimed).pipe(
       Effect.orElseSucceed(() => "unknown" as const)
     );
     if (agents_way !== undefined) {
@@ -262,7 +266,11 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     const log = yield* EvlogLogger;
     const onPage = yield* callerIs(appCaller(WORKER));
     const listing = accountsFor(input.service);
-    const records = yield* onPage ? seeingOwn(listing) : listing;
+    const {
+      rows: records,
+      stored,
+      registered,
+    } = yield* onPage ? seeingOwn(listing) : listing;
     const wanted = records.filter(
       (record) =>
         input.needs_person !== true || record.status === "needs_sign_in"
@@ -274,13 +282,30 @@ export const listAccountsLive = implement(listAccounts, (input) =>
       return { accounts: rows };
     }
     // What a row says of the worker its copy is for is the page's alone, and asked for it alone.
-    const uses = input.delivery === false ? NO_USES : yield* usesOf(rows);
-    const open = yield* openSignIns();
-    const kept = yield* keptSignIns();
-    const apps = yield* appAccounts();
-    const at_now = yield* now;
-    const stored = yield* accountsOf();
-    const waiting = yield* ownCopies(input.delivery === false ? [] : stored);
+    const enabled = yield* agentsOn;
+    const toolsFor = withAgentsTools(stored, enabled);
+    // Only accounts without a choice need this scan. Share it within this list alone.
+    const unclaimed = yield* Effect.cached(unclaimedWays);
+    const [uses, waiting, pageRows] = yield* Effect.all(
+      [
+        input.delivery === false ? Effect.succeed(NO_USES) : usesOf(rows),
+        ownCopies(input.delivery === false ? [] : stored),
+        Effect.forEach(
+          rows,
+          (row) =>
+            isServiceAccount(row)
+              ? withChoice(row, enabled, unclaimed).pipe(Effect.map(toolsFor))
+              : Effect.succeed(row),
+          { concurrency: 8 }
+        ),
+      ],
+      { concurrency: "unbounded" }
+    );
+    const millis = yield* Clock.currentTimeMillis;
+    const open = openSignIns(stored, millis);
+    const kept = keptSignIns(stored, millis);
+    const apps = appAccounts(stored, registered);
+    const at_now = new Date(millis).toISOString();
     // Whom an input is for is the person's to read, on the page alone, so no public row has it.
     const aheads = new Map(
       stored.map((record) => [
@@ -289,15 +314,6 @@ export const listAccountsLive = implement(listAccounts, (input) =>
           .filter(({ until }) => !isPast(until, at_now))
           .map((ahead) => Struct.omit(ahead, ["key"])),
       ])
-    );
-    const enabled = yield* agentsOn;
-    const toolsFor = withAgentsTools(stored, enabled);
-    const pageRows = yield* Effect.all(
-      rows.map((row) =>
-        isServiceAccount(row)
-          ? withChoice(row, enabled).pipe(Effect.map(toolsFor))
-          : Effect.succeed(row)
-      )
     );
     return {
       accounts: pageRows.map((row) => {

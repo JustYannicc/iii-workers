@@ -4,11 +4,11 @@
 // open: its list sets and clears this, and a sign-in started here is kept at once.
 import { isDeepStrictEqual } from "node:util";
 
-import { Clock, Effect, Option, Struct } from "effect";
+import { Effect, Option, Struct } from "effect";
 import type { Types } from "effect";
 import { raise } from "iii-effect";
 
-import { accountsOf, modifyAccount } from "./accounts.ts";
+import { modifyAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { WebState } from "./callees.ts";
 import { checksFinished } from "./contracts.ts";
@@ -166,12 +166,9 @@ export const startedAgain = (record: AccountRecord) =>
       );
 
 /** The sign-ins open now, by `service/account`, for connect's own page. */
-export const openSignIns = Effect.fnUntraced(function* openSignIns(
-  service?: string
-) {
-  const at = yield* Clock.currentTimeMillis;
-  return new Map(
-    (yield* accountsOf(service)).flatMap((record) => {
+export const openSignIns = (records: readonly AccountRecord[], at: number) =>
+  new Map(
+    records.flatMap((record) => {
       const { account, service: suite, web_open: kept } = record;
       if (kept === undefined) {
         return [];
@@ -186,4 +183,3 @@ export const openSignIns = Effect.fnUntraced(function* openSignIns(
       return [[`${suite}/${account}`, shown] as const];
     })
   );
-});

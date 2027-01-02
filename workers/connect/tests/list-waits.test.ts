@@ -8,7 +8,8 @@ import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
 import { createAccount, services } from "../src/accounts.ts";
-import { mcpAccountsList } from "../src/contracts.ts";
+import { listAccounts, mcpAccountsList } from "../src/contracts.ts";
+import { listAccountsLive } from "../src/functions.ts";
 import { mcpAccountsListLive } from "../src/mcp-account-rows.ts";
 import type { World } from "./harness.ts";
 import { MCP_URL, mcpWorld } from "./mcp-world.ts";
@@ -98,5 +99,16 @@ test("MCP accounts read the checks, then one inventory including the service reg
   assert.deepEqual(
     result.services[0]?.accounts.map(({ label }) => label),
     names
+  );
+});
+
+test("accounts read the stores together, then the choices and any leftover keys", async () => {
+  const result = await measure(listAccountsLive.handler({}), listAccounts.id, {
+    calls: 9,
+    ticks: 3,
+  });
+  assert.deepEqual(
+    result.accounts.map(({ service, account }) => [service, account]),
+    ids.flatMap((id) => names.map((name) => [id, name]))
   );
 });
