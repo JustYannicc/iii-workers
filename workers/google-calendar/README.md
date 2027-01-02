@@ -271,7 +271,7 @@ What a subscriber may rely on:
 | `CannotTellVersion` | Google did not say its own version of the event, which guards the last instant; nothing was done | The person does it in Google Calendar, or try again later |
 | `EventCancelled` | The event was deleted, or its organizer cancelled it | Nothing to answer, change or delete |
 
-A calendar of an account that fails while the account's others answer is in the agenda's `missed_calendars`, not a failure. A calendar `google-calendar::free-busy` cannot read is in its account's `calendars` with `errors`, is left out of the merged `busy`, and makes `complete` false.
+A calendar of an account that fails while the account's others answer is in the agenda's `missed_calendars`, not a failure. A calendar `google-calendar::free-busy` cannot read is in its account's `calendars` with `errors`, is left out of the merged `busy`, and makes `complete` false. So does an account in `missed`.
 
 ## What is not here, and why
 

@@ -325,9 +325,14 @@ test("each account goes its own way, even when the tool cannot answer one of the
     busy.success.missed.map(({ account }) => account),
     ["work"]
   );
+  assert.equal(busy.success.complete, false);
+  const personal = await run(call(freeBusy, { ...range, account: "personal" }));
+  assert.ok(Result.isSuccess(personal));
+  assert.deepEqual(personal.success.missed, []);
+  assert.equal(personal.success.complete, true);
   assert.deepEqual(
     api.map(({ account }) => account),
-    ["personal", "personal", "personal"]
+    ["personal", "personal", "personal", "personal"]
   );
   assert.deepEqual(
     sent.map(({ account }) => account),

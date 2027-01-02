@@ -239,9 +239,11 @@ export const freeBusyLive = implement(freeBusy, (input) =>
     const all = merged(
       accounts.flatMap((each) => each.calendars.flatMap((cal) => cal.busy))
     );
-    const complete = accounts.every((each) =>
-      each.calendars.every((cal) => cal.errors.length === 0)
-    );
+    const complete =
+      missed.length === 0 &&
+      accounts.every((each) =>
+        each.calendars.every((cal) => cal.errors.length === 0)
+      );
     log.set({
       free_busy: {
         busy: all.length,
