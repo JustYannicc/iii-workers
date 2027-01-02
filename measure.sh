@@ -5,7 +5,7 @@ set -euo pipefail
 BRING=$1 COMMIT=$2 TOP=$RUNNER_TEMP/m; mkdir -p "$TOP/ext4" "$TOP/xfs"; OUT=$TOP/out.csv
 export III_URL=ws://127.0.0.1:9 III_ENGINE_WS_URL=ws://127.0.0.1:9
 echo "folder $(df --output=fstype "$TOP" | tail -1), $(nproc) CPUs, $(df -h --output=avail "$TOP" | tail -1) free"
-fallocate -l 12G "$TOP/disk.img"; mkfs.xfs -q -m reflink=1 "$TOP/disk.img"
+fallocate -l 50G "$TOP/disk.img"; mkfs.xfs -q -m reflink=1 "$TOP/disk.img"
 sudo mount -o loop,noatime,nodev,nosuid "$TOP/disk.img" "$TOP/xfs"; sudo chown "$USER" "$TOP/xfs"
 for fs in ext4 xfs; do
   git clone -q --no-checkout "$GITHUB_WORKSPACE/code" "$TOP/$fs/repo"; git -C "$TOP/$fs/repo" checkout -q --detach "$COMMIT"
