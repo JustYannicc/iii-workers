@@ -4,20 +4,14 @@ import { BlockList, isIP } from "node:net";
 import { Context, Effect } from "effect";
 
 import { publicAddress } from "./addresses.ts";
-import { McpServerRefused } from "./contracts.ts";
+import type { McpServerRefused } from "./contracts.ts";
 import { classOf } from "./discovered-bounds.ts";
-import { say, sayingOf } from "./said.ts";
+import { mcpServerRefused } from "./failures.ts";
+import { say } from "./said.ts";
 import { hasHostLabels } from "./site-rules.ts";
 
-export const refusal = (code: McpServerRefused["code"], service?: string) => {
-  const words = say(`mcp-servers.${code}`);
-  return new McpServerRefused({
-    code,
-    reason: words.text,
-    said: sayingOf(words),
-    ...(service !== undefined && { service }),
-  });
-};
+export const refusal = (code: McpServerRefused["code"], service?: string) =>
+  mcpServerRefused(code, say(`mcp-servers.${code}`), service);
 
 const globalV6 = new BlockList();
 globalV6.addSubnet("2000::", 3, "ipv6");

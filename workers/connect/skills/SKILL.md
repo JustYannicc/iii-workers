@@ -15,7 +15,6 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 ## When to Use
 
 - A public MCP server would help and the service has no Connect button of its own. Suggest it once with `connect::mcp-servers::propose`. Leave the decision to the person on Connections.
-
 - A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure.
 - When a person asks to connect a service or add an account, give them the `sign_in_url` from its entry in the `services` array of `connect::services::list`. Entries in `unserved` have no sign-in link. Explain that the service is unavailable until its worker runs again.
 - A person says a service's key is in their password vault ("check 1Password"): `connect::vault-keys::find`, then `connect::vault-keys::use`. Never ask them to paste a key into the chat.
@@ -40,7 +39,6 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::mcp-servers::add` — Connections page only. The person adds an address or accepts a suggestion and signs in if needed.
 - `connect::mcp-servers::dismiss` — Connections page only. Keeps a dismissed address off the suggestions for 30 days.
 - `connect::mcp-servers::remove` — Connections page only. Signs out and removes a server added here.
-
 - `connect::mcp-accounts::list` — Connections page only. Shows authenticated HTTP entries from mcp-client and accounts of declared MCP services.
 - `connect::mcp-accounts::check` — Connections page only. Asks an MCP account's server for its list of tools now; no tool is called.
 - `connect::mcp-accounts::manage` — Connections page only. Direct the person there to sign in, retry or sign out. Server approval and credential settings stay in mcp-client.
