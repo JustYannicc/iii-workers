@@ -39,11 +39,13 @@ others() { # More ways macOS may go for a program: its player, a web folder, a W
   sed "s/WHICH/$1/" printer.test | sudo tee $T/printer.test > /dev/null; sudo chmod 644 $T/printer.test
   for to in ipp://localhost/ ipp://%2Fprivate%2Fvar%2Frun%2Fcupsd/; do soon ipptool -tv $to $T/printer.test; done; soon lp -h /private/var/run/cupsd -d "try_$1" /etc/hosts
   for w in $ways; do asked "${w/X/$1}" 5 && echo "$w" >> $1.txt; done; (cd / && as umount -f $at 2>/dev/null); true; }
+# Printing is shut by an entry of its own on the service's socket, not by the rule: take it away for this part, and lay somebody else's in front.
+P=/private/var/run/cupsd; lpstat -r; sudo chmod -N $P; sudo chmod +a "nobody deny write" $P; ls -le $P
 others without; echo "ways that work without the rule: $(tr '\n' ' ' < without.txt)"
 part "on"; sudo bash $S on || { bad "on"; sudo tail -40 /Library/Simulators/log; exit 1; }
 part "with the rule"; after=$(knock); echo "$after"; alone "$after" || bad "something else than the internet answers"
 echo "the system's download service: $(cd / && as $T/background http://127.0.0.1:41001/from-service-with 2>&1 | tail -1)"; asked service-with 5 && bad "the download service goes round the rule" || echo "it doesn't get through"
-others with; for w in $ways; do
+ls -le $P; others with; for w in $ways; do
   if grep -qxF "$w" with.txt; then bad "$w goes round the rule"; elif grep -qxF "$w" without.txt; then echo "$w: closed by the rule"; else echo "$w: SHOWS NOTHING, it didn't get through without the rule either"; fi; done
 part "other users of this Mac"
 may() { (cd / && sudo -u "$1" curl -s -m 5 "http://$2:41001/"); }
@@ -95,5 +97,5 @@ curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz >/dev/null 2>&1 && bad "Simlock 
 sudo cp keep.pf /Library/Simulators/rule.pf; for _ in $(seq 60); do curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz >/dev/null 2>&1 && break; sleep 2; done; alone "$(knock)" && curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz && echo " and by itself back, with the rule" || bad "it didn't come back"
 part "as after a restart"; sudo launchctl bootout system/local.simulators; for _ in $(seq 50); do sudo launchctl print system/local.simulators >/dev/null 2>&1 || break; sleep 1; done; sudo pfctl -q -a com.apple/250.Simulators -F all; sudo launchctl bootstrap system /Library/LaunchDaemons/local.simulators.plist; for _ in $(seq 60); do curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz >/dev/null 2>&1 && break; sleep 2; done; alone "$(knock)" && echo "rule and Simlock are there" || bad "after a restart"
 part "off"; sudo bash $S off || bad "off"; running && bad "something is left"; [ "$(may root 192.168.77.7)" = "this Mac" ] && echo "and the rule is gone with it" || bad "off leaves the rule there"; sudo launchctl bootstrap system /Library/LaunchDaemons/local.simulators.plist 2>&1 | tail -1; sleep 5; running && bad "off doesn't stay off"
-part "remove"; sudo bash $S remove || bad "remove"; id simlock 2>&1 | tail -1; ls -d /Users/simlock /Library/Simulators /Library/LaunchDaemons/local.simulators.plist 2>/dev/null && bad "something is left"; [ "$(stat -f %Lp ~)" = "$mode" ] || bad "the home folder's old mode isn't back"
+part "remove"; sudo bash $S remove || bad "remove"; ls -le $P; ls -le $P | grep -q "user:nobody deny write" || bad "somebody else's entry went with it"; ls -le $P | grep -q simlock && bad "its own entry is left"; ls -le $P | grep -qE "^ [0-9]+: [0-9A-F]{8}-" && bad "an entry of a user that is gone is left"; id simlock 2>&1 | tail -1; ls -d /Users/simlock /Library/Simulators /Library/LaunchDaemons/local.simulators.plist 2>/dev/null && bad "something is left"; [ "$(stat -f %Lp ~)" = "$mode" ] || bad "the home folder's old mode isn't back"
 echo; [ $red = 0 ] && echo "ALL AS EXPECTED"; exit $red

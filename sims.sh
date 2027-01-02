@@ -42,7 +42,8 @@ load() { pfctl -q -a $ANCHOR -f $AT/rule.pf 2>/dev/null || return 1; pf_on || pf
 pf_on() { pfctl -s info 2>/dev/null | grep -q '^Status: Enabled' && pfctl -s rules 2>/dev/null | grep -q 'anchor "com.apple/\*"'; }
 # The printing service runs as root and goes to whatever address a new printer has: that user doesn't get to ask it.
 PRINT=/private/var/run/cupsd
-print_shut() { [ ! -S $PRINT ] || ls -le $PRINT | grep -q "user:$WHO deny" || chmod +a "user:$WHO deny read,write" $PRINT; }
+ours() { ls -le $PRINT 2>/dev/null | awk -F: -v who="$WHO" '$0 ~ "user:" who " deny" {print $1 + 0; exit}'; }   # its number in the list
+print_shut() { [ ! -S $PRINT ] || [ -n "$(ours)" ] || chmod +a "user:$WHO deny read,write" $PRINT; }
 holds() { pf_on && [ "$(rules)" = "$WANTED" ] && print_shut; }
 # Not what the rule says, but what it does: a port of this Mac that root reaches and that user doesn't.
 works() {
@@ -170,7 +171,7 @@ check)
   [ $red = 0 ] && say "ALL AS IT SHOULD BE" || stop "not all as it should be" ;;
 remove)
   bash "$ME" off || true
-  rm -f $PLIST; while ls -le $PRINT 2>/dev/null | grep -q "user:$WHO deny"; do chmod -a# 0 $PRINT || break; done; for _ in 1 2 3 4 5; do exists || break; sysadminctl -deleteUser "$WHO" >/dev/null 2>&1 || true; sleep 2; done; exists && stop "the user is still there"
+  rm -f $PLIST; while n=$(ours); [ -n "$n" ]; do chmod -a# "$n" $PRINT || break; done; for _ in 1 2 3 4 5; do exists || break; sysadminctl -deleteUser "$WHO" >/dev/null 2>&1 || true; sleep 2; done; exists && stop "the user is still there"
   rm -rf "$HOME_OF"; unload
   [ -f $AT/home ] && read -r mode h < $AT/home && chmod "$mode" "$h"
   rm -rf $AT; say "all of it is gone" ;;
