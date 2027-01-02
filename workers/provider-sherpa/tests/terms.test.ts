@@ -18,12 +18,13 @@ test("an older router and an empty list give the engine its original request", a
   installParakeet(folder);
   const calls: EngineCall[] = [];
   const results = await Promise.all(
-    [{}, { terms: [] }].map((input) =>
-      run(call(transcribe, { audio_base64: "UklGRg==", ...input }), {
-        calls,
-        catalog: [PARAKEET],
-        folder,
-      })
+    [{}, { terms: [] }].map(
+      async (input) =>
+        await run(call(transcribe, { audio_base64: "UklGRg==", ...input }), {
+          calls,
+          catalog: [PARAKEET],
+          folder,
+        })
     )
   );
   assert.deepEqual(
