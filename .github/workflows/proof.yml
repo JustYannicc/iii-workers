@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: fabc42acf584211542819c9e60a66baf968a81b4
+  SOURCE: 662a46068653236b2d71ecd45f956cae901fc9b3
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -95,12 +95,14 @@ jobs:
           cat "$HOME/.gemini/control" > /dev/null
           test "$before" != "$(stat -c %x "$HOME/.gemini/control")"
           stat -c '%d %i %s %x %y %z' "${files[@]}" > "$HOME/before"
-          timeout 600s /opt/real-agents --ignored --exact --nocapture gateway::antigravity::gemini_without_an_account | tee "$HOME/result"
-          grep -Fq "1 passed" "$HOME/result"
+          result=0
+          timeout 600s /opt/real-agents --ignored --exact --nocapture gateway::antigravity::gemini_without_an_account | tee "$HOME/result" || result=$?
           stat -c '%d %i %s %x %y %z' "${files[@]}" > "$HOME/after"
           cmp "$HOME/before" "$HOME/after"
           sha256sum --check --status "$HOME/expected"
           echo "The sign-in fixture in HOME was neither read nor changed"
+          test "$result" = 0
+          grep -Fq "1 passed" "$HOME/result"
           SH
           chmod 644 "$RUNNER_TEMP/check-home.sh"
           status=0
