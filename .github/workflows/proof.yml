@@ -13,7 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "with the fix: types, build, style, all tests", commit: "fe7806d0acb0e7e8a7d4c0efd748ed6267475a93", main: "no" }
+          - what: "a rebase over a renamed folder: types, build, style, all tests"
+            commit: f635603f39decfcb4ac25001765874944aaea96a
+            files: src/page/ignored-files.ts test/ignored-files.test.ts
+          - what: "with the stash part on top: types, build, style, all tests"
+            commit: ef4886065d43e68d9392526037f9733fd53ad36c
+            files: src/page/ignored-files.ts src/page/StashView.tsx src/page/branch-actions.ts src/page/__tests__/stash-view.test.tsx src/page/__tests__/branch-menu.test.ts test/ignored-files.test.ts
     steps:
       - name: Get the commit
         run: mkdir w && cd w && git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1
@@ -23,10 +28,9 @@ jobs:
         working-directory: w
         run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
       - name: Style of the changed files
-        if: matrix.main == 'no'
         working-directory: w/ide/ui
-        run: npx --yes @biomejs/biome@2.4.10 check --write src/page/ignored-files.ts src/page/branch-actions.ts src/page/HistoryView.tsx src/page/__tests__/branch-menu.test.ts src/page/__tests__/history-view.test.tsx test/ignored-files.test.ts && git diff --exit-code
+        run: npx --yes @biomejs/biome@2.4.10 check --write ${{ matrix.files }} && git diff --exit-code
       - name: Types, build and all tests
-        if: always() && matrix.main == 'no'
+        if: always()
         working-directory: w/ide/ui
         run: git --version; pnpm run build && pnpm exec vitest run
