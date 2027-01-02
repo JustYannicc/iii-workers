@@ -1,4 +1,4 @@
-name: Settings and writing help, with iii's main of 1 January
+name: Settings and writing help, with the main of 2 January
 on:
   push:
     branches: ["proof/**"]
@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: settings, sha: 861fdf6231de1a359694ace8e5ac9bd4c3a20837 }
-          - { half: writing help, sha: 5d56f134f9762e6643f906dd87f9b3bc4893fe0c }
+          - { half: settings, sha: 3e0c5d4198035160f729f8eefa18514aeb51f75b }
+          - { half: writing help, sha: af7440819438438b0a9fb86a067199193d731c39 }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 861fdf6231de1a359694ace8e5ac9bd4c3a20837 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3e0c5d4198035160f729f8eefa18514aeb51f75b && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
@@ -66,7 +66,7 @@ jobs:
     timeout-minutes: 60
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 861fdf6231de1a359694ace8e5ac9bd4c3a20837 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3e0c5d4198035160f729f8eefa18514aeb51f75b && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" cockpit
@@ -79,7 +79,7 @@ jobs:
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 861fdf6231de1a359694ace8e5ac9bd4c3a20837 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3e0c5d4198035160f729f8eefa18514aeb51f75b && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
@@ -94,7 +94,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: writing help, sha: 5d56f134f9762e6643f906dd87f9b3bc4893fe0c, from: JustYannicc, only: "0" }
+          - { half: writing help, sha: af7440819438438b0a9fb86a067199193d731c39, from: JustYannicc, only: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/${{ matrix.from }}/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - env: { GITHUB_TOKEN: "${{ github.token }}" }
@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5d56f134f9762e6643f906dd87f9b3bc4893fe0c && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af7440819438438b0a9fb86a067199193d731c39 && git checkout -q FETCH_HEAD
       - name: iii
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -157,7 +157,7 @@ jobs:
     timeout-minutes: 60
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5d56f134f9762e6643f906dd87f9b3bc4893fe0c && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af7440819438438b0a9fb86a067199193d731c39 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt && rustup default 1.97.1
@@ -168,7 +168,7 @@ jobs:
     timeout-minutes: 60
     env: { CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5d56f134f9762e6643f906dd87f9b3bc4893fe0c && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git af7440819438438b0a9fb86a067199193d731c39 && git checkout -q FETCH_HEAD
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           rustup show active-toolchain || rustup toolchain install
