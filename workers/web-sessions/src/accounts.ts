@@ -25,7 +25,14 @@ import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import { activeSignIn, findAccount } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
-import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
+import {
+  boundTo,
+  differs,
+  empty,
+  rebased,
+  signedInOver,
+  strayHosts,
+} from "./saved.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { capture, needsPerson, restore } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -266,6 +273,11 @@ const persist = (
     const next = Option.match(stored, {
       onNone: () => after,
       onSome: (latest) => {
+        if (signIn) {
+          // As `signInBase` has it.
+          const began = site.sign_in_at === undefined ? "empty" : "stored";
+          return signedInOver(latest, before, after, began);
+        }
         let session = latest;
         for (const from of [...tried.toReversed(), before]) {
           session = rebased(session, from, after);
