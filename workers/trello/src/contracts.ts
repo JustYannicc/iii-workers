@@ -96,6 +96,15 @@ export {
   cardChanged,
   onAccountRemoved,
 } from "./event-contracts.ts";
+export {
+  cardEvent,
+  CardState,
+  cardWatchStatus,
+  lookAtCards,
+  unwatchCard,
+  watchCard,
+  WatchedCard,
+} from "./card-watch-contracts.ts";
 export { find, FoundCard, listNotifications } from "./find-contracts.ts";
 export { AsksFirst } from "./asks-first.ts";
 export {
@@ -172,7 +181,7 @@ export const listLists = defineFunction({
 
 export const listCards = defineFunction({
   description:
-    "Lists the cards of one Trello board or of one list. Give exactly one of board_id and list_id. At 1,000 cards there may be more (more).",
+    "Lists the cards of one Trello board or of one list. Give exactly one of board_id and list_id. Pass next_cursor back as cursor with the same filter until null. If more is still true, Trello may have left out older cards.",
   error: Failure,
   id: "trello::cards::list",
   input: Schema.Struct({
@@ -185,6 +194,14 @@ export const listCards = defineFunction({
       Filter,
       "Which cards of a board: open (the default), closed (archived), or all. Only with board_id."
     ),
+    cursor: optional(
+      Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]*:[0-9]{1,3}$/u)),
+      "The previous page's next_cursor."
+    ),
+    limit: optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+      "At most this many cards (default 50). Long descriptions can shorten a page."
+    ),
     list_id: optional(Id, "The list whose open cards to list."),
   }).check(
     Schema.makeFilter(({ board_id, filter, list_id }) => {
@@ -196,7 +213,11 @@ export const listCards = defineFunction({
         : true;
     })
   ),
-  output: Schema.Struct({ cards: Schema.Array(Card), more: Schema.Boolean }),
+  output: Schema.Struct({
+    cards: Schema.Array(Card),
+    more: Schema.Boolean,
+    next_cursor: Schema.NullOr(Schema.String),
+  }),
   readOnly: true,
 });
 

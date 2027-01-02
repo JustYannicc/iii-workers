@@ -45,10 +45,39 @@ const cardBody = ({
     idList: list_id,
   });
 
+// Keep Trello's board order within a window. The last card by position need not
+// be the oldest, and "before" refers to creation time, not position.
+const cardPage = (
+  window: readonly Card[],
+  before: string,
+  offset: number,
+  limit: number
+) => {
+  const cards: Card[] = [];
+  let bytes = 0;
+  for (const card of window.slice(offset, offset + limit)) {
+    bytes += Buffer.byteLength(JSON.stringify(card)) + 1;
+    if (cards.length > 0 && bytes > 96_000) {
+      break;
+    }
+    cards.push(card);
+  }
+  const next = offset + cards.length;
+  if (next < window.length) {
+    return { cards, more: true, next_cursor: `${before}:${next}` };
+  }
+  if (window.length < 1000) {
+    return { cards, more: false, next_cursor: null };
+  }
+  const [oldest = ""] = window.map(({ id }) => id).toSorted();
+  return { cards, more: true, next_cursor: `${oldest}:0` };
+};
+
 export const listCardsLive = implement(
   listCards,
-  ({ account, board_id, filter, list_id }) =>
-    note({ board_id, list_id }).pipe(
+  ({ account, board_id, cursor = ":0", filter, limit = 50, list_id }) => {
+    const [before = "", offset] = cursor.split(":");
+    return note({ board_id, list_id }).pipe(
       Effect.andThen(
         service.send({
           account,
@@ -63,13 +92,20 @@ export const listCardsLive = implement(
                 params: { board_id, filter: filter ?? "open" },
                 path: "/1/boards/{board_id}/cards/{filter}",
               }),
-          query: { fields: CARD_FIELDS },
+          query: { before: before || undefined, fields: CARD_FIELDS },
         })
       ),
       service.as(Schema.Array(Card)),
-      Effect.tap((cards) => note({ cards: cards.length })),
-      Effect.map((cards) => ({ cards, more: cards.length >= 1000 }))
-    )
+      Effect.map((cards) => {
+        // If Trello ignored before, do not hand back the same window forever.
+        if (before && cards.some(({ id }) => id >= before)) {
+          return { cards: [], more: true, next_cursor: null };
+        }
+        return cardPage(cards, before, Number(offset), limit);
+      }),
+      Effect.tap(({ cards }) => note({ cards: cards.length }))
+    );
+  }
 );
 
 export const getCardLive = implement(getCard, ({ account, id }) =>

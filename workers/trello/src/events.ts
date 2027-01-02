@@ -25,6 +25,7 @@ import {
 } from "./board-actions.ts";
 import { eventOf, ifReadable, TrelloId } from "./card-actions.ts";
 import type { Who } from "./card-actions.ts";
+import { cardWatching } from "./card-watch.ts";
 import { cardChanged, onAccountRemoved } from "./event-contracts.ts";
 import type { CardChanged } from "./event-contracts.ts";
 import { service } from "./service.ts";
@@ -363,7 +364,7 @@ export const cardEvents = changes({
 /** What is kept about an account goes when the person removes it on Connections. */
 const forgetting = forgetsRemoved({
   contract: onAccountRemoved,
-  kept: [cardEvents.kept],
+  kept: [cardEvents.kept, cardWatching.kept],
   service: service.service,
 });
 

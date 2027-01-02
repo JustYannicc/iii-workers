@@ -10,6 +10,7 @@ import { boardMembersLive } from "./board-members.ts";
 import { boardSharingLive } from "./board-sharing.ts";
 import { getMemberLive, listBoardsLive, listListsLive } from "./boards.ts";
 import { cardChangesLive } from "./card-changes.ts";
+import { cardWatching } from "./card-watch.ts";
 import {
   createCardLive,
   getCardLive,
@@ -59,7 +60,8 @@ const functions = serve(
 runMain(
   Layer.mergeAll(
     functions,
-    events.pipe(Layer.provide(settings.layer)),
+    events,
+    cardWatching.layer,
     service.registered
-  ).pipe(Layer.provide(worker))
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

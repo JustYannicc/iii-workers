@@ -340,15 +340,16 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "trello::labels::delete",
     "trello::lists::move",
   ]);
-  // Every other write can be taken back and shows nobody anything new. The event acts for nobody.
-  assert.deepEqual(
-    contracts.flatMap(({ id, onBehalf, readOnly }) =>
-      readOnly === true || onBehalf === "sends" || onBehalf === "nobody_else"
-        ? []
-        : [id]
-    ),
-    ["trello::on-card-changed"]
+  // The two private events act for nobody.
+  const events = contracts.flatMap(({ id, onBehalf, readOnly }) =>
+    readOnly === true || onBehalf === "sends" || onBehalf === "nobody_else"
+      ? []
+      : [id]
   );
+  assert.deepEqual(events.toSorted(), [
+    "trello::cards::on-event",
+    "trello::on-card-changed",
+  ]);
 });
 
 test("a full card page can continue independently of the boards", async () => {
