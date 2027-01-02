@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: b6e4ddc5ac5df2caa4fdcd66f0e412baf18b63b4
+  COMMIT: b9056456cb66bdbed470606250fb067df3ec08ff
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -38,6 +38,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
+      - run: git config --global user.name test && git config --global user.email test@example.com && git config --global init.defaultBranch main
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
