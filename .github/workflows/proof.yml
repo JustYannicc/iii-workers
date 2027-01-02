@@ -2,52 +2,30 @@ name: proof
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
 jobs:
-  put-back:
-    name: the message that waited, ${{ matrix.what }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "repaired, the new tests", repo: JustYannicc, commit: 5a916b098a05f807ac03fbc3262ffea09fc483be }
-          - { what: "repaired, the old test", repo: JustYannicc, commit: 5a916b098a05f807ac03fbc3262ffea09fc483be, tests: d7b7142f9e3ddf6492175302ffabd255eaba4d56 }
+  inputs:
+    name: what the next agent reads, twelve made-up chats
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-      TEST: a_message_that_waited_is_not_typed_behind_their_words
+    timeout-minutes: 45
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ matrix.repo }}/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - name: The old test
-        if: ${{ matrix.tests }}
-        run: |
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.tests }}
-          git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/put_back/tests.rs && git diff --cached --stat
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git eaca7259dc08a758ab3a77fbd06b46bb2a1039ce && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-      - name: Compile
-        run: |
+          bash "$RUNNER_TEMP/pages.sh" harness
           rustup show active-toolchain || rustup toolchain install
-          cd provider-claude-code && cargo test --locked --all-features --lib --no-run
-      - name: Fifteen times alone, fifteen times with its neighbours
+      - name: The offline tests of the runner
+        run: python3 -B harness/tests/handoff/test_run.py
+      - name: Render, then compare with the saved file
         run: |
-          cd provider-claude-code
-          count() { # count WHAT FILTER
-            red=0; ran=0
-            for i in $(seq 15); do
-              cargo test --locked --all-features --lib "$2" > "$RUNNER_TEMP/$1-$i.log" 2>&1 || true
-              if grep -q "$TEST \.\.\. ok" "$RUNNER_TEMP/$1-$i.log"; then ran=$((ran+1))
-              elif grep -q "$TEST \.\.\. FAILED" "$RUNNER_TEMP/$1-$i.log"; then ran=$((ran+1)); red=$((red+1))
-              fi
-              grep -hE "\.\.\. FAILED|not sent: |not drawn: |not cleared: " "$RUNNER_TEMP/$1-$i.log" | cut -c1-300 | sed "s/^/$1 $i: /" || true
-            done
-            echo "RESULT ${{ matrix.what }}, $1: $red red of $ran" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$ran" = 15 ]
-          }
-          count alone "$TEST"
-          count neighbours put_back
+          cd harness
+          T=handoff::tests::eval::model_inputs_match_renderer
+          UPDATE_HANDOFF_INPUTS=1 cargo test -p harness --locked --lib "$T" -- --exact --nocapture | tee "$RUNNER_TEMP/render.log"
+          grep -q "1 passed" "$RUNNER_TEMP/render.log"
+          cargo test -p harness --locked --lib handoff::
+          sha256sum tests/handoff/rendered.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: rendered, path: harness/tests/handoff/rendered.json, retention-days: 3 }
