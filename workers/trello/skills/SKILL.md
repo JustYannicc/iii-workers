@@ -25,7 +25,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 
 ## Boundaries
 
-A full page of search results, comments or notifications may have more. Pass `next_page` as `page` when present. `more` stays true on a full last allowed page. In search it refers to cards, and `boards_more` covers boards separately. A card list sets `more` at Trello's 1,000-card limit.
+A full page of search results, comments or notifications may have more. Pass `next_page` as `page` when present. `more` stays true on a full last allowed page. In search it refers to cards, and `boards_more` covers boards separately. For cards, pass `next_cursor` as `cursor` with the same board or list and filter. Each page holds up to `limit` cards (default 50, maximum 100), fewer for long descriptions. If `more` is still true with no cursor, Trello did not return an older window. Changes in board order between calls can shift a page.
 
 - What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
 - The functions marked "asks the person" fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is called now and where it is, which the person reads: `board_name` and `card_name`, `name_now`, a label's `color_now`, and `author`, `starts_with` and `more_characters` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again. The rest run without asking.
@@ -84,6 +84,14 @@ A full page of search results, comments or notifications may have more. Pass `ne
 - `trello::notifications::list` — what Trello told the account about; marks nothing as read.
 - `trello::on-card-changed` — event: something was done to a card on one of the account's boards.
 
+- `trello::cards::watch` — follow one card until marked done or gone.
+- `trello::cards::unwatch` — stop following it.
+- `trello::cards::watch-status` — read its state and any untold changes.
+- `trello::cards::on-event` — the final event of a card watch.
+- `trello::cards::watch-look` — the worker checks watched cards itself.
+
 ## Observing events
+
+For “tell me when this card is done”, observe `trello::cards::on-event` filtered on a fresh `input.watch_id` first. Call `trello::cards::watch` with that id, `thing: { card_id, account }` and `expires_at`. Remove the observer if it fails or is already completed. Reattach after a gap, then check `trello::cards::watch-status` for `untold` items and act once per `event_id`. Only `done` means marked complete. A missing card gives `gone`.
 
 When something should happen as a card changes, observe `trello::on-card-changed` rather than polling a board: `worker.observe({ function_id: "trello::on-card-changed", filters: { "input.kind": { $eq: "moved" }, "input.list_id": { $eq: "<list id>" } }, capture: ["input"] }, "desk::on-ready")`. It is called once per thing anybody does to a card on an open board the account is a member of, usually within a minute, with `account`, `board_id`, `card_id`, `at`, `event_id` and `kind`: `created`, `moved` (to another list, or here from another board), `left` (to another board), `commented` (with `comment_id`), `done`, `archived`, `restored`, `deleted` or `changed`; one update that does several things is the first of `archived` or `restored`, `done`, `moved`, `changed`, so a card moved and marked complete at once is `done`. `list_id` is the list it is in after, and `by_account` is true when it was done as this account; either is missing when Trello does not say. It never holds a name, a text or a person: read the card with `trello::cards::get` (`card_id` as `id`, with `account`). Labels, custom fields, votes, reworded comments, comments copied along with a card and new checklist items are not reported. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.

@@ -607,6 +607,7 @@ for (const [name, effect, has, function_id, reason] of refusals) {
       { function_id, reason }
     );
     assert.ok(failure.message.includes(function_id));
+    assert.match(failure.message, /in Trello/u);
     // A failure ends up in traces: it never holds what was asked for in words.
     assert.doesNotMatch(
       `${failure.message}${JSON.stringify(failure)}`,

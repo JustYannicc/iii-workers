@@ -28,7 +28,7 @@ Trello accounts are connected through `connect`, with an OAuth app set up once. 
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `pollSeconds` | `60` | Seconds between two looks at an account while something observes its event (30 to 3600) |
+| `pollSeconds` | `60` | Seconds between two looks at an account while something observes its event or a card watch (30 to 3600) |
 | `eventAccounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Trello account |
 | `dueLimit` | `1000` | Changes that may wait to go out before a look is held |
 | `eventAttempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
@@ -54,7 +54,7 @@ Trello also has older ways in, which this worker does not use: an API key with a
 
 ## Functions
 
-A full page of search results, comments or notifications may have more. Pass `next_page` as `page` when present. `more` stays true on a full last allowed page. In search it refers to cards, and `boards_more` covers boards separately. A card list sets `more` at Trello's 1,000-card limit.
+A full page of search results, comments or notifications may have more. Pass `next_page` as `page` when present. `more` stays true on a full last allowed page. In search it refers to cards, and `boards_more` covers boards separately. For cards, pass `next_cursor` as `cursor` with the same board or list and filter. Each page holds up to `limit` cards (default 50, maximum 100), fewer for long descriptions. If `more` is still true with no cursor, Trello did not return an older window. Changes in board order between calls can shift a page.
 
 Every function takes `account`, the name of a connected Trello account, and uses the default account without it. Ids are Trello's own; a board or card also takes its short link, the code in its address. A write refuses a call with a field it does not take, names the field and changes nothing, so a misspelt one is never dropped in silence.
 
@@ -118,7 +118,7 @@ Bringing a board back, or moving it to another Workspace, can turn its guests in
 
 An invitation that went out is answered with `sent: true` even when the board could not be read afterwards (`listed: null`), so it is not sent twice. One by username never makes such a guest: Trello refuses it without `allowBillableGuest`, which this worker does not send. An invitation by email has no such switch, and the line the person approves says so.
 
-Not here: deleting a list, which Trello has no way to do (archive it), uploading a file, custom fields, reactions, stickers, stars and watching, marking notifications as read, and changing a Workspace or who is in it.
+Not here: deleting a list, which Trello has no way to do (archive it), uploading a file, custom fields, reactions, stickers, stars and Trello’s own notification subscriptions, marking notifications as read, and changing a Workspace or who is in it.
 
 ```sh
 pnpm --filter connect dev
@@ -126,6 +126,12 @@ pnpm --filter trello dev
 pnpm call trello::boards::list
 pnpm call trello::cards::list '{"board_id":"…"}'
 ```
+
+## Watching one card
+
+Observe `trello::cards::on-event` filtered on `input.watch_id`, then call `trello::cards::watch` with that `watch_id`, `thing: { card_id, account }` and `expires_at` (up to 30 days ahead). The worker checks the completion flag at `pollSeconds` intervals through `trello::cards::watch-look`. Marking the card complete ends the watch with `done`. A card no longer found ends it with `gone`. Moving or archiving alone does neither.
+
+News waits while the observer is away. After an hour without one the watch stops. Use `trello::cards::watch-status` to read the state and any `untold` items, or `trello::cards::unwatch` to stop. Removing the account clears its watches.
 
 ## Events
 

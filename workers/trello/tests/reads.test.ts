@@ -122,7 +122,11 @@ test("cards come from a board, by filter, or from a list", async () => {
     ]
   );
   assert.ok(ofBoard._tag === "Success");
-  assert.deepEqual(ofBoard.success, { cards: [keptCard], more: false });
+  assert.deepEqual(ofBoard.success, {
+    cards: [keptCard],
+    more: false,
+    next_cursor: null,
+  });
 });
 
 test("cards of neither or both a board and a list are refused before anything is sent", async () => {
@@ -211,4 +215,77 @@ test("a board at Trello's card limit may have more", async () => {
   const result = await run(call(listCards, { board_id: BOARD_ID }));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.more, true);
+});
+
+test("a list continues through long descriptions without losing a card", async () => {
+  const cards = ["c1", "c2", "c3"].map((id) => ({
+    ...CARD,
+    desc: "x".repeat(55_000),
+    id,
+  }));
+  const { run } = withConnect(functions, { body: cards, status: 200 });
+  const first = await run(call(listCards, { list_id: LIST_ID, limit: 3 }));
+  assert.ok(first._tag === "Success" && first.success.next_cursor !== null);
+  assert.deepEqual(
+    first.success.cards.map(({ id }) => id),
+    ["c1"]
+  );
+  assert.equal(first.success.more, true);
+  const second = await run(
+    call(listCards, {
+      cursor: first.success.next_cursor,
+      limit: 1,
+      list_id: LIST_ID,
+    })
+  );
+  assert.ok(second._tag === "Success" && second.success.next_cursor !== null);
+  assert.deepEqual(
+    second.success.cards.map(({ id }) => id),
+    ["c2"]
+  );
+  const last = await run(
+    call(listCards, { cursor: second.success.next_cursor, list_id: LIST_ID })
+  );
+  assert.ok(last._tag === "Success");
+  assert.deepEqual(
+    last.success.cards.map(({ id }) => id),
+    ["c3"]
+  );
+  assert.equal(last.success.next_cursor, null);
+  assert.equal(last.success.more, false);
+});
+
+test("a full Trello window continues before its oldest id, even in board order", async () => {
+  const cards = Array.from({ length: 1000 }, (_, index) => ({
+    ...CARD,
+    id: index.toString(16).padStart(24, "0"),
+  }));
+  const { run, sent } = withConnect(functions, ({ query }) => ({
+    body: query?.before === undefined ? cards : [],
+    status: 200,
+  }));
+  const page = await run(
+    call(listCards, { board_id: BOARD_ID, cursor: ":999" })
+  );
+  assert.ok(page._tag === "Success" && page.success.next_cursor !== null);
+  assert.equal(page.success.cards[0]?.id, cards.at(-1)?.id);
+  const last = await run(
+    call(listCards, { board_id: BOARD_ID, cursor: page.success.next_cursor })
+  );
+  assert.ok(last._tag === "Success");
+  assert.equal(last.success.more, false);
+  assert.equal(sent.at(-1)?.query?.before, cards[0]?.id);
+});
+
+test("a repeated card window says more without sending the caller in circles", async () => {
+  const { run } = withConnect(functions, { body: [CARD], status: 200 });
+  const result = await run(
+    call(listCards, { cursor: `${CARD.id}:0`, list_id: LIST_ID })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    cards: [],
+    more: true,
+    next_cursor: null,
+  });
 });

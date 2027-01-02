@@ -26,6 +26,10 @@ rules:
   - "!trello::on-account-removed"
   # The event's poll asks Trello on the worker's own clock.
   - "!trello::on-card-changed::poll"
+  # trello::cards::watch and trello::cards::unwatch change only the watch.
+  # trello::cards::on-event stays observable. The worker checks cards itself.
+  - "!trello::cards::watch-look"
+  - trello::cards::watch-status
   - trello::members::get
   - trello::boards::list
   - trello::lists::list

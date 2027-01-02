@@ -72,6 +72,16 @@ const calls = new Map<string, object>([
     "trello::cards::set-members",
     { ...card, taken_off: [], usernames: ["ada"] },
   ],
+  ["trello::cards::unwatch", { watch_id: "w1" }],
+  [
+    "trello::cards::watch",
+    {
+      expires_at: "2026-12-30T12:00:00Z",
+      thing: { card_id: "c1" },
+      watch_id: "w1",
+    },
+  ],
+  ["trello::cards::watch-look", {}],
   ["trello::cards::update", { closed: true, id: "c1" }],
   ["trello::check-items::create", { checklist_id: "k1", name: "Milk" }],
   ["trello::check-items::delete", { ...card, ...named }],
