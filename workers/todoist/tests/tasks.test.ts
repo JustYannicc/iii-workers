@@ -67,7 +67,10 @@ test("listing tasks asks connect for the account's tasks and keeps the contract'
   ]);
   const { user_id: _dropped, ...task } = TASK;
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { next_cursor: "c2", tasks: [task] });
+  assert.deepEqual(result.success, {
+    next_cursor: "c2",
+    tasks: [{ ...task, url: "https://app.todoist.com/app/task/t1" }],
+  });
 });
 
 test("a filter goes to Todoist's filter endpoint, and no account means the default one", async () => {
@@ -281,4 +284,31 @@ test.each([
     given_to !== undefined
   );
   assert.doesNotMatch(events.join("\n"), /u-jane|u-ben/u);
+});
+
+test("a task keeps who has it, its deadline and duration and a link without its title", async () => {
+  const details = {
+    deadline: { date: "2026-12-12", lang: "en" },
+    duration: { amount: 30, unit: "minute" },
+    responsible_uid: "u1",
+  };
+  const { run } = withConnect({ body: { ...TASK, ...details }, status: 200 });
+  const result = await run(call(getTask, { id: TASK.id }));
+  assert.ok(result._tag === "Success");
+  const { user_id: _dropped, ...task } = TASK;
+  assert.deepEqual(result.success, {
+    ...task,
+    ...details,
+    url: "https://app.todoist.com/app/task/t1",
+  });
+});
+
+test("a rejected filter suggests checking it without quoting it", async () => {
+  const { run } = withConnect({ body: "private query", status: 400 });
+  const result = await run(call(listTasks, { filter: "private query" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.match(result.failure.message, /filter/u);
+  assert.doesNotMatch(result.failure.message, /private query/u);
 });

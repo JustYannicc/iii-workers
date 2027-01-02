@@ -14,6 +14,7 @@
 # Keep todoist::reminders::delete and todoist::filters::delete there too: they reach nobody else, but
 # delete for good, so the worker refuses them without that approval as well.
 #
+# todoist::tasks::move runs only between private projects. Keep todoist::tasks::move-shared in always_ask.
 # Every other write can be taken back and runs without asking; todoist::tasks::close and ::reopen
 # and todoist::comments::create refuse where Todoist may tell somebody else.
 #
@@ -54,6 +55,7 @@ rules:
   - todoist::reminders::get
   - todoist::filters::list
   - todoist::tasks::assign::describe
+  - todoist::tasks::move-shared::describe
   - todoist::tasks::delete::describe
   - todoist::projects::archive-shared::describe
   - todoist::projects::archive-whole::describe

@@ -20,7 +20,7 @@ const WHY = {
 export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   function_id: Schema.String.annotate({
     description:
-      "The function that does it, once the person approved exactly that call.",
+      "The function that needs approval for this call. If it is unavailable, ask the person to make the change in Todoist.",
   }),
   id: Schema.String,
   reason: Schema.Literals([
@@ -35,6 +35,6 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   }),
 }) {
   override get message() {
-    return `Nothing was changed: ${this.id} ${WHY[this.reason]}. ${this.function_id} does it, once the person approved exactly that call.`;
+    return `Nothing was changed: ${this.id} ${WHY[this.reason]}. ${this.function_id} needs approval for this call. If it is unavailable, ask the person to make the change in Todoist.`;
   }
 }

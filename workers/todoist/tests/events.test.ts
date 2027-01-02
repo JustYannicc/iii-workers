@@ -33,7 +33,6 @@ const SINCE = "2026-12-10T10:00:00.000Z";
 const DEFAULTS = {
   due_limit: 1000,
   event_attempts: 5,
-  events_account: "",
   poll_seconds: 60,
 };
 const tokenOf = (stored: string) =>
@@ -49,7 +48,7 @@ const poll = (
   value: typeof DEFAULTS
 ) => {
   const standIn = withConnect(
-    serve(implement(pollOnce, (input) => pollTasks(input.stored))).pipe(
+    serve(implement(pollOnce, (input) => pollTasks(input.stored, "work"))).pipe(
       Layer.provide(settings.of(value))
     ),
     answer
@@ -125,7 +124,7 @@ test("a later poll sends the stored token and reports each task's change by id, 
       status: 200,
     }),
     cursor("tok-1"),
-    { ...DEFAULTS, events_account: "work" }
+    DEFAULTS
   );
   const done = await result;
   assert.ok(done._tag === "Success");

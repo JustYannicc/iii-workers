@@ -5,7 +5,7 @@ import { Id, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { todoist } from "./service.ts";
-import { Due, HeldTask, page, Task } from "./shapes.ts";
+import { Due, linkedTask, page, TaskAnswer } from "./shapes.ts";
 
 /** The parts of a project that say who sees it. */
 const Place = Schema.Struct({
@@ -31,11 +31,7 @@ export const readTask = (account: Account, id: string) =>
   });
 
 export const taskAt = (account: Account, id: string) =>
-  readTask(account, id).pipe(todoist.as(Task));
-
-/** The task with who has it. */
-export const heldTaskAt = (account: Account, id: string) =>
-  readTask(account, id).pipe(todoist.as(HeldTask));
+  readTask(account, id).pipe(todoist.as(TaskAnswer), Effect.map(linkedTask));
 
 const Uid = Schema.optionalKey(Schema.NullOr(Schema.String));
 /** A task with the people Todoist may tell of it. */
@@ -127,7 +123,7 @@ export const notShared = (account: Account, where: Where, instead: string) =>
       if (!onlyMine(yield* placeAt(account, id))) {
         return yield* refuse(
           403,
-          `the project is shared, so others would see this, and nothing was done: use ${instead}, which needs the person's approval`
+          `the project is shared, so others would see this, and nothing was done: use ${instead} with approval if available, or ask the person to make the change in Todoist`
         );
       }
     }
@@ -174,7 +170,7 @@ export const tellsNobody = (
     if (others) {
       return yield* refuse(
         403,
-        `the project is shared and Todoist may tell somebody else of this, and nothing was done: use ${instead}, which needs the person's approval`
+        `the project is shared and Todoist may tell somebody else of this, and nothing was done: use ${instead} with approval if available, or ask the person to make the change in Todoist`
       );
     }
     return task;

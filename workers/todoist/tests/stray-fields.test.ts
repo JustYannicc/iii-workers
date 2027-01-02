@@ -76,6 +76,16 @@ const calls = new Map<string, object>([
   ["todoist::tasks::close-shared", shared],
   ["todoist::tasks::create", { content: "Write" }],
   ["todoist::tasks::delete", { ...task, sub_tasks: 0 }],
+  ["todoist::tasks::move", { ...byId, project_id: "p1" }],
+  [
+    "todoist::tasks::move-shared",
+    {
+      ...shared,
+      ...seen,
+      project_id: "p2",
+      to_project_name: "Next",
+    },
+  ],
   ["todoist::tasks::reopen", byId],
   ["todoist::tasks::reopen-shared", shared],
   ["todoist::tasks::update", { ...byId, content: "Write" }],

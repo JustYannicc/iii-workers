@@ -304,6 +304,7 @@ test("a refusal names the function that asks, and nothing of the project's", asy
   const result = await run(call(closeTask, { id: "in-shared" }));
   assert.ok(result._tag === "Failure");
   assert.match(result.failure.message, /todoist::tasks::close-shared/u);
+  assert.match(result.failure.message, /in Todoist/u);
   assert.doesNotMatch(result.failure.message, /Project shared|Water|u-else/u);
 });
 

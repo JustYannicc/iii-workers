@@ -78,22 +78,32 @@ iii.registerFunction("connect::services::register", async () => ({}), {
   description: "Stand-in: accepts any service.",
 });
 
+const account = {
+  account: "work",
+  connected_at: "2026-01-01T00:00:00.000Z",
+  default: true,
+  display_name: "work",
+  identity: { id: "1", name: "work" },
+  labels: [],
+  scopes: [],
+  service: "todoist",
+  services: ["todoist"],
+  sign_in_url: "https://engine.example.com/connect/start",
+  status: "connected",
+};
+
 iii.registerFunction(
   "connect::accounts::get",
-  // oxlint-disable-next-line require-await -- the SDK takes a function returning a promise.
-  async (input: { account?: string; service: string }) => ({
-    account: input.account ?? "work",
-    connected_at: "2026-01-01T00:00:00.000Z",
-    default: input.account === undefined,
-    identity: { id: "1", name: "someone@example.com" },
-    labels: [],
-    scopes: [],
-    service: input.service,
-    services: [input.service],
-    sign_in_url: `http://127.0.0.1/connect/start?service=${input.service}`,
-    status: "connected",
-  }),
-  { description: "Stand-in: one connected account, work." }
+  async () => await Promise.resolve(account),
+  {
+    description: "Stand-in: one connected account, work.",
+  }
+);
+
+iii.registerFunction(
+  "connect::accounts::list",
+  async () => await Promise.resolve({ accounts: [account] }),
+  { description: "Stand-in: the connected Todoist accounts." }
 );
 
 iii.registerFunction(

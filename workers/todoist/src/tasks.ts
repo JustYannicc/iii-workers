@@ -1,4 +1,4 @@
-import { given } from "connect/service";
+import { given, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -11,12 +11,35 @@ import {
   listTasks,
   page,
   reopenTask,
-  Task,
   updateTask,
 } from "./contracts.ts";
-import { heldTaskAt, taskAt, tellsNobody } from "./places.ts";
+import type { Task } from "./contracts.ts";
+import { taskAt, tellsNobody } from "./places.ts";
 import { todoist } from "./service.ts";
-import { HeldTask } from "./shapes.ts";
+import { linkedTask, TaskAnswer } from "./shapes.ts";
+
+// Keep the refusal's status and code. A service's error text can echo the query.
+const filterHint = (filter: string | undefined) =>
+  Effect.mapError((refused: typeof todoist.Failure.Type) =>
+    filter !== undefined &&
+    refused instanceof ServiceRefused &&
+    (refused.status === 400 || refused.status === 422)
+      ? new ServiceRefused({
+          ...given({
+            code: refused.code,
+            fields: refused.fields,
+            may_have_run: refused.may_have_run,
+            redirected_to: refused.redirected_to,
+            retry_after: refused.retry_after,
+            said: refused.said,
+          }),
+          reason:
+            "Check the Todoist filter syntax and project or label names, then try again.",
+          service: refused.service,
+          status: refused.status,
+        })
+      : refused
+  );
 
 export const listTasksLive = implement(listTasks, (input) =>
   Effect.gen(function* listTasksHandler() {
@@ -44,9 +67,12 @@ export const listTasksLive = implement(listTasks, (input) =>
               query: { cursor, limit, query: input.filter },
             }
       )
-      .pipe(todoist.as(page(Task)));
+      .pipe(todoist.as(page(TaskAnswer)), filterHint(input.filter));
     log.set({ todoist: { tasks: found.results.length } });
-    return { next_cursor: found.next_cursor, tasks: found.results };
+    return {
+      next_cursor: found.next_cursor,
+      tasks: found.results.map(linkedTask),
+    };
   })
 );
 
@@ -56,7 +82,7 @@ export const getTaskLive = implement(getTask, ({ account, id }) =>
 
 // Completed tasks come back under `items`, and the last page leaves `next_cursor` out.
 const CompletedPage = Schema.Struct({
-  items: Schema.optionalKey(Schema.Array(Task)),
+  items: Schema.optionalKey(Schema.Array(TaskAnswer)),
   next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
@@ -72,24 +98,25 @@ export const listCompletedTasksLive = implement(
           path: "/api/v1/tasks/completed/by_completion_date",
           query: { cursor, filter_query: filter, limit, ...range },
         })
-        .pipe(todoist.as(CompletedPage));
-      const tasks = found.items ?? [];
+        .pipe(todoist.as(CompletedPage), filterHint(filter));
+      const tasks = (found.items ?? []).map(linkedTask);
       log.set({ todoist: { completed: tasks.length } });
       return { next_cursor: found.next_cursor ?? null, tasks };
     })
 );
 
 /**
- * A task as it is answered, with who has it only when that is news. Creating and changing a task name
+ * A task with an extra warning if Todoist assigned it unexpectedly. Creating and changing a task name
  * nobody. Todoist documents +name in a title for its Quick Add alone, not here
  * (https://developer.todoist.com/api/v1/), so should it give a task to someone all the same, the
  * answer and the wide event say so.
  */
 const answered = (
-  { responsible_uid: holder, ...task }: typeof HeldTask.Type,
+  task: typeof Task.Type,
   heldBefore: string | null | undefined
 ) =>
   Effect.gen(function* sayWhoGotIt() {
+    const holder = task.responsible_uid;
     if (holder === undefined || holder === null || holder === heldBefore) {
       return task;
     }
@@ -123,14 +150,14 @@ const create = ({ account, ...fields }: typeof createTask.input.Type) =>
         method: "POST",
         path: "/api/v1/tasks",
       })
-      .pipe(todoist.as(HeldTask));
+      .pipe(todoist.as(TaskAnswer), Effect.map(linkedTask));
     log.set({ todoist: { task: created.id } });
     return yield* answered(created, null);
   });
 
 const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
   Effect.gen(function* updateIt() {
-    const now = yield* heldTaskAt(account, id);
+    const now = yield* taskAt(account, id);
     const changed = yield* todoist
       .send({
         account,
@@ -139,7 +166,7 @@ const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
         params: { task: id },
         path: "/api/v1/tasks/{task}",
       })
-      .pipe(todoist.as(HeldTask));
+      .pipe(todoist.as(TaskAnswer), Effect.map(linkedTask));
     return {
       ...(yield* answered(changed, now.responsible_uid)),
       before: given({

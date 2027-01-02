@@ -215,6 +215,7 @@ const askedFirst = async (effect: Run, answer: (sent: Sent) => Answer) => {
   assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
   const { function_id, message, reason } = result.failure;
   assert.ok(message.includes(function_id));
+  assert.match(message, /in Todoist/u);
   assert.doesNotMatch(message, /Launch|Groceries|Buy Milk/u);
   assert.ok(sent.every(reads));
   return [function_id, reason];

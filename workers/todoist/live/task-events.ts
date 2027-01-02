@@ -104,7 +104,7 @@ const setPoll = async () => {
         function_id: "configuration::set",
         payload: {
           id: "todoist",
-          value: { events_account: "", poll_seconds: 10 },
+          value: { poll_seconds: 10 },
         },
       });
       return;
@@ -119,7 +119,7 @@ const setPoll = async () => {
 // A cursor left by an earlier run belongs to another stand-in: start from nothing.
 await driver.call({
   function_id: "state::delete",
-  payload: { key: "todoist::on-task-changed", scope: "changes" },
+  payload: { key: "todoist::on-task-changed/work", scope: "changes" },
 });
 
 const standIn = start("stand-in", here("./stand-in.ts"));

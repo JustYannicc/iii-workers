@@ -12,6 +12,7 @@ import { GateStandIn } from "person-approval/testing";
 import { commentChangesLive } from "../src/comment-changes.ts";
 import { filtersLive } from "../src/filters.ts";
 import { labelChangesLive } from "../src/label-changes.ts";
+import { moves } from "../src/move.ts";
 import { projectChangesLive } from "../src/project-changes.ts";
 import { remindersLive } from "../src/reminders.ts";
 import { sectionChangesLive } from "../src/section-changes.ts";
@@ -174,6 +175,8 @@ export const THEIRS = {
   responsible_uid: "7654321",
 };
 export const TASK_KEPT = {
+  responsible_uid: THEIRS.responsible_uid,
+  url: "https://app.todoist.com/app/task/6XGgmFVcrG5RRjVr",
   added_at: "2025-01-15T10:30:00Z",
   checked: false,
   completed_at: null,
@@ -213,6 +216,7 @@ export const NOTHING: Answer = { body: null, status: 204 };
 
 export const functions = serve(
   ...taskChangesLive,
+  ...moves,
   ...projectChangesLive,
   ...sectionChangesLive,
   ...labelChangesLive,

@@ -15,6 +15,19 @@ test("two names of a label that differ in one character read differently", async
 
 test("every line writes out what a call puts into it", async () => {
   const { problems, untried } = await saidRaw({
+    calls: {
+      "todoist::tasks::move-shared": [
+        {
+          id: "t1",
+          project_name: "Original",
+          section_id: "s1",
+          title: "Write",
+          to_name: "Later",
+          to_project_name: "Next",
+          visibility_now: "restricted",
+        },
+      ],
+    },
     src: new URL("../src/", import.meta.url),
   });
   assert.deepEqual({ problems, untried }, { problems: [], untried: [] });

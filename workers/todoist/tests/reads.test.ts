@@ -149,7 +149,10 @@ test("completed tasks are asked for by completion date, with the filter under To
   ]);
   const { completed_by_uid: _dropped, ...task } = DONE;
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { next_cursor: "c2", tasks: [task] });
+  assert.deepEqual(result.success, {
+    next_cursor: "c2",
+    tasks: [{ ...task, url: "https://app.todoist.com/app/task/t9" }],
+  });
 });
 
 test("the last page of completed tasks, which leaves next_cursor out, ends with null", async () => {
@@ -227,6 +230,8 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "todoist::tasks::close-shared",
     "todoist::tasks::create",
     "todoist::tasks::delete",
+    "todoist::tasks::move",
+    "todoist::tasks::move-shared",
     "todoist::tasks::reopen",
     "todoist::tasks::reopen-shared",
     "todoist::tasks::update",
@@ -241,7 +246,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 73);
+  assert.equal(contracts.length, 76);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,
