@@ -340,7 +340,16 @@ export const move = <D, R>(
     const patched =
       next.patch === undefined
         ? data
-        : yield* rt.validate({ ...data, ...next.patch });
+        : yield* rt
+            .validate({ ...data, ...next.patch })
+            .pipe(
+              Effect.mapError(
+                () =>
+                  new MoveRefusedError(
+                    `${rt.id}: the patch does not fit the data (${Object.keys(next.patch ?? {}).join(", ")})`
+                  )
+              )
+            );
     const unknown = Object.keys(next.patch ?? {}).filter(
       (field) =>
         !(
