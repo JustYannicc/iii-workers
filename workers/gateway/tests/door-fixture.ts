@@ -33,6 +33,8 @@ export const freePort = async () => {
   return port;
 };
 
+export const originAt = (port: number) => `http://127.0.0.1:${port}`;
+
 /** What a front door layer needs to listen on `port` and relay to a stand-in on `proxyPort`. */
 export const doorBeside = (
   port: number | undefined,
@@ -40,13 +42,14 @@ export const doorBeside = (
   caps: readonly KeyCap[] = [],
   worker = testLayer(),
   dictationCleanup = false,
-  notForChat?: readonly string[]
+  notForChat?: readonly string[],
+  historyUrl?: string
 ) =>
   Layer.mergeAll(
     Layer.succeed(AllowedDestinations)(
       decodeDestinations(
         JSON.stringify({
-          main: { trafficOrigin: `http://127.0.0.1:${proxyPort}` },
+          main: { trafficOrigin: originAt(proxyPort) },
         })
       )
     ),
@@ -59,10 +62,11 @@ export const doorBeside = (
       dictationCleanup,
       instances: [
         {
+          ...(historyUrl !== undefined && { history: { url: historyUrl } }),
           labels: {},
           managementKey: "secret://UNUSED",
           name: "main",
-          trafficUrl: `http://127.0.0.1:${proxyPort}`,
+          trafficUrl: originAt(proxyPort),
           url: "https://management.example.com",
         },
       ],

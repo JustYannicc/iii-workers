@@ -14,7 +14,8 @@ import type { UsageDays, UsageReport } from "../ui/src/team/panels-state.ts";
 interface Renderer {
   teamMarkup: (panel: Panel<UsageReport>, days: UsageDays) => string;
   personalMarkup: (
-    state: "loading" | "failed" | "recorded" | "empty"
+    state: "loading" | "failed" | "recorded" | "empty",
+    unattributedChatGPTSince?: string
   ) => string;
 }
 

@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { totalsSchema } from "./history-totals.ts";
+
 const measures = [
   "known",
   "input",
@@ -129,5 +131,22 @@ export const init = `
     UPDATE hours SET requests = requests - 1, known = known - old.known, total = total - old.total
     WHERE (source, hour, lab) = (old.source, old.hour, old.lab);
     DELETE FROM hours WHERE (source, hour, lab) = (old.source, old.hour, old.lab) AND requests = 0;
+  END;
+`;
+
+// Additions to version 2. Neither the event columns nor the old triggers change.
+export const gatewaySchema = `
+  DROP INDEX IF EXISTS events_account_time;
+  CREATE INDEX IF NOT EXISTS days_account_day ON days(account, day, lab);
+  ${totalsSchema}
+  CREATE TABLE IF NOT EXISTS gateway_coverage (
+    source TEXT NOT NULL, run TEXT NOT NULL, since INTEGER NOT NULL, through INTEGER NOT NULL,
+    PRIMARY KEY (source, run)
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE TRIGGER IF NOT EXISTS move_event_account AFTER UPDATE OF account ON events
+  WHEN old.account <> new.account AND old.day = new.day BEGIN
+    ${removeDay}
+    ${addDay}
   END;
 `;

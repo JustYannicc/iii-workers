@@ -9,7 +9,8 @@ import { usageDay } from "./calendar.ts";
 import { protectHistoryId } from "./history-ids.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { migrateHistoryPrivacy } from "./history-migration.ts";
-import { busyTimeoutMs, init } from "./history-schema.ts";
+import { busyTimeoutMs, gatewaySchema, init } from "./history-schema.ts";
+import { firstImport, hasTotals } from "./history-totals.ts";
 import { addUtcDays } from "./history-utc-days.ts";
 
 export interface HistoryEvent {
@@ -122,6 +123,14 @@ export const openHistory = (
     migrateHistoryPrivacy(db, key);
     requireSameKey(db, key);
     addUtcDays(db);
+    if (!hasTotals(db)) {
+      transaction(db, () => {
+        // Another writer may have finished while this connection waited.
+        if (!hasTotals(db)) {
+          db.exec(gatewaySchema);
+        }
+      });
+    }
     return db;
   } catch (error) {
     db.close();
@@ -249,7 +258,7 @@ export const adoptZone = (db: DatabaseSync, source: string, zone: string) => {
   });
 };
 
-const insertEvents = (
+export const insertEvents = (
   db: DatabaseSync,
   source: string,
   events: readonly HistoryEvent[]
@@ -288,9 +297,6 @@ const insertEvents = (
   return added;
 };
 
-/** Reconciliation adds rows without changing the main import's bounds or cursor. */
-export const saveReconciledPage = insertEvents;
-
 /** The events, rollups and next cursor become visible together. Only inserted rows reach the trigger. */
 export const savePage = (
   db: DatabaseSync,
@@ -303,10 +309,7 @@ export const savePage = (
   transaction(db, () => {
     const added = insertEvents(db, source, events);
     if (next === null) {
-      const first =
-        db
-          .prepare("SELECT min(at) AS first FROM events WHERE source = ?")
-          .get(source)?.first ?? null;
+      const first = firstImport(db, source);
       db.prepare(`
       UPDATE progress SET started = ?, covered_to = ?, synced = ?, error = NULL,
         range_from = NULL, range_to = NULL, before_ms = NULL, before_id = NULL
@@ -331,9 +334,22 @@ export const usedBytes = (db: DatabaseSync, path: string) =>
   Number(db.prepare("PRAGMA freelist_count").get()?.freelist_count ?? 0) *
     Number(db.prepare("PRAGMA page_size").get()?.page_size ?? 0);
 
+export const trimCoverage = (db: DatabaseSync, cutoff: number) => {
+  db.prepare("DELETE FROM gateway_coverage WHERE through <= ?").run(cutoff);
+  db.prepare("UPDATE gateway_coverage SET since = ? WHERE since < ?").run(
+    cutoff,
+    cutoff
+  );
+};
+
 const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
   Number(
     transaction(db, () => {
+      const oldest = db
+        .prepare(
+          "SELECT at FROM events ORDER BY at, source, id LIMIT 1 OFFSET ?"
+        )
+        .get(limit - 1);
       const { changes } = db
         .prepare(`
           DELETE FROM events WHERE (source, id) IN (
@@ -343,8 +359,11 @@ const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
         .run(limit);
       // The days before that are no longer known, for every source that lost some.
       db.exec(
-        "UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = progress.source)"
+        "UPDATE progress SET started = (SELECT first_import FROM gateway_totals WHERE source = progress.source AND kind = 'import')"
       );
+      if (oldest) {
+        trimCoverage(db, Number(oldest.at) + 1);
+      }
       return changes;
     })
   );

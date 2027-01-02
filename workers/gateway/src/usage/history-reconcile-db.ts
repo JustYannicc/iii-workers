@@ -2,9 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { saveReconciledPage, transaction } from "./history-db.ts";
+import { insertEvents, transaction } from "./history-db.ts";
 import type { Cursor, HistoryEvent } from "./history-db.ts";
 import type { Interval } from "./history-queries.ts";
+import { firstImport } from "./history-totals.ts";
 
 const decodeClaim = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -48,7 +49,7 @@ export const countEvents = (
   Number(
     db
       .prepare(
-        "SELECT count(*) AS calls FROM events WHERE source = ? AND at >= ? AND at < ?"
+        "SELECT count(*) AS calls FROM events INDEXED BY events_time WHERE source = ? AND at >= ? AND at < ? AND id NOT GLOB 'gateway-*'"
       )
       .get(source, from, to)?.calls
   );
@@ -80,10 +81,12 @@ export const saveSweepPage = (
   events: readonly HistoryEvent[]
 ) =>
   transaction(db, () => {
-    const added = saveReconciledPage(db, source, events);
+    const added = insertEvents(db, source, events);
     if (added > 0) {
-      db.prepare(`UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = ?)
-        WHERE source = ?`).run(source, source);
+      db.prepare("UPDATE progress SET started = ? WHERE source = ?").run(
+        firstImport(db, source),
+        source
+      );
     }
     saveSweepCursor(db, sweep, claim, day, cursor);
     return added;

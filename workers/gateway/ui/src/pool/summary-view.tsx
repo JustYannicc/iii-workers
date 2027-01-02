@@ -15,7 +15,7 @@ import { SummaryBreakdown } from "./summary-breakdown.tsx";
 import { SummaryChart } from "./summary-chart.tsx";
 import type { SummaryState } from "./summary-data.ts";
 import { SummaryForecasts } from "./summary-forecast.tsx";
-import { formatDayMonth } from "./summary-format.ts";
+import { formatDay, formatDayMonth } from "./summary-format.ts";
 import { Header, HistorySetup, Incident } from "./summary-header.tsx";
 import type { HistoryEnd } from "./summary-header.tsx";
 import { Kpis } from "./summary-kpis.tsx";
@@ -133,6 +133,19 @@ const UsageHead = ({
   </>
 );
 
+const Attribution = ({ state }: { state: SummaryState | undefined }) => {
+  if (state?.status.ok !== true) {
+    return null;
+  }
+  const { unattributedChatGPTSince, timezone } = state.status.value;
+  return unattributedChatGPTSince === undefined ? null : (
+    <p className="pool-caption">
+      Since {formatDay(unattributedChatGPTSince, timezone)}, the gateway counts
+      ChatGPT requests over WebSocket without knowing which account served them.
+    </p>
+  );
+};
+
 export const SummaryOverview = function SummaryOverview({
   live,
   accountsCurrent,
@@ -213,6 +226,7 @@ export const SummaryOverview = function SummaryOverview({
           updating={updating}
         />
       )}
+      <Attribution state={state} />
       {live}
       {view && (
         <WeeklyGauges

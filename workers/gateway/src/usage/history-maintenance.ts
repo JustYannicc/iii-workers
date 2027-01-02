@@ -3,7 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { Option, Schema } from "effect";
 
 import { usageDay } from "./calendar.ts";
-import { storedZone, transaction } from "./history-db.ts";
+import { storedZone, transaction, trimCoverage } from "./history-db.ts";
+import { firstImport } from "./history-totals.ts";
 
 const BATCH_ROWS = 2000;
 const decodeBatch = Schema.decodeUnknownSync(
@@ -67,12 +68,17 @@ export const rebucketBatch = (db: DatabaseSync, source: string, zone: string) =>
   });
 
 export const historySources = (db: DatabaseSync) =>
-  decodeSources(db.prepare("SELECT source FROM progress").all()).map(
-    ({ source }) => source
-  );
+  decodeSources(
+    db
+      .prepare(
+        "SELECT source FROM progress UNION SELECT source FROM gateway_coverage"
+      )
+      .all()
+  ).map(({ source }) => source);
 
 export const pruneBatch = (db: DatabaseSync, source: string, cutoff: number) =>
   transaction(db, () => {
+    trimCoverage(db, cutoff);
     const removed = db
       .prepare(`
       DELETE FROM events WHERE (source, id) IN (
@@ -81,8 +87,10 @@ export const pruneBatch = (db: DatabaseSync, source: string, cutoff: number) =>
     `)
       .run(source, cutoff, BATCH_ROWS).changes;
     if (removed !== 0) {
-      db.prepare(`UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = ?)
-        WHERE source = ?`).run(source, source);
+      db.prepare("UPDATE progress SET started = ? WHERE source = ?").run(
+        firstImport(db, source),
+        source
+      );
     }
     return Number(removed) === BATCH_ROWS;
   });
