@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What was changed from a page of iii's console, kept by the worker itself across restarts, so that a
-// person sees a change they did not make. Never what was written. It also counts, so that nothing makes
+// person can look at what was changed. Never what was written. It also counts, so that nothing makes
 // many small changes in a row without an approval.
 import { Clock, Effect, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
@@ -139,8 +139,9 @@ export const clicksOf = (worker: string) => {
 export type Clicks = ReturnType<typeof clicksOf>;
 
 /**
- * A line that a bot may take for a command: it begins with a slash or a dollar sign and a word, as most of
- * them read it, blanks before it or not, or with the name one of them goes by.
+ * A line that a bot may take for a command: it begins with a slash, a dollar sign or an exclamation mark and
+ * a word, as most of them read it, blanks before it or not, or with the name one of them goes by. A
+ * number, as in !12, is none.
  */
-const COMMAND = /^[\t\p{Zs}>*-]*(?:[/$]\p{L}|bors\b)/imu;
+const COMMAND = /^[\t\p{Zs}>*-]*(?:[/$!]\p{L}|bors\b)/imu;
 export const mayCommand = (text: string) => COMMAND.test(text);

@@ -191,7 +191,7 @@ export const changeItemLive = implement(changeItem, (input) =>
   })
 );
 
-/** For the page: what was changed from it, so that a change the person did not make is seen. */
+/** For the page: what was changed from it, so that they can look at it. */
 export const listClicksLive = implement(listClicks, () =>
   clicks.list.pipe(
     Effect.mapError(

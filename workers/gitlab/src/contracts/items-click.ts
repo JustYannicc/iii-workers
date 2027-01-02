@@ -95,7 +95,7 @@ export const changeItem = defineFunction({
 export const listClicks = defineFunction({
   callers: "app",
   description:
-    "What was changed from iii's console through gitlab::items::change, the newest first, at most 200: which change, of what, when, and whether the service took it, never what was written. A page shows it, so that a person sees a change they did not make. Only iii's console may call this.",
+    "What was changed from iii's console through gitlab::items::change, the newest first, at most 200: which change, of what, when, and whether the service took it, never what was written. A page shows it, so that a person can look at what was changed. Only iii's console may call this.",
   error: ChangeRefused,
   id: "gitlab::items::clicks",
   input: Schema.Struct({}),

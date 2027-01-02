@@ -198,6 +198,7 @@ test("a comment that may be a command, or names what may be no person, needs an 
     "Fine.\n /lgtm",
     "> /rebase",
     "$dependabot rebase",
+    "!merge",
     "Bors r+",
     "@helper look at this",
     "ask &#64;helper",
@@ -223,7 +224,12 @@ test("a comment that may be a command, or names what may be no person, needs an 
 });
 
 test("a comment that names a person goes through", async () => {
-  for (const body of ["@ada, ready?", "See !12 and a/b.", "50 $ and /tmp"]) {
+  for (const body of [
+    "@ada, ready?",
+    "See !12 and a/b.",
+    "!12 is in, wow!",
+    "50 $ and /tmp",
+  ]) {
     const gitlab = page();
     // oxlint-disable-next-line no-await-in-loop -- one after another.
     const result = await change(gitlab, { ...CALL, body });
