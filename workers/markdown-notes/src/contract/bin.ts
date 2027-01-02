@@ -70,6 +70,7 @@ export const bin = defineFunction({
     ),
   }),
   readOnly: true,
+  title: "List deleted notes",
 });
 
 const Erased = Schema.Struct({
@@ -124,6 +125,7 @@ export const eraseNote = defineFunction({
   input: erasing.input,
   onBehalf: "deletes_for_good",
   output: Erased,
+  title: "Erase a deleted note for good",
 });
 
 export const describeErase = describeContract({
@@ -142,6 +144,7 @@ export const versions = defineFunction({
     path: Schema.String,
   }),
   readOnly: true,
+  title: "Preview erasing a note's old versions",
 });
 
 /** The input of forgetVersions, and the line the person reads. */
@@ -169,6 +172,7 @@ export const forgetVersions = defineFunction({
   input: forgetting.input,
   onBehalf: "deletes_for_good",
   output: Erased,
+  title: "Erase a note's old versions for good",
 });
 
 export const describeForget = describeContract({

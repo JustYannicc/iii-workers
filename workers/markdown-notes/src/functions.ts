@@ -8,6 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { isUnchecked } from "./agents-folder.ts";
 import { current } from "./context.ts";
 import { backlinks, list, NoteNotFound, read, search } from "./contracts.ts";
+import { aboutOf, isReserved } from "./knowledge.ts";
 import { indexNotes, linkName, linksIn, same } from "./links.ts";
 import { hasTag, propertiesOf, tagsOf } from "./markdown.ts";
 import {
@@ -22,15 +23,27 @@ import type { Folder, NoteFile } from "./vault.ts";
 
 /** The notes list, search and backlinks look at: all but those in excluded folders. */
 export const visible = (folder: Folder, paths: readonly string[]) =>
-  paths.filter((path) => !isExcluded(folder, path));
+  paths.filter(
+    (path) =>
+      !isExcluded(folder, path) && !(folder.isKnowledge && isReserved(path))
+  );
 
 export const titleOf = (path: string) =>
   nodePath.posix.basename(path, nodePath.posix.extname(path));
-export const summary = (folder: Folder, file: NoteFile) => ({
+/** A note as the lists show it; `text` is what it says, for the check a person left in it. */
+export const summary = (folder: Folder, file: NoteFile, text: string) => ({
   ...file,
   title: titleOf(file.path),
-  unchecked: isUnchecked(folder.agents, file.path),
+  unchecked:
+    isUnchecked(folder.agents, file.path) ||
+    (folder.isKnowledge && aboutOf(text)?.checked !== true),
 });
+
+/** The text of each of these notes by its path, read only where the check in it is asked for. */
+const textsOf = (folder: Folder, paths: readonly string[]) =>
+  (folder.isKnowledge ? readAll(folder, paths) : Effect.succeed([])).pipe(
+    Effect.map((notes) => new Map(notes.map(({ path, text }) => [path, text])))
+  );
 const cut = (text: string) =>
   text.length > 200 ? `${text.slice(0, 199)}…` : text;
 
@@ -41,18 +54,18 @@ interface Lines {
 
 /** Each note with its summary added, in the given order; a note gone since is left out. */
 export const withSummaries = (folder: Folder, notes: readonly Lines[]) =>
-  describeAll(
-    folder,
-    notes.map(({ path }) => path)
-  ).pipe(
-    Effect.map((files) => {
-      const byPath = new Map(files.map((file) => [file.path, file]));
-      return notes.flatMap(({ lines, path }) => {
-        const file = byPath.get(path);
-        return file === undefined ? [] : [{ ...summary(folder, file), lines }];
-      });
-    })
-  );
+  Effect.gen(function* withSummariesEffect() {
+    const paths = notes.map(({ path }) => path);
+    const files = yield* describeAll(folder, paths);
+    const texts = yield* textsOf(folder, paths);
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    return notes.flatMap(({ lines, path }) => {
+      const file = byPath.get(path);
+      return file === undefined
+        ? []
+        : [{ ...summary(folder, file, texts.get(path) ?? ""), lines }];
+    });
+  });
 
 /**
  * The note a path or a [[link]] name means: the exact path when it exists, else the note the
@@ -93,8 +106,15 @@ export const listLive = implement(list, ({ folder: under, limit = 100 }) =>
         total: files.length,
       },
     });
+    const shown = files.slice(0, limit);
+    const texts = yield* textsOf(
+      folder,
+      shown.map(({ path }) => path)
+    );
     return {
-      notes: files.slice(0, limit).map((file) => summary(folder, file)),
+      notes: shown.map((file) =>
+        summary(folder, file, texts.get(file.path) ?? "")
+      ),
       total: files.length,
     };
   })
@@ -209,7 +229,7 @@ export const readLive = implement(read, ({ path: given }) =>
       },
     });
     return {
-      ...summary(folder, note),
+      ...summary(folder, note, note.text),
       content: note.text,
       links: unique,
       properties: propertiesOf(note.text),

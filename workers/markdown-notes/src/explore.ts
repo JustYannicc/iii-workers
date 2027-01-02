@@ -88,7 +88,7 @@ export const readDailyLive = implement(readDaily, ({ date }) =>
     }
     const note = yield* readNote(folder, path);
     return {
-      ...summary(folder, note),
+      ...summary(folder, note, note.text),
       content: note.text,
       revision: head ?? "",
     };

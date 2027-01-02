@@ -27,6 +27,8 @@ import { dailyPath, today } from "./daily.ts";
 import { announce, announcingLanded } from "./devices.ts";
 import { absorbFolder, land } from "./folder.ts";
 import { gitText } from "./git.ts";
+import { edited, isKnowledge, marked, finishing, mustFit } from "./keeping.ts";
+import { dayNote } from "./knowledge.ts";
 import { indexNotes } from "./links.ts";
 import { commitEdits, exclusively, fileAt, isAncestor } from "./repository.ts";
 import type { Author, Edit } from "./repository.ts";
@@ -41,6 +43,8 @@ interface Planned {
   readonly size: number;
   /** For a text brought back: the change that gave the note that text. */
   readonly textFrom?: string;
+  /** Whether the agent wrote any of it; a text moved or brought back is not written. */
+  readonly isWritten?: true;
 }
 
 type Context = Effect.Success<typeof current> & {
@@ -82,17 +86,31 @@ export const write = <E>(
           log.set({
             notes: { effect: "write", path: plannedHere.path, write: label },
           });
+          // What the person does on the page is theirs as it is.
+          const edits =
+            by === undefined
+              ? yield* marked(
+                  { ...context, head },
+                  plannedHere.edits,
+                  plannedHere.isWritten === true
+                )
+              : plannedHere.edits;
           const commit = yield* commitEdits(context.dir, {
             author,
             base: head,
-            edits: plannedHere.edits,
+            edits,
             message: `${label} ${plannedHere.path}`,
             operation: `agent-${randomUUID()}`,
             textFrom: plannedHere.textFrom,
           });
           return {
             landing: yield* land(context.dir, commit, author),
-            planned: plannedHere,
+            planned: {
+              ...plannedHere,
+              size:
+                edits.find(({ path }) => path === plannedHere.path)?.content
+                  ?.length ?? 0,
+            },
           };
         })
       )
@@ -127,6 +145,7 @@ const appendTo = (context: Context, path: string, text: string) =>
     return {
       created: before === undefined,
       edits: [{ content, path }],
+      isWritten: true,
       path,
       size: content.length,
     } satisfies Planned;
@@ -158,7 +177,10 @@ export const appendDailyLive = implement(appendDaily, ({ date, text }) =>
           )
         )
       );
-      return yield* appendTo(context, path, text);
+      const isNew =
+        isKnowledge(context.values) &&
+        (yield* textAt(context.dir, context.head, path)) === undefined;
+      return yield* appendTo(context, path, isNew ? dayNote(day, text) : text);
     })
   )
 );
@@ -171,10 +193,12 @@ export const createLive = implement(create, ({ content, path: given }) =>
       if ((yield* textAt(context.dir, context.head, path)) !== undefined) {
         return yield* new NoteExists({ path });
       }
+      yield* mustFit(context.values, content, path);
       const bytes = Buffer.from(content);
       return {
         created: true,
         edits: [{ content: bytes, path }],
+        isWritten: true,
         path,
         size: bytes.length,
       } satisfies Planned;
@@ -298,14 +322,26 @@ export const editLive = implement(edit, ({ content, path: given, revision }) =>
           if ((yield* fileAt(context.dir, revision, path)) === undefined) {
             return yield* new NoteNotFound({ path: given });
           }
+          const vault = { ...context, head };
+          const { base, text } = yield* edited(vault, {
+            content,
+            path,
+            revision,
+          });
           const commit = yield* commitEdits(context.dir, {
             author,
-            base: revision,
-            edits: [{ content: Buffer.from(content), path }],
+            base,
+            edits: [{ content: Buffer.from(text), path }],
             message: `markdown-notes::edit ${path}`,
             operation: `agent-${randomUUID()}`,
           });
-          return yield* land(context.dir, commit, author);
+          return yield* land(
+            context.dir,
+            commit,
+            author,
+            false,
+            finishing(context.dir, context.values)
+          );
         })
       )
     ).pipe((landed) => announcingLanded(landed, context.dir));

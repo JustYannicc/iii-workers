@@ -52,6 +52,7 @@ export const hello = defineFunction({
     }),
   }),
   output: Schema.Struct({ head: Schema.NullOr(Commit) }),
+  title: "Announce a device",
 });
 
 export const pull = defineFunction({
@@ -87,6 +88,7 @@ export const pull = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "List what changed for a device",
 });
 
 export const fetch = defineFunction({
@@ -114,6 +116,7 @@ export const fetch = defineFunction({
     size: Schema.Int,
   }),
   readOnly: true,
+  title: "Send a file to a device",
 });
 
 export const push = defineFunction({
@@ -149,6 +152,7 @@ export const push = defineFunction({
     }),
   }),
   output: Landing,
+  title: "Take in a device's edits",
 });
 
 export const status = defineFunction({
@@ -163,6 +167,7 @@ export const status = defineFunction({
     }),
   }),
   readOnly: true,
+  title: "Check a device's edits",
 });
 
 /** What the worker calls on each device after a change lands: a hint to pull. */

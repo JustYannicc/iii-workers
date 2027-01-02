@@ -30,7 +30,7 @@ import {
   refOf,
   treeOf,
 } from "./repository.ts";
-import type { Author, Landing } from "./repository.ts";
+import type { Author, Finish, Landing } from "./repository.ts";
 import { folderTree, keepBytes, keepsBytes, stillKeepBytes } from "./staged.ts";
 import { replaceFile } from "./whole-file.ts";
 
@@ -170,7 +170,8 @@ export const land = (
   dir: string,
   commit: string,
   author: Author,
-  resent = false
+  resent = false,
+  finish?: Finish
 ) =>
   Effect.gen(function* landEffect() {
     const head = yield* absorbFolder(dir);
@@ -183,7 +184,13 @@ export const land = (
       yield* rulesAreKnown(dir, head, next.tree);
       yield* nothingInTheWay(dir, head, next.tree);
     }
-    const landing: Landing = yield* landCommit(dir, commit, author, resent);
+    const landing: Landing = yield* landCommit(
+      dir,
+      commit,
+      author,
+      resent,
+      finish
+    );
     if (landing.status === "landed" && landing.moved) {
       yield* bringAlong(dir, landing.head);
     }

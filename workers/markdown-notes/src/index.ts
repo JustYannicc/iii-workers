@@ -5,6 +5,7 @@ import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { binLayer, binned } from "./bin.ts";
+import { contentsLive } from "./contents.ts";
 import { explore } from "./explore.ts";
 import { reads } from "./functions.ts";
 import { paged } from "./page.ts";
@@ -32,6 +33,7 @@ const page = consolePage(new URL("../ui/dist/", import.meta.url), {
 runMain(
   serve(
     ...reads,
+    contentsLive,
     ...explore,
     ...writes,
     ...records,

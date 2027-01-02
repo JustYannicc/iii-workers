@@ -4,6 +4,7 @@ import { action, query } from "iii-effect-ui";
 
 import {
   bringBack,
+  checkNote,
   onChange,
   pageNotes,
   pageText,
@@ -41,6 +42,9 @@ export const versionOf = (id: string, commit: string) => `${commit} ${id}`;
 
 /** Makes a note what it was in one version. */
 export const bringVersionBack = action(bringBack);
+
+/** Says that the person has checked a note as it is now. */
+export const sayChecked = action(checkNote);
 
 /** How many notes are listed at once: more are found by typing. */
 export const MOST = 100;

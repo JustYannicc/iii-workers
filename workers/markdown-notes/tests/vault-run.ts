@@ -69,6 +69,16 @@ export const holding = (root: string, word: string) => {
 /** The on-head hints the stand-in devices received, in the current run. */
 export const hinted: { device: string; head: string }[] = [];
 
+/** The vaults whose notes are in the knowledge format. */
+const inFormat = new Set<string>();
+
+/** A throwaway vault in the knowledge format. */
+export const knowledgeVault = async (files: Record<string, string> = {}) => {
+  const root = await vault(files);
+  inFormat.add(root);
+  return root;
+};
+
 /** The settings of a vault at `root`. */
 export const valuesFor = (root: string, agentsFolder = "") => ({
   agentName: "Agent",
@@ -78,7 +88,9 @@ export const valuesFor = (root: string, agentsFolder = "") => ({
   dailyFormat: "YYYY-MM-DD",
   excluded: [],
   folder: root,
+  format: inFormat.has(root) ? ("knowledge" as const) : ("plain" as const),
   maxFileBytes: 64,
+  personName: "me",
   searchLimit: 20,
   timeZone: "UTC",
 });

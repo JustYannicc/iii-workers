@@ -92,6 +92,8 @@ const run = async <A, E>(
         dailyFormat: "YYYY-MM-DD",
         excluded: ["Archive"],
         folder: root,
+        format: "plain",
+        personName: "me",
         agentName: "Agent",
         agentsFolder: "",
         maxFileBytes: 1_000_000,

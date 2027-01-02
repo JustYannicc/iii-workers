@@ -24,12 +24,15 @@ rules:
   - "!markdown-notes::page::versions"
   - "!markdown-notes::page::text"
   - "!markdown-notes::page::bring-back"
+  # Only the person says that they have checked a note.
+  - "!markdown-notes::page::check"
   - "!markdown-notes::sync::hello"
   - "!markdown-notes::sync::changes"
   - "!markdown-notes::sync::read"
   - "!markdown-notes::sync::push"
   - "!markdown-notes::sync::status"
   - markdown-notes::list
+  - markdown-notes::contents
   - markdown-notes::search
   - markdown-notes::read
   - markdown-notes::backlinks

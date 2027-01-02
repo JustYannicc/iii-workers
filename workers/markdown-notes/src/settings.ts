@@ -91,6 +91,18 @@ export const settings = defineSettings({
           "Refuse files larger than this from your devices, so they stay on the device without syncing.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(52_428_800))),
+    format: Schema.Literals(["plain", "knowledge"])
+      .annotate({
+        title: "Note format",
+        description:
+          "How notes are kept: plain takes any Markdown, while knowledge wants a type in every note agents write and marks who wrote it and whether you have checked it (Open Knowledge Format).",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed("plain" as const))),
+    personName: Schema.NonEmptyString.annotate({
+      title: "Your name on checked notes",
+      description:
+        "The name a note gets when you say on the Notes page that you have checked it, in the knowledge format.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("me"))),
     folder: Schema.String.annotate({
       title: "Vault folder",
       description:

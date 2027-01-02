@@ -163,7 +163,7 @@ export const receiptOf = (dir: string, operation: string) =>
  * A tree of `edits` on `base`, built in an index of its own so the folder's index is untouched.
  * Without a base, on nothing.
  */
-const treeWith = (
+export const treeWith = (
   dir: string,
   base: string | undefined,
   edits: readonly Edit[]
@@ -346,7 +346,7 @@ export const blobAt = (dir: string, commit: string, path: string) =>
   );
 
 /** The files that differ between two commits, by both sides' names for them. */
-const changedBetween = (dir: string, from: string, to: string) =>
+export const changedBetween = (dir: string, from: string, to: string) =>
   gitFields(dir, [
     "diff-tree",
     "-r",
@@ -590,17 +590,28 @@ export const waitedOf = (dir: string, head: string, commit: string) =>
   });
 
 /**
+ * What a text that git put together still needs before it lands: the tree to land for the one the
+ * merge with `head` gave.
+ */
+export type Finish = (
+  head: string,
+  tree: string
+) => Effect.Effect<string, GitFailed>;
+
+/**
  * Lands `commit` on main: nothing to do when main has it, a fast-forward when main is in its
  * history, else a merge with both as parents. A conflicting merge lands nothing and keeps the
  * commit on refs/conflicts/<id>; a commit that lands drops any conflict it was kept as. Moves main
  * only; the folder follows with `followMain` (folder.ts). `resent` says that whoever wrote it sends
- * again what does not clash, so only what does is kept. Run it inside `exclusively`.
+ * again what does not clash, so only what does is kept. `finish` gets the merge before it lands. Run
+ * it inside `exclusively`.
  */
 export const landCommit = (
   dir: string,
   commit: string,
   author: Author,
-  resent = false
+  resent = false,
+  finish?: Finish
 ): Effect.Effect<Landing, GitFailed> =>
   Effect.gen(function* landCommitEffect() {
     const head = yield* headOf(dir);
@@ -634,7 +645,7 @@ export const landCommit = (
     }
     const merge = yield* commitTree(
       dir,
-      merged.tree,
+      finish === undefined ? merged.tree : yield* finish(head, merged.tree),
       [head, commit],
       "Merge",
       author

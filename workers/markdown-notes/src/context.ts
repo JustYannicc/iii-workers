@@ -28,7 +28,8 @@ export const current = Effect.gen(function* currentEffect() {
   const folder = yield* openFolder(
     values.folder,
     values.excluded,
-    values.agentsFolder
+    values.agentsFolder,
+    values.format === "knowledge"
   );
   const head = yield* vaultIo(openRepository(folder.root));
   return { dir: folder.root, folder, head, values };
