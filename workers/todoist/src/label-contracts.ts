@@ -34,6 +34,7 @@ const looks = {
 };
 
 export const getLabel = defineFunction({
+  title: "Show a label",
   description: "Reads one personal label of a Todoist account by its id.",
   error: Failure,
   id: "todoist::labels::get",
@@ -43,6 +44,7 @@ export const getLabel = defineFunction({
 });
 
 export const createLabel = defineFunction({
+  title: "Create a label",
   description:
     "Makes a personal label in a Todoist account. A task takes it by name, in labels of todoist::tasks::update.",
   error: Failure,
@@ -53,6 +55,7 @@ export const createLabel = defineFunction({
 });
 
 export const updateLabel = defineFunction({
+  title: "Change a label",
   description: `Renames one personal label of a Todoist account or changes its color or favorite; fields left out stay. ${HANDS_BACK}`,
   error: Failure,
   id: "todoist::labels::update",
@@ -76,6 +79,7 @@ export const updateLabel = defineFunction({
 });
 
 export const deleteLabel = defineFunction({
+  title: "Delete a label",
   approvalDescribe: describeId({ id: "todoist::labels::delete" }),
   description:
     "Deletes one personal label of a Todoist account for good and takes it off every open task, those in shared projects included; completed ones keep it, and reopening one makes the label again. It runs only after the person approves exactly this call.",

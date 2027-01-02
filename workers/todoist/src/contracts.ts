@@ -151,6 +151,7 @@ const dueDate = optional(
 const labels = optional(Schema.Array(Schema.String), "Label names.");
 
 export const listTasks = defineFunction({
+  title: "List open tasks",
   description:
     "Lists open tasks of a Todoist account, optionally of one project, section or label, or matching a Todoist filter such as today | overdue.",
   error: Failure,
@@ -175,6 +176,7 @@ export const listTasks = defineFunction({
 });
 
 export const getTask = defineFunction({
+  title: "Show a task",
   description: "Reads one task of a Todoist account by its id.",
   error: Failure,
   id: "todoist::tasks::get",
@@ -192,6 +194,7 @@ const instant = (description: string) =>
   ).annotate({ description });
 
 export const listCompletedTasks = defineFunction({
+  title: "List completed tasks",
   description:
     "Lists the tasks of a Todoist account completed between two moments, optionally of one project, section or parent task, or matching a Todoist filter. Todoist allows at most three months between since and until.",
   error: Failure,
@@ -237,6 +240,7 @@ const newTask = {
 };
 
 export const createTask = defineFunction({
+  title: "Add a task",
   description:
     "Creates a task in a Todoist account. Without project_id it lands in the Inbox. In a shared project its members see it; nobody is told.",
   error: Failure,
@@ -258,6 +262,7 @@ const taskChanges = {
 };
 
 export const updateTask = defineFunction({
+  title: "Change a task",
   description: `Changes fields of one task of a Todoist account. Fields left out stay as they are; labels replaces the whole list. In a shared project its members see the change; nobody is told. ${HANDS_BACK} ${EMPTY_UNSAID}`,
   error: Failure,
   id: "todoist::tasks::update",
@@ -289,6 +294,7 @@ const Closed = Schema.Struct({
 });
 
 export const closeTask = defineFunction({
+  title: "Complete a task",
   description:
     "Completes one task of a Todoist account. A recurring task moves to its next date instead, and its old one comes back as before. In a shared project it refuses a task somebody else made, assigned or has, and one with sub-tasks, since Todoist may tell them: todoist::tasks::close-shared is for those.",
   error: Failure,
@@ -299,6 +305,7 @@ export const closeTask = defineFunction({
 });
 
 export const reopenTask = defineFunction({
+  title: "Reopen a task",
   description:
     "Reopens a completed task of a Todoist account. In a shared project it refuses a task somebody else made, assigned or has, and a sub-task, since Todoist may tell them: todoist::tasks::reopen-shared is for those. The tasks above it come back too, and its section when that is archived: in a shared project for everyone.",
   error: Failure,
@@ -309,6 +316,7 @@ export const reopenTask = defineFunction({
 });
 
 export const listProjects = defineFunction({
+  title: "List projects",
   description: "Lists the projects of a Todoist account.",
   error: Failure,
   id: "todoist::projects::list",
@@ -321,6 +329,7 @@ export const listProjects = defineFunction({
 });
 
 export const getProject = defineFunction({
+  title: "Show a project",
   description: "Reads one project of a Todoist account by its id.",
   error: Failure,
   id: "todoist::projects::get",
@@ -330,6 +339,7 @@ export const getProject = defineFunction({
 });
 
 export const listSections = defineFunction({
+  title: "List sections",
   description:
     "Lists the sections of a Todoist account, of one project or of all of them.",
   error: Failure,
@@ -351,6 +361,7 @@ export const listSections = defineFunction({
 });
 
 export const listLabels = defineFunction({
+  title: "List labels",
   description:
     "Lists the personal labels of a Todoist account: the names tasks can carry and filters can name with @.",
   error: Failure,
@@ -364,6 +375,7 @@ export const listLabels = defineFunction({
 });
 
 export const listComments = defineFunction({
+  title: "List comments",
   description:
     "Lists the comments on one task or one project of a Todoist account. Give exactly one of task_id and project_id.",
   error: Failure,
@@ -395,6 +407,7 @@ const oneOfBoth = Schema.makeFilter(
 );
 
 export const createComment = defineFunction({
+  title: "Write a comment",
   description:
     "Adds a comment to one task or one project of a Todoist account. Give exactly one of task_id and project_id. It refuses a shared project and its tasks: todoist::comments::create-shared is for those.",
   error: Failure,
@@ -427,6 +440,7 @@ const SharedById = takesOnly(
 
 const CLOSE_SHARED = { id: "todoist::tasks::close-shared" };
 export const closeSharedTask = defineFunction({
+  title: "Complete a task others see",
   ...CLOSE_SHARED,
   approvalDescribe: describeId(CLOSE_SHARED),
   description:
@@ -440,6 +454,7 @@ export const describeCloseShared = describeContract(closeSharedTask);
 
 const REOPEN_SHARED = { id: "todoist::tasks::reopen-shared" };
 export const reopenSharedTask = defineFunction({
+  title: "Reopen a task others see",
   ...REOPEN_SHARED,
   approvalDescribe: describeId(REOPEN_SHARED),
   description:
@@ -453,6 +468,7 @@ export const describeReopenShared = describeContract(reopenSharedTask);
 
 const COMMENT_SHARED = { id: "todoist::comments::create-shared" };
 export const createSharedComment = defineFunction({
+  title: "Write a comment others see",
   ...COMMENT_SHARED,
   approvalDescribe: describeId(COMMENT_SHARED),
   description:

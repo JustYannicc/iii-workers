@@ -24,6 +24,7 @@ const SHOWN_WHOLE = 120;
 const Named = { ...ById.fields, task_now: nameNow("task") };
 
 export const deleteTask = defineFunction({
+  title: "Delete a task",
   approvalDescribe: describeId({ id: "todoist::tasks::delete" }),
   description:
     "Deletes one task of a Todoist account for good, with its sub-tasks, open and completed, for everyone who shares it. It runs only after the person approves exactly this call. To finish a task, use todoist::tasks::close.",
@@ -65,6 +66,7 @@ export const isReadable = (assignee: (typeof AssignInput.Type)["assignee"]) =>
     SHOWN_WHOLE;
 
 export const assignTask = defineFunction({
+  title: "Give a task to someone",
   approvalDescribe: describeId({ id: "todoist::tasks::assign" }),
   description:
     "Assigns one task in a shared project of a Todoist account to someone the project is shared with, or to nobody: whoever has it now no longer does. Todoist tells whoever gets it, and may tell whoever had or made it, so it runs only after the person approves exactly this call.",
