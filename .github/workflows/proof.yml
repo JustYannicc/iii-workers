@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: d785344b905b3e8986b2636502177c01ed1aa124
+  SOURCE: 97e000413ccc09d9289b684a99f4f807d2ede193
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -32,6 +32,8 @@ jobs:
           - { test: kimi, version: latest }
           - { test: vibe, version: pinned }
           - { test: vibe, version: latest }
+          - { test: gemini, version: pinned }
+          - { test: gemini, version: latest }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -70,3 +72,20 @@ jobs:
         if: matrix.test != 'agents' && matrix.test != 'lint' && matrix.test != 'rust'
         working-directory: acp-client
         run: bash tests/real-profiles.sh ${{ matrix.version }} ${{ matrix.test }}
+  custom:
+    name: Antigravity CLI with a local Gemini endpoint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Try a private settings folder and an unfamiliar model
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.7-6098544143237120/linux-x64/cli_linux_x64.tar.gz -o "$RUNNER_TEMP/cli.tgz"
+          echo "2de21550d8eebf98b21e7c5bbb430dadece3dc66a1ae021cab3feeab2fe42b76fc5729f446f4d7158f645225034b78465dcbdbcda4b7cab20500744de58fba6b  $RUNNER_TEMP/cli.tgz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/agy"
+          tar xzf "$RUNNER_TEMP/cli.tgz" -C "$RUNNER_TEMP/agy"
+          node antigravity.mjs "$(find "$RUNNER_TEMP/agy" -type f -name antigravity -print -quit)"
