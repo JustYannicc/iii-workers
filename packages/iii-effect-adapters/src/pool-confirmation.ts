@@ -126,7 +126,8 @@ export const confirmation = (options: Options) => {
         wait,
         fault: lost,
         completedPauses: () => pauses,
-        // Without suspending anything: the proof so far still counts.
+        // Without suspending anything: the proof so far still counts. During a renewal
+        // the wish is dropped, and the next one comes after `renewMs`.
         renewSoon: () => {
           Deferred.doneUnsafe(wake, Effect.undefined);
         },

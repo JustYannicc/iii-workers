@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
-import { Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import { waitFor } from "iii-effect";
 import {
@@ -29,7 +29,6 @@ import {
 } from "iii-effect-adapters/questions";
 import { test } from "vitest";
 
-import { makeStore } from "../src/routing/store.ts";
 import { onRouteRetry, transactionWith } from "../src/routing/transaction.ts";
 import type { Hook } from "../src/routing/types.ts";
 import { openOutbox } from "../src/team/outbox.ts";
@@ -309,94 +308,6 @@ test("a refused last write never quotes its values", async () => {
   );
 });
 
-test("exclusions that PostgreSQL refuses fail only who needs them", async () => {
-  await run(() =>
-    Effect.gen(function* needed() {
-      const { token } = yield* setup;
-      let together = 0;
-      let alone = 0;
-      const options = {
-        ...token,
-        check: check(token),
-        lease: token,
-        key: Redacted.make("k".repeat(32)),
-        inventory: Effect.succeed([]),
-        maxAgeMs: 60_000,
-        maxQueue: 1,
-        maxWaitMs: 1000,
-        pinMs: 60_000,
-        grantExclusions: Effect.sync(() => {
-          alone += 1;
-          return [];
-        }),
-      };
-      yield* makeStore(options).initialize;
-      alone = 0;
-      const routes = makeStore({
-        ...options,
-        exclusions: question(
-          (sql) => {
-            together += 1;
-            return sql`SELECT 1 / (SELECT 0) AS one`;
-          },
-          Schema.Unknown,
-          () => Effect.succeed([])
-        ),
-      });
-      assert.equal(
-        yield* routes.inspect((state) => Effect.succeed(state.revision)),
-        0
-      );
-      assert.deepEqual({ alone, together }, { alone: 0, together: 1 });
-      assert.deepEqual(
-        yield* routes.inspect(
-          (_state, blocked) => blocked ?? Effect.fail("not asked")
-        ),
-        []
-      );
-      assert.deepEqual({ alone, together }, { alone: 1, together: 2 });
-    })
-  );
-});
-
-test("whoever catches the failure around the checks saves nothing", async () => {
-  await run(() =>
-    Effect.gen(function* caughtOutside() {
-      const { sql, token } = yield* setup;
-      const swallow = {
-        around: <E, R>(work: Effect.Effect<string, E, R>) =>
-          work.pipe(Effect.orElseSucceed(() => "caught")),
-      };
-      const half = Effect.andThen(write("half"), Effect.fail("no more"));
-      assert.ok(
-        Exit.isFailure(
-          yield* Effect.exit(leaseTransaction(token, one, () => half, swallow))
-        )
-      );
-      // And after the writes, when only the last check refuses.
-      assert.ok(
-        Exit.isFailure(
-          yield* Effect.exit(
-            leaseTransaction(
-              token,
-              one,
-              () =>
-                Effect.as(expire, {
-                  value: "done",
-                  last: statement(
-                    () => sql`INSERT INTO written VALUES ('unchecked')`
-                  ),
-                }),
-              swallow
-            )
-          )
-        )
-      );
-      assert.deepEqual(yield* values, []);
-    })
-  );
-});
-
 test("work beside another fiber's savepoint keeps a savepoint of its own", async () => {
   await run(() =>
     Effect.gen(function* sideBySide() {
@@ -569,6 +480,66 @@ test("a late answer asks nothing more, and the next try can still wait out an ou
     })
   );
 });
+
+test("a lost lease asks nothing more before its rollback", async () => {
+  await run((trips) =>
+    Effect.gen(function* lostAndPatient() {
+      const { token } = yield* setup;
+      const { guarded, seen } = confirmed(token);
+      yield* expire;
+      const from = trips.length;
+      const exit = yield* Effect.exit(
+        transactionWith(
+          { ...token, check: check(guarded), lease: guarded },
+          one,
+          noWork,
+          undefined,
+          { open: () => true }
+        )
+      );
+      assert.ok(isLost(exit));
+      assert.equal(seen.faults, 1);
+      assert.deepEqual(
+        trips.slice(from).map((trip) => trip.length),
+        [1, 2, 1],
+        "BEGIN, the check with its question, ROLLBACK"
+      );
+    })
+  );
+});
+
+test.each([
+  ["42501", "AuthorizationError"],
+  ["23505", "UniqueViolation"],
+  ["23514", "ConstraintError"],
+  ["55P03", "LockTimeoutError"],
+  ["40001", "SerializationError"],
+] as const)(
+  "a last packet refused with %s keeps its kind, not its words",
+  async (code, kind) => {
+    await run(() =>
+      Effect.gen(function* keepKind() {
+        const { sql, token } = yield* setup;
+        yield* sql.unsafe(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'private words' USING ERRCODE='${code}', DETAIL='private detail'; END $$`);
+        yield* sql`CREATE TRIGGER refuse BEFORE INSERT ON written
+        FOR EACH ROW EXECUTE FUNCTION refuse()`;
+        const failure = yield* Effect.flip(
+          fencedWith(token, one, () =>
+            Effect.succeed({
+              value: undefined,
+              last: statement(() => sql`INSERT INTO written VALUES ('value')`),
+            })
+          )
+        );
+        assert.ok(SqlError.isSqlError(failure));
+        assert.equal(failure.reason._tag, kind);
+        assert.deepEqual(failure.reason.cause, { code });
+        assert.ok(!/private/u.test(inspect(failure, { depth: null })));
+      })
+    );
+  }
+);
 
 test("a late first answer ends the whole transaction and waits with none open", async () => {
   await run((trips) =>

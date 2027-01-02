@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import type { Effect, Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Generation } from "iii-effect-adapters/generation";
-import type { Questions } from "iii-effect-adapters/questions";
 import type { Route, Scope } from "pool-routing";
 
 import type { Costs } from "./costs.ts";
@@ -115,13 +114,6 @@ export interface RouterOptions {
   /** The lease behind `check`. With it a write's first and last check travel with
    * its first reads and its last writes. */
   readonly lease?: Generation;
-  /** What `admissionCheck` and then `grantExclusions` answer, as questions that
-   * travel with the route state's lock. Used in place of those two. */
-  readonly exclusions?: Questions<
-    readonly Exclusion[],
-    unknown,
-    SqlClient.SqlClient
-  >;
   readonly inventory: Effect.Effect<readonly Route[], unknown>;
   /** Only service slots marked inactive by the trusted operator configuration. */
   readonly inactiveAccounts?: readonly string[];

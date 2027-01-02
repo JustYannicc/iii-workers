@@ -17,8 +17,8 @@ import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
 
 // The most round trips each of a turn's transactions may take, with BEGIN and
 // COMMIT. Access's check of a key adds up to six: access/tests/key-check-trips.
-const most = { admission: 5, "last check": 4, settlement: 5 } as const;
-const mostInATurn = 20 - 6;
+const most = { admission: 6, "last check": 5, settlement: 5 } as const;
+const mostInATurn = 22 - 6;
 // Before the questions travelled together one request asked as many. Fewer round
 // trips must never be bought with more questions.
 const mostQuestions = 40;

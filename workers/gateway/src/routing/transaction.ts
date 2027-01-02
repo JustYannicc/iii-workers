@@ -114,29 +114,41 @@ export const transactionWith = <Q, A>(
             : null;
         return yield* Effect.provideService(work(answer), current, attempt);
       });
-    const noticed = <E, R>(attempted: Effect.Effect<A, E, R>) =>
-      Effect.gen(function* noticeCommit() {
-        const result = yield* attempted;
-        if (observer) {
-          yield* sql.afterCommit(
-            Effect.sync(() => {
-              observer.committed(result);
-            })
-          );
-          // Last action before handing the successful body to COMMIT.
-          committing = true;
-          observer.pending(result);
-        }
-        return result;
-      });
+    const pending = (value: A) => {
+      if (observer) {
+        // Last action before handing the successful body to COMMIT.
+        committing = true;
+        observer.pending(value);
+      }
+    };
+    const committed = (value: A) => {
+      observer?.committed(value);
+    };
     const write = lease
       ? leaseTransaction(lease, questions, begin, {
           // Selection, hooks and the state's write follow one another.
           sequential: true,
           starting: attempts.starting,
-          around: (attempted) => attempts.around(noticed(attempted)),
+          begun: attempts.begun,
+          failed: attempts.failed,
+          committed,
+          pending: (value) => {
+            pending(value);
+            attempts.pending(value);
+          },
         })
-      : attempts.transaction(noticed(betweenChecks(check, questions, begin)));
+      : attempts.transaction(
+          Effect.gen(function* checkAlone() {
+            const value = yield* betweenChecks(check, questions, begin);
+            yield* sql.afterCommit(
+              Effect.sync(() => {
+                committed(value);
+              })
+            );
+            pending(value);
+            return value;
+          })
+        );
     // Cancellation must still stop acquisition and the body. Once COMMIT
     // starts, let this attempt finish cleanup and read its own exit before
     // delivering cancellation. Otherwise interruption can hide a rejection.

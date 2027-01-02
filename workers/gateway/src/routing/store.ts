@@ -6,13 +6,7 @@ import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockCreation } from "iii-effect-adapters/generation";
 import type { Ending } from "iii-effect-adapters/generation";
-import {
-  ask,
-  both,
-  nothing,
-  question,
-  unread,
-} from "iii-effect-adapters/questions";
+import { ask, both, nothing, question } from "iii-effect-adapters/questions";
 import type { Questions } from "iii-effect-adapters/questions";
 
 import type { Patience } from "./outage.ts";
@@ -20,7 +14,7 @@ import { unexpired } from "./settlements.ts";
 import type { CommitObserver } from "./transaction.ts";
 import { transactionWith } from "./transaction.ts";
 import { RoutingError, refusal } from "./types.ts";
-import type { Exclusion, RouterOptions } from "./types.ts";
+import type { RouterOptions } from "./types.ts";
 
 const Target = { provider: Schema.String, model: Schema.String };
 const Account = { provider: Schema.String, account: Schema.String };
@@ -105,8 +99,6 @@ export const decode = Schema.decodeUnknownEffect(
 );
 type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
 type Closing<A> = Work<Ending<A, unknown, SqlClient.SqlClient>>;
-/** The exclusions this transaction asked for, if it did. */
-type Blocked = Work<readonly Exclusion[]>;
 
 export const prune = (state: State, now: number, maxAgeMs: number): State => ({
   ...state,
@@ -173,56 +165,6 @@ export const makeStore = (options: RouterOptions) => {
       return state;
     });
 
-  const separately: Questions<
-    readonly Exclusion[],
-    unknown,
-    SqlClient.SqlClient
-  > = () => ({
-    statements: [],
-    answer: () =>
-      Effect.gen(function* askOneByOne() {
-        if (admissionCheck) {
-          yield* admissionCheck;
-        }
-        return grantExclusions ? yield* grantExclusions : [];
-      }),
-  });
-  // Asked behind the row lock, or one that commits meanwhile could be missed.
-  // A statement that PostgreSQL refuses ends its whole packet, before anybody has
-  // decided whether the exclusions are needed at all. Then they are asked alone, and
-  // fail only who needs them: an unknown model is still told as one.
-  const withExclusions = <A>(
-    work: (
-      exclusions: Questions<Blocked>
-    ) => Effect.Effect<A, RoutingError, SqlClient.SqlClient>
-  ) =>
-    Effect.suspend(() => {
-      const { exclusions } = options;
-      const alone = unread(separately);
-      if (!exclusions) {
-        return work(alone);
-      }
-      let refused = false;
-      const together: Questions<Blocked> = (sql) => {
-        refused = false;
-        const { answer, failed, statements } = unread(exclusions)(sql);
-        return {
-          answer,
-          statements,
-          failed: (packet) => {
-            refused = packet.reason._tag !== "ConnectionError";
-            failed?.(packet);
-          },
-        };
-      };
-      return work(together).pipe(
-        Effect.catchIf(
-          () => refused,
-          () => work(alone)
-        )
-      );
-    });
-
   const createTables = transaction(
     Effect.gen(function* prepare() {
       if (
@@ -276,8 +218,12 @@ export const makeStore = (options: RouterOptions) => {
       if (Number(audit?.revision) !== state.revision) {
         return yield* refusal("unavailable");
       }
-      // The first admission then knows already where to ask.
-      yield* ask(options.exclusions ?? separately);
+      if (admissionCheck) {
+        yield* admissionCheck;
+      }
+      if (grantExclusions) {
+        yield* grantExclusions;
+      }
       if (grantExclusions && state.keyId !== keyId) {
         // The preflight, transition and final generation check commit together.
         const marked = JSON.stringify({ ...state, keyId });
@@ -309,28 +255,19 @@ export const makeStore = (options: RouterOptions) => {
       ? Effect.void
       : Effect.fail(refusal("unavailable"));
 
-  /** Decides on one account, so it asks for the exclusions as well. */
-  const inspect = <A>(work: (state: State, blocked?: Blocked) => Work<A>) =>
-    withExclusions((exclusions) =>
-      asking(both(stored("write"), exclusions), (answer) =>
-        Effect.gen(function* underLock() {
-          const [state, blocked] = yield* answer;
-          yield* owned(state, false);
-          return { value: yield* work(state, blocked) };
-        })
-      )
+  const inspect = <A>(work: (state: State) => Work<A>) =>
+    asking(stored("write"), (answer) =>
+      Effect.gen(function* underLock() {
+        const state = yield* answer;
+        yield* owned(state, false);
+        return { value: yield* work(state) };
+      })
     );
   const update = <A>(
-    change: (
-      state: State,
-      now: number,
-      blocked?: Blocked
-    ) => Work<readonly [State, A]>,
+    change: (state: State, now: number) => Work<readonly [State, A]>,
     recovering = false,
     observer?: CommitObserver<A>,
-    patience?: Patience<A>,
-    // Whether the change picks an account, and so needs the exclusions.
-    choosing = false
+    patience?: Patience<A>
   ) => {
     const save = (body: string) =>
       observer
@@ -352,24 +289,21 @@ export const makeStore = (options: RouterOptions) => {
                 ? Effect.void
                 : Effect.fail(refusal("unavailable"))
           );
-    const write = (exclusions: Questions<Blocked>) =>
-      asking(
-        both(both(stored("write"), clock), exclusions),
-        (answer) =>
-          Effect.gen(function* changeState() {
-            const [[state, now], blocked] = yield* answer;
-            yield* owned(state, recovering);
-            const [next, value] = yield* change(
-              prune(state, now, options.maxAgeMs),
-              now,
-              blocked
-            );
-            return { last: save(JSON.stringify(next)), value };
-          }),
-        observer,
-        patience
-      );
-    return choosing ? withExclusions(write) : write(unread(separately));
+    return asking(
+      both(stored("write"), clock),
+      (answer) =>
+        Effect.gen(function* write() {
+          const [state, now] = yield* answer;
+          yield* owned(state, recovering);
+          const [next, value] = yield* change(
+            prune(state, now, options.maxAgeMs),
+            now
+          );
+          return { last: save(JSON.stringify(next)), value };
+        }),
+      observer,
+      patience
+    );
   };
   const readCurrent = Effect.gen(function* readUnderLease() {
     yield* check;

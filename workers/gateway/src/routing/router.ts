@@ -235,7 +235,6 @@ export const routerWithStore = (
   db: ReturnType<typeof makeStore>
 ) => {
   const { grantExclusions, admissionCheck } = options;
-  // For a store that asks no exclusions itself.
   const blockedSlots = Effect.gen(function* checkAdmission() {
     if (admissionCheck) {
       yield* admissionCheck;
@@ -539,11 +538,7 @@ export const routerWithStore = (
         }
         const routes = prepared ?? (yield* inventory);
         known = routes;
-        const reserveTurn = (
-          state: State,
-          now: number,
-          exclusions = blockedSlots
-        ) =>
+        const reserveTurn = (state: State, now: number) =>
           Effect.gen(function* reserveOnce() {
             switchedOff = state.exclusions;
             if (!verified(principal, now)) {
@@ -588,7 +583,7 @@ export const routerWithStore = (
             }
             // Inventory was read before acquiring the pool lock. A grant may
             // have started since then, even on a pinned or retry account.
-            const blocked = yield* exclusions;
+            const blocked = yield* blockedSlots;
             const { choices, excluded } = partitionRoutes(
               eligible,
               blocked,
@@ -627,11 +622,11 @@ export const routerWithStore = (
           });
         const chosen = yield* db
           .update<Ticket>(
-            (state, now, exclusions) => {
+            (state, now) => {
               const saved = savedChoice(state);
               return saved
                 ? Effect.succeed([state, saved] as const)
-                : reserveTurn(state, now, exclusions);
+                : reserveTurn(state, now);
             },
             false,
             undefined,
@@ -640,8 +635,7 @@ export const routerWithStore = (
               unsure: (ticket) => {
                 unsure = ticket;
               },
-            },
-            true
+            }
           )
           .pipe(
             Effect.tapError((error) =>
@@ -732,13 +726,13 @@ export const routerWithStore = (
           return yield* refusal("forbidden");
         }
         const routes = yield* inventory;
-        return yield* db.inspect((state, exclusions = blockedSlots) =>
+        return yield* db.inspect((state) =>
           Effect.gen(function* checkDispatch() {
             const hold = activeTicket(state, ticket);
             if (!hold) {
               return yield* refusal("conflict");
             }
-            const blocked = yield* exclusions;
+            const blocked = yield* blockedSlots;
             const now = yield* Clock.currentTimeMillis;
             if (
               !verified(principal, now) ||

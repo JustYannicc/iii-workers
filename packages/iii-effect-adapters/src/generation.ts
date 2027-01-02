@@ -12,7 +12,7 @@
 //   with the version of the row its statement saw if only its other columns have
 //   changed since. FOR UPDATE marks the change as one it must not overlook, or old
 //   work could pass its check on a lease that has a new owner.
-import { Cause, Effect, Exit, Match, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import {
@@ -389,24 +389,37 @@ const thenCheck =
     };
   };
 
-// PostgreSQL's own words can quote a value of the writes it refused. Keep only what
-// somebody acts on: whether another try helps, and whether the connection is gone.
+const sqlState = Schema.decodeUnknownOption(
+  Schema.Struct({
+    code: Schema.String.check(Schema.isPattern(/^[0-9A-Z]{5}$/u)),
+  })
+);
+const kinds = {
+  AuthenticationError: SqlError.AuthenticationError,
+  AuthorizationError: SqlError.AuthorizationError,
+  ConnectionError: SqlError.ConnectionError,
+  ConstraintError: SqlError.ConstraintError,
+  DeadlockError: SqlError.DeadlockError,
+  LockTimeoutError: SqlError.LockTimeoutError,
+  SerializationError: SqlError.SerializationError,
+  SqlSyntaxError: SqlError.SqlSyntaxError,
+  StatementTimeoutError: SqlError.StatementTimeoutError,
+  UnknownError: SqlError.UnknownError,
+} as const;
+
+// PostgreSQL's own words can quote a value of the writes it refused. The kind of error,
+// its code and the operation stay: callers decide by them whether to try again.
 const wordless = ({ reason }: SqlError.SqlError) => {
   const fixed = {
-    cause: undefined,
-    message: "The last writes of a transaction were refused",
-    operation: "query",
+    cause: Option.getOrUndefined(sqlState(reason.cause)),
+    message: "The last statements of a transaction were refused",
+    operation: reason.operation ?? "query",
   };
   return new SqlError.SqlError({
-    reason: Match.value(reason).pipe(
-      Match.tag("ConnectionError", () => new SqlError.ConnectionError(fixed)),
-      Match.tag("DeadlockError", () => new SqlError.DeadlockError(fixed)),
-      Match.tag(
-        "SerializationError",
-        () => new SqlError.SerializationError(fixed)
-      ),
-      Match.orElse(() => new SqlError.UnknownError(fixed))
-    ),
+    reason:
+      reason._tag === "UniqueViolation"
+        ? new SqlError.UniqueViolation({ ...fixed, constraint: "" })
+        : new kinds[reason._tag](fixed),
   });
 };
 
@@ -447,14 +460,23 @@ export const betweenChecks = <
     return value;
   });
 
-/** What a caller adds to a transaction under the lease. */
-interface Surroundings<A> {
-  /** Called before each try, and before the wait for one. */
+/**
+ * What a caller hears of a transaction under the lease. It only hears: nobody can catch
+ * a failure in there, run the work twice, or write behind the last check.
+ */
+interface Listener<A> {
+  /** Before each try, and before the wait for one. */
   readonly starting?: () => void;
-  /** Around everything between BEGIN and COMMIT. */
-  readonly around?: <E, R>(
-    work: Effect.Effect<A, E, R>
-  ) => Effect.Effect<A, E, R | SqlClient.SqlClient>;
+  /** BEGIN went through. */
+  readonly begun?: () => void;
+  /** This try failed and is about to be rolled back. */
+  readonly failed?: (
+    cause: Cause.Cause<unknown>
+  ) => Effect.Effect<void, never, SqlClient.SqlClient>;
+  /** The last thing before COMMIT. */
+  readonly pending?: (value: A) => void;
+  /** Once PostgreSQL has confirmed the COMMIT. */
+  readonly committed?: (value: A) => void;
   /**
    * The body does one thing after the other. Only then may `within` and `atEnd` join
    * it: beside another fiber's savepoint their work would go back with that one.
@@ -462,15 +484,14 @@ interface Surroundings<A> {
   readonly sequential?: boolean;
 }
 
-// Everything between BEGIN and COMMIT. `passed` is told once the last check was good.
+// Everything between BEGIN and COMMIT.
 const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
   token: Generation,
   questions: Questions<Q, QE, QR>,
   body: (
     answer: Effect.Effect<Q, QE, QR>
   ) => Effect.Effect<Ending<A, E2, R2>, E, R>,
-  sequential: boolean,
-  passed: () => void
+  sequential: boolean
 ) =>
   Effect.gen(function* holdLease() {
     const sql = yield* SqlClient.SqlClient;
@@ -480,9 +501,7 @@ const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
     }
     const level = active.value;
     if (level[1] > 0) {
-      const value = yield* betweenChecks(check(token), questions, body);
-      passed();
-      return value;
+      return yield* betweenChecks(check(token), questions, body);
     }
     const guard = token[local];
     const held = question(
@@ -520,12 +539,10 @@ const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
         SqlError.isSqlError(error) ? wordless(error) : error
       )
     );
-    passed();
     return value;
   });
 
-/** Whether a try only came too late, so that the next one begins anew. */
-export const isLate = (cause: Cause.Cause<unknown>) =>
+const isLate = (cause: Cause.Cause<unknown>) =>
   cause.reasons.length > 0 &&
   cause.reasons.every(
     (reason) => Cause.isFailReason(reason) && reason.error === late
@@ -558,8 +575,7 @@ const mayHideLoss = (cause: Cause.Cause<unknown>) => {
  * refuses whatever a check in between would have.
  *
  * An answer that comes during a pause ends the try. It waits for the proof with no
- * transaction open and begins anew. Without a last check there is no COMMIT, whatever
- * `around` makes of a failure. Inside another transaction it is a savepoint that
+ * transaction open and begins anew. Inside another transaction it is a savepoint that
  * checks as `check` does, before and after.
  */
 export const leaseTransaction = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
@@ -568,22 +584,29 @@ export const leaseTransaction = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
   body: (
     answer: Effect.Effect<Q, QE, QR>
   ) => Effect.Effect<Ending<A, E2, R2>, E, R>,
-  { around, sequential = false, starting }: Surroundings<A> = {}
+  listener: Listener<A> = {}
 ) =>
   Effect.gen(function* beginFresh() {
     const sql = yield* SqlClient.SqlClient;
     const guard = token[local];
-    const attempt = Effect.suspend(() => {
-      let checked = false;
-      const work = leased(token, questions, body, sequential, () => {
-        checked = true;
-      });
-      return sql.withTransaction(
-        (around ? around(work) : work).pipe(
-          Effect.tap(() => (checked ? Effect.void : Effect.fail(halfDone())))
-        )
-      );
-    });
+    const { begun, committed, failed, pending, sequential, starting } =
+      listener;
+    const attempt = sql.withTransaction(
+      Effect.gen(function* holdAndTell() {
+        begun?.();
+        const work = leased(token, questions, body, sequential === true);
+        const value = yield* failed ? work.pipe(Effect.onError(failed)) : work;
+        if (committed) {
+          yield* sql.afterCommit(
+            Effect.sync(() => {
+              committed(value);
+            })
+          );
+        }
+        pending?.(value);
+        return value;
+      })
+    );
     starting?.();
     // Without a proof to wait for, or inside a transaction, nothing is late.
     if (

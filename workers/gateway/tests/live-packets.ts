@@ -6,7 +6,15 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { PgClient } from "@effect/sql-pg";
-import { Deferred, Effect, Fiber, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Fiber,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { waitFor } from "iii-effect";
 import {
@@ -15,7 +23,13 @@ import {
   createLeaseTable,
   fencedWith,
 } from "iii-effect-adapters/generation";
-import { ask, both, question, statement } from "iii-effect-adapters/questions";
+import {
+  ask,
+  both,
+  nothing,
+  question,
+  statement,
+} from "iii-effect-adapters/questions";
 import { bucketTime, quarter } from "ledger/contracts";
 import { retentionTime } from "ledger/ingest";
 
@@ -27,6 +41,7 @@ import {
 } from "../src/proxy/account-audit.ts";
 import { liveHolds } from "../src/routing/drain.ts";
 import { makeStore } from "../src/routing/store.ts";
+import { transactionWith } from "../src/routing/transaction.ts";
 import { openOutbox } from "../src/team/outbox.ts";
 import { InvalidAttempt } from "../src/team/usage-turn.ts";
 
@@ -95,6 +110,7 @@ const stopClock = Effect.gen(function* fixture() {
   yield* sql`CREATE TABLE fixture.instant AS SELECT ${middle}::bigint AS millis`;
   yield* sql`CREATE FUNCTION fixture.clock_timestamp() RETURNS timestamptz
     LANGUAGE sql AS 'SELECT to_timestamp(millis / 1000.0) FROM fixture.instant'`;
+  return middle;
 });
 
 const closedQuarter = Effect.gen(function* proveQuarter() {
@@ -128,18 +144,23 @@ const closedQuarter = Effect.gen(function* proveQuarter() {
   assert.equal(seen.success[1], 1);
   yield* sql`DELETE FROM ledger_intervals`;
   // And the booking itself: a quarter closed while it waited takes nothing.
-  const id = randomUUID();
-  const begun = yield* behind(
-    "the booking",
-    close,
-    sql.withTransaction(outbox.begin(ticket(), "blue", id, 0))
+  const booked = ticket();
+  // As routing does it, so the booking goes out with the last lease check.
+  const book = transactionWith(
+    { ...token, check: check(token), lease: token },
+    nothing,
+    () =>
+      outbox
+        .begin(booked, "blue", "caller", 0)
+        .pipe(Effect.map((value) => ({ value })))
   );
+  const begun = yield* behind("the booking", close, book);
   assert.ok(Result.isFailure(begun));
   assert.ok(begun.failure instanceof InvalidAttempt, "refused for the quarter");
   assert.deepEqual(yield* sql`SELECT 1 FROM gateway_outbox`, []);
   // The same booking goes through once the quarter is open again.
   yield* sql`DELETE FROM ledger_intervals`;
-  yield* sql.withTransaction(outbox.begin(ticket(), "blue", id, 0));
+  yield* book;
   assert.equal((yield* sql`SELECT 1 FROM gateway_outbox`).length, 1);
   console.log("PASS a booking that waited for the quarter sees it closed");
 });
@@ -193,10 +214,7 @@ const routeState = Effect.gen(function* proveRoute() {
     drainMs: 1000,
     liveHolds,
   });
-  const guarded = makeStore({
-    ...options,
-    exclusions: unresolvedAccounts({ pool }),
-  });
+  const journal = ask(unresolvedAccounts({ pool }));
   // The first time nobody knows where the journal is, the second time it's a guess.
   for (const account of ["one", "two"]) {
     const seen = yield* behind(
@@ -207,7 +225,7 @@ const routeState = Effect.gen(function* proveRoute() {
             VALUES (${randomUUID()}::uuid, ${pool}, ${token.generation}, ${account}, 'account.retire')`
         )
       ),
-      guarded.inspect((_state, asked) => asked ?? Effect.succeed([]))
+      routes.inspect(() => journal)
     );
     assert.ok(Result.isSuccess(seen));
     assert.ok(seen.success.some((slot) => slot.account === account));
@@ -275,17 +293,27 @@ export const provePackets = async (connection: {
     )
   );
   const inside = { ...connection, database };
-  await Effect.runPromise(
+  const middle = await Effect.runPromise(
     Effect.gen(function* proveAll() {
       yield* createLeaseTable;
       yield* isolation;
       yield* routeState;
       yield* directory;
-      yield* stopClock;
+      return yield* stopClock;
     }).pipe(Effect.provide(PgClient.layer(inside)))
   );
+  const live = Clock.Clock.defaultValue();
   await Effect.runPromise(
     closedQuarter.pipe(
+      Effect.provideService(Clock.Clock, {
+        currentTimeNanos: live.currentTimeNanos,
+        currentTimeNanosUnsafe: () => live.currentTimeNanosUnsafe(),
+        monotonicTimeNanos: live.monotonicTimeNanos,
+        monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+        sleep: (duration) => live.sleep(duration),
+        currentTimeMillis: Effect.succeed(middle),
+        currentTimeMillisUnsafe: () => middle,
+      }),
       Effect.provide(
         PgClient.layer({
           ...inside,

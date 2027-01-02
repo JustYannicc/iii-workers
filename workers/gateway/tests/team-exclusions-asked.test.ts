@@ -1,17 +1,16 @@
-// The accounts taken out are asked beside the route state's lock. If PostgreSQL
-// refuses that statement, only who needs the answer may fail for it.
+// The accounts taken out are asked behind the route state's lock, and only once a
+// request needs them. Whatever is wrong with that question says nothing to others.
 import "iii-effect/private";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   acquire,
   check,
   createLeaseTable,
 } from "iii-effect-adapters/generation";
-import { question } from "iii-effect-adapters/questions";
 import { test } from "vitest";
 
 import { makeRouter } from "../src/routing/router.ts";
@@ -27,7 +26,7 @@ const writer = Effect.gen(function* openWriter() {
   const pool = randomUUID();
   const token = yield* acquire(pool, randomUUID(), 60_000);
   const outbox = yield* openOutbox(token);
-  const state = { alone: 0, broken: false, full: false, sent: 0, together: 0 };
+  const state = { asked: 0, broken: false, full: false, sent: 0 };
   const router = makeRouter({
     pool,
     generation: token.generation,
@@ -53,20 +52,10 @@ const writer = Effect.gen(function* openWriter() {
         },
       ];
     }),
-    grantExclusions: Effect.sync(() => {
-      state.alone += 1;
-      return [];
+    grantExclusions: Effect.suspend(() => {
+      state.asked += 1;
+      return sql`SELECT 1 / ${state.broken ? 0 : 1}::int`.pipe(Effect.as([]));
     }),
-    exclusions: question(
-      (client) => {
-        state.together += 1;
-        return state.broken
-          ? client`SELECT 1 / (SELECT 0) AS one`
-          : client`SELECT 1 AS one`;
-      },
-      Schema.Unknown,
-      () => Effect.succeed([])
-    ),
   });
   yield* router.initialize;
   yield* router.recover;
@@ -121,12 +110,11 @@ const writer = Effect.gen(function* openWriter() {
         },
       });
     });
-  state.alone = 0;
-  state.together = 0;
+  state.asked = 0;
   return { ask, outbox, sql, state };
 });
 
-test("a refused statement beside the lock keeps every other answer as it is", async () => {
+test("an unknown model and a full account are told as what they are", async () => {
   await Effect.runPromise(
     Effect.gen(function* keepReasons() {
       const { ask, outbox, sql, state } = yield* writer;
@@ -134,13 +122,16 @@ test("a refused statement beside the lock keeps every other answer as it is", as
       const unknown = yield* ask("no-such-model");
       assert.equal(unknown?.status, 404);
       assert.equal(unknown.code, "model_unavailable");
-      assert.equal(state.alone, 0, "nobody needed the exclusions");
+      assert.equal(state.asked, 0, "nobody needed the exclusions");
+      // Who needs them gets no account while they cannot be read.
+      assert.equal((yield* ask(route.model))?.status, 503);
+      assert.equal(state.sent, 0);
 
+      state.broken = false;
       state.full = true;
       const full = yield* ask(route.model);
       assert.equal(full?.status, 429);
       assert.equal(full.code, "capacity");
-      assert.equal(state.alone, 1);
       // And the refusal is written down.
       assert.equal(yield* outbox.writeRefusals, 1);
       assert.deepEqual(
@@ -152,16 +143,14 @@ test("a refused statement beside the lock keeps every other answer as it is", as
   );
 });
 
-test("nobody asks twice while PostgreSQL answers", async () => {
+test("a request asks for the exclusions twice, before its account and before sending", async () => {
   await Effect.runPromise(
-    Effect.gen(function* askOnce() {
+    Effect.gen(function* askTwice() {
       const { ask, state } = yield* writer;
       assert.equal(yield* ask(route.model), undefined);
-      assert.equal(state.sent, 1);
-      // Once for the admission and once for the last check before sending.
       assert.deepEqual(
-        { alone: state.alone, together: state.together },
-        { alone: 0, together: 2 }
+        { asked: state.asked, sent: state.sent },
+        { asked: 2, sent: 1 }
       );
     }).pipe(Effect.provide(postgres))
   );

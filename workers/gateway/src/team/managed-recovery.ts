@@ -15,7 +15,7 @@ import {
 import { refusing } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
-import { answering, both } from "iii-effect-adapters/questions";
+import { answering, ask, both } from "iii-effect-adapters/questions";
 import type { Route } from "pool-routing";
 
 import {
@@ -97,19 +97,30 @@ export const managedExclusions = (
       )
     : Effect.fail(unavailable());
 
-// The same answers for each admission and last check, in one round trip.
-// A store that must not be there is looked for first, one that is there comes last.
-const managedQuestions = ({ pool }: Generation, grants: GrantWiring) => {
+// What an admission and a last check ask behind the route state's lock, in one round
+// trip: the journal, and the grant store or that there is none. A store that must not be
+// there is looked for first, one that is there comes last.
+const managedQuestions = (
+  token: Generation,
+  options: Pick<RouterOptions, "pool" | "generation">,
+  grants: GrantWiring
+) => {
   const journal = answering(
-    both(readCommitted, unresolvedAccounts({ pool })),
+    both(readCommitted, unresolvedAccounts(options)),
     ([, accounts]) => accounts
   );
-  return answering(
-    grants.feed
-      ? both(journal, grants.questions)
-      : both(grants.questions, journal),
-    union
-  );
+  return token.pool === options.pool && token.generation === options.generation
+    ? Effect.succeed(
+        ask(
+          answering(
+            grants.feed
+              ? both(journal, grants.questions)
+              : both(grants.questions, journal),
+            union
+          )
+        )
+      )
+    : Effect.fail(unavailable());
 };
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
@@ -410,11 +421,6 @@ export const recover = (
       accounts: config.accounts,
       drainMs: config.drainMs,
     });
-    const grantExclusions = yield* managedExclusions(
-      token,
-      routerOptions,
-      grants.feed
-    );
     // accountAudit runs initializeAdminAuditInTransaction under this lease
     // before either the router or the vault can record a change.
     const signals = yield* WriterSignals;
@@ -437,9 +443,7 @@ export const recover = (
     const router = makeRouter({
       costs,
       onDecided: progress.decided,
-      ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
-      grantExclusions,
-      exclusions: managedQuestions(token, grants),
+      grantExclusions: yield* managedQuestions(token, routerOptions, grants),
       inactiveAccounts: config.inactiveAccounts,
       ...routerOptions,
       check: guard,

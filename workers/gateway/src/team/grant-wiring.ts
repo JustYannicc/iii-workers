@@ -8,6 +8,7 @@ import type { Generation } from "iii-effect-adapters/generation";
 import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { answering } from "iii-effect-adapters/questions";
+import type { Questions } from "iii-effect-adapters/questions";
 import {
   grantPhases,
   grantQuestions,
@@ -20,7 +21,7 @@ import type { GrantDrain } from "watch/grants";
 
 import { journalExclusions } from "../proxy/account-audit.ts";
 import { liveHolds } from "../routing/drain.ts";
-import type { RouterOptions } from "../routing/types.ts";
+import type { Exclusion, RouterOptions } from "../routing/types.ts";
 import {
   findGrantStore,
   noGrantStore,
@@ -39,7 +40,11 @@ export interface GrantWiring {
   /** Without a store: refuse admission once one appears. */
   readonly admissionCheck?: NonNullable<RouterOptions["admissionCheck"]>;
   /** What an admission and a last check ask of the grant store, either way. */
-  readonly questions: NonNullable<RouterOptions["exclusions"]>;
+  readonly questions: Questions<
+    readonly Exclusion[],
+    unknown,
+    SqlClient.SqlClient
+  >;
   /** Run before the vault reports restored. */
   readonly restored: Effect.Effect<void, unknown, Sql>;
   /** Run after routing's initialize, with this generation's lease. */
