@@ -13,6 +13,7 @@ import {
   address,
   draw,
   host,
+  pending,
   proposal,
   row,
   server,
@@ -21,7 +22,14 @@ import {
 import type { World } from "./server-page.ts";
 
 test("an address starts no tab until Sign in, then the waiting step can open it again", async () => {
-  const page = await draw({ empty: true, write: () => signIn });
+  const world: World = {
+    empty: true,
+    write: () => {
+      world.manual = [pending];
+      return signIn;
+    },
+  };
+  const page = await draw(world);
   await page.enter();
   assert.deepEqual(page.callsFor(ADD), [
     { address, console: "https://console.example.com/" },
@@ -43,6 +51,7 @@ test.each([
   "http://mcp.example.com/authorize",
 ])("a sign-in at %s cannot start", async (url) => {
   const page = await draw({
+    manual: [pending],
     write: () => ({ ...signIn, authorize_url: url }),
   });
   await page.enter();
@@ -103,7 +112,7 @@ test.each([
   ["already_there", "This server is already in the list."],
   ["name_taken", "Another server already uses the name this one would get."],
   ["guard_missing", "Servers can't be added here yet."],
-  ["not_yet", "Servers can't be added here yet."],
+  ["not_yet", "Adding servers isn't switched on here."],
   [
     "guard_refused",
     "There's already a rule for this server, so it can't be added here.",
@@ -166,7 +175,10 @@ test("the address, the proposal and the sign-in and server names keep their ASCI
   const at = `https://${ascii}/notes/whole/path`;
   const page = await draw({
     proposed: [{ ...proposal, address: at, host: ascii }],
-    manual: [{ ...row, host: ascii, server: "example-com-2" }],
+    manual: [
+      { ...row, host: ascii, server: "example-com-2" },
+      { ...pending, host: ascii },
+    ],
     write: () => ({ ...signIn, authorize_url: `https://${ascii}/authorize` }),
   });
   const line = page.button(`Connect ${ascii}`).closest("li");

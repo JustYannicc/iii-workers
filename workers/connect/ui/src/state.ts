@@ -157,6 +157,13 @@ import {
   mcpAloud,
 } from "./mcp-accounts.ts";
 import {
+  acceptInventory,
+  ADDRESS_FORM,
+  finishServerWrite,
+  serverChanges,
+} from "./mcp-server-state.ts";
+import type { ServerPress, ServerResult } from "./mcp-server-state.ts";
+import {
   dismissed,
   NO_ANSWER,
   NOT_THROUGH,
@@ -466,9 +473,18 @@ export const installations = Atom.make((get) => {
 
 // mcp-client's sign-in ends in a tab of its own. Connect says when it changed something; a
 // sign-in that ends in a tab this page never hears of is seen when the person comes back.
-const mcpList = query(
-  mcpAccountsList,
-  {},
+// No remembered answer. A server's sign-in only belongs to the current visit.
+const mcpList = live(
+  (get) => {
+    const before = get.once(serverChanges);
+    return call(mcpAccountsList, {}, READ).pipe(
+      Effect.tap((inventory) =>
+        Effect.sync(() => {
+          get.set(acceptInventory, { before, inventory });
+        })
+      )
+    );
+  },
   [
     tabReturn,
     attemptEnded,
@@ -476,9 +492,7 @@ const mcpList = query(
     mcpAccountsRemove,
     mcpAccountsSignOut,
     stepsWorkersChanged,
-  ],
-  // It says how each account's sign-in stands, which is never taken from an earlier visit.
-  { ...READ, remember: false }
+  ]
 );
 
 const mcpWorkers = consoleRuntime.atom(changes([stepsWorkersChanged]));
@@ -2090,7 +2104,9 @@ export const signInsUnderWay = Atom.make((get) => {
   }
   return (
     goesOn ||
-    [...get(serverChanges).values()].some((change) => change.busy !== undefined)
+    [...get(serverChanges).values()].some(
+      (change) => change.busy !== undefined && change.finished === undefined
+    )
   );
 });
 
@@ -4122,58 +4138,6 @@ export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
   )
 );
 
-type ServerPress =
-  | {
-      readonly action: "add";
-      readonly reply: ServerReply;
-      readonly address: PastedOnce;
-      readonly console: string;
-    }
-  | {
-      readonly action: "add";
-      readonly reply: ServerReply;
-      readonly proposal: string;
-      readonly console: string;
-    }
-  | {
-      readonly action: "dismiss";
-      readonly proposal: string;
-      readonly host: string;
-    }
-  | {
-      readonly action: "remove";
-      readonly server: string;
-      readonly revision: string;
-    };
-
-export interface ServerProblem {
-  readonly said: string;
-  readonly service?: string;
-}
-
-export type ServerAdded = typeof mcpServersAdd.output.Type;
-
-// A tab opened for a newly added server is the same one on its row and in each pane.
-export const serverTabOpened = Atom.family((_attempt: string) =>
-  Atom.make(false)
-);
-
-export const serverReply = () => Atom.make<ServerChange>({});
-type ServerReply = ReturnType<typeof serverReply>;
-
-interface ServerChange {
-  readonly busy?: ServerPress["action"];
-  readonly added?: ServerAdded;
-  readonly problem?: ServerProblem;
-}
-
-// The same press in two panes must still send just once. A pasted address never
-// serves as a key: it might have a credential in it.
-export const serverChanges = Atom.make<ReadonlyMap<string, ServerChange>>(
-  new Map()
-);
-export const ADDRESS_FORM = "add/address";
-
 const serverWrite = (press: ServerPress) => {
   const options: CallOptions = { timeout: WRITE_TIMEOUT };
   switch (press.action) {
@@ -4183,7 +4147,7 @@ const serverWrite = (press: ServerPress) => {
           ? { proposal: press.proposal, console: press.console }
           : { address: takeOnce(press.address) ?? "", console: press.console };
       return call(mcpServersAdd, input, options).pipe(
-        Effect.map((added): ServerChange => ({ added }))
+        Effect.map((added): ServerResult => ({ added }))
       );
     }
     case "dismiss": {
@@ -4191,14 +4155,14 @@ const serverWrite = (press: ServerPress) => {
         mcpServersDismiss,
         { proposal: press.proposal },
         options
-      ).pipe(Effect.as<ServerChange>({}));
+      ).pipe(Effect.as<ServerResult>({}));
     }
     case "remove": {
       return call(
         mcpServersRemove,
         { server: press.server, revision: press.revision },
         options
-      ).pipe(Effect.as<ServerChange>({}));
+      ).pipe(Effect.as<ServerResult>({}));
     }
     default: {
       return press satisfies never;
@@ -4220,29 +4184,17 @@ const writeServer = consoleRuntime.fn<{ key: string; press: ServerPress }>()(
               error.code === "known_service" && error.service !== undefined
                 ? { said, service: error.service }
                 : { said };
-            return Effect.succeed<ServerChange>({ problem });
+            return Effect.succeed<ServerResult>({ problem });
           }
           const said =
             press.action === "add" && noAnswer(error) ? NO_ANSWER : NOT_THROUGH;
-          return Effect.succeed<ServerChange>({ problem: { said } });
+          return Effect.succeed<ServerResult>({ problem: { said } });
         })
       );
       if (press.action === "dismiss" && result.problem === undefined) {
         registry.set(announce, dismissed(press.host));
       }
-      const entries = new Map(registry.get(serverChanges));
-      entries.delete(key);
-      if (press.action === "add") {
-        // A later form, or another pane, never inherits this form's answer.
-        registry.set(press.reply, result);
-        if (result.added?.next === "sign_in") {
-          entries.set(`pending/${result.added.server}`, result);
-        }
-      }
-      if (result.problem !== undefined && key !== ADDRESS_FORM) {
-        entries.set(key, result);
-      }
-      registry.set(serverChanges, entries);
+      registry.set(finishServerWrite, { key, press, result });
       // Even a lost answer or a refusal can leave a row to finish.
       registry.refresh(mcpAccountRows);
     }),

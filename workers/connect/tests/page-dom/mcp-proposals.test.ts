@@ -1,11 +1,23 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 
-import { typedFailure } from "iii-effect-ui/testing";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
-import { mcpAccountsList, mcpAccountsChanged } from "../../src/contracts.ts";
+import {
+  accountsFromVault,
+  signInReadiness,
+  mcpAccountsList,
+  mcpAccountsChanged,
+} from "../../src/contracts.ts";
+import {
+  acceptInventory,
+  finishServerWrite,
+  serverChanges,
+  serverReply,
+} from "../../ui/src/mcp-server-state.ts";
+import { changeServer, signInsUnderWay } from "../../ui/src/state.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
 import {
   choose,
@@ -13,6 +25,7 @@ import {
   dialog,
   dialogIsOpen,
   findButton,
+  isOff,
   pressIn,
 } from "./flow-dom.ts";
 import {
@@ -32,9 +45,14 @@ import type { World } from "./server-page.ts";
 
 test("proposals quote plain text, outside titles, links and announcements, with the whole reason one press away", async () => {
   const why = `<img src=x> [read](https://mcp.example.com)\n\u202E\u200B${"x".repeat(210)} end`;
-  const page = await draw({
+  const world: World = {
     proposed: [{ ...proposal, by: "Notes\nagent", name: "Pro\u2066ject", why }],
-  });
+    write: () => {
+      world.proposed = [];
+      return { dismissed: true };
+    },
+  };
+  const page = await draw(world);
   const line = page.button(`Connect ${host}`).closest("li");
   assert.ok(line);
   assert.equal(line.querySelector("h3")?.textContent, host);
@@ -45,13 +63,28 @@ test("proposals quote plain text, outside titles, links and announcements, with 
     )
   );
   assert.doesNotMatch(line.textContent, /\n|\u202E|\u200B|\u2066| end/u);
-  assert.equal(
-    line.querySelectorAll('a, img[src="x"], [aria-label*="Project"]').length,
-    0
-  );
-  assert.doesNotMatch(page.region(), /Project/u);
+  const markers = /Project|Notes agent|<img src=x>/u;
+  const checkLabels = () => {
+    assert.equal(line.querySelectorAll('a, img[src="x"]').length, 0);
+    for (const node of page.container.querySelectorAll(
+      "button, [aria-label], [title], label"
+    )) {
+      assert.doesNotMatch(node.getAttribute("aria-label") ?? "", markers);
+      assert.doesNotMatch(node.getAttribute("title") ?? "", markers);
+      if (node.matches("button, label")) {
+        assert.doesNotMatch(node.textContent, markers);
+      }
+    }
+  };
+  checkLabels();
   await pressIn(line, "Show more");
   assert.match(line.textContent, / end"/u);
+  checkLabels();
+  await page.press(`Dismiss ${host}`);
+  assert.ok(page.said.size > 0);
+  for (const text of page.said.values()) {
+    assert.doesNotMatch(text, markers);
+  }
 });
 
 test("without permission to add, all ten proposals still have Dismiss", async () => {
@@ -81,7 +114,7 @@ test("two panes send the proposal id and the current console once, without the a
   const button = page.button(`Connect ${host}`);
   await act(async () => {
     button.click();
-    button.click();
+    other.button(`Connect ${host}`).click();
     await Promise.resolve();
   });
   assert.equal(other.button(`Connect ${host}`).disabled, true);
@@ -103,6 +136,35 @@ test("two panes send the proposal id and the current console once, without the a
       assert.match(pane.container.textContent, /example-com-1/u);
     }
   });
+});
+
+test("the store blocks a second write even without the document click guard", async () => {
+  const answer = Promise.withResolvers<unknown>();
+  const page = await draw({
+    proposed: [proposal],
+    write: async () => await answer.promise,
+  });
+  const registry = page.client.registry();
+  try {
+    registry.mount(signInsUnderWay);
+    const press = { action: "dismiss", proposal: proposal.id, host } as const;
+    registry.set(changeServer, press);
+    registry.set(changeServer, press);
+    answer.resolve({ dismissed: true });
+    await vi.waitFor(() => {
+      assert.equal(page.callsFor(DISMISS).length, 1);
+    });
+  } finally {
+    registry.dispose();
+  }
+});
+
+test("the dialog footer submits the address form", async () => {
+  const page = await draw({ write: () => ({ next: "none", server }) });
+  await page.enter();
+  assert.deepEqual(page.callsFor(ADD), [
+    { address, console: "https://console.example.com/" },
+  ]);
 });
 
 test("a changed proposal stays refused at its row", async () => {
@@ -147,7 +209,15 @@ test.each([true, false])(
     act(() => {
       dismiss.focus();
     });
+    const read = Promise.withResolvers<null>();
+    world.mcpRead = read.promise;
     await click(dismiss);
+    assert.equal(page.callsFor(mcpAccountsList.id).length, 2);
+    assert.equal(dismiss.isConnected, true);
+    await act(async () => {
+      read.resolve(null);
+      await read.promise;
+    });
     assert.deepEqual(page.callsFor(DISMISS), [{ proposal: proposal.id }]);
     await vi.waitFor(() => {
       assert.equal(dismiss.isConnected, false);
@@ -240,18 +310,27 @@ test("even a fresh proposal cannot be acted on while the other lists are the las
     assert.equal(page.button(`Connect ${host}`).disabled, true);
     assert.equal(page.button(`Dismiss ${host}`).disabled, true);
   });
+  const check = `Check now: ${server}`;
+  assert.deepEqual(
+    {
+      check: page.button(check).disabled,
+      remove: await isOff(page.container, server, "Remove"),
+    },
+    { check: true, remove: true }
+  );
+  assert.equal(page.callsFor(REMOVE).length, 0);
   await act(async () => {
     hold.resolve(null);
     await hold.promise;
   });
   await vi.waitFor(() => {
     assert.equal(page.button(BUTTON).disabled, false);
+    assert.equal(page.button(check).disabled, false);
   });
 });
 
 test("no event payload can add, dismiss, remove, change what is listed or open a tab", async () => {
   const page = await draw({ proposed: [proposal] });
-  const before = page.calls.length;
   const sources = new Set(page.client.observers.map(({ source }) => source));
   assert.ok(sources.has(mcpAccountsChanged.id));
   await act(async () => {
@@ -272,10 +351,21 @@ test("no event payload can add, dismiss, remove, change what is listed or open a
   await vi.waitFor(() => {
     assert.ok(page.callsFor(mcpAccountsList.id).length > 1);
   });
-  const reads = new Set(
-    page.calls.slice(0, before).map(({ functionId }) => functionId)
-  );
-  for (const { functionId } of page.calls.slice(before)) {
+  const reads = new Set([
+    mcpAccountsList.id,
+    accountsFromVault.id,
+    signInReadiness.id,
+    "connect::connections::list",
+    "connect::keeper::status",
+    "connect::steps::list",
+    "connect::services::list",
+    "connect::clients::list",
+    "connect::accounts::list",
+    "connect::limits",
+    "connect::site-icons::list",
+    "connect::mcp-clients::shown",
+  ]);
+  for (const { functionId } of page.calls) {
     assert.ok(reads.has(functionId), functionId);
   }
   page.button(`Connect ${host}`);
@@ -306,4 +396,38 @@ test("a refusal is still readable when the proposal disappeared before the press
     );
     assert.doesNotMatch(page.container.textContent, /private details/u);
   });
+});
+
+test("an earlier list and a failed list cannot settle a later write or retire its link", () => {
+  const registry = fakeConsole(() => ({})).registry();
+  try {
+    registry.mount(serverChanges);
+    const before = registry.get(serverChanges);
+    const key = proposal.id;
+    const press = {
+      action: "add",
+      console: "https://console.example.com/",
+      proposal: key,
+      reply: serverReply(),
+    } as const;
+    registry.set(finishServerWrite, { key, press, result: { added: signIn } });
+    const after = registry.get(serverChanges);
+    const inventory = {
+      manual_status: "ready",
+      services: [],
+      manual: [],
+    } as const;
+    registry.set(acceptInventory, { before, inventory });
+    registry.set(acceptInventory, {
+      before: after,
+      inventory: { manual_status: "cant_check", services: [] },
+    });
+    const held = registry.get(serverChanges);
+    assert.equal(held.get(key)?.busy, "add");
+    assert.equal(held.get(`pending/${server}`)?.link?.attempt, signIn.attempt);
+    registry.set(acceptInventory, { before: after, inventory });
+    assert.equal(registry.get(serverChanges).size, 0);
+  } finally {
+    registry.dispose();
+  }
 });

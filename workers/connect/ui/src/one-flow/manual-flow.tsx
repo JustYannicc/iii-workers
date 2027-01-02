@@ -9,15 +9,12 @@ import { openly } from "../called.ts";
 import { GENERIC, SaidHere } from "../failure-words.ts";
 import { CONNECTS_WITHIN_MS, openInTab } from "../mcp-accounts.ts";
 import type { ManualAccount, McpServiceShown } from "../mcp-accounts.ts";
+import { RemovalProblem } from "../mcp-problems.tsx";
 import type { useMcpProblems } from "../mcp-problems.tsx";
+import { serverChanges } from "../mcp-server-state.ts";
 import { ASKS, FAILED_START, removalQuestion } from "../mcp-server-words.ts";
 import type { OpenTab, Panels } from "../sign-in-tab.ts";
-import {
-  changeServer,
-  serverChanges,
-  manageMcpAccount,
-  mcpAccountRows,
-} from "../state.ts";
+import { changeServer, manageMcpAccount, mcpAccountRows } from "../state.ts";
 import { AccountUses } from "./account-uses.tsx";
 import { FlowRow } from "./flow-row.tsx";
 import { nextFlow, opened } from "./flow.ts";
@@ -79,8 +76,7 @@ const ManualDetails = ({
 }) => {
   const { server } = account;
   const changes = useAtomValue(serverChanges);
-  const pending = changes.get(`pending/${server}`)?.added;
-  const removal = changes.get(`remove/${server}`);
+  const pending = changes.get(`pending/${server}`)?.link;
   return (
     <>
       {account.added_here === true &&
@@ -94,8 +90,8 @@ const ManualDetails = ({
           />
         )}
       {account.asks_every_time === true && <p>{ASKS}</p>}
-      {removal?.problem !== undefined && (
-        <p role="alert">{removal.problem.said}</p>
+      {account.added_here === true && (
+        <RemovalProblem server={server} revision={account.revision} />
       )}
       {/* That page has nothing for another worker's either. */}
       {panels !== undefined && account.owner === undefined && (
