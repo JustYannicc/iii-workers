@@ -279,7 +279,9 @@ test("every declared sign-in reaches the page with its owner, including each sui
         }
       }
     }).pipe(
-      Effect.provideService(PinnedOwners, {}),
+      // A website beside an API of the same worker: whoever runs the engine pins its name, as the
+      // worker's README says.
+      Effect.provideService(PinnedOwners, { "zoho-people-web": "zoho-people" }),
       Effect.provide(
         engine.pipe(
           Layer.provide(
