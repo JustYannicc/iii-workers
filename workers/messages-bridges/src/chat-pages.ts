@@ -2,7 +2,7 @@
 // pages. A cursor that counted places would skip or repeat whatever crossed the edge. So a page goes
 // on below the last chat given, which no other chat's coming or going changes. Once nothing is left
 // there, the homeserver says which chats changed since the first page: those come last, once each, so
-// none is missed and the paging ends. One that was given before comes a second time, as it reads now.
+// none is missed and the paging ends. One that was given before comes again, as it reads now.
 import { Effect, Option, Order, Schema } from "effect";
 import type { Chat } from "messages/backend";
 import { Refused } from "messages/backend";

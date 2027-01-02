@@ -250,6 +250,18 @@ test("an account gone from its bridge is named without its chats, and asked for 
   );
 });
 
+test("an account signed in while its bridge was being asked is not said to be signed out", async () => {
+  const w = await world({ settings: { foundSeconds: 1 } });
+  Object.defineProperty(w.wa.whoamiWait, "until", {
+    get: async () => {
+      await w.keep("main");
+    },
+  });
+  const asked = await w.run(call(c.chats, {}));
+  assert.ok(asked._tag === "Success", JSON.stringify(asked));
+  assert.ok(!("unconnected_networks" in asked.success));
+});
+
 test("an inbox these networks do not have still says that the account is not connected", async () => {
   const w = await signedInAs({ state_event: "LOGGED_OUT" });
   const asked = await w.run(
@@ -271,6 +283,7 @@ test("a chat that gets a message while somebody pages comes at the end, whatever
       msgtype: "m.text",
     });
   w.hs.portal("!third:example.org", LOGIN, "Third");
+  await w.acceptInvitations();
   said(ROOM, 30, "newest");
   said(GROUP, 20, "second");
   said("!third:example.org", 10, "oldest");
@@ -290,6 +303,7 @@ test("a chat that gets a message while somebody pages comes at the end, whatever
   };
   const first = await page();
   const second = await page(first.older);
+  assert.ok(first.older !== undefined && second.older !== undefined);
   // Late: its time lies between the two chats already given.
   said("!third:example.org", 25, "late");
   const third = await page(second.older);
