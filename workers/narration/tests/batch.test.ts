@@ -164,6 +164,67 @@ test("asking again gives the same files, cached, with nothing rendered or billed
   assert.ok(joined._tag === "Success" && done(joined.success).cached);
 });
 
+test("pages and word times select from the same render, even after a restart", async () => {
+  const world = makeWorld({ presets: PRESETS });
+  const first = await world.run(
+    Effect.gen(function* reading() {
+      const start = done(
+        yield* call(batch, {
+          clips: CLIPS,
+          include_words: false,
+          limit: 1,
+          preset: "calm",
+        })
+      );
+      assert.equal(start.next_offset, 1);
+      const middle = done(
+        yield* call(batch, {
+          job: start.job,
+          offset: start.next_offset,
+          limit: 1,
+        })
+      );
+      return { start, middle };
+    })
+  );
+  assert.ok(first._tag === "Success");
+  const { start, middle } = first.success;
+  assert.equal(start.cached, false);
+  assert.equal(start.clips.length, 1);
+  assert.equal(start.clips[0]?.words, undefined);
+  assert.equal(start.words_omitted, true);
+  assert.equal(start.attempts[0]?.rendered, CLIPS.length);
+  assert.equal(middle.cached, true);
+  assert.equal(middle.clips[0]?.id, "middle");
+  assert.ok(middle.clips[0]?.words);
+  assert.equal(middle.next_offset, 2);
+
+  const last = await world.run(
+    call(batch, {
+      job: start.job,
+      offset: middle.next_offset,
+      include_words: false,
+    })
+  );
+  assert.ok(last._tag === "Success");
+  const end = done(last.success);
+  assert.equal(end.next_offset, undefined);
+  assert.deepEqual(
+    end.clips.map((clip) => clip.id),
+    ["outro"]
+  );
+  assert.equal(end.clips[0]?.words, undefined);
+  assert.equal(end.clips[0]?.characters_billed, undefined);
+  const full = await world.run(call(batch, { job: start.job }));
+  assert.ok(full._tag === "Success");
+  const original = done(full.success);
+  assert.equal(original.clips.length, CLIPS.length);
+  assert.ok(original.clips[0]?.words);
+  assert.equal(original.attempts[0]?.characters_billed, undefined);
+  assert.equal(world.calls.spoken.length, CLIPS.length);
+  assert.equal(world.calls.jobs.length, 2);
+});
+
 test("a removed file renders the batch again instead of answering with a file that is gone", async () => {
   const world = makeWorld({ presets: PRESETS });
   const first = await world.run(call(batch, { clips: CLIPS, preset: "calm" }));
@@ -321,6 +382,7 @@ test("a language finds its preset as the voice worker matches it, else the defau
   );
   assert.ok(english._tag === "Success");
   assert.equal(done(english.success).preset, "calm");
+  assert.equal(done(english.success).used_default_language, undefined);
   const none = await world.run(call(batch, { clips: CLIPS, language: "fr" }));
   assert.ok(
     none._tag === "Failure" && none.failure instanceof NarrationRefused
@@ -337,7 +399,12 @@ test("a language finds its preset as the voice worker matches it, else the defau
     call(batch, { clips: CLIPS, language: "fr" })
   );
   assert.ok(french._tag === "Success");
-  assert.equal(done(french.success).preset, "calm");
+  const answer = done(french.success);
+  assert.equal(answer.preset, "calm");
+  assert.equal(answer.used_default_language, true);
+  const again = await fallback.run(call(batch, { job: answer.job }));
+  assert.ok(again._tag === "Success");
+  assert.equal(done(again.success).used_default_language, true);
 });
 
 test("refuses repeated ids, empty clips and an unknown job before anything is rendered", async () => {

@@ -2,7 +2,9 @@
 // whether it ended by itself or was cut short. Pure.
 import { createHash } from "node:crypto";
 
-import type { Done, Failed } from "./contracts.ts";
+import type { Types } from "effect";
+
+import type { batch, Done, Failed, WorkingSchema } from "./contracts.ts";
 import type { BatchRequest, Outcome } from "./render.ts";
 import { attemptsOf } from "./tally.ts";
 import type { Tally } from "./tally.ts";
@@ -37,7 +39,7 @@ export const jobOf = (
 
 /** What a batch answers, from what it came to. */
 export const endedOf = (request: Started, outcome: Outcome): Ended => {
-  const answer: Ended =
+  const answer: Types.Mutable<Ended> =
     outcome.status === "done"
       ? {
           attempts: outcome.attempts,
@@ -55,9 +57,40 @@ export const endedOf = (request: Started, outcome: Outcome): Ended => {
           message: outcome.message,
           status: "failed",
         };
-  return request.preset === null
-    ? answer
-    : { ...answer, preset: request.preset };
+  if (request.preset !== null) {
+    answer.preset = request.preset;
+  }
+  if (request.resolution.usedDefaultLanguage === true) {
+    answer.used_default_language = true;
+  }
+  return answer;
+};
+
+/** Project only after claiming the full answer, keeping billing and stored clips intact. */
+export const pageOf = (
+  answer: Ended | typeof WorkingSchema.Type,
+  input: typeof batch.input.Type
+): Ended | typeof WorkingSchema.Type => {
+  if (answer.status !== "done") {
+    return answer;
+  }
+  const offset = input.offset ?? 0;
+  const end = offset + (input.limit ?? answer.clips.length);
+  const page = answer.clips.slice(offset, end);
+  const omit = input.include_words === false;
+  const paged: Types.Mutable<typeof answer> = {
+    ...answer,
+    clips: omit
+      ? page.map(({ words: _words, words_note: _note, ...clip }) => clip)
+      : page,
+  };
+  if (omit) {
+    paged.words_omitted = true;
+  }
+  if (end < answer.clips.length) {
+    paged.next_offset = end;
+  }
+  return paged;
 };
 
 /** A batch ended from outside: what its tally says it did, why, and each clip it left undone. */

@@ -131,7 +131,15 @@ const preset = Schema.optionalKey(
   Schema.String.annotate({ description: "The preset the batch used." })
 );
 
+const usedDefaultLanguage = Schema.optionalKey(
+  Schema.Literal(true).annotate({
+    description:
+      "The requested language had no matching voice preset, so the default language's preset was used.",
+  })
+);
+
 export const WorkingSchema = Schema.Struct({
+  used_default_language: usedDefaultLanguage,
   done: Schema.Int.annotate({
     description:
       "Clips the voice being tried has rendered so far; it starts again from 0 when the batch falls back.",
@@ -142,14 +150,23 @@ export const WorkingSchema = Schema.Struct({
 });
 
 export const DoneSchema = Schema.Struct({
+  used_default_language: usedDefaultLanguage,
   attempts: Schema.Array(AttemptSchema),
   cached: Schema.Boolean.annotate({
     description:
       "True when this answer was given before: nothing in it is billed again, and characters_billed is left out of its clips and attempts.",
   }),
   clips: Schema.Array(ClipResultSchema).annotate({
-    description: "One per input clip, in input order.",
+    description:
+      "The requested clips in input order. Attempts refer to the whole batch.",
   }),
+  next_offset: Schema.optionalKey(
+    Schema.Int.annotate({
+      description:
+        "Pass as offset with job for the next page of clips. Absent on the last page.",
+    })
+  ),
+  words_omitted: Schema.optionalKey(Schema.Literal(true)),
   fell_back: Schema.Boolean.annotate({
     description:
       "True when the preset's first voice failed and the whole batch was rendered by a later one.",
@@ -161,6 +178,7 @@ export const DoneSchema = Schema.Struct({
 export type Done = typeof DoneSchema.Type;
 
 export const FailedSchema = Schema.Struct({
+  used_default_language: usedDefaultLanguage,
   attempts: Schema.Array(AttemptSchema),
   cached: Schema.Boolean.annotate({
     description:
@@ -179,7 +197,7 @@ export type Failed = typeof FailedSchema.Type;
 
 export const batch = defineFunction({
   description:
-    "Renders script lines as audio files in iii's storage worker, one clip per line in one voice, each with its length and, where the provider gives them, its word times. Give a preset (or a voice and model, or a language whose preset is used). Answers status done with every clip in input order, status working after wait_seconds (call again with the job, or the same input, to join; nothing is rendered twice), or status failed naming the clips and why. On a failure the whole batch falls back down the preset's chain or fails, as the preset says; fell_back tells which. It fails with NarrationRefused for bad input, no voice, an unknown preset or job, or presets on a voice worker without them.",
+    "Renders script lines as audio files in iii's storage worker, one clip per line in one voice, each with its length and, where the provider gives them, its word times. Give a preset (or a voice and model, or a language whose preset is used). Answers status done with clips in input order (limit and offset for a page, include_words false to hide word times without changing the job), status working after wait_seconds (call again with the job, or the same input, to join; nothing is rendered twice), or status failed naming the clips and why. On a failure the whole batch falls back down the preset's chain or fails, as the preset says; fell_back tells which. It fails with NarrationRefused for bad input, no voice, an unknown preset or job, or presets on a voice worker without them.",
   error: NarrationRefused,
   id: "narration::batch",
   input: takesOnly(
@@ -199,6 +217,23 @@ export const batch = defineFunction({
         Schema.Boolean.annotate({
           description:
             "Render again even when this batch was rendered before. It is billed again.",
+        })
+      ),
+      include_words: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Return word times when available. False hides them in this answer only.",
+        })
+      ),
+      limit: Schema.optionalKey(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+          description: "Maximum clips to return. Defaults to all.",
+        })
+      ),
+      offset: Schema.optionalKey(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+          description:
+            "Clips to skip. For another page pass next_offset and job without clips.",
         })
       ),
       job: Schema.optionalKey(
@@ -240,7 +275,8 @@ export const batch = defineFunction({
       ),
       words: Schema.optionalKey(
         Schema.Boolean.annotate({
-          description: "Ask for word times; true when absent.",
+          description:
+            "Ask the provider for word times when rendering. Changing this with clips changes the job. Use include_words to hide them instead.",
         })
       ),
     })
