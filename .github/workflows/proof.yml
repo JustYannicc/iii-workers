@@ -1,0 +1,46 @@
+name: Pictures of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: "7774d8ea1b3572b358c45ded4fc8d280f4134d0b"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  look:
+    name: "The list in a running console, made-up data"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit and the look
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"; mkdir -p "$RUNNER_TEMP/eyes"
+          for f in stack.sh look.mjs; do git show "$GITHUB_SHA:$f" > "$RUNNER_TEMP/eyes/$f"; done
+      - name: iii's engine and a browser
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; "$III" --version
+          cd "$RUNNER_TEMP/eyes" && npm init -y > /dev/null && npm install --no-audit --no-fund @playwright/test@1.61.1 > /dev/null && npx playwright install --with-deps chromium > /dev/null
+      - name: The page and the worker
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" iii-directory
+          export ORT_LIB_PATH="$(ORT_LIB_PATH="$RUNNER_TEMP/onnxruntime" iii-directory/scripts/provision-onnxruntime.sh)" ORT_PREFER_DYNAMIC_LINK=0
+          cd iii-directory && cargo build --locked
+      - name: Look
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+          bash "$RUNNER_TEMP/eyes/stack.sh" "$PWD/iii-directory/target/debug/iii-directory" "$RUNNER_TEMP/pictures"
+          cd "$RUNNER_TEMP/eyes" && timeout 300 node look.mjs http://127.0.0.1:27711/ "$RUNNER_TEMP/pictures" || { tail -n 40 "$RUNNER_TEMP/look/log" | cut -c1-300; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
