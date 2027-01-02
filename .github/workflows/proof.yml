@@ -1,39 +1,39 @@
-name: Proof of public commits
+name: Running command output in Chromium
 on:
   push:
     branches: ["proof/**"]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
+  COMMIT: c3923c7da68cbe4d15366e24e47732a5095b6701
   III_TELEMETRY_ENABLED: "false"
+  III_URL: ws://127.0.0.1:27630
+  III_ENGINE_WS_URL: ws://127.0.0.1:27630
+  III_ENGINE_URL: ws://127.0.0.1:27630
+  III_CONSOLE_URL: http://127.0.0.1:27631
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_BUILD_JOBS: "2"
 jobs:
-  green:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "2870: types and style", at: fcc8f221291d2064dc91e60f0e25914ed1db30ba, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/connection-break.spec.ts e2e/harness-stack.ts src/components/EngineDisconnectOverlay.test.tsx src/components/EngineDisconnectOverlay.tsx src/components/chat/AgentProfilePicker.tsx src/components/chat/ChatView.lost-enter.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.queue-read.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/Composer.tsx src/components/onboarding/use-onboarding.ts src/hooks/lib/serialized-config-writer.test.ts src/hooks/lib/serialized-config-writer.ts src/hooks/use-approval-settings.test.tsx src/hooks/use-approval-settings.ts src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.skip.test.tsx src/hooks/use-chat-settings.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.meta.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-after-break.ts src/hooks/use-draft-catch-up.ts src/hooks/use-folder-changes.ts src/hooks/use-functions-catalog.ts src/hooks/use-model-picker-source.ts src/hooks/use-workers-changed.ts src/lib/attachments/documents.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/shared.ts src/lib/attachments/store.ts src/lib/backend/approval-events-live.ts src/lib/backend/approval-settings.ts src/lib/backend/claude-accounts.store.test.tsx src/lib/backend/claude-accounts.ts src/lib/backend/context-items.ts src/lib/backend/harness-send.test.ts src/lib/backend/harness-send.ts src/lib/backend/real-stream-after-a-break.test.ts src/lib/backend/real-watch-approvals.test.ts src/lib/backend/real.has-message.test.ts src/lib/backend/real.ts src/lib/chat-capabilities.ts src/lib/chat-went-on.test.ts src/lib/chat-went-on.ts src/lib/draft-after-break.test.ts src/lib/draft-after-break.ts src/lib/draft-replaced.ts src/lib/engine-return.readers.test.tsx src/lib/engine-return.test.ts src/lib/engine-return.ts src/lib/functions-catalog.ts src/lib/harnesses.test.ts src/lib/harnesses.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/live-drafts.ts src/lib/onboarding/api.ts src/lib/onboarding/chromium.test.ts src/lib/onboarding/chromium.ts src/lib/panel-context.ts src/lib/queued-messages.ts src/lib/sessions/delete-tree.test.ts src/lib/sessions/delete-tree.ts src/lib/slash-commands.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/main.tsx src/pages/Ext/index.tsx src/pages/Workers/components/worker-configuration-reference.test.ts src/pages/Workers/container.test.tsx src/pages/Workers/container.tsx src/pages/Workers/follow-operation.test.ts src/pages/Workers/follow-operation.ts src/pages/Workers/index.tsx src/types/injectable-ui.ts && pnpm lint:design) && bash ../scripts/check-terminology.sh" }
-          - { name: "2870: page tests 1", at: fcc8f221291d2064dc91e60f0e25914ed1db30ba, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "2870: page tests 2", at: fcc8f221291d2064dc91e60f0e25914ed1db30ba, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "2870: page tests 3", at: fcc8f221291d2064dc91e60f0e25914ed1db30ba, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=3/3)" }
-          - { name: "2870: a break in a real browser", at: fcc8f221291d2064dc91e60f0e25914ed1db30ba, folder: ".", run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1 && unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database approval-gate ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" APPROVAL_GATE_BIN=\"$B/approval-gate\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts" }
-          - { name: "2870: the first visit", cold: true, at: fcc8f221291d2064dc91e60f0e25914ed1db30ba, folder: "ade", run: "(cd web && pnpm test:cold-start)" }
+  look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 59
     steps:
-      - name: Get the commit
+      - name: Get the candidate and the proof
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          mkdir -p harness/examples "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/project"
+          git show "$GITHUB_SHA:fixture.rs" > harness/examples/fixture.rs
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs
+          git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+          echo "PROJECT=$RUNNER_TEMP/project" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -42,16 +42,58 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: The ADE and a browser
-        if: matrix.cold
+      - name: Start released dependencies
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        working-directory: ${{ runner.temp }}/stack
         run: |
-          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
-          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
-          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
-          cargo build --locked --manifest-path ../session-manager/Cargo.toml
-          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
+          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: Build the pages and workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        shell: bash
         run: |
-          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          command -v rg >/dev/null || sudo apt-get install -y ripgrep
+          # With all its parts, or three builds side by side fetch them over each other.
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
+          rustup show active-toolchain
+          rustup default 1.97.1
+          npm install -g pnpm@11.13.1
+          pnpm install --frozen-lockfile --ignore-scripts
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness ide session-manager
+          (cd harness && cargo build --locked --bin harness --example fixture) & h=$!
+          (cd ide && cargo build --locked --bin ide) & i=$!
+          (cd session-manager && cargo build --locked --bin session-manager) & s=$!
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium)
+          wait "$h"
+          wait "$i"
+          wait "$s"
+      - name: Run the workers and open the console
+        shell: bash
+        run: |
+          root=$PWD
+          cd "$RUNNER_TEMP/stack"
+          trap 'tail -n 40 ./*.log' ERR
+          "$III_ENGINE_BIN" call --engine "$III_URL" engine::functions::list --json '{"include_internal":true}' > functions.json
+          for id in state::get queue::define directory::search_functions context::assemble; do grep -q "$id" functions.json; done
+          echo '{"default_filesystem_root":"off"}' > harness.yaml
+          echo '{"env":{"inherit":false,"allow":["PATH","HOME"]},"fs":{"allow_unjailed":true}}' > ide.yaml
+          echo '{"adapter":{"name":"fs","config":{"data_dir":"sessions"}}}' > sessions.yaml
+          nohup "$root/session-manager/target/debug/session-manager" --url "$III_URL" --config sessions.yaml > sessions.log 2>&1 &
+          nohup "$root/harness/target/debug/harness" --url "$III_URL" --config harness.yaml --masking-hooks none > harness.log 2>&1 &
+          nohup "$root/ide/target/debug/ide" --url "$III_URL" --config ide.yaml > ide.log 2>&1 &
+          export FIXTURE="$root/harness/target/debug/examples/fixture"
+          nohup "$FIXTURE" > fixture.log 2>&1 &
+          for i in {1..60}; do test ! -f "$PROJECT/ready" || break; sleep 1; done
+          test -f "$PROJECT/ready"
+          cd "$root/ade/web"
+          nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/stack/vite.log" 2>&1 &
+          trap 'tail -n 30 "$RUNNER_TEMP"/stack/*.log' ERR
+          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:27633/ -o /dev/null
+          timeout 480 node look.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: running-command
+          path: ${{ runner.temp }}/pictures/*.png
+          if-no-files-found: error
+          retention-days: 7
