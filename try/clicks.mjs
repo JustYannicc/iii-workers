@@ -35,7 +35,7 @@ const open = async (hash, text, body) => {
   await there.waitFor()
 }
 // The list is hidden behind an item that is open.
-const closeItem = async () => { await wait(2500); const shut = pane.getByRole('button', { name: 'Close', exact: true }).last(); if (await shut.isVisible()) await shut.click() }
+const closeItem = async () => { await pane.getByRole('button', { name: 'Close', exact: true }).last().click({ timeout: 60000 }) }
 const menu = async (name) => { await pane.getByRole('button', { name: 'More' }).last().click(); await page.getByRole('menuitem', { name }).click() }
 const title = async (to) => { await pane.getByRole('button', { name: 'Edit the title' }).click(); const box = pane.getByLabel('Title', { exact: true }); await box.fill(to); await page.keyboard.press('Enter') }
 // By key: iii's annotation tool, in development only, lies over that corner.

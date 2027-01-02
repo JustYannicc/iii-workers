@@ -7,7 +7,8 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   PAGE: 912a3004bedab0b49101a6edfa68b3956b2d10c2
-  WORKERS: 0ea38c1dae3dd65b82c0d8dedac99a43d48b3574
+  WORKERS: 781bf767120f77ca33bbb10271af919e665af252
+  BASE: 48844c57f105a3af4ee798a1743cee646ad7d43c
 jobs:
   page:
     name: types, style and the tests of these pages
@@ -40,9 +41,9 @@ jobs:
           - { what: gitlab 2, run: "cd workers/gitlab && pnpm exec vitest run --config ../../vitest.config.ts --shard=2/3" }
           - { what: gitlab 3, run: "cd workers/gitlab && pnpm exec vitest run --config ../../vitest.config.ts --shard=3/3" }
           - { what: jira, run: "cd workers/jira && pnpm typecheck && pnpm test" }
-          - { what: rules and style, run: "node scripts/check-worker.ts; A=$?; F=$(git diff --name-only --diff-filter=d HEAD~1 HEAD); node_modules/.bin/oxfmt $F; git diff --exit-code; B=$?; node_modules/.bin/oxlint $(echo \"$F\" | grep '\\.ts$'); C=$?; exit $((A + B + C))" }
+          - { what: rules and style, run: "node scripts/check-worker.ts; A=$?; F=$(git diff --name-only --diff-filter=d $BASE HEAD); node_modules/.bin/oxfmt $F; git diff --exit-code; B=$?; node_modules/.bin/oxlint $(echo \"$F\" | grep '\\.ts$'); C=$?; exit $((A + B + C))" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 "https://github.com/$GITHUB_REPOSITORY.git" $WORKERS && git checkout -q FETCH_HEAD
+      - run: git init -q . && git remote add origin "https://github.com/$GITHUB_REPOSITORY.git" && git fetch -q origin +refs/heads/main:refs/remotes/origin/main $WORKERS && git checkout -q $WORKERS
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 26.15.0, package-manager-cache: false }
       - run: npm install -g pnpm@12.26.0 && CI=1 pnpm install --frozen-lockfile --ignore-scripts
