@@ -5,35 +5,33 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  crate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2c2a5a5814747ec360e77ce8880cd205f179d1b5
+      COMMIT: 0d44a32c26bab970c327cd701396651f62bdd67e
       III_ENGINE_WS_URL: ws://127.0.0.1:9
       III_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
-      III_TELEMETRY_ENABLED: "false"
+      SKIP_UI_BUILD: "1"
+      CARGO_TERM_COLOR: never
     steps:
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q "$COMMIT"
           git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Install the browser page dependencies
-        run: |
-          npm install --global pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/browser-ui --filter @iii-workers/icons --filter @iii-dev/console-ui
-      - name: Test the browser page
-        run: pnpm --dir browser/ui test
-      - name: Check types, build the page and check design rules
-        run: pnpm --dir browser/ui build
-      - name: Check terminology
-        if: "!cancelled()"
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -yq --no-install-recommends ripgrep
-          scripts/check-terminology.sh browser/README.md browser/ui/styles.css \
-            browser/ui/src/lib/{browser,events,events.test}.ts \
-            browser/ui/src/page/{SessionView.tsx,Viewport.tsx,TypingField.tsx,stream-input.ts,typing.ts,typing.test.ts}
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - name: Format
+        run: cd crates/browser-sign-ins && cargo fmt --all -- --check
+      - name: Clippy
+        run: cd crates/browser-sign-ins && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        run: cd crates/browser-sign-ins && cargo test --locked --all-features
+      - name: The window and the keys
+        if: runner.os == 'macOS'
+        run: cd crates/browser-sign-ins && cargo test --locked --all-features --lib -- --ignored --test-threads=1 --nocapture
