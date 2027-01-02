@@ -12,7 +12,6 @@ export const settings = defineSettings({
     "Limit stored originals and choose whether to transcribe recordings, clean transcripts up or generate titles.",
   chatModels: {
     cleanupModel: "Capture clean-up off",
-    titleModel: "Capture titles off",
   },
   schema: Schema.Struct({
     maxStoredMib: Schema.Int.check(
@@ -42,16 +41,16 @@ export const settings = defineSettings({
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_INSTRUCTIONS))
       ),
+    generateTitles: Schema.Boolean.annotate({
+      title: "Automatic note titles",
+      description:
+        "Send excerpts of new notes to a small model through iii’s router, whose small_models setting says which providers may get them.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     titleOlderNotes: Schema.Boolean.annotate({
       title: "Also title older notes",
       description:
-        "Allow excerpts from notes saved before a model was enabled to go to the selected model.",
+        "Also send excerpts of untitled notes that were saved while titles were off.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
-    titleModel: Schema.String.annotate({
-      title: "Capture title model",
-      description:
-        "Choose a model to create short titles from capture text or transcripts, or leave blank to turn titles off.",
-    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });
 
@@ -87,14 +86,14 @@ export const admission = Layer.effect(
       const {
         cleanupModel,
         maxStoredMib,
-        titleModel,
+        generateTitles,
         transcribeNewRecordings,
       } = yield* settings.get;
       return {
         cleanTranscripts: cleanupModel.trim() !== "",
         maxBytes: maxStoredMib * MIB,
         transcribeNewRecordings,
-        titleEnabledAtSave: titleModel.trim() !== "",
+        titleEnabledAtSave: generateTitles,
       };
     }).pipe(Effect.provide(services));
   })

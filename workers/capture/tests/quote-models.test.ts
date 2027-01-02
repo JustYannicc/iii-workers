@@ -25,7 +25,7 @@ const everything = settings.of({
   cleanupInstructions: "",
   cleanupModel: "test",
   maxStoredMib: 1,
-  titleModel: "test",
+  generateTitles: true,
   titleOlderNotes: true,
   transcribeNewRecordings: false,
 });
@@ -33,11 +33,12 @@ const everything = settings.of({
 test("neither the title nor the clean-up model is ever sent marked text", async () => {
   const storage = await storageServer();
   onTestFinished(storage.close);
-  const sent: string[] = [];
-  const world = storeWorld(storage.base, storage.objects, undefined, (what) => {
-    sent.push(what);
-    return JSON.stringify({ title: "A weekend in March" });
-  });
+  const world = storeWorld(
+    storage.base,
+    storage.objects,
+    () => "A weekend in March",
+    () => HEARD
+  );
   const scope = Effect.runSync(Scope.make());
   onTestFinished(async () => {
     await Effect.runPromise(Scope.close(scope, Exit.void));
@@ -80,10 +81,19 @@ test("neither the title nor the clean-up model is ever sent marked text", async 
   await run(fillCleanups.pipe(Effect.provide(everything)));
   await run(fillTitles.pipe(Effect.provide(everything)));
 
-  // Both models were asked, and about the person's own words.
-  assert.ok(sent.some((what) => what.includes("night train")));
-  assert.ok(sent.some((what) => what.includes("weekend in March")));
-  const said = sent.join("\n");
+  // Both were asked, and about the person's own words.
+  const sentTo = (functionId: string) =>
+    world.sent
+      .filter((call) => call.functionId === functionId)
+      .map(({ payload }) => JSON.stringify(payload))
+      .join("\n");
+  assert.ok(sentTo("router::complete").includes("night train"));
+  assert.ok(sentTo("router::title").includes("weekend in March"));
+  // Nothing that went to the router in any way holds the marked text.
+  const said = world.sent
+    .filter((call) => call.functionId.startsWith("router::"))
+    .map(({ payload }) => JSON.stringify(payload))
+    .join("\n");
   for (const word of ["Cabins", "booking", "twelfth"]) {
     assert.ok(!said.includes(word), word);
   }

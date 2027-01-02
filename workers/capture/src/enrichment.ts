@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, Context, DateTime, Effect, Option } from "effect";
-import * as AiError from "effect/ai/AiError";
+import { Clock, Context, Effect, Option } from "effect";
 import * as Cause from "effect/Cause";
-import type { CallFailed, IIIWorker } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import { CaptureError } from "./contracts.ts";
 import {
@@ -20,7 +20,11 @@ import type { CaptureRecord } from "./store-record.ts";
 import { enrich, updateTitle, getRef } from "./store-state.ts";
 import { StoreBucket } from "./store.ts";
 import { mayHoldSecret } from "./title-privacy.ts";
-import { InvalidCaptureTitle } from "./titles.ts";
+import {
+  InvalidCaptureTitle,
+  titleFailure,
+  TITLE_TIMEOUT_MS,
+} from "./titles.ts";
 import type { TimedWord } from "./words.ts";
 
 export const WakeTitles = Context.Reference<Effect.Effect<void>>(
@@ -123,6 +127,7 @@ export const rememberTranscript = (
         titleLeaseUntil: _oldLease,
         titleRetryAt: _oldRetryAt,
         titleRetryKey: _oldRetryKey,
+        titleSettingsResetAt: _oldReset,
         ...original
       } = record;
       const next: RecordDraft = { ...original, transcript };
@@ -153,88 +158,42 @@ export const rememberTranscript = (
     })
   );
 
-// A note is sent to the model twice at most. Each request is counted before it goes out, so one
+// A note gets two counted router calls. Each request is counted before it goes out, so one
 // that was cut short by a crash or a restart counts too. Without a title, the note's first words
 // stand in for one wherever it is shown (`displayTitle`).
 export const MAX_TITLE_ATTEMPTS = 2;
-// A request no model answered gives its attempt back, this many times.
-export const MAX_TITLE_FAILURES = 8;
-const TITLE_LEASE_MS = 60_000;
+// A call nobody answered gives its try back until this many have failed. With the waits between
+// them that is a little over a week, the longest window of a usage limit: the router says that no
+// model is available, not when one will be.
+export const MAX_TITLE_FAILURES = 14;
+// Leave 30 seconds for the reservation and saving the answer around the 120-second call.
+const TITLE_LEASE_MS = TITLE_TIMEOUT_MS + 30_000;
 const TITLE_BACKOFF_MS = 15 * 60_000;
 const TITLE_MAX_BACKOFF_MS = 24 * 60 * 60_000;
-/** The longest window of a usage limit is a week. A later reset is a mistake. */
-const LONGEST_LIMIT_MS = 8 * 24 * 60 * 60_000;
-export const TITLE_SETTINGS_RESET_COOLDOWN_MS = 60 * 60_000;
 
-const mayResetTitleBackoff = (
-  record: CaptureRecord,
-  now: number,
-  retryKey: string | undefined
-) =>
-  retryKey !== undefined &&
-  record.titleRetryKey !== undefined &&
-  record.titleRetryKey !== retryKey &&
-  (record.titleRetryAt ?? 0) > now &&
-  (record.titleSettingsResetAt === undefined ||
-    now >= record.titleSettingsResetAt + TITLE_SETTINGS_RESET_COOLDOWN_MS);
-
-export const needsTitle = (
-  record: CaptureRecord,
-  now: number,
-  retryKey?: string
-) =>
+export const needsTitle = (record: CaptureRecord, now: number) =>
   record.title === undefined &&
   (record.titleAttempts ?? 0) < MAX_TITLE_ATTEMPTS &&
   (record.titleLeaseUntil ?? 0) <= now &&
-  ((record.titleRetryAt ?? 0) <= now ||
-    mayResetTitleBackoff(record, now, retryKey)) &&
+  (record.titleRetryAt ?? 0) <= now &&
   (record.text !== null || record.transcript !== undefined);
 
 export type TitleGenerationError =
-  | AiError.AiError
+  | CallFailed
   | InvalidCaptureTitle
-  | Cause.TimeoutError
   | CaptureError;
 
-type TitleOperationError = TitleGenerationError | CallFailed | TransferFailed;
+type TitleOperationError = TitleGenerationError | TransferFailed;
 
-/** Whether the request surely got no answer: the model was away, at its limit or signed out. */
-const wasUnanswered = (cause: Cause.Cause<TitleOperationError>) => {
+const failureKind = (cause: Cause.Cause<TitleOperationError>) => {
   if (Cause.hasDies(cause) || Cause.hasInterrupts(cause)) {
-    return false;
+    return "unknown";
   }
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-  return (
-    AiError.isAiError(error) &&
-    (error.reason instanceof AiError.AuthenticationError ||
-      error.reason instanceof AiError.InternalProviderError ||
-      error.reason instanceof AiError.NetworkError ||
-      error.reason instanceof AiError.QuotaExhaustedError ||
-      error.reason instanceof AiError.RateLimitError)
-  );
-};
-
-/** How long the model's usage limit still lasts, when the provider says so. */
-const limitLasts = (cause: Cause.Cause<TitleOperationError>, now: number) => {
-  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-  return AiError.isAiError(error) &&
-    error.reason instanceof AiError.QuotaExhaustedError &&
-    error.reason.resetAt
-    ? Math.min(
-        Math.ceil(DateTime.toEpochMillis(error.reason.resetAt)) - now,
-        LONGEST_LIMIT_MS
-      )
-    : 0;
-};
-
-const isRejectedAnswer = (cause: Cause.Cause<TitleOperationError>) => {
-  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-  return (
-    error instanceof InvalidCaptureTitle ||
-    (AiError.isAiError(error) &&
-      (error.reason instanceof AiError.InvalidOutputError ||
-        error.reason instanceof AiError.StructuredOutputError))
-  );
+  if (error instanceof CallFailed) {
+    return titleFailure(error);
+  }
+  return error instanceof InvalidCaptureTitle ? "rejected" : "unknown";
 };
 
 const clearTitleLease = (record: CaptureRecord) => {
@@ -244,32 +203,28 @@ const clearTitleLease = (record: CaptureRecord) => {
 
 const failTitleAttempt = (
   reserved: CaptureRecord,
-  cause: Cause.Cause<TitleOperationError>,
-  retryKey: string | undefined,
-  resetBackoff: boolean
+  cause: Cause.Cause<TitleOperationError>
 ): Effect.Effect<void, never, IIIWorker> =>
   Effect.gen(function* persistFailure() {
     const next = clearTitleLease(reserved);
     const now = yield* Clock.currentTimeMillis;
-    const previousFailures = resetBackoff ? 0 : (reserved.titleFailures ?? 0);
+    const kind = failureKind(cause);
+    const previousFailures = reserved.titleFailures ?? 0;
     const failures = previousFailures + 1;
-    const delay = Math.max(
-      Math.min(TITLE_BACKOFF_MS * 2 ** (failures - 1), TITLE_MAX_BACKOFF_MS),
-      limitLasts(cause, now)
+    const delay = Math.min(
+      TITLE_BACKOFF_MS * 2 ** (failures - 1),
+      TITLE_MAX_BACKOFF_MS
     );
-    const retrySettings =
-      retryKey === undefined ? {} : { titleRetryKey: retryKey };
     let titleAttempts = reserved.titleAttempts ?? MAX_TITLE_ATTEMPTS;
-    if (wasUnanswered(cause)) {
+    if (kind === "unanswered") {
       titleAttempts =
         failures < MAX_TITLE_FAILURES ? titleAttempts - 1 : MAX_TITLE_ATTEMPTS;
     }
     const failed = {
       ...next,
-      ...retrySettings,
       titleAttempts,
       // The second try at a usable answer needs no wait.
-      ...(isRejectedAnswer(cause)
+      ...(kind === "rejected"
         ? { titleFailures: previousFailures, titleRetryAt: 0 }
         : { titleFailures: failures, titleRetryAt: now + delay }),
     };
@@ -285,11 +240,10 @@ export const titleOne = <R, REnabled>(
   record: CaptureRecord,
   generate: (context: string) => Effect.Effect<string, TitleGenerationError, R>,
   isEnabled: () => Effect.Effect<boolean, never, REnabled> = () =>
-    Effect.succeed(true),
-  retryKey?: string
+    Effect.succeed(true)
 ) =>
   Effect.gen(function* titleOneCapture() {
-    if (!needsTitle(record, yield* Clock.currentTimeMillis, retryKey)) {
+    if (!needsTitle(record, yield* Clock.currentTimeMillis)) {
       return;
     }
     const bucket = yield* StoreBucket;
@@ -315,23 +269,24 @@ export const titleOne = <R, REnabled>(
 
     // Only the worker that wins this reservation can call the router.
     const now = yield* Clock.currentTimeMillis;
-    const resetBackoff = mayResetTitleBackoff(indexed, now, retryKey);
-    const counted = {
+    const reserved = {
       ...indexed,
       titleAttempts: (indexed.titleAttempts ?? 0) + 1,
       titleLeaseUntil: now + TITLE_LEASE_MS,
     };
-    const reserved = resetBackoff
-      ? { ...counted, titleSettingsResetAt: now }
-      : counted;
     if (!(yield* updateTitle(indexed, reserved))) {
       return;
     }
-    if (!(yield* isEnabled())) {
+    // A slow reservation must still leave a full call before another pass can take over.
+    if (
+      !(yield* isEnabled()) ||
+      (yield* Clock.currentTimeMillis) + TITLE_TIMEOUT_MS >=
+        reserved.titleLeaseUntil
+    ) {
       yield* updateTitle(reserved, indexed).pipe(
         Effect.asVoid,
         Effect.catch(() =>
-          Effect.logWarning("Could not release a disabled capture title lease.")
+          Effect.logWarning("Could not release an unused capture title lease.")
         )
       );
       return;
@@ -349,6 +304,7 @@ export const titleOne = <R, REnabled>(
       const {
         titleRetryAt: _retryAt,
         titleRetryKey: _retryKey,
+        titleSettingsResetAt: _reset,
         titleFailures: _failures,
         ...withoutRetry
       } = withoutLease;
@@ -364,9 +320,5 @@ export const titleOne = <R, REnabled>(
           )
         );
       }
-    }).pipe(
-      Effect.catchCause((cause) =>
-        failTitleAttempt(reserved, cause, retryKey, resetBackoff)
-      )
-    );
+    }).pipe(Effect.catchCause((cause) => failTitleAttempt(reserved, cause)));
   });

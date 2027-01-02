@@ -236,7 +236,7 @@ test("only new saves under the enabled setting opt in, even across retries and b
     Layer.provide(
       settings.of({
         maxStoredMib: 1024,
-        titleModel: "",
+        generateTitles: false,
         cleanupInstructions: "",
         cleanupModel: "",
         titleOlderNotes: false,

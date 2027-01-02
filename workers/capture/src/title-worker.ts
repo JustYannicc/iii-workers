@@ -7,41 +7,35 @@ import { generateTitle } from "./titles.ts";
 
 // Unnamed records form the durable backlog. Run one generation at a time.
 export const fillTitles = Effect.gen(function* fillTitles() {
-  const { titleModel, titleOlderNotes } = yield* settings.get;
+  const { generateTitles, titleOlderNotes } = yield* settings.get;
   const now = yield* Clock.currentTimeMillis;
-  if (!titleModel.trim()) {
+  if (!generateTitles) {
     return;
   }
-  const retryKey = JSON.stringify([titleModel, titleOlderNotes]);
   const records = yield* listRefs;
   const pending = records
     .filter(
       (record) =>
-        needsTitle(record, now, retryKey) &&
+        needsTitle(record, now) &&
         (record.titleEnabledAtSave === true || titleOlderNotes)
     )
     .toSorted((a, b) => b.createdAt - a.createdAt);
   for (const record of pending) {
     const current = yield* settings.get;
     if (
-      current.titleModel !== titleModel ||
+      !current.generateTitles ||
       current.titleOlderNotes !== titleOlderNotes
     ) {
       return;
     }
-    yield* titleOne(
-      record,
-      (context) =>
-        generateTitle(titleModel, context).pipe(Effect.timeout("45 seconds")),
-      () =>
-        settings.get.pipe(
-          Effect.map(
-            (latest) =>
-              latest.titleModel === titleModel &&
-              (record.titleEnabledAtSave === true || latest.titleOlderNotes)
-          )
-        ),
-      retryKey
+    yield* titleOne(record, generateTitle, () =>
+      settings.get.pipe(
+        Effect.map(
+          (latest) =>
+            latest.generateTitles &&
+            (record.titleEnabledAtSave === true || latest.titleOlderNotes)
+        )
+      )
     ).pipe(
       Effect.catch(() => Effect.logWarning("A capture title is still pending."))
     );

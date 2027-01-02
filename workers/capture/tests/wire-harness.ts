@@ -26,7 +26,7 @@ export const startListener = async (
           cleanupModel: "",
           transcribeNewRecordings: false,
           maxStoredMib,
-          titleModel: "",
+          generateTitles: false,
           titleOlderNotes: false,
         });
   const worker = admission.pipe(

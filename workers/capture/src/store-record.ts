@@ -62,6 +62,7 @@ export const StoredCapture = Schema.Struct({
   titleFailures: Schema.optionalKey(Schema.Int),
   titleLeaseUntil: Schema.optionalKey(Schema.Int),
   titleRetryAt: Schema.optionalKey(Schema.Int),
+  // Keep both old model settings fields so a compare-and-set still matches older records.
   titleRetryKey: Schema.optionalKey(Schema.String),
   titleSettingsResetAt: Schema.optionalKey(Schema.Int),
   transcript: Schema.optionalKey(StoredObject),
