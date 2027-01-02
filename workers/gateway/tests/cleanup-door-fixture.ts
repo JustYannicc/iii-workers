@@ -65,7 +65,7 @@ const Bound = Schema.Struct({ port: Schema.Int });
 const ANSWER = '{"id":"from-the-proxy"}';
 
 /** Answers `/v1/models` by key and any other request alike, once its body is whole. */
-const proxyStandIn = (broken: boolean) => {
+export const proxyStandIn = (broken: boolean) => {
   const requests: string[] = [];
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {

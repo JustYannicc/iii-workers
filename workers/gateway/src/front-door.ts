@@ -40,6 +40,7 @@ import type { Target } from "./relay.ts";
 import { responseHistory } from "./response-history.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
+import { speechDoor } from "./speech-door.ts";
 import { turn } from "./turn-contract.ts";
 import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 import { turnDrain } from "./turn-drain.ts";
@@ -222,6 +223,7 @@ export const frontDoorWith = (
       const capped = yield* capDoor(record);
       const poolLimits = yield* limitsDoor(timing, capped.caps);
       const cleanup = yield* cleanupDoor(timing, capped);
+      const speech = yield* speechDoor(timing, capped);
       let hider = hiderOf(initial.notForChat ?? NOT_FOR_CHAT);
       const lists = modelLists(undefined, cleanup.isOn, () => hider);
       // A request after a quiet spell: stale shares are worked out again, without holding it up.
@@ -261,35 +263,37 @@ export const frontDoorWith = (
             return;
           }
           cleanup.route(req, res, live, () => {
-            capped.relay(req, res, (done, body, models) => {
-              arrived(live.instance);
-              const list = lists.forKey(models);
-              const write = forRoute(live);
-              if (!write) {
-                relayHttp(req, res, live, framing, done, body, list);
-                return;
-              }
-              // An error reply can omit the model. Observe the same bytes as they go
-              // upstream without holding the request or adding caller fields to a trace.
-              const read = modelReader();
-              let requested = body && read(body);
-              if (!body && req.method === "POST") {
-                req.on("data", (chunk: Buffer) => {
-                  requested ??= read(chunk);
-                });
-              }
-              relayHttp(
-                req,
-                res,
-                live,
-                framing,
-                (facts, reading) => {
-                  done(facts, reading);
-                  write(facts, requested);
-                },
-                body,
-                list
-              );
+            speech.route(req, res, live, () => {
+              capped.relay(req, res, (done, body, models) => {
+                arrived(live.instance);
+                const list = lists.forKey(models);
+                const write = forRoute(live);
+                if (!write) {
+                  relayHttp(req, res, live, framing, done, body, list);
+                  return;
+                }
+                // An error reply can omit the model. Observe the same bytes as they go
+                // upstream without holding the request or adding caller fields to a trace.
+                const read = modelReader();
+                let requested = body && read(body);
+                if (!body && req.method === "POST") {
+                  req.on("data", (chunk: Buffer) => {
+                    requested ??= read(chunk);
+                  });
+                }
+                relayHttp(
+                  req,
+                  res,
+                  live,
+                  framing,
+                  (facts, reading) => {
+                    done(facts, reading);
+                    write(facts, requested);
+                  },
+                  body,
+                  list
+                );
+              });
             });
           });
         });
@@ -335,6 +339,7 @@ export const frontDoorWith = (
         // The Unix listener can accept requests before the settings stream starts.
         capped.configure(initial.caps);
         cleanup.configure(initial.dictationCleanup === true);
+        speech.configure(initial.readAloud === true);
         yield* listenUnix(unix, limits, shutdownGraceMs, attach).pipe(
           Scope.provide(listeners)
         );
@@ -346,6 +351,7 @@ export const frontDoorWith = (
           configured = targetOf(next, allowed);
           capped.configure(next.caps);
           cleanup.configure(next.dictationCleanup === true);
+          speech.configure(next.readAloud === true);
           hider = hiderOf(next.notForChat ?? NOT_FOR_CHAT);
         },
         attach

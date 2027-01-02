@@ -4,6 +4,7 @@ import type { ServerResponse } from "node:http";
 
 import { CLEANUP_MODEL } from "./cleanup-peek.ts";
 import type { Refusal } from "./cleanup-request.ts";
+import { present } from "./fields.ts";
 
 const send = (
   res: ServerResponse,
@@ -21,13 +22,15 @@ const send = (
 
 export const refuse = (
   res: ServerResponse,
-  { code, message, retryAfter, status }: Refusal
+  { code, message, retryAfter, service, status }: Refusal
 ) => {
   const type = status < 500 ? "invalid_request_error" : "server_error";
   if (retryAfter !== undefined) {
     res.setHeader("retry-after", String(retryAfter));
   }
-  const body = JSON.stringify({ error: { code, message, type } });
+  const body = JSON.stringify({
+    error: { code, message, type, ...present({ service }) },
+  });
   send(res, status, "application/json", body);
 };
 
