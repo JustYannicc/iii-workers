@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 1beed496df327007c364b4edf80a879d0ccc6312
+  COMMIT: ac449e5d2a735165303fad23fbe750f59504dedc
   PHRASES: a3deced0397ff30597d300da9c1c99d032c705c7
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -13,6 +13,69 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
 jobs:
+  checks:
+    name: Voice ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: lint
+            run: |
+              cd voice
+              status=0
+              cargo fmt --all -- --check || status=$?
+              cargo clippy --locked --all-targets --all-features -- -D warnings || status=$?
+              exit "$status"
+          - what: tests
+            run: cd voice && cargo test --locked --all-features --no-fail-fast
+          - what: page
+            run: pnpm --dir voice/ui build && pnpm --dir voice/ui test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Get the Voice commit
+        run: |
+          set -euo pipefail
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Prepare the Voice page for Rust
+        if: matrix.what != 'page'
+        run: |
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" voice
+      - name: Install page dependencies
+        if: matrix.what == 'page'
+        run: |
+          npm install -g pnpm@11.13.1
+          pnpm install --frozen-lockfile --ignore-scripts --filter '{./voice/ui}...'
+      - name: Voice build dependencies
+        if: matrix.what != 'page'
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
+      - name: Install the engine for the dictionary test
+        if: matrix.what == 'tests'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o "$RUNNER_TEMP/install-iii.sh"
+          sh "$RUNNER_TEMP/install-iii.sh"
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          engine=$(command -v iii)
+          echo "III_ENGINE_BIN=$engine" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        if: matrix.what != 'page'
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+      - name: ${{ matrix.what }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ${{ matrix.run }}
   voice:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
