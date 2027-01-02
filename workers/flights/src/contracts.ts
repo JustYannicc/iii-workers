@@ -6,6 +6,7 @@ const reasons = Schema.Literals([
   "past_date",
   "return_before_departure",
   "setup",
+  "changed",
   "unavailable",
   "unreadable",
 ]);
@@ -15,6 +16,8 @@ const advice: Record<typeof reasons.Type, string> = {
   return_before_departure: "Choose a return on or after departure.",
   setup:
     "Add https://mcp.kiwi.com as kiwi in mcp-client and approve the server.",
+  changed:
+    "Kiwi.com's tools are not the ones that were read, so nothing was sent. Someone has to read them again and renew FLIGHTS_KIWI_TOOLS_SHA256.",
   unavailable:
     "Kiwi.com refused the search or did not answer. Try again later.",
   unreadable:
@@ -91,8 +94,9 @@ const Segment = Schema.Struct({
   from: Airport,
   to: Airport,
   carrier: Schema.String.check(Schema.isPattern(/^[A-Z0-9]{2,3}$/u)),
+  // The one text of Kiwi's in an answer: long enough for an airline, too short for much else.
   carrierName: Schema.String.check(
-    Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &'’().,+/-]{0,79}$/u)
+    Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &'’().,+/-]{0,39}$/u)
   ),
   flightNumber: Schema.String.check(
     Schema.isPattern(/^[A-Z0-9]{2,3} ?\d{1,5}[A-Z]?$/u),
@@ -125,6 +129,35 @@ export const Offer = Schema.Struct({
   ticketWarning: Schema.optionalKey(
     Schema.Literal("Flights on different airlines may be separate tickets.")
   ),
+});
+
+export const kiwiTools = defineFunction({
+  id: "flights::kiwi::tools",
+  title: "Compare Kiwi's tools",
+  description:
+    "Say whether Kiwi.com's tools, as iii shows them, are the ones that were read. The answer holds none of their text.",
+  readOnly: true,
+  input: Schema.Struct({}),
+  error: FlightSearchFailed,
+  output: Schema.Struct({
+    state: Schema.Literals([
+      "as_read",
+      "changed",
+      "missing",
+      "not_compared",
+    ]).annotate({
+      description:
+        "`missing`: iii shows none of them. `not_compared`: no checksum is set.",
+    }),
+    sha256: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The checksum of what iii shows now.",
+      })
+    ),
+    tools: Schema.Natural.annotate({
+      description: "How many functions iii shows for the server.",
+    }),
+  }),
 });
 
 export const search = defineFunction({
