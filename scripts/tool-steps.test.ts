@@ -185,6 +185,17 @@ test("gmail, the first worker with tools, breaks the rule without its test", () 
     toolStepProblems("gmail", files("src"), without)
       .map((problem) => problem.split(" calls ")[0])
       .toSorted((a = "", b = "") => a.localeCompare(b)),
-    ["src/drafts.ts: sendDraft", "src/messages.ts: searchMessages"]
+    [
+      "src/drafts.ts: getDraft",
+      "src/drafts.ts: listDrafts",
+      "src/drafts.ts: sendDraft",
+      "src/filters.ts: listFilters",
+      "src/labels.ts: listLabels",
+      "src/mailbox.ts: listThreads",
+      "src/messages.ts: getMessage",
+      "src/messages.ts: readMessage",
+      "src/messages.ts: readThread",
+      "src/messages.ts: searchMessages",
+    ]
   );
 });
