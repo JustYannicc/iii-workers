@@ -288,6 +288,15 @@ try {
   if (scene === 'takes-over') await takeover(browser, page, session_id)
   else await questions(page, session_id)
   assert.equal(saved.size, 6)
+} catch (error) {
+  // What was on the screen when a check failed: for the log only, never one of the pictures.
+  const last = browser?.contexts().flatMap(context => context.pages()) ?? []
+  await mkdir(`${out}-failed`, { recursive: true })
+  for (const [n, page] of last.entries()) {
+    await page.screenshot({ path: join(`${out}-failed`, `${scene}-${n}.png`) }).catch(() => {})
+    console.error(`Page ${n}:`, (await page.locator('body').innerText().catch(() => '')).slice(0, 1500))
+  }
+  throw error
 } finally {
   await browser?.close()
   if (session_id) await call('browser::sessions::stop', { session_id, by: 'person' }).catch(() => {})
