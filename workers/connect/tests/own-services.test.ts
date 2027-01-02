@@ -146,10 +146,8 @@ test("it is Google's sign-in once more: who signed in, and what the covered tool
     "https://www.googleapis.com/auth/userinfo.email",
   ]);
   assert.deepEqual(owns.more_scopes, [
-    "https://www.googleapis.com/auth/gmail.compose",
-    "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.settings.basic",
+    "https://www.googleapis.com/auth/gmail.send",
   ]);
   assert.equal(signsInAt(owns), signsInAt(auth));
   assert.deepEqual(own.identity, mail.identity);

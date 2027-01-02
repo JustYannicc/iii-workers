@@ -98,9 +98,7 @@ export const readMail = (
         reply_to: null,
         reply_to_unknown: true,
         text: startOf(text, most),
-        truncated:
-          text.length > most ||
-          (mail.plaintextBody === undefined && (mail.snippet ?? "") !== ""),
+        truncated: mail.plaintextBody === undefined || text.length > most,
       };
     })
   );

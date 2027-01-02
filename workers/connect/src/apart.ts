@@ -115,8 +115,8 @@ const APART: ReadonlyMap<string, Apart> = new Map([
         tools: [
           {
             scopes: [
-              "https://www.googleapis.com/auth/gmail.compose",
               "https://www.googleapis.com/auth/gmail.readonly",
+              "https://www.googleapis.com/auth/gmail.send",
             ],
             service: "gmail",
             url: "https://gmailmcp.googleapis.com/mcp/v1",

@@ -126,7 +126,7 @@ test("a thread says when Google left messages out and which files have no size o
     () =>
       toolReply.answers({
         id: "t1",
-        messageCount: 3,
+        messageCount: 5,
         messages: [
           {
             ...message,
@@ -141,6 +141,8 @@ test("a thread says when Google left messages out and which files have no size o
             attachmentIds: ["opaque"],
           },
           { id: "m2", date: DATE, snippet: "More" },
+          { id: "m3", date: DATE },
+          { id: "m4", date: DATE, plaintextBody: "" },
         ],
       }),
     9
@@ -158,6 +160,9 @@ test("a thread says when Google left messages out and which files have no size o
     [
       ["m1", "t1", true],
       ["m2", "t1", true],
+      // Without a body Google has not said that the mail is empty.
+      ["m3", "t1", true],
+      ["m4", "t1", false],
     ]
   );
   const [first] = result.success.messages;
