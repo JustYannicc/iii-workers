@@ -394,6 +394,7 @@ export const inventory = Effect.gen(function* inventory() {
         ? Option.none<Map<string, string>>()
         : Option.some(states),
     manual,
+    registered,
     reach: view === undefined ? ("cant_check" as const) : managed.reach,
     records,
     /** An entry in a state, as this read of the list saw it. */
