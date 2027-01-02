@@ -412,6 +412,33 @@ const cap = {
   timeZone: "UTC",
 } as const;
 
+test.each([
+  [true, ["voice-cleanup"]],
+  [false, ["example"]],
+] as const)(
+  "the door's own model follows the same list when allowed is %s",
+  async (_allowed, models) => {
+    await withCleanup(
+      { caps: [{ ...cap, models, requests: 0 }] },
+      async ({ port }) => {
+        const response = await raw(port, "/v1/models", bearer(KEYS.narrow));
+        assert.equal(response.status, 200);
+        const read = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Struct({
+              data: Schema.Array(Schema.Struct({ id: Schema.String })),
+            })
+          )
+        );
+        assert.deepEqual(
+          read(response.text).data.map(({ id }) => id),
+          models
+        );
+      }
+    );
+  }
+);
+
 test("a key capped by requests spends one per clean-up, then waits for the next day", async () => {
   await withCleanup(
     { caps: [{ ...cap, requests: 2 }] },
@@ -437,15 +464,21 @@ test.each([
 ] as const)(
   "a key capped to %s gets no clean-up and spends nothing",
   async (_what, entry) => {
-    await withCleanup({ caps: [entry] }, async ({ asked, port, reached }) => {
-      const answer = await post(port, voiceInk(""));
-      assert.equal(answer.status, 403);
-      assert.match(answer.text, /"cap_not_allowed"/u);
-      assert.deepEqual(asked, []);
-      assert.deepEqual(reached(), []);
-      const limits = await raw(port, "/v1/iii/limits", bearer(KEYS.narrow));
-      assert.ok(limits.status === 503 || /"requests":0/u.test(limits.text));
-    });
+    await withCleanup(
+      { caps: [{ ...entry, showPoolLimits: true }] },
+      async ({ asked, port, reached }) => {
+        const answer = await post(port, voiceInk(""));
+        assert.equal(answer.status, 403);
+        assert.partialDeepStrictEqual(JSON.parse(answer.text), {
+          type: "error",
+          error: { type: "permission_error", code: "cap_not_allowed" },
+        });
+        assert.deepEqual(asked, []);
+        assert.deepEqual(reached(), []);
+        const limits = await raw(port, "/v1/iii/limits", bearer(KEYS.narrow));
+        assert.ok(limits.status === 503 || /"requests":0/u.test(limits.text));
+      }
+    );
   }
 );
 

@@ -128,7 +128,7 @@ test("expired prices survive failure and an empty refresh, mark both reads, and 
   );
   const door = await limitsDoor({
     timing: { ...LIMITS_TIMING, refreshMs: 50 },
-    caps: [entry],
+    caps: [{ ...entry, showPoolLimits: true }],
     state,
   });
   try {

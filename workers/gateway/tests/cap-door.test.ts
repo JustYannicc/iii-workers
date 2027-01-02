@@ -59,7 +59,15 @@ test("the crossing stream finishes unchanged, then HTTP stops before the proxy, 
     assert.equal(first.text, SSE.join(""));
     const refused = await post(port, [`x-api-key: ${key}`]);
     assert.equal(refused.status, 429);
-    assert.equal(refused.text, '{"error":{"code":"cap_reached"}}');
+    assert.deepEqual(JSON.parse(refused.text), {
+      type: "error",
+      error: {
+        type: "rate_limit_error",
+        code: "cap_reached",
+        message:
+          "This key's tokens for today are used up. It works again at 00:00.",
+      },
+    });
     const delay = Number(refused.headers["retry-after"]);
     assert.ok(delay > 0 && delay <= 86_400);
     const upgrade = await raw(port, "/v1/responses", handshake);
@@ -290,21 +298,53 @@ test("ambiguous credential spellings are rejected at HTTP and upgrade without na
   });
 });
 
-test("a capped key cannot list models, even with the path allowed, and nothing is relayed for it", async () => {
-  await withDoor(
-    memoryState(),
-    async (port, _events, reached) => {
-      const result = await raw(port, "/v1/models", [
-        ...headers,
-        "anthropic-version: 2023-06-01",
-      ]);
-      assert.equal(result.status, 403);
-      assert.equal(result.text, '{"error":{"code":"cap_not_allowed"}}');
-      assert.deepEqual(reached, []);
-    },
-    [{ ...cap, endpoints: ["/v1/models"] }]
-  );
-});
+test.each([
+  [{ requests: 0 }, "This key's requests for today are used up."],
+  [{ costUsd: 0 }, "This key has reached its estimated cost limit for today."],
+] as const)(
+  "a %j refusal stays JSON when the caller asks for a stream",
+  async (limit, why) => {
+    await withDoor(
+      memoryState(),
+      async (port, _events, reached) => {
+        const askStream = async (model: string) =>
+          await raw(
+            port,
+            path,
+            headers,
+            "POST",
+            JSON.stringify({ model, stream: true })
+          );
+        const denied = await askStream("unknown");
+        assert.equal(denied.status, 403);
+        assert.equal(denied.headers["content-type"], "application/json");
+        assert.equal(denied.headers["retry-after"], undefined);
+        assert.deepEqual(JSON.parse(denied.text), {
+          type: "error",
+          error: {
+            type: "permission_error",
+            code: "cap_not_allowed",
+            message: "This model isn't on this key's list.",
+          },
+        });
+        const result = await askStream("example");
+        assert.equal(result.status, 429);
+        assert.equal(result.headers["content-type"], "application/json");
+        assert.ok(Number(result.headers["retry-after"]) > 0);
+        assert.deepEqual(JSON.parse(result.text), {
+          type: "error",
+          error: {
+            type: "rate_limit_error",
+            code: "cap_reached",
+            message: `${why} It works again at 00:00.`,
+          },
+        });
+        assert.deepEqual(reached, []);
+      },
+      [{ ...identity, ...limit, timeZone: "Asia/Kathmandu" }]
+    );
+  }
+);
 
 test("no caps leaves key handling and WebSocket extension negotiation with the proxy", async () => {
   await withDoor(

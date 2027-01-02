@@ -79,9 +79,17 @@ test.each([
     memoryState(),
     async (port, events, reached) => {
       const refused = await post(port, path, body);
-      assert.deepEqual(refused, {
-        status: 403,
-        text: '{"error":{"code":"cap_not_allowed"}}',
+      assert.equal(refused.status, 403);
+      assert.deepEqual(JSON.parse(refused.text), {
+        type: "error",
+        error: {
+          type: "permission_error",
+          code: "cap_not_allowed",
+          message:
+            path === endpoint
+              ? "This model isn't on this key's list."
+              : "This path isn't on this key's list.",
+        },
       });
       assert.deepEqual(reached, []);
       assert.ok(!events.some((event) => event.action === "gateway::turn"));

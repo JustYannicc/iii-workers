@@ -1,19 +1,12 @@
-// The one kind of answer the front door changes. Anthropic's `GET /v1/models`, whose models get the
-// `capabilities` Anthropic's own API states and the proxy leaves out, as far as they are known here.
-// Clients read there whether a model takes pictures and which effort levels it has. The fields are
-// written into the proxy's own text, so every other byte of the list stays as it was, and a list the
-// door cannot read or knows nothing about goes out untouched. In OpenAI's format it only adds its own model, when that is on,
-// and in Codex's it hides the models that are not for chatting (not-for-chat.ts).
-import { isUtf8 } from "node:buffer";
+// Shape each format as its client expects. Only an uncapped key may fall
+// back to the original bytes when the answer cannot be changed.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { Option, Schema } from "effect";
-
+import { holdCappedList } from "./cap-list-answer.ts";
 import { withCleanupModel } from "./cleanup-list.ts";
-import { clientKeyOf } from "./limits-keys.ts";
+import { capabilitiesReader } from "./list-capabilities.ts";
 import { isListEncoding } from "./list-encoding.ts";
-import { rowEnds } from "./list-rows.ts";
-import { EFFORTS_TIMING, effortsReader, MAX_LIST } from "./model-efforts.ts";
+import { EFFORTS_TIMING, MAX_LIST } from "./model-efforts.ts";
 import type { EffortsTiming } from "./model-efforts.ts";
 import type { Hider } from "./not-for-chat.ts";
 import { header, passOn, pathOf } from "./relay-headers.ts";
@@ -21,9 +14,6 @@ import type { Target } from "./relay.ts";
 
 /** The most of a Codex-format list the door holds. Each row has instructions, so a hundred are 1 MiB. */
 const MAX_CODEX_LIST = 8 * MAX_LIST;
-
-/** The levels Anthropic's format has a field for. */
-const LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /** The format of the list the proxy answers `req` with, by the proxy's own rules. */
 const listFormat = (req: IncomingMessage) => {
@@ -33,7 +23,7 @@ const listFormat = (req: IncomingMessage) => {
   const query = new URLSearchParams((req.url ?? "").split("?")[1]);
   const agent = header(req, "user-agent") ?? "";
   if (agent.toLowerCase().includes("grok-shell")) {
-    return;
+    return "grok";
   }
   if (query.has("client_version")) {
     return "codex";
@@ -50,86 +40,6 @@ const encodingOf = (answer: IncomingMessage) =>
 const isJson = (answer: IncomingMessage) =>
   answer.statusCode === 200 &&
   /^application\/json\s*(?:;|$)/iu.test(answer.headers["content-type"] ?? "");
-
-const decodeList = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      data: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
-      has_more: Schema.Boolean,
-    })
-  )
-);
-/**
- * A Claude model, by the owner the proxy gives it. The id cannot tell: another vendor's model may
- * be given a `claude-` alias, and the proxy assumes levels for those of an OpenAI-compatible
- * provider, whose owner is the provider's name.
- */
-const isClaude = Schema.is(
-  Schema.Struct({ id: Schema.String, owned_by: Schema.Literal("anthropic") })
-);
-
-/** A list in Anthropic's format, with the Claude models that state no capabilities, and their ends. */
-const listOf = (body: Buffer) => {
-  if (!isUtf8(body)) {
-    return;
-  }
-  const text = body.toString("utf-8");
-  const list = Option.getOrUndefined(decodeList(text));
-  if (list === undefined) {
-    return;
-  }
-  const ends = rowEnds(text);
-  // They differ when `data` is there twice; which one a client reads is not the door's to say.
-  if (list.data.length !== ends.length) {
-    return;
-  }
-  const open: { id: string; end: number }[] = [];
-  for (const [index, row] of list.data.entries()) {
-    const end = ends[index];
-    if (isClaude(row) && !("capabilities" in row) && end !== undefined) {
-      open.push({ end, id: row.id });
-    }
-  }
-  return { open, text };
-};
-
-/** Claude up to generation 3, all retired: what those take is left unsaid. */
-const isOldClaude = (id: string) =>
-  /^claude-(?:instant|v?[1-3])(?!\d)/iu.test(id);
-
-/**
- * What the proxy's levels say in Anthropic's words; undefined when they say nothing there. The
- * proxy's list of levels is complete, so one it leaves out is not supported. It sends a model that
- * has levels `thinking: {"type": "adaptive"}`.
- */
-const effortsIn = (levels: readonly string[] | undefined) => {
-  if (levels === undefined || !LEVELS.some((level) => levels.includes(level))) {
-    return;
-  }
-  const effort = LEVELS.map(
-    (level) => [level, { supported: levels.includes(level) }] as const
-  );
-  return {
-    effort: { supported: true, ...Object.fromEntries(effort) },
-    thinking: { supported: true, types: { adaptive: { supported: true } } },
-  };
-};
-
-/**
- * What is known of a Claude model; undefined for nothing. Pictures come from Anthropic's own pages,
- * by which every model since generation 4 takes them, and not from the proxy, which does not say:
- * a client that takes a missing field for a no leaves pictures out. What nobody tells here (the other
- * thinking types, PDFs, batches, …) is left out, which readers take as unknown.
- */
-const capabilitiesOf = (
-  id: string,
-  levels: readonly string[] | undefined
-): object | undefined => {
-  const efforts = effortsIn(levels);
-  return isOldClaude(id)
-    ? efforts
-    : { ...efforts, image_input: { supported: true } };
-};
 
 /** Headers that describe the exact bytes of a body, which a changed one no longer has. */
 const OF_THE_BODY = new Set([
@@ -166,13 +76,13 @@ export const modelLists = (
   cleanupListed: () => boolean = () => false,
   hider?: () => Hider | undefined
 ) => {
-  const effortsFor = effortsReader(timing);
+  const withCapabilities = capabilitiesReader(timing);
 
   /** Whether the door may add to `answer`, by its format. */
   const mayAdd = (req: IncomingMessage, answer: IncomingMessage) => {
     const format = listFormat(req);
     const encoding = encodingOf(answer);
-    if (format === undefined || !isJson(answer)) {
+    if (format === undefined || format === "grok" || !isJson(answer)) {
       return false;
     }
     if (format === "anthropic") {
@@ -180,29 +90,6 @@ export const modelLists = (
     }
     const adds = format === "codex" ? hider?.() !== undefined : cleanupListed();
     return adds && isListEncoding(encoding);
-  };
-
-  const withCapabilities = async (
-    req: IncomingMessage,
-    target: Target,
-    body: Buffer
-  ) => {
-    const key = clientKeyOf(req);
-    const list = listOf(body);
-    if (key === undefined || list === undefined || list.open.length === 0) {
-      return;
-    }
-    const efforts = await effortsFor(target, key, body);
-    let text = "";
-    let from = 0;
-    for (const { end, id } of list.open) {
-      const capabilities = capabilitiesOf(id, efforts?.get(id));
-      if (capabilities !== undefined) {
-        text += `${list.text.slice(from, end)},"capabilities":${JSON.stringify(capabilities)}`;
-        from = end;
-      }
-    }
-    return from === 0 ? undefined : Buffer.from(text + list.text.slice(from));
   };
 
   /** The list as the caller gets it; undefined when it goes out as it came. */
@@ -216,9 +103,10 @@ export const modelLists = (
     if (format === "anthropic") {
       return await withCapabilities(req, target, body);
     }
-    return format === "codex"
-      ? hider?.()?.(body, encoding, MAX_CODEX_LIST)
-      : withCleanupModel(body, encoding, MAX_LIST);
+    if (format === "codex") {
+      return hider?.()?.(body, encoding, MAX_CODEX_LIST);
+    }
+    return withCleanupModel(body, encoding, MAX_LIST);
   };
 
   /**
@@ -316,7 +204,43 @@ export const modelLists = (
     return release;
   };
 
-  return { hold };
+  const forKey = (models: readonly string[] | undefined) => {
+    if (models === undefined) {
+      return { hold };
+    }
+    return {
+      limited: (
+        req: IncomingMessage,
+        res: ServerResponse,
+        target: Target,
+        answer: IncomingMessage,
+        touch: () => void,
+        fail: () => void
+      ) => {
+        const format = listFormat(req);
+        if (!format || !isJson(answer)) {
+          fail();
+          return;
+        }
+        holdCappedList(
+          {
+            answer,
+            res,
+            format,
+            models,
+            most: format === "codex" ? MAX_CODEX_LIST : MAX_LIST,
+            encoding: encodingOf(answer),
+            edit: async (body) =>
+              format === "grok" || (format === "openai" && !cleanupListed())
+                ? undefined
+                : await changedList(req, target, body, ""),
+          },
+          touch
+        );
+      },
+    };
+  };
+  return { hold, forKey };
 };
 
-export type ModelLists = ReturnType<typeof modelLists>;
+export type ModelLists = ReturnType<ReturnType<typeof modelLists>["forKey"]>;

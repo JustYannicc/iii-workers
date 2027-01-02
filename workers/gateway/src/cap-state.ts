@@ -10,7 +10,7 @@ import { keyOf, read, recover, unavailable, updateMarker } from "./cap-row.ts";
 import type { MarkerUpdate, Reservations } from "./cap-row.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { chargeOf, emptyTally, reached, splitSpend } from "./cap-tally.ts";
-import type { SavedCharge } from "./cap-tally.ts";
+import type { CapLimit, SavedCharge } from "./cap-tally.ts";
 import { readTurn } from "./cap-usage.ts";
 import { present } from "./fields.ts";
 import { settings } from "./settings.ts";
@@ -21,12 +21,18 @@ export { CAP_SCOPE } from "./cap-row.ts";
 
 const resetAt = (day: string, zone: string) =>
   usageDayStart(addUsageDays(day, 1), zone);
-const exhausted = (day: string, zone: string, now: number) =>
+const exhausted = (limit: CapLimit, resetsAt: number, now: number) =>
   ({
     code: "cap_reached",
-    retryAfter: Math.max(1, Math.ceil((resetAt(day, zone) - now) / 1000)),
+    limit,
+    resetsAt,
+    retryAfter: Math.max(1, Math.ceil((resetsAt - now) / 1000)),
     status: 429,
   }) as const;
+
+export type RefusedAdmission =
+  | ReturnType<typeof exhausted>
+  | typeof unavailable;
 
 const today = (cap: KeyCap) =>
   Effect.gen(function* currentRow() {
@@ -60,7 +66,7 @@ export const capSummary = (cap: KeyCap) =>
       resetsAt: new Date(resetAt(day, timeZone)).toISOString(),
       ...splitSpend(tally),
       pending: pending.length,
-      exhausted: reached(cap, tally, pending.length),
+      exhausted: reached(cap, tally, pending.length) !== undefined,
     } satisfies CapSummary;
   }).pipe(
     Effect.catchCause(() =>
@@ -148,12 +154,13 @@ export const makeCaps = Effect.gen(function* makeCaps() {
     return Effect.gen(function* admit() {
       const { row, now, save, repair } = yield* prepare(cap, activity);
       const { day, tally, pending } = row;
-      if (reached(cap, tally, pending.length)) {
+      const limit = reached(cap, tally, pending.length);
+      if (limit !== undefined) {
         yield* repair;
         yield* Effect.logInfo("A daily client cap was reached.", {
           label: cap.label,
         });
-        return exhausted(day, cap.timeZone, now);
+        return exhausted(limit, resetAt(day, cap.timeZone), now);
       }
 
       // Keep the deadline for older readers. Age alone cannot settle a live turn.

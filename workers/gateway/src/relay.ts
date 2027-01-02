@@ -7,6 +7,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { answerCopy } from "./answer-copy.ts";
+import { listFailure } from "./cap-list-answer.ts";
 import { dial, doorHeaders } from "./dial.ts";
 import { present } from "./fields.ts";
 import type { ModelLists } from "./model-list.ts";
@@ -36,7 +37,7 @@ export interface Target {
 
 /**
  * Relay one HTTP request to `target` and its answer back. `done` gets the turn's facts once the
- * answer has ended, however it ended; it is called exactly once.
+ * answer has ended. A capped list has no turn and bypasses the usage reader and recorder.
  */
 export const relayHttp = (
   req: IncomingMessage,
@@ -56,7 +57,7 @@ export const relayHttp = (
   let streamed = false;
   let upstreamSent = false;
   let finished = false;
-  let release: ReturnType<ModelLists["hold"]>;
+  let release: ((sent?: () => void) => boolean) | undefined;
 
   const record = (outcome: TurnFacts["outcome"]) => {
     const reader = copy?.reader;
@@ -108,6 +109,9 @@ export const relayHttp = (
     finished = true;
     clearTimeout(idle);
     clearTimeout(total);
+    if (lists?.limited) {
+      return;
+    }
     const result = wasInterrupted(req.socket) ? "interrupted" : outcome;
     if (copy === undefined) {
       record(result);
@@ -147,6 +151,8 @@ export const relayHttp = (
       res.once("close", () => {
         clearTimeout(late);
       });
+    } else if (lists?.limited) {
+      listFailure(res);
     } else if (res.headersSent) {
       breakOff();
     } else {
@@ -196,6 +202,17 @@ export const relayHttp = (
     upstreamSent = true;
     firstByte = performance.now();
     touch();
+    if (lists?.limited) {
+      const fail = () => {
+        cut("upstream-failed");
+      };
+      answer.on("error", fail);
+      res.once("finish", () => {
+        finish("completed");
+      });
+      lists.limited(req, res, target, answer, touch, fail);
+      return;
+    }
     status = answer.statusCode;
     const trace = answer.headers["x-cpa-trace-id"];
     proxyTrace = Array.isArray(trace) ? trace[0] : trace;
