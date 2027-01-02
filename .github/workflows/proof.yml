@@ -1,4 +1,4 @@
-name: Every remote of a folder, with git worktrees
+name: The late settings sections, one test
 on:
   push:
     branches: ["proof/**"]
@@ -6,26 +6,21 @@ permissions:
   contents: read
   actions: read
 jobs:
-  ide:
-    name: ide, ${{ matrix.part }}
+  page:
+    name: settings tests, ${{ matrix.half }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { part: [style and Clippy, all tests] }
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+      matrix:
+        include:
+          - { half: settings, sha: e8c062d79b80e122bbdaa906e4c1447e18a7676b }
+          - { half: writing help, sha: a751e410706e9f8f189ede7dd0205028df2def3f }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git fdb9e033b9dfc98c64ae776747fb0cad78684399 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
-      - if: ${{ matrix.part == 'style and Clippy' }}
-        run: cargo fmt --all -- --check
-        working-directory: ide
-      - if: ${{ !cancelled() && matrix.part == 'style and Clippy' }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-        working-directory: ide
-      - if: ${{ !cancelled() && matrix.part == 'all tests' }}
-        run: cargo test --locked --all-features --no-fail-fast
-        working-directory: ide
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/pages/Configuration
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec biome check src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
