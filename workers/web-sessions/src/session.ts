@@ -95,6 +95,7 @@ export const FIX: Record<Why, string> = {
     "Add this account on Connections, then finish signing in there.",
   sign_in_incomplete:
     "The wait ended or the tab closed. The person signs in again on Connections.",
+  sign_in_interrupted: "The sign-in was interrupted. Start it again.",
   check_refused:
     "The site refused the sign-in check. Wait and try again later.",
   sign_in_unavailable:

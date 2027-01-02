@@ -1789,6 +1789,10 @@ test("a security check is said as one to finish, and as the end only where it ke
 
 test("an unfinished handoff and a server problem give different next steps", () => {
   assert.match(reasonOf("sign_in_incomplete").text, /closed.*Sign in again/u);
+  assert.equal(
+    reasonOf("sign_in_interrupted").text,
+    "The sign-in was interrupted. Start it again."
+  );
   assert.match(
     reasonOf("sign_in_unavailable").text,
     /checked or saved.*try again/iu
@@ -1797,6 +1801,7 @@ test("an unfinished handoff and a server problem give different next steps", () 
 
 for (const [why, words] of [
   ["sign_in_incomplete", /closed.*Sign in again/u],
+  ["sign_in_interrupted", /The sign-in was interrupted\. Start it again\./u],
   // The page leaves the status out: it is for agents.
   [
     "check_refused",

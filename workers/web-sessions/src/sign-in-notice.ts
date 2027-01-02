@@ -1,14 +1,15 @@
 // Notices by itself that a person got in: it looks at the page they are on every two seconds and
 // never moves it. What it sees only starts the site's own check, which decides.
-import { Clock, Effect, Schedule } from "effect";
+import { Clock, Effect } from "effect";
 
 import { storageKeys } from "./auth.ts";
-import type { Probe, Tab } from "./browser.ts";
+import type { Probe } from "./browser.ts";
 import { isAllHere } from "./capture.ts";
 import type { Site, Why } from "./contracts.ts";
 import { isOwn, speaksFor } from "./origin.ts";
 import { apiSignIn, hostsOf, ownPage, pathMatches } from "./rules.ts";
 import { classify } from "./session.ts";
+import type { SignInTab } from "./sign-in-tab.ts";
 import { onTheWay, signingInChecks } from "./signing-in.ts";
 import type { Saved } from "./store.ts";
 import { lookInApp, readApp } from "./whole-session.ts";
@@ -143,9 +144,9 @@ const ONLY_STARS = /^[/*]*\*\/?$/u;
 
 /**
  * `next` ends once the person seems to be in, and not again for the same page once the check said
- * otherwise, unless `again` allows it. A page that cannot be looked at says nothing.
+ * otherwise, unless `again` allows it. One missed look says nothing.
  */
-export const noticing = (tab: Tab, site: Site) => {
+export const noticing = (tab: SignInTab, site: Site) => {
   const checks = { ...signingInChecks(site), wall: [WALL] };
   const allHere = isAllHere(site);
   let asked = false;
@@ -239,27 +240,37 @@ export const noticing = (tab: Tab, site: Site) => {
     const says = yield* judged(seen);
     yield* remember(seen, says);
     return says;
-  }).pipe(Effect.orElseSucceed(() => "neither" as const));
+  }).pipe(
+    Effect.catchTag("BrowserFailed", () =>
+      tab.interrupted.pipe(
+        Effect.map((lost) =>
+          lost ? ("interrupted" as const) : ("neither" as const)
+        )
+      )
+    )
+  );
   const next = Effect.gen(function* next() {
     let inRow = 0;
-    yield* look.pipe(
-      Effect.map((says) => {
-        inRow = says === "neither" ? 0 : inRow + 1;
-        shown &&= says !== "neither";
-        return (
-          says !== "neither" &&
-          !shown &&
-          times < MOST &&
-          site.ends_by_hand !== true &&
-          inRow >= LOOKS[says]
-        );
-      }),
-      Effect.delay(EVERY),
-      Effect.repeat({ schedule: Schedule.forever, until: (done) => done })
-    );
-    shown = true;
-    times += 1;
-    return "noticed" as const;
+    for (;;) {
+      yield* Effect.sleep(EVERY);
+      const says = yield* look;
+      if (says === "interrupted") {
+        return says;
+      }
+      inRow = says === "neither" ? 0 : inRow + 1;
+      shown &&= says !== "neither";
+      if (
+        says !== "neither" &&
+        !shown &&
+        times < MOST &&
+        site.ends_by_hand !== true &&
+        inRow >= LOOKS[says]
+      ) {
+        shown = true;
+        times += 1;
+        return "noticed" as const;
+      }
+    }
   });
   return {
     again: Effect.sync(() => {

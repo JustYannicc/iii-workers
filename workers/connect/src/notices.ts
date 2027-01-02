@@ -112,8 +112,8 @@ const over = noticesOver("connect.told-over", "a notice about a sign-in");
 
 /**
  * Why an account needs its person right after something they did on the page themselves, which
- * told them there: a sign-in left open or not confirmed, a removal or a sign-out that did not go
- * through.
+ * told them there: a sign-in left open, interrupted or not confirmed, a removal or a sign-out
+ * that did not go through.
  */
 const THEIR_OWN: ReadonlySet<string> = new Set([
   "functions.not-removed",
@@ -123,6 +123,7 @@ const THEIR_OWN: ReadonlySet<string> = new Set([
   "web-accounts.reason.never-signed-in",
   "web-accounts.reason.not-confirmed",
   "web-accounts.reason.sign-in-incomplete",
+  "web-accounts.reason.sign-in-interrupted",
 ]);
 
 /** An account as the message needs it. */

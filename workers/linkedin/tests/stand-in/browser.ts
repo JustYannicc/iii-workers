@@ -407,6 +407,7 @@ const makeTab = (tabId: string): Tab => {
               }
         );
       }),
+    listed: Effect.succeed(true),
     probe: (checks) =>
       attempt("probe", () => ({
         matched: Object.entries(checks)

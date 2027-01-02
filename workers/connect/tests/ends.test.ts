@@ -515,6 +515,7 @@ test("nobody is told of what they were just doing on the page themselves", () =>
     "web-accounts.reason.never-signed-in",
     "web-accounts.reason.not-confirmed",
     "web-accounts.reason.sign-in-incomplete",
+    "web-accounts.reason.sign-in-interrupted",
   ]) {
     assert.equal(needsYou(key), undefined, key);
   }

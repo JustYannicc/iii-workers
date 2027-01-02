@@ -56,6 +56,7 @@ test("the previous account decoder drops extra fields from the expected value", 
 for (const [why, sentence] of [
   ["account_not_found", "Connect could not find this account."],
   ["sign_in_incomplete", "Sign-in did not finish."],
+  ["sign_in_interrupted", "The sign-in tab could no longer be read."],
   ["sign_in_unavailable", "Sign-in is unavailable."],
   ["not_confirmed", "The sign-in could not be confirmed."],
   [

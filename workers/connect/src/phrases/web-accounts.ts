@@ -7,6 +7,7 @@ export const webAccountsPhrases = {
     "Add this account on the Connections page and finish signing in there.",
   "web-accounts.why.check-refused": "check_refused",
   "web-accounts.why.sign-in-incomplete": "sign_in_incomplete",
+  "web-accounts.why.sign-in-interrupted": "sign_in_interrupted",
   "web-accounts.why.sign-in-unavailable": "sign_in_unavailable",
   "web-accounts.why.not-confirmed": "not_confirmed",
   "web-accounts.reason.not-confirmed":
@@ -19,6 +20,8 @@ export const webAccountsPhrases = {
     "The site refused the sign-in check (HTTP {{status}}). Try signing in again later.",
   "web-accounts.reason.sign-in-incomplete":
     "Time ran out or the tab closed. Sign in again.",
+  "web-accounts.reason.sign-in-interrupted":
+    "The sign-in was interrupted. Start it again.",
   "web-accounts.reason.sign-in-unavailable":
     "Your sign-in couldn’t be checked or saved. Try again in a moment.",
   "web-accounts.why.consent": "consent",

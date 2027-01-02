@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Result,
   Schema,
 } from "effect";
 import { asUnit, call, callerName, EvlogLogger, implement } from "iii-effect";
@@ -34,6 +35,7 @@ import { loginAllowed, vaultName } from "./logins.ts";
 import { isHandOverOrigin, Operator } from "./owners.ts";
 import { holdsControl, NO_CONTROL, pathMatches, plainPath } from "./rules.ts";
 import { settings } from "./settings.ts";
+import { watchTab } from "./sign-in-tab.ts";
 import type { Site } from "./site-shape.ts";
 
 type HandOverState = HandOverEvent["state"];
@@ -485,12 +487,21 @@ const matchesDone = (tab: Tab, pattern: Pattern, site: string) =>
     }))
   );
 
+/**
+ * A look that fails ends nothing by itself: the page can be on its way, or hold a login the person is
+ * about to send. Only a tab that is closed, or that nobody here may look at any more, does.
+ */
 const waitForDone = (tab: Tab, pattern: Pattern, site: string) =>
   Effect.gen(function* wait() {
+    const watched = watchTab(tab);
     while (true) {
-      const current = yield* matchesDone(tab, pattern, site);
-      if (current.matched) {
-        return current;
+      const look = yield* Effect.result(matchesDone(watched, pattern, site));
+      if (Result.isSuccess(look)) {
+        if (look.success.matched) {
+          return look.success;
+        }
+      } else if ((yield* watched.status) !== "open") {
+        return yield* look.failure;
       }
       yield* Effect.sleep(500);
     }

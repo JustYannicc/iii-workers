@@ -35,6 +35,16 @@ export const start = defineFunction({
   }),
 });
 
+export const sessionsList = defineFunction({
+  description: "List open tabs.",
+  id: "browser::sessions::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    sessions: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+  }),
+  readOnly: true,
+});
+
 export const stop = defineFunction({
   description: "Close a tab.",
   id: "browser::sessions::stop",
