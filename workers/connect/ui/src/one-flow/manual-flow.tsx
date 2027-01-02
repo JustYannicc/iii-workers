@@ -108,7 +108,7 @@ const ManualDetails = ({
   );
 };
 
-const useManualMenu = (revision: string, off: boolean) => {
+const useManualMenu = (revision: string) => {
   const [selected, setSelected] = useState<{
     entry: AccountMenuEntry;
     revision: string;
@@ -118,7 +118,7 @@ const useManualMenu = (revision: string, off: boolean) => {
     setSelected({ entry, revision });
   };
   return {
-    menu: menu === "remove" && off ? undefined : menu,
+    menu,
     setMenu,
     closeMenu: () => {
       setSelected(undefined);
@@ -162,7 +162,7 @@ export const ManualFlow = ({
   // When a check asked for here was not made.
   const [missed, setMissed] = useState<number>();
   const [open, setOpen] = useManualWait(account);
-  const { menu, setMenu, closeMenu } = useManualMenu(revision, off);
+  const { menu, setMenu, closeMenu } = useManualMenu(revision);
   const presses = usePresses();
   const service = manualServiceFrom(shown, account, panels !== undefined);
   const listed = manualAccountFrom(
@@ -241,7 +241,9 @@ export const ManualFlow = ({
   return (
     <>
       <FlowRow
-        accounts={[listed]}
+        accounts={[
+          { ...listed, readOnlyUses: account.blocked === "cant_check" },
+        ]}
         checkOf={() => ({
           mcp: { revision, server },
           onAsked: (asked) => {
@@ -304,6 +306,8 @@ export const ManualFlow = ({
           onClose={closeMenu}
           onRename={() => "Its name is changed in its settings."}
           removal={{
+            // Keep the question open on a failed read, but never act on stale data.
+            disabled: off || listed.cannot?.includes("remove") === true,
             onRemove: () => {
               if (account.added_here === true) {
                 remove({ action: "remove", server, revision });

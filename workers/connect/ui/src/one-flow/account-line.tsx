@@ -325,16 +325,21 @@ const canPress = (
 const checksOnLine = ({ checks, status }: Account): boolean =>
   checks === true && status.fix?.does !== "check";
 
-/** Whether an entry of the menu leads to a change: the limits are only shown. */
-const changes = (entry: MenuEntry): boolean => entry !== "limits";
-
-/** The entries that can't be pressed: while its list is not this visit's, every one that changes something. */
+/** While locked, only entries that show information can be pressed. */
 const offIn = (
   entries: readonly MenuEntry[],
   cannot: readonly MenuEntry[],
-  locked: boolean
-): readonly MenuEntry[] =>
-  locked ? [...cannot, ...entries.filter(changes)] : cannot;
+  locked: boolean,
+  readOnlyUses: boolean
+): readonly MenuEntry[] => {
+  if (!locked) {
+    return cannot;
+  }
+  const changes = entries.filter(
+    (entry) => entry !== "limits" && !(entry === "uses" && readOnlyUses)
+  );
+  return [...cannot, ...changes];
+};
 
 const calledOf = (
   { name, nameless, through }: Account,
@@ -602,7 +607,7 @@ export const AccountLine = ({
       {actsOn && (
         <LineMenu
           called={called}
-          cannot={offIn(entries, cannot, locked)}
+          cannot={offIn(entries, cannot, locked, account.readOnlyUses === true)}
           entries={entries}
           onMenu={onMenu}
           whyNot={account.whyNot}
