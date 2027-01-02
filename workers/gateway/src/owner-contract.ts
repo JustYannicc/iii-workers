@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";
