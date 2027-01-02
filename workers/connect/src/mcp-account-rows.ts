@@ -14,7 +14,7 @@ import {
   findManaged,
   interruptedPut,
   mcpServices,
-  serviceIds,
+  serviceIdsOf,
 } from "./mcp-account-records.ts";
 import type {
   KeptMcpAccountRecord,
@@ -125,8 +125,6 @@ const guardOf = (answer: Effect.Success<typeof guardAnswer>, service: string) =>
 
 export const mcpAccountsListLive = implement(mcpAccountsList, () =>
   Effect.gen(function* listMcpAccounts() {
-    const declared = yield* mcpServices;
-    const ids = yield* serviceIds;
     // Before the list, so what is kept is never of a later session than the one listed.
     const checks = new Map(
       (yield* mcpChecks.list).map((check) => [check.server, check] as const)
@@ -137,11 +135,14 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       snapshot,
       guard,
       records,
+      registered,
       reach,
       manual,
       conflicts,
       seen,
     } = yield* inventory;
+    const declared = yield* mcpServices(registered);
+    const ids = yield* serviceIdsOf(registered);
     const rows = [];
     const blocked = [];
     for (const service of declared) {

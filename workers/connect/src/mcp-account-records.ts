@@ -78,18 +78,26 @@ export const entryOf = (service: McpService): typeof McpEntry.Type => ({
 });
 
 /** Every service id connect knows, registered or declared, taken or not. */
-export const serviceIds = Effect.gen(function* serviceIds() {
-  const registered = (yield* services.list).map(({ id }) => id);
+export const serviceIdsOf = Effect.fnUntraced(function* serviceIdsOf(
+  servicesHere: readonly Service[]
+) {
+  const registered = servicesHere.map(({ id }) => id);
   const declared = (yield* Declared).entries.flatMap(({ id }) =>
     id === null ? [] : [id]
   );
   return [...new Set([...registered, ...declared])];
 });
 
+export const serviceIds = Effect.gen(function* serviceIds() {
+  return yield* serviceIdsOf(yield* services.list);
+});
+
 /** Every declared MCP server whose accounts connect adds, by id. */
-export const mcpServices = Effect.gen(function* mcpServices() {
+export const mcpServices = Effect.fnUntraced(function* mcpServices(
+  registered: readonly Service[]
+) {
   const found: McpService[] = [];
-  for (const service of yield* services.list) {
+  for (const service of registered) {
     if (
       isMcpClient(service) &&
       (yield* acceptedFor(service.id)) !== undefined
