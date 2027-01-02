@@ -90,6 +90,10 @@ export const Warning = Schema.Struct({
   area: Schema.String.annotate({
     description: "The warning region, such as Küblis-Klosters.",
   }),
+  below_meters: Schema.NullOr(Schema.Finite).annotate({
+    description:
+      "Valid only below this height, as black ice often is; null when there is no such limit.",
+  }),
   above_meters: Schema.NullOr(Schema.Finite).annotate({
     description: "Valid only above this height, for mountain warnings.",
   }),

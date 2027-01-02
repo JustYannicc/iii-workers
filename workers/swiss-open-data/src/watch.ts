@@ -24,12 +24,12 @@ import {
 import { forgetTrouble, noteLook, noteRead, whyOf } from "./looks.ts";
 import type { Kind, NoLook } from "./looks.ts";
 import { settings } from "./settings.ts";
-import { covers, warningsInForce } from "./warnings.ts";
+import { covers, currentWarnings, inFull, keyOf } from "./warnings.ts";
 import { forecastPoints } from "./weather.ts";
 
 const Seen = Schema.fromJsonString(Schema.Array(Schema.String));
-// Enough for every notice and warning a check can see, and no more.
-const REMEMBERED = 500;
+// More than every notice and warning a check can see: one that didn't fit would be raised at each check.
+const REMEMBERED = 3000;
 
 const lastChecked = { disruptions: 0, warnings: 0 };
 
@@ -78,11 +78,14 @@ const raise = <A, R>(
  * remembered only once raised, so one whose event could not be raised is tried at the next check:
  * at least once, never lost.
  */
-const check = <T>(
+const check = <T, E, R>(
   kind: Kind,
   current: readonly T[],
   idOf: (item: T) => string,
-  raiseOne: (item: T) => Effect.Effect<boolean, never, IIIWorker>
+  /** Raises these, and says which of them, by id, were raised. */
+  raiseThem: (items: readonly T[]) => Effect.Effect<readonly string[], E, R>,
+  /** Whether `current` is everything there is, so that what isn't in it is over and can be forgotten. */
+  everything = true
 ) =>
   Effect.gen(function* checkOnce() {
     const before = yield* seenBefore(kind);
@@ -91,17 +94,24 @@ const check = <T>(
       return 0;
     }
     const fresh = current.filter((item) => !before.value.has(idOf(item)));
-    // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Effect.forEach, not Array: its second argument is the function.
-    const raised = yield* Effect.forEach(fresh, (item) =>
-      raiseOne(item).pipe(Effect.map((ok) => (ok ? idOf(item) : undefined)))
-    );
-    const done = new Set(raised.filter((id) => id !== undefined));
-    yield* remember(
-      kind,
-      current.map(idOf).filter((id) => before.value.has(id) || done.has(id))
-    );
+    const done = new Set(fresh.length === 0 ? [] : yield* raiseThem(fresh));
+    yield* remember(kind, [
+      ...current.map(idOf).filter((id) => before.value.has(id) || done.has(id)),
+      ...(everything ? [] : before.value),
+    ]);
     return done.size;
   });
+
+/** Raises each item's event; the ids of those that were raised. */
+const raiseEach = <T>(
+  items: readonly T[],
+  idOf: (item: T) => string,
+  raiseOne: (item: T) => Effect.Effect<boolean, never, IIIWorker>
+) =>
+  // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Effect.forEach, not Array: its second argument is the function.
+  Effect.forEach(items, (item) =>
+    raiseOne(item).pipe(Effect.map((ok) => (ok ? [idOf(item)] : [])))
+  ).pipe(Effect.map((ids) => ids.flat()));
 
 /** One check of SBB's disruptions; the number of events raised. */
 export const watchDisruptions = Effect.gen(function* watchDisruptions() {
@@ -110,33 +120,62 @@ export const watchDisruptions = Effect.gen(function* watchDisruptions() {
     "disruptions",
     notices,
     (each) => each.id,
-    (each) => raise(raiseEvent(onDisruption, each), onDisruption.id)
+    (fresh) =>
+      raiseEach(
+        fresh,
+        (each) => each.id,
+        (each) => raise(raiseEvent(onDisruption, each), onDisruption.id)
+      )
   );
 });
+
+/**
+ * How often the watch reads the whole feed rather than the short list: it alone has every warning of
+ * level 1, and it shows when the list falls behind.
+ */
+const WHOLE_EVERY_MS = 6 * 60 * 60_000;
+let wholeReadAt = 0;
 
 /** One check of MeteoSwiss's warnings; the number of events raised. */
 export const watchWarnings = Effect.gen(function* watchWarnings() {
   const { language } = yield* settings.get;
-  const { regions } = yield* warningsInForce(language, 1);
+  const now = Date.now();
+  const whole = now - wholeReadAt >= WHOLE_EVERY_MS;
+  const { regions } = yield* currentWarnings(whole);
   // Read before anything counts as raised: if the postcodes cannot be read, nothing is remembered.
   const postcodes = (yield* forecastPoints).filter(
     (point) => point.kind === "2" && point.postcode !== null
   );
-  return yield* check(
+  const raised = yield* check(
     "warnings",
     regions,
-    (region) => `${region.warning.id} ${region.warning.area}`,
-    (region) =>
-      raise(
-        raiseEvent(onWarning, {
-          ...region.warning,
-          postcodes: postcodes
-            .filter((point) => covers(region, point.location))
-            .map((point) => point.postcode ?? ""),
-        }),
-        onWarning.id
-      )
+    keyOf,
+    (fresh) =>
+      Effect.gen(function* raiseWarnings() {
+        const byKey = new Map(
+          fresh.map((region) => [keyOf(region), region] as const)
+        );
+        const full = yield* inFull(fresh, language);
+        return yield* raiseEach(full, keyOf, (warning) =>
+          raise(
+            raiseEvent(onWarning, {
+              ...warning,
+              postcodes: postcodes
+                .filter((point) =>
+                  covers(byKey.get(keyOf(warning)), point.location)
+                )
+                .map((point) => point.postcode ?? ""),
+            }),
+            onWarning.id
+          )
+        );
+      }),
+    whole
   );
+  if (whole) {
+    wholeReadAt = now;
+  }
+  return raised;
 });
 
 /** Why SBB's list can't say what is new, though it was read: it stands still. */

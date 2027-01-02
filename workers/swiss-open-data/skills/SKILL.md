@@ -24,6 +24,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 - Places and routes worldwide, and Google's weather, are `google-maps`'s; this worker covers Switzerland from Swiss sources.
 - Transit covers Switzerland and its border stations; journeys abroad end at the border.
 - The forecast is daily, from the MeteoSwiss station that fits the place best by distance and height; the answer names it. When `caution` isn't `null`, say it along with the numbers.
+- A warning can hold only above or below a height (`above_meters`, `below_meters`): say so, and compare it with where the person is.
 - `swiss-open-data::weather::warnings` without a place leaves out the long texts, and `left_out` counts what one answer doesn't hold: never say that these are all while it has entries.
 - `swiss-open-data::datasets::fetch` reads CSV, JSON and GeoJSON from the catalogue's own links, up to a size limit; other formats come back as their link to use elsewhere.
 - Lists are cut at `limit` and say so: `more` is `true`, or `total` is higher than what came. Never call such a list complete. Read a departure board on with `next_at` as `at`, journeys with `next_page` or `previous_page` as `page`, disruptions with `offset`; for the others ask more exactly or with a larger `limit`.
