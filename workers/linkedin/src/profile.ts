@@ -9,6 +9,7 @@ import type { Field } from "web-sessions/site";
 import { getProfile } from "./contracts.ts";
 import { idOf, ME, vanityOf } from "./pages.ts";
 import {
+  datesIn,
   Entries,
   Grouped,
   GROUPED,
@@ -143,38 +144,43 @@ const LISTS: readonly Section[] = [
 type Results = Effect.Success<ReturnType<typeof linkedin.run>>["results"];
 
 /**
- * Reads lists, waiting on each page for an entry or the empty list it knows. When one shows
- * neither, its page is not as expected, and the others are read each on its own: the one is left
- * out, since an empty list would say that the person has nothing there.
+ * Reads lists in one run, waiting on each page for an entry or the empty list it knows. When one
+ * shows neither, its page is not as expected: the others are read without it, and it is left out,
+ * since an empty list would say that the person has nothing there.
  */
 const readLists = (
   account: string | undefined,
   name: string,
   sections: readonly Section[],
   ms: number
-) => {
-  const run = (some: readonly Section[]) => {
-    const steps = some.flatMap((section) => readList(name, section, ms));
-    return linkedin.run({ ...asAccount(account), intent: "read", steps }).pipe(
-      Effect.map(({ results }): Results | undefined => results),
-      Effect.catchTag("PageChanged", (changed) =>
-        steps[changed.step - 1]?.do === "wait"
-          ? Effect.succeed(undefined)
-          : Effect.fail(changed)
-      )
-    );
-  };
-  return Effect.gen(function* reading() {
-    const all = sections.length === 0 ? {} : yield* run(sections);
-    if (all !== undefined || sections.length === 1) {
-      return all ?? {};
+) =>
+  Effect.gen(function* reading() {
+    let left = sections;
+    while (left.length > 0) {
+      const steps = left.flatMap((section) =>
+        readList(name, section, ms).map((step) => ({ section, step }))
+      );
+      const ran = yield* linkedin
+        .run({
+          ...asAccount(account),
+          intent: "read",
+          steps: steps.map(({ step }) => step),
+        })
+        .pipe(Effect.result);
+      if (ran._tag === "Success") {
+        return ran.success.results;
+      }
+      const { failure } = ran;
+      const at =
+        failure instanceof PageChanged ? steps[failure.step - 1] : undefined;
+      if (at?.step.do !== "wait") {
+        return yield* Effect.fail(failure);
+      }
+      left = left.filter((section) => section !== at.section);
     }
-    const each = yield* Effect.all(sections.map((section) => run([section])));
-    return Object.fromEntries(
-      each.flatMap((found) => Object.entries(found ?? {}))
-    );
+    const none: Results = {};
+    return none;
   });
-};
 
 /** The profile as linkedin::profile::get reads it; a save reads it back with this too. */
 export const readProfile = (input: typeof getProfile.input.Type) =>
@@ -260,9 +266,9 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
     if (experience !== undefined) {
       profile.experience = [
         ...experience,
-        ...grouped.map(({ edit, title }) => ({
+        ...grouped.map(({ edit, second, third, title }) => ({
           company: null,
-          dates: null,
+          dates: datesIn(second, third),
           id: idOf(edit),
           title,
         })),

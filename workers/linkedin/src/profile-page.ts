@@ -29,8 +29,13 @@ const Entry = Schema.Struct({
 });
 export const Entries = Schema.Array(Entry);
 export const Grouped = Schema.Array(
-  Schema.Struct({ edit: Shown, title: Shown })
+  Schema.Struct({ edit: Shown, second: Shown, third: Shown, title: Shown })
 );
+
+/** A line with a year in it, in any script's digits: dates always have one, a place does not. */
+const YEAR = /\p{Nd}{4}/u;
+export const datesIn = (...lines: readonly (string | null)[]) =>
+  lines.find((line) => line !== null && YEAR.test(line)) ?? null;
 
 export interface Row {
   readonly id: string | null;
@@ -46,7 +51,7 @@ export const rowOf = (entry: typeof Entry.Type): Row => {
         first: entry.new_first,
         id,
         second: entry.new_second,
-        third: entry.new_third,
+        third: datesIn(entry.new_third),
       }
     : {
         first: entry.first,
@@ -98,49 +103,46 @@ export const readTop: Step[] = [
 const said = (text: string | null) =>
   text === null || text.trim() === "" ? undefined : text;
 
-/** What the top of the profile says, and what of it could not be told from the page. */
+/** A long text without the words of the button that opens the rest of it. */
+const longText = (text: string | null, more: string | null) => {
+  const whole = said(text);
+  const button = said(more);
+  return button !== undefined && whole?.endsWith(button) === true
+    ? said(whole.slice(0, -button.length).trim())
+    : whole;
+};
+
+/**
+ * What the top of the profile says, or nothing when it has no name. What was not found there is
+ * named, never given as empty: LinkedIn draws cards late, and changes them.
+ */
 export const topOf = (top: typeof Top.Type) => {
-  const name = said(top.name);
-  if (name !== undefined) {
-    return {
-      isNew: false,
-      not_read: [],
-      shown: {
-        about: top.about,
-        headline: top.headline,
-        name,
-        open_to_work: {
-          details: top.details,
-          open: top.open !== null,
-          titles: top.titles,
-        },
-      },
-    };
-  }
-  const newName = said(top.new_name);
-  if (newName === undefined) {
+  const oldName = said(top.name);
+  const name = oldName ?? said(top.new_name);
+  if (name === undefined) {
     return;
   }
-  const more = said(top.new_about_more);
-  const whole = said(top.new_about);
-  const about =
-    more !== undefined && whole?.endsWith(more) === true
-      ? whole.slice(0, -more.length).trim()
-      : whole;
-  const headline = said(top.new_headline);
-  // The new page draws its lower cards late and shows nothing known for Open to work: what is not
-  // found there may be there all the same.
+  const about = said(top.about) ?? longText(top.new_about, top.new_about_more);
+  const headline = said(top.headline) ?? said(top.new_headline);
+  const isOpen = top.open !== null;
   return {
-    isNew: true,
+    isNew: oldName === undefined,
     not_read: [
       ...(about === undefined ? (["about"] as const) : []),
       ...(headline === undefined ? (["headline"] as const) : []),
-      "open_to_work" as const,
+      ...(isOpen ? [] : (["open_to_work"] as const)),
     ],
     shown: {
-      name: newName,
+      name,
       ...(about !== undefined && { about }),
       ...(headline !== undefined && { headline }),
+      ...(isOpen && {
+        open_to_work: {
+          details: top.details,
+          open: true,
+          titles: top.titles,
+        },
+      }),
     },
   };
 };
@@ -182,7 +184,12 @@ export const readList = (
             as: GROUPED,
             do: "read" as const,
             each: NEW_ENTRY.grouped,
-            fields: { edit, title: { css: NEW_ENTRY.lines.first } },
+            fields: {
+              edit,
+              second: { css: NEW_ENTRY.rest[0] },
+              third: { css: NEW_ENTRY.rest[1] },
+              title: { css: NEW_ENTRY.lines.first },
+            },
           },
         ]
       : []),

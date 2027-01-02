@@ -350,11 +350,9 @@ test("reads only the lists asked for, the top from /in/me/, and learns the addre
       )
     )
   );
-  assert.deepEqual(both[0].open_to_work, {
-    details: null,
-    open: false,
-    titles: null,
-  });
+  // Nothing of it was on the page: named, and never told as "has none" or "not open".
+  assert.deepEqual(both[0].not_read, ["about", "headline", "open_to_work"]);
+  assert.ok(!("about" in both[0]) && !("open_to_work" in both[0]));
   assert.equal(both[0].experience, undefined);
   assert.deepEqual(both[0].skills, []);
   assert.equal(both[1].skills, undefined);
@@ -421,13 +419,16 @@ test("a list that shows neither an entry nor a known empty page is left out and 
         );
   });
   const profile = success(await h.go(call(getProfile, {})));
-  assert.deepEqual(profile.not_read, ["education", "featured"]);
+  assert.deepEqual(profile.not_read.slice(-2), ["education", "featured"]);
   assert.ok(!("education" in profile) && !("featured" in profile));
   assert.deepEqual(profile.possibly_more, ["experience", "skills"]);
   assert.equal(profile.experience?.[0]?.title, "Engineer");
   assert.deepEqual(profile.skills, [{ id: null, name: "Effect" }]);
-  // The top, the three lists at once, each of them on its own, and Featured.
-  assert.equal(h.runs.length, 6);
+  // The top, the three lists, those without the one that failed, and Featured.
+  assert.deepEqual(
+    h.runs.map((r) => paths(r).length),
+    [1, 3, 2, 1]
+  );
 });
 
 const ROLE = {
