@@ -10,6 +10,8 @@
     "gmail::settings::display::get",
     "gmail::snoozed::list",
     "gmail::templates::list",
+    "gmail::thread::unwatch",
+    "gmail::thread::watch-status",
     "google-calendar::calendars::print",
     "google-calendar::calendars::secret-address",
     "google-calendar::event::unwatch",
