@@ -271,10 +271,14 @@ const done = () => ({ done: true as const });
  */
 const grown = new Set<string>();
 
+/** What a backend that always says there is more gives to read on with. */
+type Stalled = "the same cursor" | "a new cursor";
+
 const backend = (
   name: string,
   failing = false,
-  contacts?: readonly Person[]
+  contacts?: readonly Person[],
+  stalled?: Stalled
 ) => {
   const b = backendContracts(name);
   // A failing backend answers nothing: each of its functions dies, as an engine reports a crash.
@@ -302,7 +306,21 @@ const backend = (
     ),
     implement(
       b.chats,
-      seen(b.chats.id, (input: { cursor?: string }) => {
+      seen(b.chats.id, (input: { cursor?: string; kind?: string }) => {
+        if (input.kind === "direct" && stalled === "a new cursor") {
+          return {
+            chats: [chatAt("self")],
+            has_more: true,
+            older: `${input.cursor ?? "alpha"}+`,
+          };
+        }
+        if (input.kind === "direct" && input.cursor === "alpha-page-2") {
+          return {
+            chats: [chatAt("self")],
+            has_more: stalled === "the same cursor",
+            older: "alpha-page-2",
+          };
+        }
         const more = input.cursor === undefined && name === "alpha";
         const page = {
           chats: [
@@ -548,6 +566,7 @@ const run = async <A, E>(
     readonly ownChats?: readonly string[];
     /** Agents may read every network, so the hub looks none up; the shipped defaults otherwise. */
     readonly everyNetwork?: boolean;
+    readonly stalled?: Stalled;
     /** The hub as it ships, which refuses the writes no backend carries yet; as built otherwise. */
     readonly shipped?: boolean;
     /** Counts the pace in iii's state, as the hub does, rather than in memory. */
@@ -586,7 +605,7 @@ const run = async <A, E>(
   };
   const served = serve(
     ...(options.shipped === true ? functions : asBuiltFunctions),
-    ...backend("alpha", false, options.contacts),
+    ...backend("alpha", false, options.contacts, options.stalled),
     ...backend("beta"),
     ...backend("gamma", true),
     implement(listing, () =>
@@ -734,6 +753,57 @@ test("merges chats newest first, and a joined cursor asks only the backend with 
   // alpha has nothing more before its second page, so paging back ends.
   assert.equal(second.result.success.has_more, false);
   assert.equal(second.result.success.older, undefined);
+});
+
+test("own candidates include later pages even when the first has no match", async () => {
+  const { result } = await run(call(contracts.chatsOwnCandidates, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.chats.map((each) => each.chat),
+    ["alpha:self"]
+  );
+  assert.deepEqual(
+    result.success.unanswered.map((each) => each.backend),
+    ["gamma"]
+  );
+  assert.equal(result.success.has_more, false);
+  assert.deepEqual(
+    asked.filter(({ id }) => id === "messages-alpha::chats::list"),
+    [
+      {
+        id: "messages-alpha::chats::list",
+        input: { kind: "direct", limit: 100 },
+      },
+      {
+        id: "messages-alpha::chats::list",
+        input: { cursor: "alpha-page-2", kind: "direct", limit: 100 },
+      },
+    ]
+  );
+});
+
+test("a repeated cursor leaves the candidates found so far and says there may be more", async () => {
+  const { result } = await run(call(contracts.chatsOwnCandidates, {}), {
+    stalled: "the same cursor",
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.chats.map((each) => each.chat),
+    ["alpha:self"]
+  );
+  assert.equal(result.success.has_more, true);
+});
+
+test("a backend that never stops saying there is more is read 50 pages far", async () => {
+  const { result } = await run(call(contracts.chatsOwnCandidates, {}), {
+    stalled: "a new cursor",
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.has_more, true);
+  assert.equal(
+    asked.filter(({ id }) => id === "messages-alpha::chats::list").length,
+    50
+  );
 });
 
 test("the one account a listing names fails it when its backend does not answer: an empty page would read as no chats", async () => {
