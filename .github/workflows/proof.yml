@@ -1,54 +1,51 @@
 name: proof
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
+env:
+  COMMIT: 5a916b098a05f807ac03fbc3262ffea09fc483be
+  TEST: a_message_that_waited_is_not_typed_behind_their_words
 jobs:
-  put-back:
-    name: the message that waited, ${{ matrix.what }}
+  worker:
+    name: provider-claude-code, ${{ matrix.part }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { what: "iii's main", repo: iii-hq, commit: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33 }
-          - { what: "chat moves", repo: JustYannicc, commit: d7b7142f9e3ddf6492175302ffabd255eaba4d56 }
-          - { what: "chat moves, the repaired test", repo: JustYannicc, commit: d7b7142f9e3ddf6492175302ffabd255eaba4d56, tests: b76c0104ada732e9ad757fa680a253f8c453c8c8 }
+      matrix: { part: [style, tests, fifteen times] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-      TEST: a_message_that_waited_is_not_typed_behind_their_words
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ matrix.repo }}/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - name: The repaired test
-        if: ${{ matrix.tests }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/tests.patch" https://github.com/JustYannicc/workers/commit/${{ matrix.tests }}.patch
-          git apply --include=provider-claude-code/src/cli/put_back/tests.rs "$RUNNER_TEMP/tests.patch" && git diff --stat
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-      - name: Compile
-        run: |
           rustup show active-toolchain || rustup toolchain install
-          cd provider-claude-code && cargo test --locked --all-features --lib --no-run
-      - name: Fifteen times alone, fifteen times with its neighbours
+      - name: Format and Clippy
+        if: ${{ matrix.part == 'style' }}
+        run: cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: An engine for the tests
+        if: ${{ matrix.part == 'tests' }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: All tests
+        if: ${{ matrix.part == 'tests' }}
+        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
+      - name: The prompt's tests, fifteen times
+        if: ${{ matrix.part == 'fifteen times' }}
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
         run: |
           cd provider-claude-code
-          count() { # count WHAT FILTER
-            red=0; ran=0
-            for i in $(seq 15); do
-              cargo test --locked --all-features --lib "$2" > "$RUNNER_TEMP/$1-$i.log" 2>&1 || true
-              if grep -q "$TEST \.\.\. ok" "$RUNNER_TEMP/$1-$i.log"; then ran=$((ran+1))
-              elif grep -q "$TEST \.\.\. FAILED" "$RUNNER_TEMP/$1-$i.log"; then ran=$((ran+1)); red=$((red+1))
-              fi
-              grep -hE "\.\.\. FAILED|not sent: |not drawn: |not cleared: " "$RUNNER_TEMP/$1-$i.log" | cut -c1-300 | sed "s/^/$1 $i: /" || true
-            done
-            echo "RESULT ${{ matrix.what }}, $1: $red red of $ran" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$ran" = 15 ]
-          }
-          count alone "$TEST"
-          count neighbours put_back
+          cargo test --locked --all-features --lib --no-run
+          red=0
+          for i in $(seq 15); do
+            L="$RUNNER_TEMP/$i.log"
+            cargo test --locked --all-features --lib put_back > "$L" 2>&1 || red=$((red+1))
+            grep -q "$TEST \.\.\. " "$L" || { echo "the test did not run"; tail -20 "$L"; exit 1; }
+            grep -hE "\.\.\. FAILED|not sent: |not drawn: |not cleared: " "$L" | cut -c1-300 | sed "s/^/$i: /" || true
+          done
+          echo "RESULT the repaired commit: $red red of 15" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$red" = 0 ]
