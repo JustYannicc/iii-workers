@@ -1,0 +1,170 @@
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import tempfile
+import tarfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import bundle
+import compare
+import events
+import pick
+import result
+
+NOW = datetime(2026, 7, 10, tzinfo=timezone.utc)
+SHA = "a" * 64
+
+
+def release(tag, hours=96, **extra):
+    return dict(tag_name="v" + tag, draft=False, prerelease=False,
+                published_at=(NOW - timedelta(hours=hours)).isoformat(),
+                assets=[{"name": pick.asset_name(tag), "digest": "sha256:" + SHA}]) | extra
+
+
+class Selection(unittest.TestCase):
+    def test_latest_mature_numeric_version(self):
+        rows = [release("3.9.9"), release("3.11.0", 71), release("3.10.0", 72),
+                release("3.12.0", prerelease=True), release("4.0.0", draft=True)]
+        self.assertEqual(pick.choose(rows, "v3.9.1", NOW), rows[2])
+        self.assertEqual(pick.choose(rows, "3.9.1", NOW, security_repair=True), rows[1])
+
+    def test_no_candidate(self):
+        rows = [release("3.9.0"), release("3.9.1"), release("3.9.2", 71),
+                release("4.0.0", tag_name="v4.0.0-beta.2")]
+        self.assertIsNone(pick.choose(rows, "3.9.1", NOW))
+
+    def test_manual_does_not_bypass_policy(self):
+        for row in [release("3.9.2", 6), release("3.9.0"), release("3.9.3", prerelease=True)]:
+            with self.assertRaises(ValueError):
+                pick.choose([row], "3.9.1", NOW, requested=row["tag_name"])
+        row = release("3.9.2", 6)
+        self.assertIs(pick.choose([row], "3.9.1", NOW, requested="3.9.2", security_repair=True), row)
+
+    def test_missing_archive_or_sha(self):
+        row = release("3.9.2")
+        self.assertEqual(pick.digest(row), SHA)
+        for assets in ([], [{"name": "other.zip"}], [{"name": pick.asset_name("3.9.2")}],
+                       row["assets"] * 2):
+            with self.assertRaises(ValueError):
+                pick.digest(dict(row, assets=assets))
+
+    def test_picker_stdout(self):
+        for rows, expected in [([], ""), ([release("3.9.2")], "3.9.2")]:
+            stdout = io.StringIO()
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), redirect_stdout(stdout), \
+                    patch("sys.argv", ["pick.py", "3.9.1"]), patch("pick.releases", return_value=rows), \
+                    patch("pick.datetime", wraps=datetime) as clock:
+                clock.now.return_value = NOW
+                pick.main()
+            self.assertEqual(stdout.getvalue().strip(), expected)
+
+    def test_wrong_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("bundle.urlopen", return_value=io.BytesIO(b"wrong")), self.assertRaises(ValueError):
+                bundle.download("3.9.2", SHA, Path(directory))
+
+
+def snapshot(names):
+    data = io.BytesIO()
+    with tarfile.open(mode="w:gz", fileobj=data) as archive:
+        for name in names:
+            item = tarfile.TarInfo("hex-test/" + name)
+            item.size = 2
+            archive.addfile(item, io.BytesIO(b"ok"))
+    data.seek(0)
+    return compare.sources(data)
+
+
+def app(extra=None):
+    archive = io.BytesIO()
+    metadata = {"CFBundleIdentifier": "anomaly.hex", "CFBundleShortVersionString": "3.9.1",
+                "CFBundleExecutable": "hex"}
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("Hex.app/Contents/Info.plist", plistlib.dumps(metadata))
+        z.writestr("Hex.app/" + bundle.MAIN, b"\xcf\xfa\xed\xfehttps://example.org/v1\0")
+        for name, content in (extra or {}).items():
+            z.writestr("Hex.app/Contents/" + name, content)
+    archive.seek(0)
+    return bundle.inspect_zip(archive, "3.9.1")
+
+
+class Comparison(unittest.TestCase):
+    def test_missing_and_renamed_source(self):
+        names = {path + "one.rs" if path.endswith("/") else path for path in compare.WATCH}
+        before = snapshot(names)
+        self.assertEqual(compare.source_changes(before, before), [])
+        after = snapshot(names - {"src/keyboard.rs"} | {"src/renamed.rs"})
+        self.assertIn("source missing: src/keyboard.rs", compare.source_changes(before, after))
+        self.assertTrue(compare.source_changes(after, after))
+
+    def test_new_helper_address_and_agent(self):
+        old = app()
+        self.assertEqual(compare.bundle_changes(old, app()), [])
+        new = app({"MacOS/helper": b"#!/bin/sh\nhttps://example.net/api",
+                   "Library/LaunchAgents/job.plist": plistlib.dumps({"Label": "other"})})
+        changes = "\n".join(compare.bundle_changes(old, new))
+        for part in ("programs", "https://example.net/api", "background"):
+            self.assertIn(part, changes)
+
+    def test_partial_report_and_failed_download(self):
+        files = {path + "file" if path.endswith("/") else path: SHA for path in compare.WATCH}
+        with patch("sys.argv", ["compare.py", "v3.9.1", "v3.9.2"]), \
+                patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), patch("sys.platform", "linux"), \
+                patch("compare.snapshot", return_value=(files, app())) as read:
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                self.assertEqual(compare.main(), 0)
+            response = json.loads(stdout.getvalue())
+            self.assertFalse(response["complete"])
+            self.assertEqual(response["comparison"], "same")
+            read.side_effect = ValueError("missing archive")
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                self.assertEqual(compare.main(), 1)
+            self.assertEqual(json.loads(stdout.getvalue())["comparison"], "changed")
+
+    def test_rights_team_and_notarization(self):
+        old = dict(teams={bundle.MAIN: bundle.TEAM}, entitlements={bundle.MAIN: {}},
+                   signed=True, notarized=True)
+        self.assertTrue(bundle.trusted(old))
+        new = dict(old, entitlements={bundle.MAIN: {"camera": True}})
+        self.assertTrue(compare.bundle_changes(old, new))
+        for new in (dict(old, teams={bundle.MAIN: "OTHER"}), dict(old, notarized=False),
+                    dict(old, signed=False)):
+            self.assertTrue(compare.bundle_changes(old, new))
+            self.assertFalse(bundle.trusted(new))
+
+
+class Contracts(unittest.TestCase):
+    def test_no_words_even_on_failure(self):
+        event = dict(kind="dictation", phase={"failed": "no target"}, timestamp_ms=1, text="")
+        self.assertEqual(events.parse(json.dumps(event), {"basket"}), ["failed"])
+        for extra in (dict(phase="failed"), dict(text="other"), dict(reason="a basket"),
+                      dict(phase={"failed": "basket"}), dict(phase="unknown")):
+            with self.assertRaises(ValueError):
+                events.parse(json.dumps(event | extra), {"basket"})
+
+    def test_incomplete_or_changed_never_approved(self):
+        jobs = {name: dict(result="success", outputs={})
+                for name in ("select", "install", "window", "failure", "events", "cli", "compare")}
+        jobs["events"]["outputs"] = dict(copy_phase="pasted")
+        jobs["select"]["outputs"] = dict(version="3.9.2", sha256=SHA)
+        jobs["compare"]["outputs"] = dict(comparison="same")
+        self.assertTrue(result.report(jobs, "3.9.1")["eligible"])
+        self.assertFalse(result.report(jobs, "3.9.2")["eligible"])
+        jobs["window"]["result"] = "skipped"
+        self.assertFalse(result.report(jobs, "3.9.1")["eligible"])
+        jobs["window"]["result"] = "success"
+        for comparison in ("changed", ""):
+            jobs["compare"]["outputs"]["comparison"] = comparison
+            self.assertFalse(result.report(jobs, "3.9.1")["eligible"])
+
+
+if __name__ == "__main__":
+    unittest.main()

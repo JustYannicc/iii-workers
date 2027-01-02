@@ -1,0 +1,141 @@
+name: Check a Hex release
+on:
+  push:
+    branches: ["proof/**"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version to test (blank selects the newest eligible release)
+        type: string
+        required: false
+      security_repair:
+        description: Waive the three-day wait for a security repair
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+env:
+  BASELINE: "3.9.1"
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      sha256: ${{ steps.pick.outputs.sha256 }}
+      empty: ${{ steps.pick.outputs.empty }}
+    steps:
+      - &checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v
+      - id: pick
+        env:
+          REQUESTED: ${{ inputs.version }}
+          URGENT: ${{ inputs.security_repair }}
+        run: |
+          args=()
+          if [[ -n "$REQUESTED" ]]; then args+=(--version "$REQUESTED"); fi
+          if [[ "$URGENT" == true ]]; then args+=(--security-repair); fi
+          python3 pick.py "$BASELINE" "${args[@]}"
+
+  install:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 10
+    env: &release
+      VERSION: ${{ needs.select.outputs.version }}
+      SHA256: ${{ needs.select.outputs.sha256 }}
+    steps:
+      - *checkout
+      - &install
+        name: Check SHA-256, bundle identity, signature, team and notarization
+        run: python3 bundle.py
+      - run: /Applications/Hex.app/Contents/MacOS/hex --version
+
+  window:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 19
+    env: *release
+    steps:
+      - *checkout
+      - *install
+      - &prepare
+        run: bash prepare-mac.sh
+      - run: python3 exercise.py window
+
+  failure:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 19
+    env: *release
+    steps:
+      - *checkout
+      - *install
+      - *prepare
+      - run: python3 exercise.py failure
+
+  events:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 19
+    env: *release
+    outputs:
+      copy_phase: ${{ steps.log.outputs.copy_phase }}
+    steps:
+      - *checkout
+      - *install
+      - *prepare
+      - id: log
+        run: python3 exercise.py events
+
+  cli:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 19
+    env: *release
+    steps:
+      - *checkout
+      - *install
+      - *prepare
+      - run: python3 exercise.py cli
+
+  compare:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 15
+    env: *release
+    outputs:
+      comparison: ${{ steps.diff.outputs.comparison }}
+      changes: ${{ steps.diff.outputs.changes }}
+    steps:
+      - *checkout
+      - id: diff
+        run: python3 compare.py "$BASELINE" "$VERSION"
+
+  result:
+    if: always() && needs.select.outputs.empty != 'true'
+    needs: [select, install, window, failure, events, cli, compare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - env:
+          JOBS: ${{ toJSON(needs) }}
+        run: python3 result.py
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hex-result
+          path: result.json
+          if-no-files-found: error
