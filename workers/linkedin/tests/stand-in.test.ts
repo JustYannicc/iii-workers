@@ -17,7 +17,7 @@ import {
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
-import { afterAll, test } from "vitest";
+import { afterAll, onTestFinished, test } from "vitest";
 import { CONTRACT, register, run, signIn } from "web-sessions/contracts";
 import { signInResultsLayer } from "web-sessions/testing";
 
@@ -303,6 +303,61 @@ test("reads the stand-in's profile, its lists and their ids, through LinkedIn's 
   assert.equal(profile.education?.[0]?.id, "77");
   assert.equal(profile.featured?.[0]?.title, "My talk");
   assert.equal(e.browser.opened.open, 0, "every tab was closed");
+});
+
+/** The profile as LinkedIn's new page shows it, with what the test adds to it. */
+const onNewPage = async (shown: NonNullable<typeof site.mode.newPage>) => {
+  const e = engine();
+  await e.connected();
+  site.mode.newPage = shown;
+  onTestFinished(() => {
+    site.mode.newPage = undefined;
+  });
+  return ok(await e.go(call(getProfile, {})));
+};
+
+test("reads the new page LinkedIn serves some accounts, and says what it could not read there", async () => {
+  const profile = await onNewPage({ pronouns: "They/Them" });
+  assert.equal(profile.name, "Example Person");
+  assert.equal(profile.headline, "Engineer at Acme");
+  assert.equal(profile.about, "I build things.");
+  assert.deepEqual(profile.experience, [
+    {
+      company: "Acme · Full-time",
+      dates: "1/2020 - Present",
+      id: "12",
+      title: "Engineer",
+    },
+  ]);
+  assert.deepEqual(profile.skills, [{ id: "5", name: "Effect" }]);
+  assert.equal(profile.education?.[0]?.id, "77");
+  assert.deepEqual(profile.not_read, ["open_to_work", "featured"]);
+  assert.ok(!("open_to_work" in profile) && !("featured" in profile));
+  assert.deepEqual(profile.possibly_more, [
+    "experience",
+    "education",
+    "skills",
+  ]);
+});
+
+test("an About that is not drawn yet is not read, and a role among several of a company keeps its title alone", async () => {
+  const profile = await onNewPage({
+    aboutLater: true,
+    grouped: [
+      { id: 31, title: "Lead" },
+      { id: 32, title: "Intern" },
+    ],
+  });
+  assert.ok(!("about" in profile));
+  assert.deepEqual(profile.not_read, ["about", "open_to_work", "featured"]);
+  assert.deepEqual(
+    profile.experience?.map(({ company, id, title }) => [id, title, company]),
+    [
+      ["12", "Engineer", "Acme · Full-time"],
+      ["31", "Lead", null],
+      ["32", "Intern", null],
+    ]
+  );
 });
 
 test("sets the headline and the about section on the stand-in's forms, holding Save to the text typed", async () => {

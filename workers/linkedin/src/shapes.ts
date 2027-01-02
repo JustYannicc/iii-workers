@@ -115,6 +115,15 @@ const Id = Schema.NullOr(Schema.String).annotate({
 });
 
 export const Profile = Schema.Struct({
+  not_read: Schema.Array(
+    Schema.Union([
+      Section,
+      Schema.Literals(["about", "headline", "open_to_work"]),
+    ])
+  ).annotate({
+    description:
+      "What could not be read off LinkedIn's page, and is left out of this answer: it says nothing of whether the person has any. Empty when everything asked for was read.",
+  }),
   possibly_more: Schema.Array(Section).annotate({
     description:
       "Lists read from a single page. LinkedIn may load more entries on scroll.",
