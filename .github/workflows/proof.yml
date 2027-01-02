@@ -12,11 +12,11 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3022: types and style", commit: 791f3cee38503352c183aadf862b7a377136a10f, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/lib/approval-mode.test.ts src/lib/approval-mode.ts src/lib/configuration-consumers.test.ts src/lib/backend/approval-gate-config.ts src/hooks/use-approval-settings.ts src/hooks/use-approval-settings.test.tsx src/components/chat/ChatView.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx; b=$?; pnpm run lint:design; exit $((a + b + $?))" }
-          - { name: "3022: all tests of ade/web, part 1 of 4", commit: 791f3cee38503352c183aadf862b7a377136a10f, dir: ade/web, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: "3022: all tests of ade/web, part 2 of 4", commit: 791f3cee38503352c183aadf862b7a377136a10f, dir: ade/web, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: "3022: all tests of ade/web, part 3 of 4", commit: 791f3cee38503352c183aadf862b7a377136a10f, dir: ade/web, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: "3022: all tests of ade/web, part 4 of 4", commit: 791f3cee38503352c183aadf862b7a377136a10f, dir: ade/web, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: "3022: types and style", commit: 3c6f7259794c1fe048f0577c78db4a3c0628a23d, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/lib/approval-mode.test.ts src/lib/approval-mode.ts src/lib/configuration-consumers.test.ts src/lib/backend/approval-gate-config.ts src/hooks/use-approval-settings.ts src/hooks/use-approval-settings.test.tsx src/components/chat/ChatView.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx; b=$?; pnpm run lint:design; exit $((a + b + $?))" }
+          - { name: "3022: all tests of ade/web, part 1 of 4", commit: 3c6f7259794c1fe048f0577c78db4a3c0628a23d, dir: ade/web, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: "3022: all tests of ade/web, part 2 of 4", commit: 3c6f7259794c1fe048f0577c78db4a3c0628a23d, dir: ade/web, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: "3022: all tests of ade/web, part 3 of 4", commit: 3c6f7259794c1fe048f0577c78db4a3c0628a23d, dir: ade/web, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: "3022: all tests of ade/web, part 4 of 4", commit: 3c6f7259794c1fe048f0577c78db4a3c0628a23d, dir: ade/web, run: "pnpm exec vitest run --shard=4/4" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
