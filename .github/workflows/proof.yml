@@ -1,0 +1,63 @@
+name: "ide: a folder on a drive that no longer answers"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  suite:
+    name: "The whole ide suite, format, clippy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git 9eab26d2ae1ac6aff60dc8401a932c1aa659d85b && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
+      - name: Format and clippy
+        working-directory: ide
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The whole suite
+        working-directory: ide
+        run: env -u III_ENGINE_WS_URL cargo test --locked --all-features --no-fail-fast
+  drive:
+    name: "A real mount that stands still: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "with the fix", commit: 9eab26d2ae1ac6aff60dc8401a932c1aa659d85b, hangs: "no" }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof }
+      - name: Get the commit
+        run: mkdir w && cd w && git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1 && mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js && cp ../proof/dead_drive.rs ide/tests/
+      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - name: Compile
+        working-directory: w/ide
+        env: { SKIP_UI_BUILD: "1" }
+        run: cargo test --locked --test dead_drive --no-run
+      - name: A mount whose process is stopped
+        working-directory: w/ide
+        env: { SKIP_UI_BUILD: "1", HANGS: "${{ matrix.hangs }}" }
+        run: |
+          sudo apt-get install -y -qq bindfs >/dev/null
+          mkdir -p /tmp/behind /tmp/drive
+          bindfs -f -n /tmp/behind /tmp/drive &
+          export DRIVE_PID=$! DRIVE=/tmp/drive
+          for i in $(seq 50); do mountpoint -q /tmp/drive && break; sleep 0.2; done; mountpoint /tmp/drive
+          timeout -s KILL 240 cargo test --locked --test dead_drive -- --nocapture > out.txt 2>&1 && ended=0 || ended=$?
+          kill -CONT $DRIVE_PID || true
+          cat out.txt; echo "ended with $ended"
+          if [ "$HANGS" = yes ]; then [ $ended -ne 0 ] && grep -q HANGS out.txt; else [ $ended -eq 0 ]; fi
