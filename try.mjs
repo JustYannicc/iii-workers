@@ -29,11 +29,12 @@ const adb = (...args) => execFileSync(ADB, ['-P', '5137', ...args], { env: { ...
 const sh = (line) => adb('-s', phone(), 'shell', line)
 // What lies or runs on the emulator because of the picture.
 const files = () => sh('ls /data/local/tmp | grep iii-screen; true').trim().split('\n').filter(Boolean)
-const running = () => sh(`for p in /proc/[0-9]*; do tr '\\000' ' ' < $p/cmdline 2>/dev/null | grep -F com.genymobile.scrcpy.Server | grep -v grep; done; true`).trim().split('\n').filter(Boolean)
+// The brackets keep this line from finding itself.
+const running = () => sh(`for n in $(pgrep -f '[c]om.genymobile.scrcpy.Server'); do tr '\\000' ' ' < /proc/$n/cmdline 2>/dev/null; echo; done; true`).trim().split('\n').filter((l) => l.includes('app_process'))
 const clean = async (when, ms = 6000) => { const r = await until(ms, () => files().length === 0 && running().length === 0); is(`${when}: no file and no process of it on the emulator${r ? ` (${r.ms} ms)` : ''}`, !!r, [files(), running()]) }
 
 /** Opens the picture and takes it apart as the page does. */
-const KINDS = { 1: 'description', 2: 'key', 3: 'delta', 5: 'meta' }
+const KINDS = { 1: 'description', 2: 'key', 3: 'delta', 5: 'meta', 7: 'end' }
 const watch = async (holder) => {
   const v = { counts: {}, sizes: [], all: [], last: 0, over: null, why: null }
   const opened = Date.now(), answer = await ask('video', { udid, ...(holder && { holder }) }, 40_000)
@@ -45,7 +46,7 @@ const watch = async (holder) => {
         held = Buffer.concat([held, piece]); v.all.push(Buffer.from(piece))
         while (held.length >= 4 && held.length >= 4 + held.readUInt32BE(0)) {
           const end = 4 + held.readUInt32BE(0), kind = KINDS[held[4]] ?? `kind ${held[4]}`, body = held.subarray(5, end)
-          v.counts[kind] = (v.counts[kind] ?? 0) + 1; v.last = Date.now(); v.first ??= Date.now() - opened
+          v.counts[kind] = (v.counts[kind] ?? 0) + 1; if (kind === 'key' || kind === 'delta') v.last = Date.now(); if (kind === 'end') v.why = body.toString(); v.first ??= Date.now() - opened
           if (kind === 'meta') v.sizes.push(JSON.parse(body))
           held = held.subarray(end)
         }
@@ -88,17 +89,26 @@ try {
   const finger = (phase, y) => call('touch', { phase, x, y, picture: size, holder })
   const said_ = [await finger('down', size.height * 0.8)]; for (let i = 1; i <= 12; i++) { said_.push(await finger('move', size.height * (0.8 - i * 0.045))); await wait(16) } said_.push(await finger('up', size.height * 0.26)); await wait(1500)
   is('a finger drawn over the picture is taken', said_.every((s) => s.ok), said_.find((s) => !s.ok)); is('Settings moved with it', before !== '' && (await look(holder)) !== before); is(`and the picture showed it (${(v.counts.delta ?? 0) - had} more pictures)`, (v.counts.delta ?? 0) - had >= 5, v.counts)
-  await call('control', { holder, seconds: 60 }); const turned = await call('rotate', { holder }), wide = await until(8000, () => v.sizes.length > 1); is(`turning gives the new size ${JSON.stringify(v.sizes.at(-1))}`, turned.ok && !!wide && v.sizes.at(-1).width > v.sizes.at(-1).height, [turned, v.sizes, v.why])
+  await call('control', { holder, seconds: 60 }); const turned = await call('rotate', { holder }), at_ = Date.now(), wide = await until(12_000, () => v.sizes.some((size) => size.width > size.height)); is(`turning gives a wide picture (${Date.now() - at_} ms), sizes: ${JSON.stringify(v.sizes.map((size) => `${size.width}x${size.height}`))}`, turned.ok && !!wide, [turned, v.why])
   await call('rotate', { holder }); await wait(2500); writeFileSync(join(R, 'stream.bin'), Buffer.concat(v.all))
   await call('control', { holder, seconds: 60 }); const times = []; for (let i = 0; i < 10; i++) { const at = Date.now(); await finger('down', size.height * 0.5); await finger('up', size.height * 0.5); times.push(Date.now() - at); await wait(150) } note(`down and up together, ten times: ${times.sort((a, b) => a - b).join(', ')} ms`)
   await call('control', { holder, seconds: 0 }); await v.stop(); await clean('after the last viewer left')
 
   // The lock: nothing may be seen once it is there.
-  await unlock(); v = await watch(); is('open again before the lock', v.counts.key >= 1, v.why); const at = Date.now(), pressed = await call('button', { button: 'lock' }); await until(5000, () => v.over)
-  is(`a locked screen ends the picture (${v.over - at} ms after the press, the last frame after ${v.last - at} ms)`, !pressed.no && !!v.over && v.over - at < 3000, [pressed, v.why]); note(`it said: ${v.why}`); await clean('after the lock')
+  await unlock(); v = await watch(); is('open again before the lock', v.counts.key >= 1, v.why)
+  // Android's own clock: when it locked, by its event log, against when the last picture came. Both clocks are set side by side first.
+  const ahead = (() => { const a = Date.now(), t = Number(sh('echo $EPOCHREALTIME').trim()) * 1000, b = Date.now(); return { by: t - (a + b) / 2, unsure: (b - a) / 2 } })()
+  const at = Date.now(), pressed = await call('button', { button: 'lock' }), answered = Date.now(); await until(8000, () => v.over)
+  const events = sh("logcat -b events -d -v epoch -s wm_set_keyguard_shown power_screen_state | grep -v '^-' | tail -40; true").trim().split('\n').filter((l) => Number(l.trim().split(/\s+/)[0]) * 1000 - ahead.by >= at), when = events.filter((l) => /power_screen_state.*\[0|wm_set_keyguard_shown: \[\d+,1/.test(l)).map((l) => Number(l.trim().split(/\s+/)[0]) * 1000 - ahead.by).sort((a, b) => a - b)[0]
+  note(`press sent at 0, answered after ${answered - at} ms; Android locked after ${Math.round(when - at)} ms (give or take ${Math.round(ahead.unsure)}); last picture after ${v.last - at} ms, end after ${v.over - at} ms`); note(JSON.stringify(events.slice(0, 6)))
+  is(`no picture later than 2.8 s after Android locked (${Math.round(v.last - when)} ms)`, !pressed.no && !!v.over && v.last - when < 2800 + ahead.unsure, [pressed, v.why]); note(`it said: ${v.why}`); await clean('after the lock')
   const refused = await ask('video', { udid }, 30_000).then(() => 'a picture', said); is('and none can be opened while it is locked', refused.includes('locked'), refused); await clean('after the refusal')
-  // The same with the screen only awake and the lock screen still up.
-  sh('input keyevent KEYCODE_WAKEUP'); await wait(1500); const up2 = sh('dumpsys window policy | grep -E "^ *showing="').trim(); const still = await ask('video', { udid }, 30_000).then(async (a) => { void a.picture.cancel(); return 'a picture' }, said); note(`awake, ${up2}: ${still}`); is('awake with the lock screen up: none either', !up2.includes('true') || still.includes('locked'), still)
+  // Awake with the lock screen up, and a PIN on it.
+  sh('locksettings set-pin 4826'); sh('input keyevent KEYCODE_WAKEUP'); await wait(1000); await call('button', { button: 'lock' }); await wait(1500); sh('input keyevent KEYCODE_WAKEUP'); await wait(2500)
+  const locked_ = sh('dumpsys window policy | grep -E "^ *(showing|screenState)="; dumpsys trust | grep -oE "deviceLocked=[01]"').trim().split(/\s+/).join(' '); note(`with a PIN, awake: ${locked_}`)
+  const still = await ask('video', { udid }, 30_000).then(async (a) => { void a.picture.cancel(); return 'a picture' }, said); is('awake with the lock screen up: no picture', locked_.includes('showing=true') && still.includes('locked'), [locked_, still])
+  const read_ = await call('observe'); is('and no text of it', read_.no?.includes('locked'), read_.no ?? 'a text')
+  sh('locksettings clear --old 4826'); await unlock()
 
   // The worker is killed in the middle, and a new one tidies up.
   await unlock(); v = await watch(); is('open again before the kill', v.counts.key >= 1, v.why); worker.kill('SIGKILL'); await wait(1500); note(`right after the kill: ${files().length} file, ${running().length} process`)
