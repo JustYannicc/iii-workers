@@ -149,7 +149,7 @@ const handlers = (world: McpClientWorld) =>
         servers: Object.fromEntries(
           Object.entries(mcpServers).map(([name, entry]) => [
             name,
-            entry.url.startsWith("https://")
+            "auth" in entry && entry.url.startsWith("https://")
               ? { errors: [], fingerprint: fingerprintOf(entry), ok: true }
               : { errors: ["url must be https"], ok: false },
           ])

@@ -4904,6 +4904,9 @@ export const McpProof = Schema.Struct({
 // The name comes from local configuration. The revision binds the displayed row without
 // exposing the server's configuration fingerprint to the page.
 export const McpManualAccount = Schema.Struct({
+  added_here: Schema.optionalKey(Schema.Literal(true)),
+  host: Schema.optionalKey(Schema.String),
+  asks_every_time: Schema.optionalKey(Schema.Literal(true)),
   server: McpServer.fields.server,
   revision: McpFingerprint,
   auth: McpManualAuth.annotate({
@@ -4971,6 +4974,148 @@ export const mcpAccountsManage = defineFunction({
   visibility: ["app"],
 });
 
+export class McpServerRefused extends Schema.TaggedError<McpServerRefused>()(
+  "McpServerRefused",
+  {
+    code: Schema.Literals([
+      "address_invalid",
+      "not_https",
+      "private_address",
+      "key_in_address",
+      "known_service",
+      "already_there",
+      "name_taken",
+      "guard_missing",
+      "guard_refused",
+      "cant_check",
+      "changed",
+      "not_added",
+      "incomplete",
+      "not_yet",
+    ]),
+    service: Schema.optionalKey(ServiceId),
+    reason: SaidReason,
+    said: Schema.optionalKey(SaidSpec),
+  }
+) {
+  override get message() {
+    return this.reason;
+  }
+}
+
+const ProposalId = Schema.NonEmptyString.check(Schema.isMaxLength(128));
+const ServerAddress = Schema.String.check(Schema.isMaxLength(2048));
+const Proposal = Schema.Struct({
+  address: ServerAddress,
+  name: Schema.NonEmptyString.check(Schema.isMaxLength(80)),
+  why: Schema.NonEmptyString.check(Schema.isMaxLength(500)),
+});
+
+export const McpServerProposal = Schema.Struct({
+  ...Proposal.fields,
+  id: ProposalId,
+  host: Schema.String,
+  by: Schema.optionalKey(Schema.String),
+  proposed_at: Schema.String,
+});
+
+export const mcpServersPropose = defineFunction({
+  callerBound: true,
+  description:
+    "Suggest a public HTTPS MCP server on Connections. Give its address without a key, query or fragment, a short name and why it would help. Only the person can add it. A proposal never contacts the server.",
+  error: McpServerRefused,
+  id: "connect::mcp-servers::propose",
+  input: Proposal,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      proposed: Schema.Literal(true),
+      id: ProposalId,
+      host: Schema.String,
+    }),
+    Schema.Struct({
+      proposed: Schema.Literal(false),
+      because: Schema.Literals([
+        "already_there",
+        "already_proposed",
+        "dismissed",
+        "too_many",
+      ]),
+    }),
+  ]),
+  title: "Suggest an MCP server",
+});
+
+export const mcpServersAdd = defineFunction({
+  callers: "app",
+  description:
+    "For Connections. Add the server at this address or accept one proposal. Open authorize_url for sign_in, or finish setting up a key on the MCP client page for needs_key.",
+  error: McpServerRefused,
+  id: "connect::mcp-servers::add",
+  input: Schema.Union([
+    Schema.Struct({
+      address: ServerAddress,
+      proposal: Schema.optionalKey(Schema.Never),
+      console: Schema.optionalKey(ConsoleAddress),
+    }),
+    Schema.Struct({
+      address: Schema.optionalKey(Schema.Never),
+      proposal: ProposalId,
+      console: Schema.optionalKey(ConsoleAddress),
+    }),
+  ]),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      next: Schema.Literal("sign_in"),
+      server: McpServer.fields.server,
+      attempt: AttemptId,
+      authorize_url: Schema.String,
+    }),
+    Schema.Struct({
+      next: Schema.Literals(["none", "needs_key"]),
+      server: McpServer.fields.server,
+    }),
+  ]),
+  visibility: ["app"],
+});
+
+export const mcpServersRemove = defineFunction({
+  callers: "app",
+  calledBy:
+    "The person using Remove on Connections. Agents cannot remove servers.",
+  description:
+    "Sign out and remove a server added on Connections, only while the displayed row still matches.",
+  error: McpServerRefused,
+  id: "connect::mcp-servers::remove",
+  input: Schema.Struct({
+    revision: McpManualAccount.fields.revision,
+    server: McpServer.fields.server,
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "deletes_for_good",
+  output: Schema.Struct({ removed: Schema.Literal(true) }),
+  visibility: ["app"],
+});
+
+export const mcpServersDismiss = defineFunction({
+  callers: "app",
+  description:
+    "Dismiss a suggestion on Connections and keep that address off the list of suggestions for 30 days.",
+  error: McpServerRefused,
+  id: "connect::mcp-servers::dismiss",
+  input: Schema.Struct({ proposal: ProposalId }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ dismissed: Schema.Literal(true) }),
+  visibility: ["app"],
+});
+
 /** `connect::mcp-accounts::list`: each MCP server's accounts, as the Connections page draws them. */
 export const mcpAccountsList = defineFunction({
   callers: "app",
@@ -4981,6 +5126,8 @@ export const mcpAccountsList = defineFunction({
   input: Schema.Struct({}),
   internal: true,
   output: Schema.Struct({
+    can_add: Schema.optionalKey(Schema.Literal(true)),
+    proposed: Schema.optionalKey(Schema.Array(McpServerProposal)),
     manual: Schema.optionalKey(Schema.Array(McpManualAccount)),
     manual_status: Schema.optionalKey(Schema.Literals(["ready", "cant_check"])),
     services: Schema.Array(

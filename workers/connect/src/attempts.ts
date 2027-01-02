@@ -43,7 +43,11 @@ interface Entry {
   /** What the same press asks the provider for next: the page that says so and goes there. */
   step?: PageResponse;
   /** A sign-in mcp-client runs: the account, by its label and its entry's full name there. */
-  mcp?: { readonly label: string; readonly server: string };
+  mcp?: {
+    readonly label: string;
+    readonly server: string;
+    readonly manualFingerprint?: string;
+  };
   /** The person ended it on Connections: no page says that it failed. */
   cancelled?: true;
   web?: {
@@ -278,9 +282,10 @@ const make = () => {
           ) {
             return Option.none();
           }
-          const { label, server } = entry.mcp;
+          const { label, server, manualFingerprint } = entry.mcp;
           const { service } = entry.status;
           return Option.some({
+            manualFingerprint,
             end: (reason: Said | undefined) =>
               Effect.gen(function* endMcp() {
                 finish(

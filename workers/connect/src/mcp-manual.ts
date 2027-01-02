@@ -16,7 +16,9 @@ import { refused } from "./mcp-client-calls.ts";
 import { inventory } from "./mcp-inventory.ts";
 import { servedBy } from "./redirects.ts";
 
-const nativeCallback = (address: string | undefined): address is string => {
+export const nativeCallback = (
+  address: string | undefined
+): address is string => {
   if (address === undefined || !safeAddress(address)) {
     return false;
   }
@@ -24,7 +26,7 @@ const nativeCallback = (address: string | undefined): address is string => {
   return address === `${url.origin}/mcp-client/oauth/callback`;
 };
 
-const canOpen = (
+export const canOpen = (
   address: string,
   redirect: string,
   origin: string | undefined
