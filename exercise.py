@@ -156,9 +156,20 @@ def history():
 
 
 def begin():
-    # "discarded" and "cancelled" are logged before Hex is ready for the next one.
+    # After a recording of pure silence Hex opens the microphone anew. It says "try again" meanwhile,
+    # although its status is idle already. Any other refusal is a real one.
     wait(idle, "Hex is not ready for the next dictation")
-    hex_cmd("dictation", "start")
+    asked = time.monotonic()
+    while True:
+        done = subprocess.run([HEX, "dictation", "start"], capture_output=True, text=True, timeout=60)
+        said = (done.stdout + done.stderr).strip()
+        waited = time.monotonic() - asked
+        if done.returncode == 0:
+            if waited > 2:
+                print(f"Ready after {waited:.1f} s", flush=True)
+            return
+        require("try again" in said and waited < 30, f"Hex refused to start after {waited:.1f} s: {said[-300:]}")
+        time.sleep(0.25)
 
 
 def dictate(index, lose_target=False):
