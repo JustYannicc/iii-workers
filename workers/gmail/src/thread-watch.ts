@@ -13,6 +13,8 @@ import { threadWatch } from "./thread-watch-contracts.ts";
 import type { Snapshot, Thread } from "./thread-watch-contracts.ts";
 
 const NOT_FOUND = 404;
+// Google has no tool that only says whether something changed, so a watch asks the API for that alone.
+const FOR_A_WATCH = { reason: "watch" } as const;
 const Position = Schema.Struct({ historyId: Id });
 const Page = Schema.Struct({
   history: Schema.optionalKey(Schema.Array(History)),
@@ -32,6 +34,7 @@ const position = (account: string) =>
   service
     .send({
       account,
+      insteadOfTools: FOR_A_WATCH,
       method: "GET",
       path: `${ME}/profile`,
       query: { fields: "historyId" },
@@ -42,6 +45,7 @@ const readPage = (account: string, startHistoryId: string) =>
   service
     .send({
       account,
+      insteadOfTools: FOR_A_WATCH,
       method: "GET",
       path: `${ME}/history`,
       query: {
@@ -85,6 +89,7 @@ const readThread = (account: string, id: string) =>
   service
     .send({
       account,
+      insteadOfTools: FOR_A_WATCH,
       method: "GET",
       params: { id },
       path: `${ME}/threads/{id}`,

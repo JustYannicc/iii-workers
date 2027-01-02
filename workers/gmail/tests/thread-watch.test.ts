@@ -24,12 +24,14 @@ const begin = (watch_id = "w1", name = "work", thread_id = "t1") =>
 const mailbox = (answer: (sent: Sent) => Answer, state = memoryState()) => {
   const told: (typeof threadWatch.onEvent.input.Type)[] = [];
   const sent: Sent[] = [];
+  const reasons: (string | undefined)[] = [];
   const connect = serve(
     implement(getAccount, (input) =>
       Effect.succeed(account(input.account ?? "work"))
     ),
     implement(request, (given) =>
       Effect.sync(() => {
+        reasons.push(given.instead_of_tools?.reason);
         const input = asSent(given);
         sent.push(input);
         return { account: input.account ?? "work", ...answer(input) };
@@ -69,6 +71,7 @@ const mailbox = (answer: (sent: Sent) => Answer, state = memoryState()) => {
     Layer.provideMerge(TestClock.layer())
   );
   return {
+    reasons,
     run: async <A, E>(body: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(body.pipe(Effect.provide(layer))),
     sent,
@@ -191,6 +194,8 @@ test("one history read per account and pass, only the matching thread answers", 
       yield* call(threadWatch.watchLook, {});
     })
   );
+  // On an account whose agents use Google's tools, the API answers a watch for this reason alone.
+  assert.deepEqual(new Set(worker.reasons), new Set(["watch"]));
   const reads = worker.sent.filter(({ path }) => path.endsWith("/history"));
   assert.deepEqual(
     new Set(reads.map(({ account: name }) => name)),
