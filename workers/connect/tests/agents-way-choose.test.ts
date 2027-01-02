@@ -2,17 +2,17 @@
 // that account, refused where it would leave agents with nothing that works, and always undone.
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
-import { call, implement, serve } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { Effect, Layer, Schema } from "effect";
+import { call, CallFailed, implement, serve } from "iii-effect";
+import { stateList, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
-import { findAccount } from "../src/accounts.ts";
+import { findAccount, keyOf } from "../src/accounts.ts";
 import {
   agentsWayLayer,
   chooseAgentsWayLive,
 } from "../src/agents-way-choose.ts";
-import { agentsWayOf, NEVER_CHOSEN } from "../src/agents-way.ts";
+import { agentsWayOf, keptWayOf, NEVER_CHOSEN } from "../src/agents-way.ts";
 import type { AgentsWay } from "../src/agents-way.ts";
 import { notifyPerson, withdrawNotice } from "../src/callees.ts";
 import {
@@ -24,7 +24,7 @@ import { getAccountLive, listAccountsLive } from "../src/functions.ts";
 import { tellPerson } from "../src/notices.ts";
 import { Operator } from "../src/operator.ts";
 import { both, inWorld, press } from "./agents-world.ts";
-import { makeWorld } from "./harness.ts";
+import { inScope, makeWorld } from "./harness.ts";
 
 const TOOLS: AgentsWay = {
   agents_after_untick: "refuse",
@@ -149,11 +149,6 @@ for (const prior of ["none", "api", "tools", "unreadable", "unseen"] as const) {
           }
           const denied = yield* call(chooseAgentsWay, tools).pipe(Effect.flip);
           assert.equal(denied._tag, "SignInFailed");
-          if (prior === "unreadable") {
-            const failure = yield* call(chooseAgentsWay, api).pipe(Effect.flip);
-            assert.equal(failure._tag, "ServiceUnavailable");
-            return;
-          }
           if (prior === "unseen") {
             const [change] = (yield* pageChoice).went_back ?? [];
             assert.ok(change);
@@ -264,7 +259,7 @@ test("a failed notice of a switch back is retried with the same id and only the 
       assert.ok(first);
       assert.equal(
         first.details,
-        "Agents switched back to the API for google (main)."
+        "Agents may use the API more than before for google (main)."
       );
       assert.doesNotMatch(first.title + first.body, /main/u);
       assert.doesNotMatch(
@@ -283,5 +278,134 @@ test("a failed notice of a switch back is retried with the same id and only the 
       assert.deepEqual(withdrawn, [first.deliveryId]);
     }).pipe(Effect.provide(Layer.merge(agentsWayLayer, notices))),
     { made: page() }
+  );
+});
+
+test("the page's list gives an account that lost its id another, and the person can choose by it", async () => {
+  await inWorld(
+    Effect.gen(function* lost() {
+      yield* both;
+      yield* choose(TOOLS);
+      const { account_id: before, ...without } = yield* main;
+      // Connected again by a connect from before ids.
+      yield* call(stateSet, {
+        key: keyOf("google", "main"),
+        scope: "connect.accounts",
+        value: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+          JSON.stringify({
+            ...without,
+            connected_at: "2027-01-02T08:00:00.000Z",
+          })
+        ),
+      });
+      const { accounts } = yield* listAccountsLive.handler({
+        delivery: false,
+        service: "google",
+      });
+      const row = accounts.find((each) => each.account === "main");
+      assert.equal(row?.agents_way, "unknown");
+      assert.ok(row.account_id !== undefined && row.account_id !== before);
+      yield* call(chooseAgentsWay, {
+        ...TOOLS,
+        account: "main",
+        account_id: row.account_id,
+        agents_use: "api",
+        service: "google",
+      });
+      assert.equal((yield* pageChoice).agents_use, "api");
+    }).pipe(Effect.provide(agentsWayLayer)),
+    { made: page() }
+  );
+});
+
+test("a choice that is damaged is settled by the person's next one, as a change from the tools", async () => {
+  await inWorld(
+    Effect.gen(function* damaged() {
+      yield* both;
+      const { account_id = "" } = yield* main;
+      const damage = call(stateSet, {
+        key: account_id,
+        scope: "connect.agents-way",
+        value: { agents_use: "something else" },
+      });
+      const refuse = { ...TOOLS, without_tool: "refuse" } as const;
+      for (const [way, listed] of [
+        [refuse, 0],
+        [NEVER_CHOSEN, 1],
+      ] as const) {
+        yield* damage;
+        const { accounts } = yield* listAccountsLive.handler({
+          delivery: false,
+          service: "google",
+        });
+        const row = accounts.find((each) => each.account === "main");
+        assert.equal(row?.agents_way, "unknown");
+        assert.equal(row.account_id, account_id);
+        yield* call(chooseAgentsWay, yield* input(way));
+        const choice = yield* pageChoice;
+        assert.equal(choice.agents_use, way.agents_use);
+        assert.equal(choice.went_back?.length ?? 0, listed);
+      }
+    }).pipe(Effect.provide(agentsWayLayer)),
+    { made: page() }
+  );
+});
+
+test("while the store does not answer, no choice is taken and the list says it cannot tell", async () => {
+  let away: string | undefined;
+  const made = makeWorld(
+    { agent_sign_in: true, caller: { worker: "browser:tab" } },
+    ({ functionId, payload }, proceed) =>
+      away !== undefined &&
+      functionId !== stateList.id &&
+      inScope(away)(payload)
+        ? Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId,
+              message: "state did not answer",
+            })
+          )
+        : proceed
+  );
+  const shown = listAccountsLive
+    .handler({ delivery: false, service: "google" })
+    .pipe(
+      Effect.map(({ accounts }) =>
+        accounts.find((each) => each.account === "main")
+      )
+    );
+  await inWorld(
+    Effect.gen(function* storeAway() {
+      yield* both;
+      yield* choose(TOOLS);
+      const api = yield* input(NEVER_CHOSEN);
+      away = "connect.agents-way";
+      const failure = yield* call(chooseAgentsWay, api).pipe(Effect.flip);
+      assert.equal(failure._tag, "ServiceUnavailable");
+      assert.equal((yield* shown)?.agents_way, "unknown");
+      away = undefined;
+      assert.deepEqual((yield* kept).way, TOOLS);
+      // Nor for an account nobody chose for, while another choice is kept.
+      const other = { ...(yield* main), account_id: "another" };
+      away = "connect.agents-way";
+      const unsaid = yield* keptWayOf(other).pipe(Effect.flip);
+      assert.equal(unsaid._tag, "ServiceUnavailable");
+      away = undefined;
+      // An account without an id, which cannot be given one either.
+      const { account_id: _id, ...without } = yield* main;
+      yield* call(stateSet, {
+        key: keyOf("google", "main"),
+        scope: "connect.accounts",
+        value: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+          JSON.stringify(without)
+        ),
+      });
+      away = "connect.accounts";
+      const row = yield* shown;
+      assert.equal(row?.agents_way, "unknown");
+      assert.equal(row.account_id, undefined);
+    }).pipe(Effect.provide(agentsWayLayer)),
+    { made }
   );
 });

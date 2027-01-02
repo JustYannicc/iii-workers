@@ -3,6 +3,7 @@
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import { constUndefined } from "effect/Function";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { ConnectionDeclaration } from "iii-effect/connections-contract";
 import { defineFunction } from "iii-effect/contract";
 
@@ -3318,10 +3319,24 @@ export const AgentsWayFields = Schema.Struct({
   }),
 });
 
-/** A return to the API that the person has not seen yet. */
+/** A change that lets agents use the API more than before, which the person has not seen yet. */
 export const WentBack = Schema.Struct({
+  agents_after_untick: AgentsWayFields.fields.agents_after_untick,
   at: Schema.NonEmptyString,
   by: Schema.NonEmptyString,
+  what: Schema.Array(
+    Schema.Literals([
+      "agents_use",
+      "agents_after_untick",
+      "without_tool",
+      "tools_off",
+    ])
+  )
+    .check(Schema.isMinLength(1))
+    .annotate({
+      description:
+        "All that changed: each of the three choices that became freer, or that the tools were turned off for the account while its agents may go on without them. The two choices beside it are as they were before.",
+    }),
   without_tool: AgentsWayFields.fields.without_tool,
 });
 
@@ -3332,6 +3347,20 @@ export const KeptAgentsWay = Schema.Struct({
   ...AgentsWayFields.fields,
   account_id: Schema.NonEmptyString,
   chosen_at: Schema.String,
+  connected_at: Schema.String.annotate({
+    description:
+      "When the account was connected, to find it again should it have lost its id.",
+  }),
+  identity: Schema.Struct({ id: Schema.String, name: Schema.String }).annotate({
+    description:
+      "Whose account it is, so that it is never taken for another person's.",
+  }),
+  off_listed: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        "Which turning off of the tools stands in went_back. Until the latest one does, it opens nothing.",
+    })
+  ),
   suite: Schema.NonEmptyString,
   went_back: Schema.optionalKey(
     Schema.Array(WentBack).check(
@@ -3342,6 +3371,11 @@ export const KeptAgentsWay = Schema.Struct({
   older: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 });
 export type KeptAgentsWay = typeof KeptAgentsWay.Type;
+
+/** What the page is told of it. */
+const ShownAgentsWay = Schema.Struct(
+  Struct.omit(KeptAgentsWay.fields, ["connected_at", "identity", "off_listed"])
+);
 
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
@@ -3358,9 +3392,9 @@ const ServiceAccountRow = Schema.Struct({
     })
   ),
   agents_way: Schema.optionalKey(
-    Schema.Union([KeptAgentsWay, Schema.Literal("unknown")]).annotate({
+    Schema.Union([ShownAgentsWay, Schema.Literal("unknown")]).annotate({
       description:
-        "How agents use the account and any switches back to the API still to review. Unknown while the choice cannot be read.",
+        "How agents use the account and any changes towards the API still to review. Unknown while the choice cannot be read.",
     })
   ),
   also_for: Schema.optionalKey(
@@ -5441,7 +5475,7 @@ export class NotInList extends Schema.TaggedError<NotInList>()(
 export const agentsWaySeen = defineFunction({
   id: "connect::accounts::agents-way-seen",
   description:
-    "Mark this return to the API and all earlier ones on this account as seen.",
+    "Mark this change towards the API and all earlier ones on this account as seen.",
   callers: "app",
   onBehalf: "nobody_else",
   input: Schema.Struct({

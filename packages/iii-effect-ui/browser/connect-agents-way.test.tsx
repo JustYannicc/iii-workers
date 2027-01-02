@@ -98,6 +98,8 @@ test("a narrow switch-back notice wraps, opens by keyboard and blocks both press
   const first = {
     at: "2027-01-03T10:00:00Z",
     by: "tab-one",
+    what: ["agents_use"],
+    agents_after_untick: "by_date",
     without_tool: "api",
   } as const;
   const saved: boolean[] = [];

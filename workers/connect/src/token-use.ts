@@ -3,9 +3,9 @@ import { Clock, Context, Effect, Option } from "effect";
 
 import { sameAccount, storedAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { agentsWayOf } from "./agents-way.ts";
-import type { AgentsWay } from "./agents-way.ts";
-import { agentsSuiteOf, OWN } from "./apart.ts";
+import { listedWayOf, toolsOffOf } from "./agents-way.ts";
+import type { AgentsWay, ListedWay } from "./agents-way.ts";
+import { agentsSuiteOf } from "./apart.ts";
 import type { InsteadOfTools } from "./contracts.ts";
 import { notSent, requestRefused } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
@@ -26,38 +26,39 @@ export const TokenUseNow = Context.Reference<TokenUse>("connect/TokenUse", {
 /** From when agents reach the service through its tools or not at all, where the date decides. */
 export const FROM = Date.parse("2027-02-01T00:00:00+01:00");
 
-const isOff = (record: Pick<AccountRecord, "left_out" | "service">) =>
-  OWN.some(
-    ({ id, with: app }) =>
-      app === record.service && record.left_out?.includes(id) === true
-  );
+/** Whether agents may go on with the API at `at` once the tools are turned off, as was chosen. */
+export const opensWhenOff = (way: AgentsWay, at: number): boolean =>
+  way.agents_after_untick === "api" ||
+  (way.agents_after_untick === "by_date" && at < FROM);
 
 /** Whether a request may go to the API for this reason, as the account stands at `at`. */
 export const allowsApi = (
   why: InsteadOfTools,
-  way: AgentsWay,
-  record: Pick<AccountRecord, "left_out" | "service">,
+  way: ListedWay,
+  record: Pick<AccountRecord, "left_out" | "left_out_marks" | "service">,
   at: number
 ): boolean => {
   if (why.reason === "watch") {
     return true;
   }
   // Turned off for the account: what was chosen for that holds for every function, whether the
-  // service has a tool for it or not.
-  if (isOff(record)) {
-    return (
-      way.agents_after_untick === "api" ||
-      (way.agents_after_untick === "by_date" && at < FROM)
-    );
+  // service has a tool for it or not. However they were turned off, it opens nothing before the
+  // person can see it in the list of changes (tools-off.ts).
+  const off = toolsOffOf(record);
+  if (off !== undefined) {
+    return way.off_listed === off && opensWhenOff(way, at);
   }
   return why.reason === "no_tool" && way.without_tool !== "refuse";
 };
 
 /** How agents reach an account's services now, where not by the API as everybody does. */
 const agentsUse = Effect.fnUntraced(function* agentsUse(
-  row: Pick<AccountRecord, "account" | "account_id" | "service">
+  row: Pick<
+    AccountRecord,
+    "account" | "account_id" | "connected_at" | "identity" | "service"
+  >
 ) {
-  const { way } = yield* agentsWayOf(row);
+  const way = yield* listedWayOf(row);
   if (way.agents_use === "api") {
     return;
   }
@@ -76,7 +77,10 @@ const agentsUse = Effect.fnUntraced(function* agentsUse(
 
 /** An account's row with how agents reach its services, for the service's worker to go the same way. */
 export const withAgentsWay = Effect.fnUntraced(function* withAgentsWay<
-  A extends Pick<AccountRecord, "account" | "account_id" | "service">,
+  A extends Pick<
+    AccountRecord,
+    "account" | "account_id" | "connected_at" | "identity" | "service"
+  >,
 >(row: A) {
   if (agentsSuiteOf(row.service) === undefined) {
     return row;
@@ -103,7 +107,7 @@ export const mayTakeOut = Effect.fnUntraced(function* mayTakeOut(
   if (use.for === "connect") {
     return;
   }
-  const { way } = yield* agentsWayOf(record);
+  const way = yield* listedWayOf(record);
   if (
     way.agents_use === "api" ||
     (use.for === "request" &&

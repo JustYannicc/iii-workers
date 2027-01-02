@@ -21,6 +21,8 @@ export const toolsPhrases = {
     "agents use {{service}}'s own tools on this account, and this does not go through them, so nothing was sent. Trying again does not help.",
   "tools.way-unread":
     "what was chosen for agents on this {{service}} account could not be read just now, so nothing was sent. Try again in a moment.",
+  "tools.way-unsure":
+    "what was chosen for agents on another {{service}} account, which is gone, may be meant for this one, so nothing was sent. Choose again how agents use this account, in Connections.",
   "tools.redirected": "sent connect somewhere else, which it does not follow",
   "tools.nowhere": "its address for tools does not know the call",
   "tools.cut": "{{service}} got the call, and no whole answer came back",
