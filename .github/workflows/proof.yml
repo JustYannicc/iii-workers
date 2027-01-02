@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { COMMIT: 9c11888126d9dff06393e867068cd4b9757eaf5d, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
+env: { COMMIT: 3887b333451daba5b09d0475dd7265fafc814fa0, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -12,7 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Pictures of the page, wide and phone", what: look }
+          - { name: "The page's tests, types, build and style", what: page }
+          - { name: "Format and Clippy", what: lint, dir: workflow }
+          - { name: "All tests of workflow, with an engine and the state worker", what: suite, dir: workflow }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -31,8 +33,8 @@ jobs:
         if: matrix.what == 'lint'
         working-directory: ${{ matrix.dir }}
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: The state worker cockpit's tests start
-        if: matrix.dir == 'cockpit'
+      - name: The state worker the tests start
+        if: matrix.what == 'suite'
         run: |
           bash "$RUNNER_TEMP/pages.sh" state
           cargo build --locked --manifest-path state/Cargo.toml --bin state
