@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 7f437e090e597fafa980975cb854cc128c9677ed
+  COMMIT: d954d996ddf75a95ec9fd5719e668aafe526d2e3
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -34,7 +34,7 @@ jobs:
       - name: The pages
         run: |
           cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/devices-ui... --filter @iii-workers/ios-simulator-ui... --filter @iii-workers/android-ui...
-          pnpm --dir devices/ui build && pnpm --dir ios-simulator/ui build && pnpm --dir android/ui build && pnpm --dir devices/ui test && pnpm --dir packages/device-ui exec vitest run
+          pnpm --dir devices/ui build && pnpm --dir ios-simulator/ui build && pnpm --dir android/ui build && pnpm --dir devices/ui test && pnpm --dir packages/device-ui exec vitest run && pnpm --dir packages/device-ui exec tsc --noEmit && pnpm --dir devices/ui exec tsc --noEmit
       - name: The workers and the shared crate
         run: |
           cd code; failed=
@@ -49,6 +49,12 @@ jobs:
           cd code/devices && T=$(cargo test --locked --test expo --no-run 2>&1 | grep -o 'target/debug/deps/expo-[0-9a-f]*' | tail -1); [ -x "$T" ] || { echo "::error::no test program"; exit 1; }
           red=0; for i in $(seq 150); do "$T" --exact a_lower_price_or_another_source_gets_no_more_minutes > one.txt 2>&1 || { red=$((red+1)); [ $red = 1 ] && cat one.txt; }; done
           echo "150 times, red: $red"; [ $red = 0 ]
+      - name: The emulators' tests, 20 times, all at once each time
+        if: always()
+        run: |
+          cd code/android && T=$(cargo test --locked --test emulators --no-run 2>&1 | grep -o 'target/debug/deps/emulators-[0-9a-f]*' | tail -1); [ -x "$T" ] || { echo "::error::no test program"; exit 1; }
+          red=0; for i in $(seq 20); do "$T" > one.txt 2>&1 || { red=$((red+1)); grep -A12 "^failures:" one.txt | head -30; }; done
+          echo "20 times, red: $red"; [ $red = 0 ]
   rules:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
