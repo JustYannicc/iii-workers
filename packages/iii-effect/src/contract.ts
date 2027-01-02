@@ -183,6 +183,8 @@ export interface FunctionSpec<I, O, E> {
   readonly returnsCredential?: string | undefined;
   /** Which keys the key guard checks: `"read"`, only those its schemas read. See `defineFunction`. */
   readonly keyGuard?: "read" | "caller" | undefined;
+  /** It opens an item that belongs on the chat that asked. See `defineFunction`. */
+  readonly createsLinkedItem?: true | undefined;
   /** The flow this function reads, as data (`iii-effect-flow/picture`). See `defineFunction`. */
   readonly flow?: Schema.Json | undefined;
 }
@@ -522,6 +524,13 @@ const whoCalls = <I, O, E>(
   return withKeyGuard(bound, spec.keyGuard);
 };
 
+/** Only a function that opens an item says so. */
+const opensAnItem = ({
+  createsLinkedItem,
+}: {
+  readonly createsLinkedItem?: true | undefined;
+}) => (createsLinkedItem === undefined ? {} : { createsLinkedItem });
+
 /**
  * A function's contract. Throws when a schema's JSON form admits non-finite numbers
  * (`Schema.Number`): use `Schema.Finite` or `Schema.Int`.
@@ -684,6 +693,11 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly keyGuard?: "read" | "caller" | undefined;
   /**
+   * It opens one pull request, merge request, issue or ticket and answers its address: iii's harness
+   * links what it opened to the chat that asked (`metadata: { linked_items: { creates: true } }`).
+   */
+  readonly createsLinkedItem?: true | undefined;
+  /**
    * The declaration of the flow this function reads, on `<flow>::get` alone, where
    * iii-effect-flow puts it: it goes on the function's metadata as `flow`, so a listing of the
    * engine's functions shows which worker serves a flow, and its stages, without a call.
@@ -766,7 +780,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     spec.byNameOnly === undefined
       ? called
       : { ...called, byNameOnly: spec.byNameOnly };
-  return whoCalls(spec, named);
+  return whoCalls(spec, { ...named, ...opensAnItem(spec) });
 };
 
 /** What the engine shows for a function: its description, both formats, and any metadata. */

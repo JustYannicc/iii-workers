@@ -220,6 +220,25 @@ test("keeps says why nothing is lost, for a nobody_else write only, and stays of
   );
 });
 
+// Prevents: a new ticket that nobody finds on the chat it was opened from.
+test("createsLinkedItem goes on the registration as iii's harness reads it, and only where it is said", () => {
+  const spec = defineFunction({
+    createsLinkedItem: true,
+    description: "x",
+    id: "test::create",
+    input: Ok,
+    onBehalf: "sends",
+    output: Ok,
+  });
+  assert.deepEqual(viewMetadata(spec, "test"), {
+    linked_items: { creates: true },
+    on_behalf: "sends",
+  });
+  assert.deepEqual(viewMetadata(marked({ onBehalf: "sends" }), "test"), {
+    on_behalf: "sends",
+  });
+});
+
 test("calledBy says who calls a deletion for good no agent can, and goes on the registration", () => {
   const calledBy = "The person, by a button on the worker's page";
   const spec = marked({ calledBy, onBehalf: "deletes_for_good" });

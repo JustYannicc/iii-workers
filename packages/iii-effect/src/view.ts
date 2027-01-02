@@ -153,9 +153,14 @@ export const viewMetadata = (
     spec.calledBy === undefined
       ? flowing
       : { ...flowing, called_by: spec.calledBy };
+  // iii's harness reads it: what the call opened is linked to the chat that asked.
+  const opening =
+    spec.createsLinkedItem === undefined
+      ? known
+      : { ...known, linked_items: { creates: true } };
   // What a person calls it: the iii app, the registry and `mcp-apps` show it.
   const title = titleOf(spec);
-  const titled = title === undefined ? known : { ...known, title };
+  const titled = title === undefined ? opening : { ...opening, title };
   return Object.keys(titled).length === 0 ? undefined : titled;
 };
 

@@ -158,6 +158,7 @@ const TOO_LONG =
   "the person could not read all of what and whom it names in the 256 characters they are shown";
 
 interface Asks<I, O, E> {
+  readonly createsLinkedItem?: true;
   readonly description: string;
   readonly error: WireSchema<E>;
   readonly id: string;
@@ -244,6 +245,7 @@ export const inTheirOwn = <I, O, F = never>({
   when,
   ...spec
 }: {
+  readonly createsLinkedItem?: true | undefined;
   readonly description: string;
   /** What it can fail with beside what every one does. */
   readonly fails?: WireSchema<F> | undefined;
@@ -278,7 +280,7 @@ export const split = <I extends Given, O, F = never>({
   readonly fails?: WireSchema<F>;
   readonly when?: string;
 }) => {
-  const { description, id, output, wrong } = spec;
+  const { createsLinkedItem, description, id, output, wrong } = spec;
   return {
     ...asking({
       ...spec,
@@ -288,6 +290,7 @@ export const split = <I extends Given, O, F = never>({
       id: anyOf(id),
     }),
     own: inTheirOwn({
+      createsLinkedItem,
       description,
       fails,
       id,

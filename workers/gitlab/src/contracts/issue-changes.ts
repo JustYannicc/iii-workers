@@ -74,6 +74,7 @@ export const {
   own: createIssue,
 } = split({
   when: "the call has a description that is not blank, and names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
+  createsLinkedItem: true,
   description: "Opens a GitLab issue in a project.",
   id: "gitlab::issue::create",
   input: Schema.Struct({
