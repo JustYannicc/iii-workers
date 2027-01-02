@@ -662,7 +662,6 @@
     "workers/events/src/handlers.ts": 3,
     "workers/events/src/session.ts": 4,
     "workers/events/src/shape.ts": 1,
-    "workers/gmail/src/messages.ts": 4,
     "workers/google-drive/src/account.ts": 3,
     "workers/google-drive/src/drive.ts": 2,
     "workers/google-drive/src/files.ts": 3,
