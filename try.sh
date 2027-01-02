@@ -54,6 +54,8 @@ for u in _www _nsurlsessiond nobody; do for a in 127.0.0.1 100.64.7.7 192.168.77
 for u in "$(id -un)" _coreaudiod; do for a in 127.0.0.1 100.64.7.7 192.168.77.7; do [ "$(may $u $a)" = "this Mac" ] && echo "$u $a: as before" || bad "$u doesn't reach $a any more"; done; done
 [ "$(may root 127.0.0.1)" = "this Mac" ] && echo "root 127.0.0.1: as before" || bad "root doesn't reach this Mac any more"; for a in 100.64.7.7 192.168.77.7; do [ -z "$(may root $a)" ] && echo "root $a: refused" || bad "root reaches $a"; done
 (cd / && sudo curl -s -o /dev/null -m 20 https://example.com/) && echo "root: the internet" || bad "root has no internet any more"
+sudo python3 $T/serve.py root & sleep 3
+for a in 100.64.7.7 192.168.77.7; do [ "$(curl -s -m 5 --interface $a http://10.77.7.7:41003/)" = "this Mac" ] && echo "root's service, asked from $a: answers" || bad "nobody at $a reaches a service of root's any more"; done
 from() { sudo python3 -c "
 import socket,sys
 s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('',int(sys.argv[1]))); s.settimeout(3); s.sendto(b'x',('192.168.77.7',41003)); print(s.recv(64).decode())" "$1" 2>/dev/null; }
@@ -81,7 +83,7 @@ if [ -n "$id" ]; then
     part "from inside the simulator"
     sim openurl "$udid" http://127.0.0.1:41001/from-inside-with 2>&1 | tail -1; asked inside-with 40 && bad "a page inside the simulator reaches this Mac" || echo "with the rule: it doesn't arrive"
     # Without the rule it has to arrive, or the line above proves nothing. The watcher puts the rule back within 10 seconds, so it is stopped meanwhile.
-    watcher=$(pgrep -f "/Library/Simulators/sims.sh run" | head -1); sudo kill -STOP "$watcher"; sudo pfctl -q -a com.apple/250.Simulators -F all
+    watcher=$(pgrep -f "/Library/Simulators/sims.sh run" | head -1); sudo kill -STOP "$watcher"; echo "the rule goes at $(python3 -c "import time; print(round(time.time(), 1))")"; sudo pfctl -q -a com.apple/250.Simulators -F all
     sim openurl "$udid" http://127.0.0.1:41001/from-inside-without 2>&1 | tail -1; asked inside-without 60 && echo "without the rule: it arrives" || bad "it doesn't arrive without the rule either: that proves nothing"
     sudo kill -CONT "$watcher"; sleep 20; alone "$(knock)" || bad "the rule didn't come back"
     sim openurl "$udid" http://127.0.0.1:41001/from-inside-again 2>&1 | tail -1; asked inside-again 40 && bad "with the rule back, a page inside still reaches this Mac" || echo "with the rule again: it doesn't arrive"

@@ -100,16 +100,17 @@ setup)
   [ "$owner" -gt 500 ] && [ "$(id -u "$WHO")" -gt "$owner" ] || stop "$WHO has to come after the owner of this Mac"
   # A shared folder (SMB, NFS) is opened by macOS's kernel, as root, whoever asked. So while simulators are on, root
   # opens nothing into private networks either: network drives and backups to them pause. What stays for root is this
-  # Mac itself but for its own shares, names, the clock, and Tailscale's own port.
+  # Mac itself but for its own shares, names, the clock, and Tailscale's own port. S/SA is the first packet of a new
+  # connection: answers of root's own services (a sign-in over SSH from the home network) still go out.
   near="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15"
   asks="{ 1:52, 54:66, 68:122, 124:5349, 5354:65535 }"   # all but names, an address, the clock, and finding each other
   cat > $AT/rule.pf <<R
 pass in quick proto tcp to any port $PORT user $WHO keep state
 block return out quick inet6 proto { tcp, udp } all user { $rest > $last }
 block return out quick inet proto { tcp, udp } to { self, 127.0.0.0/8, 224.0.0.0/3, $near } user { $rest > $last }
-block return out quick inet proto tcp to { $near } user root
+block return out quick inet proto tcp to { $near } flags S/SA user root
 block return out quick inet proto udp from any port != 41641 to { $near } port $asks user root
-block return out quick inet6 proto tcp to { fc00::/7, fe80::/10 } user root
+block return out quick inet6 proto tcp to { fc00::/7, fe80::/10 } flags S/SA user root
 block return out quick inet6 proto udp from any port != 41641 to { fc00::/7, fe80::/10 } port $asks user root
 block return out quick proto { tcp, udp } to { self, 127.0.0.0/8, ::1 } port { 111, 139, 445, 2049 } user root
 R
