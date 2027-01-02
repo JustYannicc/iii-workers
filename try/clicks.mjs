@@ -28,11 +28,16 @@ const step = async (name, run) => {
 const grew = (before, by = 1) => expect.poll(() => writes().length, { timeout: 30000 }).toBe(before + by)
 const open = async (hash, text, body) => {
   await page.goto(U, { waitUntil: 'domcontentloaded' }); await page.goto(`${U}${hash}`, { waitUntil: 'domcontentloaded' })
-  await page.locator('[data-item-id]').filter({ hasText: text }).first().click({ timeout: 90000 }); await pane.getByText(body).first().waitFor()
+  const row = page.locator('[data-item-id]').filter({ hasText: text }).first(), there = pane.getByText(body).first()
+  await row.waitFor({ state: 'attached', timeout: 90000 }); await wait(1500)
+  // An item that was open is open again, and the list is hidden behind it.
+  if (!(await there.isVisible())) await row.click()
+  await there.waitFor()
 }
 const menu = async (name) => { await pane.getByRole('button', { name: 'More' }).last().click(); await page.getByRole('menuitem', { name }).click() }
 const title = async (to) => { await pane.getByRole('button', { name: 'Edit the title' }).click(); const box = pane.getByLabel('Title', { exact: true }); await box.fill(to); await page.keyboard.press('Enter') }
-const comment = async (words) => { await pane.getByRole('button', { name: /comment/i }).first().click(); await page.getByPlaceholder(/comment/i).last().fill(words); await page.keyboard.press('ControlOrMeta+Enter') }
+// By key: iii's annotation tool, in development only, lies over that corner.
+const comment = async (words) => { if (WHICH === 'gitlab') await page.getByRole('button', { name: /^Comment or review/ }).press('Enter'); const box = page.getByPlaceholder('Leave a comment'); await box.fill(words); await box.press('ControlOrMeta+Enter') }
 const why = async (button) => [await button.getAttribute('aria-disabled'), await button.getAttribute('aria-description')]
 
 if (WHICH === 'gitlab') {
@@ -43,15 +48,15 @@ if (WHICH === 'gitlab') {
   await step('On: the title is saved', async (b) => { await go(); await title('Fix the thing well'); await grew(b); await pane.getByRole('heading', { name: 'Fix the thing well' }).waitFor() })
   await step('A comment goes out once', async (b) => { await comment('Tried by hand, it holds.'); await grew(b); await pane.getByText('Tried by hand, it holds.').first().waitFor(); await wait(2000); await grew(b, 1) })
   await step('Closing asks first, and a no closes nothing', async (b) => { await menu(/^Close/); console.log('asks:', (await dialog.innerText()).replace(/\s+/g, ' ').slice(0, 500)); await page.screenshot({ path: `${OUT}/asks-close.png` }); await dialog.getByRole('button', { name: 'Cancel' }).click(); await wait(1500); await grew(b, 0) })
-  await step('With a yes it is closed', async (b) => { await menu(/^Close/); await dialog.getByRole('button', { name: 'Close', exact: true }).last().click(); await grew(b); await pane.getByText('Closed').first().waitFor() })
-  await step('It is opened again', async (b) => { await menu(/^Reopen/); console.log('asks:', (await dialog.innerText()).replace(/\s+/g, ' ').slice(0, 500)); await dialog.getByRole('button', { name: 'Reopen' }).click(); await grew(b) })
+  await step('With a yes it is closed', async (b) => { await menu(/^Close/); await wait(900); await dialog.locator('button[type=submit]').click(); await grew(b); await pane.getByText('Closed').first().waitFor() })
+  await step('It is opened again', async (b) => { await menu(/^Reopen/); console.log('asks:', (await dialog.innerText()).replace(/\s+/g, ' ').slice(0, 500)); await wait(900); await dialog.locator('button[type=submit]').click(); await grew(b) })
   await step('It is merged with the second click', async (b) => { await expect.poll(() => main.getAttribute('aria-disabled'), { timeout: 30000 }).toBeNull(); console.log('merge:', await main.getAttribute('aria-description')); await main.click(); await wait(900); await grew(b, 0); await page.screenshot({ path: `${OUT}/asks-merge.png` }); await pane.getByRole('button', { name: / into .*\?$/ }).click(); await grew(b); expect(writes().at(-1).path).toMatch(/\/merge$/) })
 } else {
   const go = () => open('#/issues', /Order new paper|Order the paper/, /Two boxes|Three boxes/)
   await step('Off: the buttons are grey, with the reason', async (b) => { await go(); const t = await why(pane.getByRole('button', { name: 'Edit the title' })); console.log('title', t); expect(t[0]).toBe('true'); expect(t[1]).toMatch(/approval/); await grew(b, 0) })
   await set(true)
   await step('On: the title is saved, and the text stays', async (b) => { await go(); await title('Order the paper'); await grew(b); expect(writes().at(-1).body.fields).toEqual({ summary: 'Order the paper' }); await pane.getByRole('heading', { name: 'Order the paper' }).waitFor(); await pane.getByText('Two boxes.').waitFor() })
-  await step('The description is changed in plain words', async (b) => { await pane.getByRole('button', { name: 'Edit the description' }).click(); const box = pane.getByLabel('Description', { exact: true }); await expect(box).toHaveValue('Two boxes.'); await box.fill('Three boxes.'); await pane.getByRole('button', { name: 'Save', exact: true }).click(); await grew(b); await pane.getByText('Three boxes.').first().waitFor(); await expect(box).toHaveCount(0) })
+  await step('The description is changed in plain words', async (b) => { await pane.getByRole('button', { name: 'Edit the description' }).click(); const box = pane.getByRole('textbox', { name: 'Description', exact: true }); await expect(box).toHaveValue('Two boxes.'); await box.fill('Three boxes.'); await pane.getByRole('button', { name: 'Save', exact: true }).click(); await grew(b); await pane.getByText('Three boxes.').first().waitFor(); await expect(box).toHaveCount(0) })
   await step('A comment goes out once', async (b) => { await comment('The blue one, please.'); await grew(b); await pane.getByText('The blue one, please.').first().waitFor(); await wait(2000); await grew(b, 1) })
   await step('Somebody else gets it', async (b) => { await pane.getByRole('button', { name: 'Change assignees' }).click(); await page.locator('[data-choice]').filter({ hasText: 'Bob' }).click(); await page.screenshot({ path: `${OUT}/assignee.png` }); await page.keyboard.press('Escape'); await grew(b); expect(writes().at(-1).body.fields).toEqual({ assignee: { accountId: 'bob' } }); await pane.getByText('Bob Example').first().waitFor() })
   await step('Nobody has it', async (b) => { await pane.getByRole('button', { name: 'Change assignees' }).click(); await page.locator('[data-choice]').filter({ hasText: 'Bob' }).click(); await page.keyboard.press('Escape'); await grew(b); expect(writes().at(-1).body.fields).toEqual({ assignee: null }) })

@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  PAGE: 842b69c30a18995f36f50ffe42e0d2895e475288
+  PAGE: 6a3653651f85e12052f85f561857f3855372af25
   WORKERS: 48844c57f105a3af4ee798a1743cee646ad7d43c
 jobs:
   page:
