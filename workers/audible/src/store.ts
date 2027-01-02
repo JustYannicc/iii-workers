@@ -51,8 +51,10 @@ const pageDetails = (
   const count = answer.total_results;
   const total =
     count === undefined || count === null ? null : Math.round(count);
+  // A page without a title is the end, whatever total says: nobody is sent on through empty ones.
   const more =
-    total === null ? answer.products.length >= size : page * size < total;
+    answer.products.length > 0 &&
+    (total === null ? answer.products.length >= size : page * size < total);
   return { more, next_page: more && page < LAST_PAGE ? page + 1 : null, total };
 };
 

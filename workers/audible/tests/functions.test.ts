@@ -193,6 +193,20 @@ test("a full catalogue page without a total may have another page", async () => 
   assert.equal(result.success.next_page, 2);
 });
 
+test("an empty page is the end even when the total says otherwise", async () => {
+  const { run } = standIn({
+    body: { products: [], total_results: 500 },
+    status: 200,
+  });
+  const result = await run(
+    call(searchCatalog, { keywords: "book", limit: 10, page: 3 })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.total, 500);
+  assert.equal(result.success.more, false);
+  assert.equal(result.success.next_page, null);
+});
+
 test("a search with nothing to search for is refused before anything is sent", async () => {
   const { run, sent } = standIn({ body: {}, status: 200 });
   const result = await run(call(searchCatalog, { page: 1 }));

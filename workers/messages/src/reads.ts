@@ -7,7 +7,7 @@
 //
 // Each asks first whether the caller may read what it names (networks.ts): a network closed to
 // agents is refused to every caller but the console, and a listing leaves it out and names it.
-import { Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import type { Schema } from "effect";
 import type { SqlError } from "effect/sql";
 import { implement } from "iii-effect";
@@ -323,8 +323,10 @@ export const chatsOwnLive = implement(c.chatsOwn, () =>
   })
 );
 
-/** Pages of 100 direct chats the search for the person's own ones reads, per backend, before it stops. */
-const MOST_PAGES = 50;
+// A page can cost a backend as much as its whole list, so the search for the person's own chats
+// reads a few of 100 direct chats each and stops early when they come slowly.
+const MOST_PAGES = 5;
+const MOST_TIME = Duration.seconds(20);
 
 /** Keep the same account on every page. A joined cursor can contain account ids, so it stays here. */
 const candidatesIn = ({ account, backend }: Asked) =>
@@ -334,6 +336,8 @@ const candidatesIn = ({ account, backend }: Asked) =>
     const seen = new Set<string>();
     const chats = new Map<string, Chat>();
     const silent = new Set<string>();
+    const until =
+      (yield* Clock.currentTimeMillis) + Duration.toMillis(MOST_TIME);
     let page = yield* ask(backend, (b) => b.chats, input);
     let failed = false;
     while (true) {
@@ -346,17 +350,21 @@ const candidatesIn = ({ account, backend }: Asked) =>
         silent.add(network);
       }
       const cursor = page.older;
+      const left = until - (yield* Clock.currentTimeMillis);
       if (
         !page.has_more ||
         cursor === undefined ||
         seen.has(cursor) ||
-        seen.size >= MOST_PAGES - 1
+        seen.size >= MOST_PAGES - 1 ||
+        left <= 0
       ) {
         break;
       }
       seen.add(cursor);
       const next = yield* Effect.result(
-        ask(backend, (b) => b.chats, { ...input, cursor })
+        ask(backend, (b) => b.chats, { ...input, cursor }).pipe(
+          Effect.timeout(Duration.millis(left))
+        )
       );
       if (next._tag === "Failure") {
         failed = true;
