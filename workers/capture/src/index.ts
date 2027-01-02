@@ -6,6 +6,7 @@ import manifest from "../package.json" with { type: "json" };
 import { cleanupWorker } from "./cleanup-worker.ts";
 import {
   getLive,
+  keepLive,
   listLive,
   putLive,
   savedLive,
@@ -43,6 +44,7 @@ if (command === "keys") {
     Layer.mergeAll(
       serve(
         getLive,
+        keepLive,
         listLive,
         putLive,
         savedLive,

@@ -44,6 +44,7 @@ const httpStatus = {
   conflict: 409,
   invalid: 400,
   missing: 404,
+  refused: 403,
   too_large: 413,
   unavailable: 503,
   voice_unavailable: 503,

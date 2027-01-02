@@ -7,6 +7,8 @@ import type { Recording } from "./spool.ts";
 export const maxAudio = 256 * 1024 * 1024;
 /** UTF-16 code units of text marked in another app. */
 export const maxQuote = 100_000;
+/** Bytes of UTF-8 that a phone may share at once, its text and its marked text together. */
+export const maxShared = 64 * 1024;
 /** How many pictures a capture can have, and how large one is at most. */
 const maxPictures = 1;
 export const maxPicture = 8 * 1024 * 1024;

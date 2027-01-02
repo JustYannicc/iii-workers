@@ -11,6 +11,7 @@ test("every write refuses a field it does not take, by its name", () => {
   assert.deepEqual(
     droppedByWrites({
       calls: {
+        "capture::keep": { createdAt: 1, id: "c1", text: "Hello" },
         "capture::put": {
           item: {
             audio: "",
