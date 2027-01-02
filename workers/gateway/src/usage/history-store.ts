@@ -45,7 +45,7 @@ import {
   saveSweepPage,
 } from "./history-reconcile-db.ts";
 import { openReader } from "./history-schema.ts";
-import { saveOwn } from "./own-history.ts";
+import { attributeUsage, saveOwn } from "./own-history.ts";
 import type { LiveThrough } from "./own-history.ts";
 import { priceSnapshot } from "./prices.ts";
 
@@ -81,6 +81,7 @@ const read =
 
 const commands = {
   adoptZone: write(adoptZone),
+  attributeUsage: write(attributeUsage),
   beginRun: write(beginRun),
   claimPriceRefresh: write(claimPriceRefresh),
   claimSweep: write(claimSweep),

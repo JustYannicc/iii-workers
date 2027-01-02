@@ -32,6 +32,7 @@ import { conversation } from "./turns.ts";
 import { runHistoryFetch } from "./usage/history-fetch.ts";
 import { HistoryStore } from "./usage/history-store.ts";
 import { HistoryJobs, historyStartupLayer } from "./usage/history-sync.ts";
+import { usageFeedLayer } from "./usage/usage-feed.ts";
 
 if (isMainThread && process.argv[2] === "history") {
   // For whoever runs this worker, on its own machine (README, "Fetching it once").
@@ -75,9 +76,11 @@ if (isMainThread && process.argv[2] === "history") {
         ).pipe(Layer.provide(managedPool))
       : Layer.mergeAll(
           destinationsCheckLayer,
-          Layer.mergeAll(historyStartupLayer, frontDoorLayer).pipe(
-            Layer.provide(serve(...personalFunctions()))
-          ),
+          Layer.mergeAll(
+            historyStartupLayer,
+            frontDoorLayer,
+            usageFeedLayer
+          ).pipe(Layer.provide(serve(...personalFunctions()))),
           capacitySamplerLayer,
           page
         ).pipe(

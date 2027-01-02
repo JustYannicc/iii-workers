@@ -78,6 +78,10 @@ export const saveOwn = (
     adoptZone(db, source, zone);
   }
   return transaction(db, () => {
+    // Only recent turns need their first response time. The event itself keeps its end time.
+    db.prepare("DELETE FROM gateway_openings WHERE finished < ?").run(
+      through - 300_000
+    );
     if (!first) {
       db.prepare(
         "UPDATE gateway_coverage SET through = max(through, ?) WHERE source = ? AND run = ?"
@@ -92,3 +96,72 @@ export const saveOwn = (
     return added;
   });
 };
+
+export interface UsageReading {
+  readonly at: number;
+  readonly model: string;
+  readonly input: number;
+  readonly output: number;
+  readonly account: string;
+}
+
+// The proxy starts timing at execution. A 20 s wait upstream put the first
+// response frame 20.135 s later. Allow a second of slack on either end.
+const firstFrameWaitMs = 20_000;
+const clockSlackMs = 1000;
+
+export const attributeUsage = (
+  db: DatabaseSync,
+  source: string,
+  readings: readonly UsageReading[],
+  ready: number
+) =>
+  transaction(db, () => {
+    const candidates = db.prepare(`
+    SELECT e.id FROM gateway_openings AS o CROSS JOIN events AS e
+    WHERE o.source = ? AND o.opened BETWEEN ? AND ?
+      AND e.source = o.source AND e.id = o.id
+      AND e.id GLOB 'gateway-ws:*' AND e.lab = 'codex' AND e.account = ''
+      AND e.model = ? AND e.input = ? AND e.output = ?
+  `);
+    const assign = db.prepare(
+      "UPDATE events SET account = ? WHERE source = ? AND id = ? AND account = ''"
+    );
+    // Decide both directions before changing any row. Even a reading with two
+    // candidates rules out another reading for either of them.
+    const claims = new Map<string, number | undefined>();
+    const waiting: number[] = [];
+    for (const [index, reading] of readings.entries()) {
+      const { at, model, input, output } = reading;
+      const rows = candidates.all(
+        source,
+        at - clockSlackMs,
+        at + firstFrameWaitMs + clockSlackMs,
+        model,
+        input,
+        output
+      );
+      if (!rows.length) {
+        waiting.push(index);
+      }
+      for (const row of rows) {
+        const id = String(row.id);
+        claims.set(
+          id,
+          rows.length === 1 && !claims.has(id) ? index : undefined
+        );
+      }
+    }
+    for (const [id, index] of claims) {
+      if (index === undefined) {
+        continue;
+      }
+      const reading = readings[index];
+      if (index >= ready) {
+        waiting.push(index);
+      } else if (reading) {
+        assign.run(reading.account, source, id);
+      }
+    }
+    return waiting;
+  });
