@@ -75,7 +75,7 @@ What a person sees in Obsidian, and the functions that show it:
 | `obsidian::graph` | `{ "path"?, "depth"? }` | `{ "notes", "links": { "from", "to" }[] }` | `BadPath`, `NoteNotFound` |
 | `obsidian::tags` | `{}` | `{ "tags": { "tag", "notes" }[] }` |  |
 | `obsidian::daily::read` | `{ "date"? }` | `Note & { "content", "revision" }` | `NoteNotFound` |
-| `obsidian::history` | `{ "path"?, "limit"?, "before"? }` | `{ "entries": { "commit", "parents", "author", "time", "message" }[] }` | `BadPath` |
+| `obsidian::history` | `{ "path"?, "limit"?, "before"? }` | `{ "entries": { "commit", "parents", "author", "time", "message" }[], "more" }`. When `more` is true, pass the last entry's `commit` as `before` with the same `path` to read older changes. | `BadPath` |
 | `obsidian::changes` | `{ "from"?, "to"? }` | `{ "changes": { "path", "change" }[] }` | `RevisionNotFound` |
 | `obsidian::conflicts::list` | `{}` | `{ "conflicts": { "conflict", "author", "time", "missing", "paths" }[] }` |  |
 | `obsidian::bin::list` | `{}` | `{ "notes": { "path", "also", "deleted", "by", "name", "goes", "versions", "check" }[] }`, the last deleted first |  |

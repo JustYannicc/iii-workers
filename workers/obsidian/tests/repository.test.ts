@@ -64,6 +64,31 @@ test("changes made in the folder by hand are kept as their own commit", async ()
   ]);
 });
 
+test("history says when to read before the last change, including on a full final page", async () => {
+  const root = await vault({ "Plan.md": "one\n" });
+  const first = await ok(root, call(read, { path: "Plan" }));
+  const second = await ok(root, call(append, { path: "Plan", text: "two" }));
+  const page = await ok(root, call(history, { limit: 1, path: "Plan" }));
+  assert.deepEqual(
+    page.entries.map(({ commit }) => commit),
+    [second.commit]
+  );
+  assert.equal(page.more, true);
+  const [last] = page.entries;
+  assert.ok(last);
+  const rest = await ok(
+    root,
+    call(history, { before: last.commit, limit: 1, path: "Plan" })
+  );
+  assert.deepEqual(
+    rest.entries.map(({ commit }) => commit),
+    [first.revision]
+  );
+  assert.equal(rest.more, false);
+  const vaultPage = await ok(root, call(history, { limit: 2 }));
+  assert.equal(vaultPage.more, false);
+});
+
 test("history names who changed a note, and restore brings a deleted note back", async () => {
   const root = await vault();
   const created = await ok(

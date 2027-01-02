@@ -165,7 +165,7 @@ const Entry = Schema.Struct({
 
 export const history = defineFunction({
   description:
-    "The vault's history, or one note's, newest first: each change with who made it and when.",
+    "The vault's history, or one note's, newest first, with who made each change and when. When more is true, pass the last entry's commit as before to read older changes.",
   error: Schema.Union([...VaultFailures, BadPath]),
   id: "obsidian::history",
   input: Schema.Struct({
@@ -181,7 +181,13 @@ export const history = defineFunction({
       Path.annotate({ description: "Only changes to this note" })
     ),
   }),
-  output: Schema.Struct({ entries: Schema.Array(Entry) }),
+  output: Schema.Struct({
+    entries: Schema.Array(Entry),
+    more: Schema.Boolean.annotate({
+      description:
+        "Older changes exist. Pass the last entry's commit as before with the same path.",
+    }),
+  }),
   readOnly: true,
 });
 
