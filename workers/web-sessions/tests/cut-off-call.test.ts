@@ -77,16 +77,18 @@ const shop = (
 };
 const never = async () => await Promise.race<Response>([]);
 
+/** Reads the cart and is cut off once the site was asked for it. */
+const cutOff = (s: ReturnType<typeof shop>) =>
+  Effect.gen(function* cutting() {
+    yield* s.ready;
+    const reading = yield* Effect.forkChild(s.read);
+    yield* s.asked;
+    yield* Fiber.interrupt(reading);
+  });
+
 test("a call cut off while the site answers keeps the cookie the page replaced", async () => {
   const s = shop(never);
-  await s.h.run(
-    Effect.gen(function* cutOff() {
-      yield* s.ready;
-      const reading = yield* Effect.forkChild(s.read);
-      yield* s.asked;
-      yield* Fiber.interrupt(reading);
-    })
-  );
+  await s.h.run(cutOff(s));
   assert.deepEqual(s.kept(), ["session=second"]);
 });
 
@@ -121,6 +123,6 @@ test("a newer session saved meanwhile is not written over", async () => {
 
 test("a page that asks to sign in saves nothing on the way", async () => {
   const s = shop(never, { headers: replaced("visitor"), html: visitor });
-  await s.h.run(Effect.andThen(s.ready, Effect.exit(s.read)));
+  await s.h.run(cutOff(s));
   assert.deepEqual(s.kept(), ["session=first"]);
 });
