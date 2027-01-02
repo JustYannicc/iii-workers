@@ -47,7 +47,8 @@ jobs:
           python3 prepare.py app
           cd app
           /usr/libexec/PlistBuddy -c 'Add :com.apple.security.get-task-allow bool true' VoiceInk/VoiceInk.local.entitlements
-          printf '\nONLY_ACTIVE_ARCH = YES\n' >> LocalBuild.xcconfig
+          # A package's kernels use Metal 4 tensors, which a target of macOS 15 doesn't offer.
+          printf '\nONLY_ACTIVE_ARCH = YES\nMACOSX_DEPLOYMENT_TARGET = 26.0\nMTL_LANGUAGE_REVISION = Metal40\n' >> LocalBuild.xcconfig
           mkdir -p "$HOME/Downloads"
           make local LOCAL_CODESIGN_IDENTITY=- > "$RUNNER_TEMP/build.log" 2>&1 || {
             grep -m 30 'error:' "$RUNNER_TEMP/build.log" || true
