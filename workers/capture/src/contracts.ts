@@ -103,6 +103,7 @@ export class CaptureError extends Schema.TaggedError<CaptureError>()(
       "unavailable",
       "voice_unavailable",
       "too_large",
+      "refused",
     ]),
   }
 ) {}
@@ -122,6 +123,30 @@ export const put = defineFunction({
       wavBase64: Schema.optionalKey(Schema.String),
     })
   ),
+  onBehalf: "nobody_else",
+  output: receipt,
+});
+
+/**
+ * What the person shares into their captures from a phone that iii's `identity` worker has signed
+ * in. It takes less than `capture::put` does, and only `identity` may call it.
+ */
+export const keep = defineFunction({
+  callerBound: true,
+  description:
+    "Identity keeps what the person shared from a signed-in phone: their text, text marked in another app, or both. Reuse the same id only for an identical retry.",
+  error: CaptureError,
+  id: "capture::keep",
+  input: takesOnly(
+    Schema.Struct({
+      createdAt: shown.createdAt,
+      id: shown.id,
+      quote: shown.quote,
+      text: shown.text,
+    })
+  ),
+  internal: true,
+  observable: false,
   onBehalf: "nobody_else",
   output: receipt,
 });

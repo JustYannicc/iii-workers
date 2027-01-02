@@ -115,7 +115,9 @@ export const storeWorld = (
   objects: Map<string, Buffer>,
   title?: string,
   /** A chat model behind the router, given what it was sent and answering with plain text. */
-  chat?: (sent: string) => string
+  chat?: (sent: string) => string,
+  /** The worker every call comes from, as the engine would say. */
+  caller = "capture"
 ) => {
   const modelled = title !== undefined || chat !== undefined;
   const failures = new Map<string, string>();
@@ -182,7 +184,7 @@ export const storeWorld = (
   const layer = Layer.merge(standIns, notices).pipe(
     Layer.provideMerge(
       testLayer({
-        caller: { worker: "capture" },
+        caller: { worker: caller },
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
           if (functionId === queueNotice.id) {

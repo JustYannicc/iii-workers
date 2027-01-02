@@ -1,9 +1,10 @@
 import { Effect, Semaphore } from "effect";
-import { implement, isObserved, raise } from "iii-effect";
+import { callerIs, implement, isObserved, raise } from "iii-effect";
 
 import {
   CaptureError,
   get,
+  keep,
   list,
   put,
   saved,
@@ -18,7 +19,13 @@ import { wordsOf } from "./search.ts";
 import type { Recording } from "./spool.ts";
 import { detail, recent, save, storageUsage } from "./store.ts";
 import { voice, WakeTranscription } from "./transcription.ts";
-import { audioSeconds, maxInline, validId, validItem } from "./validation.ts";
+import {
+  audioSeconds,
+  maxInline,
+  maxShared,
+  validId,
+  validItem,
+} from "./validation.ts";
 
 export const storageFailure = (error: {
   readonly reason: "conflict" | "missing" | "unavailable" | "too_large";
@@ -80,6 +87,27 @@ export const putLive = implement(put, ({ item, wavBase64 }) =>
       return yield* invalid();
     }
     return yield* accept(item, bytes);
+  })
+);
+
+/** The worker that signs in the person's phones and passes on what they share. */
+const PHONES = "identity";
+
+export const keepLive = implement(keep, ({ createdAt, id, quote, text }) =>
+  Effect.gen(function* keepShared() {
+    if (!(yield* callerIs((worker) => worker === PHONES))) {
+      return yield* new CaptureError({ reason: "refused" });
+    }
+    const words = [text, quote ?? ""];
+    // Half a character would be stored as another one, and a retry would then be a conflict.
+    if (!words.every((part) => part.isWellFormed())) {
+      return yield* invalid();
+    }
+    if (Buffer.byteLength(words.join("")) > maxShared) {
+      return yield* new CaptureError({ reason: "too_large" });
+    }
+    const item = { audio: "", createdAt, id, source: "android", text } as const;
+    return yield* accept(quote === undefined ? item : { ...item, quote });
   })
 );
 
