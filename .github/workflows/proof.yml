@@ -46,7 +46,10 @@ jobs:
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         working-directory: ${{ runner.temp }}/stack
         run: |
-          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          # With an address in the environment compose takes an engine for running already, and starts none.
+          nohup env -u III_URL -u III_ENGINE_WS_URL -u III_ENGINE_URL "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          for i in {1..60}; do "$III_ENGINE_BIN" call --engine "$III_URL" engine::workers::list --json '{}' > /dev/null 2>&1 && break; sleep 2; done
+          "$III_ENGINE_BIN" call --engine "$III_URL" engine::workers::list --json '{}' > /dev/null || { tail -40 compose.log; exit 1; }
       - name: Build the pages and workers
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         shell: bash
@@ -73,8 +76,12 @@ jobs:
           root=$PWD
           cd "$RUNNER_TEMP/stack"
           trap 'tail -n 40 ./*.log' ERR
-          "$III_ENGINE_BIN" call --engine "$III_URL" engine::functions::list --json '{"include_internal":true}' > functions.json
-          for id in state::get queue::define directory::search_functions context::assemble; do grep -q "$id" functions.json; done
+          for i in {1..60}; do
+            "$III_ENGINE_BIN" call --engine "$III_URL" engine::functions::list --json '{"include_internal":true}' > functions.json || true
+            missing=; for id in state::get queue::define directory::search_functions context::assemble; do grep -q "$id" functions.json || missing="$missing $id"; done
+            [ -n "$missing" ] || break; sleep 3
+          done
+          [ -z "$missing" ] || { echo "not there:$missing"; tail -40 compose.log; exit 1; }
           echo '{"default_filesystem_root":"off"}' > harness.yaml
           echo '{"env":{"inherit":false,"allow":["PATH","HOME"]},"fs":{"allow_unjailed":true}}' > ide.yaml
           echo '{"adapter":{"name":"fs","config":{"data_dir":"sessions"}}}' > sessions.yaml
@@ -94,6 +101,8 @@ jobs:
         if: always()
         with:
           name: running-command
-          path: ${{ runner.temp }}/pictures/*.png
+          path: |
+            ${{ runner.temp }}/pictures/*.png
+            ${{ runner.temp }}/stack/*.log
           if-no-files-found: error
           retention-days: 7
