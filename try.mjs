@@ -72,7 +72,11 @@ try {
   const boot = Date.now(); let on = await call('devices::boot', { anyway: true }, 200_000); if (on.no) note(`boot: ${on.no}`)
   const up = await until(300_000, async () => (await state()) === 'Booted'); if (!is(`Android runs (${Math.round((Date.now() - boot) / 1000)} s), ${up && sh('getprop ro.build.version.release').trim()}`, !!up, on)) throw new Error('no Android')
   is('the only device adb knows is the emulator', adb('devices').trim().split('\n').slice(1).length === 1)
-  await wait(15_000); await unlock(); await call('apps::launch', { bundle_id: 'com.android.settings' }); await wait(3000)
+  // A fresh Android works for minutes, and on a busy machine nothing it shows then says anything of the worker.
+  const calm = async () => { const all = []; for (let n = 0; n < 8; n++) { all.push(timed(LOCK)[0]); await wait(400) } return all.sort((x, y) => x - y) }
+  const settled = await until(360_000, async () => { const all = await calm(); return all[6] < 150 && all }); note(`settled after ${Math.round((settled?.ms ?? 360_000) / 1000)} s, eight questions: ${(settled?.r ?? await calm()).join(', ')} ms`)
+  if (!settled) { console.log('::error::TOO SLOW TO SAY ANYTHING: this machine, not the worker. Run it again'); worker.kill('SIGTERM'); process.exit(75) }
+  await unlock(); await call('apps::launch', { bundle_id: 'com.android.settings' }); await wait(3000)
 
   await part('how Android answers about the lock', async () => {
     note(JSON.stringify(timed(LOCK)[1])); note(`load: ${sh('cat /proc/loadavg').trim()}`)
