@@ -1,96 +1,41 @@
-# #3360 with iii's main merged in: oauth's own tests, on a real engine with the real secrets and http, and the repository's tests.
-name: oauth with iii's main
+# identity-oidc's tests with a made-up Okta.
+name: identity-oidc with a made-up Okta
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  III_RELEASE_TAG: "iii/v0.27.0"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  oauth:
-    name: "3360 oauth: its tests, end to end too"
+  identity-oidc:
+    name: "3536 identity-oidc: the made-up Okta, verify"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
-      - name: Build the pages
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" secrets http oauth
-      - name: Tests, clippy, format
-        working-directory: oauth
-        run: |
-          cargo test --locked --no-fail-fast
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo fmt -- --check
-      # From here on iii's own CI steps for oauth, word for word.
-      - name: Install pinned iii engine and build secrets and http (oauth)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        working-directory: oauth
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
-          sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          engine_bin=$(command -v iii)
-          [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
-          iii --version
-          for worker in secrets http; do
-            cargo build --locked --manifest-path "../$worker/Cargo.toml" --bin "$worker" --target-dir "$RUNNER_TEMP/workers"
-          done
-          {
-            echo "III_ENGINE_BIN=$engine_bin"
-            echo "III_WORKERS_BIN=$RUNNER_TEMP/workers/debug"
-          } >> "$GITHUB_ENV"
-
-      - name: End to end (oauth)
-        env:
-          III_E2E_REQUIRE: '1'
-        working-directory: oauth
-        run: cargo test --locked --test on_an_engine --test end_to_end
-  repository:
-    name: "3360 oauth: the repository's tests"
-    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 80d5c717e9a28fed2d7502aa8a832276e9031d05 && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: |
-          pip install --quiet pytest pytest-xdist pyyaml
-          pytest -n auto -q .github/scripts/tests
-  policy:
-    name: "3360 oauth: everything that reads iii-permissions.yaml"
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: Tests
+        working-directory: identity-oidc
+        run: |
+          cargo test --locked --no-fail-fast --lib --test okta --test verify
+  style:
+    name: "3536 identity-oidc: clippy and format"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 80d5c717e9a28fed2d7502aa8a832276e9031d05 && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
-      - name: The policy
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Clippy and format
+        working-directory: identity-oidc
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          bash "$RUNNER_TEMP/policy.sh"
-      - name: fp's format and clippy
-        working-directory: fp
-        run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo fmt -- --check
