@@ -45,6 +45,10 @@ export const FINISH: Transition = {
 };
 
 export interface IssueOptions {
+  /** Who calls; the agent harness unless given. */
+  readonly caller?: string;
+  /** The person lets their clicks in the console change things. */
+  readonly clicks?: boolean;
   readonly editable?: readonly string[];
   /** Of PROJ-1, over what the fake has. */
   readonly fields?: Fields;
@@ -60,6 +64,8 @@ const answer = (body: Schema.Json): Answer => ({ body, status: 200 });
 const EDITABLE = ["assignee", "description", "labels", "summary"];
 
 export const theIssue = ({
+  caller = "harness",
+  clicks = false,
   editable = EDITABLE,
   fields = {},
   instead,
@@ -69,6 +75,8 @@ export const theIssue = ({
   transitions = [START, FINISH],
 }: IssueOptions = {}) => {
   const made = worker({
+    caller,
+    clicks,
     instead: (request, jira) => {
       const { rest = "" } =
         /\/rest\/api\/3(?<rest>\/.*)$/u.exec(request.path)?.groups ?? {};

@@ -92,9 +92,8 @@ export const listCommentsLive = implement(listComments, (input) =>
   })
 );
 
-export const createCommentLive = implement(createComment, (input) =>
+const creating = (input: typeof createComment.input.Type) =>
   Effect.gen(function* createCommentHandler() {
-    yield* requirePersonApproval(createComment);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
     yield* createCommentAsked.heldTo(input, at).pipe(
@@ -116,12 +115,17 @@ export const createCommentLive = implement(createComment, (input) =>
       .pipe(service.as(RawComment));
     log.set({ jira: { comment: created.id } });
     return commentOf(created);
+  });
+
+export const createCommentLive = implement(createComment, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(createComment);
+    return yield* creating(input);
   })
 );
 
-export const updateCommentLive = implement(updateComment, (input) =>
+const updating = (input: typeof updateComment.input.Type) =>
   Effect.gen(function* updateCommentHandler() {
-    yield* requirePersonApproval(updateComment);
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
     const where = below(at.issue(input.key), "/comment/{id}", { id: input.id });
     const notRead = unread(
@@ -182,12 +186,17 @@ export const updateCommentLive = implement(updateComment, (input) =>
         ...given({ text_adf: there.body }),
       },
     };
+  });
+
+export const updateCommentLive = implement(updateComment, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(updateComment);
+    return yield* updating(input);
   })
 );
 
-export const deleteCommentLive = implement(deleteComment, (input) =>
+const deleting = (input: typeof deleteComment.input.Type) =>
   Effect.gen(function* deleteCommentHandler() {
-    yield* requirePersonApproval(deleteComment);
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
     yield* deleteCommentAsked.heldTo(input, at);
     yield* at.send({
@@ -195,5 +204,14 @@ export const deleteCommentLive = implement(deleteComment, (input) =>
       ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
     });
     return { id: input.id };
+  });
+
+export const deleteCommentLive = implement(deleteComment, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deleteComment);
+    return yield* deleting(input);
   })
 );
+
+/** What each does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = { create: creating, delete: deleting, update: updating };

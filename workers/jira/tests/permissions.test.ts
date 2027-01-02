@@ -6,10 +6,11 @@ import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
-import { denied, denyList } from "../scripts/deny.ts";
+import { denied, denyList, listed } from "../scripts/deny.ts";
 import { permissionsYaml } from "../scripts/permissions.ts";
 import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
 import { lookForItemChanges } from "../src/contracts/items-change.ts";
+import { changeItem } from "../src/contracts/items-click.ts";
 import { lookAtIssues } from "../src/contracts/watch.ts";
 
 test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
@@ -32,7 +33,8 @@ test("whatever decides who may do what is denied to agents twice, before anythin
     .filter((line) => line.startsWith("  - "));
   const firstAllowed = rules.findIndex((rule) => !rule.includes('"!'));
   const ours = denied();
-  // Before them what runs by itself: the settings hook, what deletes an event's places and the polls.
+  // Before them what runs by itself: the settings hook, what deletes an event's places and the polls. Then
+  // the person's own click on a page.
   // The event has no rule: a deny would keep a chat from observing it, and it is private.
   const byItself = [
     "jira::on-config-change",
@@ -40,6 +42,7 @@ test("whatever decides who may do what is denied to agents twice, before anythin
     `${issueChanged.id}::poll`,
     lookAtIssues.id,
     lookForItemChanges.id,
+    changeItem.id,
   ];
   assert.deepEqual(
     rules.slice(0, firstAllowed),
@@ -47,6 +50,6 @@ test("whatever decides who may do what is denied to agents twice, before anythin
   );
   assert.deepEqual(
     denyList().filter(({ glob }) => glob.startsWith("jira::")),
-    ours
+    listed()
   );
 });

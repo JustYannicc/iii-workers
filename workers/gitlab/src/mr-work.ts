@@ -88,6 +88,9 @@ const stopping = ({ title_now, ...mr }: typeof stopAutoMerge.input.Type) =>
         });
   });
 
+const stoppingAlone = (input: typeof stopAutoMerge.input.Type) =>
+  stopping(input).pipe(alone(input), beforehand);
+
 export const stopAutoMergeLive = implement(stopAutoMerge, (input) =>
   beforehand(inOwn(stopAutoMergeAny, input, ...STOPS_ALONE)).pipe(
     Effect.flatMap(stopping),
@@ -98,7 +101,7 @@ export const stopAutoMergeLive = implement(stopAutoMerge, (input) =>
 export const stopAutoMergeAnyLive = implement(stopAutoMergeAny, (input) =>
   Effect.gen(function* any() {
     yield* requirePersonApproval(stopAutoMergeAny);
-    return yield* stopping(input).pipe(alone(input), beforehand);
+    return yield* stoppingAlone(input);
   })
 );
 
@@ -170,6 +173,9 @@ const rebasing = ({ sha, title_now, ...mr }: typeof rebaseMr.input.Type) =>
     return yield* outcomeOf(there, after);
   });
 
+const rebasingAlone = (input: typeof rebaseMr.input.Type) =>
+  rebasing(input).pipe(alone(input), beforehand);
+
 export const rebaseMrLive = implement(rebaseMr, (input) =>
   beforehand(inOwn(rebaseMrAny, input, ...rebasesAlone(input.iid))).pipe(
     Effect.flatMap(rebasing),
@@ -180,6 +186,9 @@ export const rebaseMrLive = implement(rebaseMr, (input) =>
 export const rebaseMrAnyLive = implement(rebaseMrAny, (input) =>
   Effect.gen(function* any() {
     yield* requirePersonApproval(rebaseMrAny);
-    return yield* rebasing(input).pipe(alone(input), beforehand);
+    return yield* rebasingAlone(input);
   })
 );
+
+/** What each does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = { rebase: rebasingAlone, stop: stoppingAlone };

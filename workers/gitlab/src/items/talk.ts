@@ -7,6 +7,8 @@ import { nodesOf } from "../linked.ts";
 import { mayName } from "../texts.ts";
 import { commandIn, need, onIssue, onMr } from "./actions.ts";
 import type { Input } from "./actions.ts";
+import { deletes, setsOff } from "./also.ts";
+import type { Auto } from "./also.ts";
 import type { FreeIssue } from "./free.ts";
 import { ownId } from "./graph.ts";
 import { personOf } from "./rows.ts";
@@ -18,8 +20,8 @@ export interface Room {
   readonly free: FreeIssue;
   /** What every function about it takes. */
   readonly input: Input;
-  /** Set while GitLab merges it by itself, which the last thread resolved can set off. */
-  readonly isAuto: boolean;
+  /** Whether GitLab merges it by itself, which the last thread resolved can set off. */
+  readonly auto: Auto;
   /** Its description was read: else a page would begin an edit with an empty one. */
   readonly isTextRead: boolean;
   readonly item: Item;
@@ -87,7 +89,11 @@ const canAlter = (
       blocked: blocked ?? commandIn(body),
       needs: [need("body", "Comment", { required: true, value: body })],
     }),
-    on("delete_comment", false, which, { asks: true, blocked }),
+    on("delete_comment", false, which, {
+      also: deletes(item.kind),
+      asks: true,
+      blocked,
+    }),
   ];
 };
 
@@ -140,7 +146,7 @@ const onIn = ({ position }: Note, { branch }: Item): Talk["on"] => {
 const canOn = (
   { id, resolvable, resolved, userPermissions }: Discussion,
   first: Note,
-  { free, input, isAuto, mayResolve, writes }: Room
+  { auto, free, input, mayResolve, writes }: Room
 ): Action[] => {
   const { author } = first;
   // An answer names the thread to whoever approves it: without its author it cannot.
@@ -166,7 +172,9 @@ const canOn = (
             "resolve",
             free.plain,
             { ...thread, resolve: resolved !== true },
-            { asks: isAuto && resolved !== true, blocked }
+            resolved === true
+              ? { blocked }
+              : { also: setsOff(auto), asks: auto !== "not_set", blocked }
           ),
         ]
       : []),

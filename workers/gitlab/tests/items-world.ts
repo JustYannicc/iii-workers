@@ -113,9 +113,10 @@ export const as = (
  */
 export const world = (
   answer: (sent: Sent) => Answer | ConnectFailure,
-  accounts = [as("home", "gitlab.com")]
+  accounts = [as("home", "gitlab.com")],
+  options: Parameters<typeof gitlabWith>[2] = {}
 ) => {
-  const { run: runOnce, sent } = gitlabWith(answer, accounts);
+  const { run: runOnce, sent } = gitlabWith(answer, accounts, options);
   const there = Promise.withResolvers<Context.Context<IIIWorker>>();
   const over = Promise.withResolvers<null>();
   const living = runOnce(

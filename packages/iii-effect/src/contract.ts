@@ -157,8 +157,8 @@ export interface FunctionSpec<I, O, E> {
    */
   readonly keeps?: string | undefined;
   /**
-   * Who calls this `"deletes_for_good"` write, and why that is not an agent: it asks for no
-   * approval. See `defineFunction`.
+   * Who calls this `"deletes_for_good"` or `"sends"` write, and why that is not an agent: it asks for
+   * no approval. See `defineFunction`.
    */
   readonly calledBy?: string | undefined;
   /**
@@ -369,24 +369,35 @@ const assertKeeps = ({
   }
 };
 
-/** Throws unless `calledBy` says something, beside the one mark that may go without an approval. */
+/**
+ * Throws unless `calledBy` says something, beside a mark that may go without an approval: a deletion for
+ * good, or a send that `serve` keeps to the worker's own page.
+ */
 const assertCalledBy = ({
   approvedBy,
   calledBy,
+  callers,
   id,
   onBehalf,
 }: {
   readonly id: string;
   readonly approvedBy?: string | undefined;
   readonly calledBy?: string | undefined;
+  readonly callers?: Callers | undefined;
   readonly onBehalf?: OnBehalf | undefined;
 }) => {
   if (calledBy === undefined) {
     return;
   }
-  if (onBehalf !== "deletes_for_good") {
+  if (onBehalf !== "deletes_for_good" && onBehalf !== "sends") {
     throw new Error(
-      `${id}: calledBy is only for a write marked onBehalf "deletes_for_good" that no agent can call`
+      `${id}: calledBy is only for a write marked onBehalf "deletes_for_good" or "sends" that no agent can call`
+    );
+  }
+  // It reaches others: a deny list on the engine is not enough, the function itself refuses.
+  if (onBehalf === "sends" && callers !== "app") {
+    throw new Error(
+      `${id}: a send says calledBy only beside callers: "app", for a person's click on the worker's page`
     );
   }
   if (calledBy.trim() === "") {
@@ -436,6 +447,7 @@ const assertMarks = (spec: {
   readonly refuses?: string | undefined;
   readonly keeps?: string | undefined;
   readonly calledBy?: string | undefined;
+  readonly callers?: Callers | undefined;
   readonly approvedBy?: string | undefined;
   readonly returnsCredential?: string | undefined;
   readonly byNameOnly?: string | undefined;
@@ -620,7 +632,8 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly keeps?: string | undefined;
   /**
-   * For a `"deletes_for_good"` write no agent can call: who calls it, and why that is not an agent
+   * For a `"deletes_for_good"` write no agent can call, or a `"sends"` one beside `callers: "app"`,
+   * which a person's own click on a page sets off: who calls it, and why that is not an agent
    * (the person, by a button on the worker's page; connect, once the person removed the account).
    * It then asks for no approval, which only an agent's call can carry. Nothing in the function
    * refuses an agent for it: `callers: "app"` does, or agent-guard on the engine, and

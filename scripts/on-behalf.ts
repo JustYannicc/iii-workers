@@ -37,7 +37,7 @@ export interface ActsFor {
   readonly errors: string;
   /** The hub function that asks the person for it, for a backend only its hub calls (`approvedBy`). */
   readonly approvedBy: string | undefined;
-  /** Who calls a deletion no agent can call, which then asks nobody (`calledBy`). */
+  /** Who calls a deletion or a send no agent can call, which then asks nobody (`calledBy`). */
   readonly calledBy: string | undefined;
   /** Who may call it, as `serve` holds it (`callers`). */
   readonly callers: Callers | undefined;
@@ -187,7 +187,8 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
 
 /**
  * A deletion no agent can call (`calledBy`) asks nobody, so what keeps agents from it is checked:
- * `serve` refuses them (`callers: "app"`), or agent-guard does on the engine.
+ * `serve` refuses them (`callers: "app"`), or agent-guard does on the engine. A send reaches others, so
+ * for one only the first counts, and agent-guard's deny list beside it.
  */
 const calledByProblems = (
   fn: ActsFor,
@@ -200,7 +201,13 @@ const calledByProblems = (
         `${fn.id} says calledBy, that no agent calls it, and asks for a person's approval, which only an agent's call can carry, so every call of it is refused. Fix: drop calledBy where an agent may ask for it, or drop the approval`,
       ]
     : []),
-  ...(fn.callers === "app" || context.barred(fn.id)
+  ...(fn.onBehalf === "sends" &&
+  !(fn.callers === "app" && context.barred(fn.id))
+    ? [
+        `${fn.id} is marked onBehalf: "sends" and says calledBy, so it reaches others and asks nobody. Fix: callers: "app", for a person's click on the worker's own page, and "${fn.id}" in agent-guard's default deny list (workers/agent-guard/src/default-deny.json) and "!${fn.id}" in iii-permissions.yaml above every rule that would match it; or drop calledBy and ask the person (person-approval)`,
+      ]
+    : []),
+  ...(fn.onBehalf === "sends" || fn.callers === "app" || context.barred(fn.id)
     ? []
     : [
         `${fn.id} says calledBy, that no agent calls it, but nothing keeps agents from it. Fix: callers: "app" when only the worker and its console page call it; else "${fn.id}" in DEFAULT_DENY (workers/agent-guard/src/settings.ts) and "!${fn.id}" in iii-permissions.yaml above every rule that would match it, each with a comment saying why; or drop calledBy and ask the person (person-approval)`,

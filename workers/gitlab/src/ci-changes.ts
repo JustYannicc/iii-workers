@@ -52,10 +52,16 @@ const tellPipeline = Effect.fnUntraced(function* tellPipeline(
   );
 });
 
+/** What it does after its approval, for the person's own click on a page too (items/change.ts). */
+export const acts = {
+  retry: (which: typeof retryPipeline.input.Type) =>
+    tellPipeline("retry", which),
+};
+
 export const retryPipelineLive = implement(retryPipeline, (which) =>
   Effect.gen(function* retry() {
     yield* requirePersonApproval(retryPipeline);
-    return yield* tellPipeline("retry", which);
+    return yield* acts.retry(which);
   })
 );
 

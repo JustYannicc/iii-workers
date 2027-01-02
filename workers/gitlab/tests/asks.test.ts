@@ -54,6 +54,8 @@ for (const [index, one] of changes.entries()) {
 }
 
 const Asking = Schema.Struct({
+  // The person's own click on a page asks nobody (items-click.test.ts).
+  calledBy: Schema.optionalKey(Schema.Undefined),
   id: Schema.String,
   onBehalf: Schema.Literal("sends"),
   refuses: Schema.optionalKey(Schema.Undefined),
@@ -68,6 +70,26 @@ test("every function that asks is in the table", () => {
     [...new Set(changes.map(({ id }) => id))].toSorted()
   );
   assert.equal(asking.length, 47);
+});
+
+test("one send alone asks nobody: the person's own click on a page", () => {
+  const Clicked = Schema.Struct({
+    calledBy: Schema.String,
+    callers: Schema.Literal("app"),
+    id: Schema.String,
+  });
+  assert.deepEqual(
+    Object.values(contracts)
+      .filter(Schema.is(Clicked))
+      .map(({ id }) => id),
+    [contracts.changeItem.id]
+  );
+  assert.deepEqual(
+    Object.values(contracts).flatMap((one) =>
+      "calledBy" in one && one.calledBy !== undefined ? [one.id] : []
+    ),
+    [contracts.changeItem.id]
+  );
 });
 
 test("a call is said to be refused whatever the person says exactly when its function refuses it", async () => {

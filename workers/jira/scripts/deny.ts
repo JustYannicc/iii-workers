@@ -1,11 +1,13 @@
-// Writes Jira's part of agent-guard's default deny list from src/marks.ts: every function marked
-// "administers", which no agent ever calls. The rest of the list stays as it is.
+// Writes Jira's part of agent-guard's default deny list: the person's own click on a page, and from
+// src/marks.ts every function marked "administers". No agent ever calls either. The rest of the list
+// stays as it is.
 // tests/permissions.test.ts fails when one is missing.
 //   pnpm --filter jira deny
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
 
+import { changeItem } from "../src/contracts/items-click.ts";
 import { marks } from "../src/marks.ts";
 
 const LIST = new URL(
@@ -15,7 +17,13 @@ const LIST = new URL(
 const Entry = Schema.Struct({ glob: Schema.String, why: Schema.String });
 const Entries = Schema.fromJsonString(Schema.Array(Entry));
 
-/** Jira's entries, in order. */
+/** The click on a page, which asks for no approval. */
+const CLICK = {
+  glob: changeItem.id,
+  why: "A person's own click on the issues page: it moves, changes and comments without an approval. It answers only a page of the console anyway; an agent calls the function itself, which asks.",
+};
+
+/** What administers, in order. */
 export const denied = () =>
   Object.entries(marks)
     .flatMap(([key, mark]) =>
@@ -24,6 +32,9 @@ export const denied = () =>
         : []
     )
     .toSorted((one, other) => (one.glob < other.glob ? -1 : 1));
+
+/** All of Jira's entries, as the list holds them. */
+export const listed = () => [CLICK, ...denied()];
 
 /** The list as it is. */
 export const denyList = () =>
@@ -38,7 +49,7 @@ const OURS =
 
 /** The list's text with Jira's entries at its end and nobody else's line touched. */
 export const withDenied = (text: string) =>
-  `${text.replaceAll(OURS, "").replace(/\n\]\n$/u, "")},\n${denied().map(asText).join(",\n")}\n]\n`;
+  `${text.replaceAll(OURS, "").replace(/\n\]\n$/u, "")},\n${listed().map(asText).join(",\n")}\n]\n`;
 
 if (import.meta.main) {
   writeFileSync(LIST, withDenied(readFileSync(LIST, "utf-8")));

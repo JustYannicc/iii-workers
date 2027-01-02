@@ -311,13 +311,22 @@ export const gitlabWith = (
   accounts = [
     accountAt("home", "gitlab.com"),
     accountAt("work", "git.example.com"),
-  ]
+  ],
+  {
+    clicks = false,
+    ...standIn
+  }: Pick<TestLayerOptions, "caller" | "onEvent"> & {
+    /** The person lets their clicks in the console change things. */
+    readonly clicks?: boolean;
+  } = {}
 ) =>
   withConnect(
     Layer.mergeAll(
-      functions.pipe(Layer.provide(settings.of(defaults))),
+      functions.pipe(
+        Layer.provide(settings.of({ ...defaults, console_changes: clicks }))
+      ),
       serve(implement(listAccounts, () => Effect.succeed({ accounts })))
     ),
     answer,
-    { account: { site: "gitlab.com" }, service: service.service }
+    { account: { site: "gitlab.com" }, service: service.service, ...standIn }
   );

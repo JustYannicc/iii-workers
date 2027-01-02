@@ -123,9 +123,8 @@ const WAS_GONE = {
   unchanged: true,
 };
 
-export const deleteCommentLive = implement(deleteComment, ({ was, ...which }) =>
+const deleting = ({ was, ...which }: typeof deleteComment.input.Type) =>
   Effect.gen(function* remove() {
-    yield* requirePersonApproval(deleteComment);
     const { account, comment_id, iid, kind, project } = which;
     yield* note({ comment_id, iid, kind, project });
     const before = yield* beforehand(ownComment(which));
@@ -153,5 +152,14 @@ export const deleteCommentLive = implement(deleteComment, ({ was, ...which }) =>
       failure,
       "A moment later the comment was still there, but it can still go."
     );
+  });
+
+export const deleteCommentLive = implement(deleteComment, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deleteComment);
+    return yield* deleting(input);
   })
 );
+
+/** What each does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = { delete: deleting, edit: editing };

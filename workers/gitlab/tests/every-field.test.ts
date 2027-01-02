@@ -700,6 +700,8 @@ for (const one of HELD) {
 }
 
 const Asking = Schema.Struct({
+  // The person's own click on a page asks nobody (items-click.test.ts).
+  calledBy: Schema.optionalKey(Schema.Undefined),
   id: Schema.String,
   onBehalf: Schema.Literal("sends"),
   refuses: Schema.optionalKey(Schema.Undefined),

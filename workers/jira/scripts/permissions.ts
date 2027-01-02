@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 
 import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
 import { lookForItemChanges } from "../src/contracts/items-change.ts";
+import { changeItem } from "../src/contracts/items-click.ts";
 import { issueWatchStatus, lookAtIssues } from "../src/contracts/watch.ts";
 import { implementations } from "../src/functions.ts";
 
@@ -38,6 +39,9 @@ const EVENTS = `  # Deletes what is kept about accounts removed on Connections; 
   - "!${lookAtIssues.id}"
   # Tells pages of changes: whoever could call it could tell them of changes there were not.
   - "!${lookForItemChanges.id}"
+  # A person's own click on a page of the console, which asks for no approval. It refuses every other
+  # caller itself; an agent calls the function that asks.
+  - "!${changeItem.id}"
 `;
 
 const WATCH = `  # How a chat's watch stands. watch and unwatch write only the worker's own record, so they keep the

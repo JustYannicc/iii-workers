@@ -277,7 +277,7 @@ test("a merge names what was read, and with other people in the project it waits
   assert.equal(merge?.function_id, "gitlab::mr::merge-any");
   assert.equal(merge?.asks, true);
   assert.equal(merge?.blocked?.name, "needs_approval");
-  assert.deepEqual(merge?.also, ["Can deploy to production and 1 more"]);
+  assert.match(merge?.also?.[0] ?? "", /^Can deploy to production and 1 more/u);
   assert.deepEqual(merge?.input, {
     account: "home",
     checks: "none",

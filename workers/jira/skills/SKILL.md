@@ -54,7 +54,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::projects::list`, `jira::issue-types::list`, `jira::create-fields::list` — the projects the account can see, what one can create, and the fields each type needs.
 - `jira::users::search` — people by name or email, for their account id. With `next_start_at` there may be more who match: give more of the name, or ask the person whom they mean.
 - `jira::api::<operation>` — each of the 595 operations of Jira's platform REST API v3, and `jira::agile::<operation>` each of the 105 of Jira Software, listed below by area.
-- `jira::items::sources`, `jira::items::list`, `jira::items::read`, `jira::items::choices` — for a page that shows issues over every site: which sites, one list, one issue whole with what can be done with it, names to choose from. For your own work take the functions above.
+- `jira::items::sources`, `jira::items::list`, `jira::items::read`, `jira::items::choices` — for a page that shows issues over every site: which sites, one list, one issue whole with what can be done with it, names to choose from. For your own work take the functions above. `jira::items::change` carries out a person's own click there: only iii's console may call it.
 - `jira::on-issue-changed`, `jira::items::on-change` — events: an issue the account reported, is assigned or watches changed; for a page, the ids of issues to read again.
 - `jira::attachments::download` — an attachment's file, with its name, type and size; one larger than connect's answer limit fails with `AnswerTooLarge`.
 - `jira::preferences::set-language` — the language Jira shows the person; Atlassian took the address away, so the person sets it in their Atlassian account.

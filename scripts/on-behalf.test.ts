@@ -379,6 +379,36 @@ test("a deletion no agent can call asks nobody, when something keeps agents from
   }
 });
 
+test("a send no agent can call asks nobody only when serve and the deny lists both keep agents from it", () => {
+  const click = fn({
+    calledBy: "The person, by a click on its page",
+    describes: false,
+    errors: "{}",
+    onBehalf: "sends",
+  });
+  const sends = handler("    return yield* change(input);");
+  assert.deepEqual(
+    onBehalfProblems([{ ...click, callers: "app" }], sends, barred(true)),
+    []
+  );
+  for (const [callers, held] of [
+    ["app", false],
+    ["any", true],
+    [undefined, true],
+  ] as const) {
+    const problems = onBehalfProblems(
+      [{ ...click, callers }],
+      sends,
+      barred(held)
+    );
+    assert.equal(problems.length, 1);
+    assert.match(
+      problems[0] ?? "",
+      /reaches others and asks nobody\. Fix: callers: "app"/u
+    );
+  }
+});
+
 test("calledBy and an approval in one function are named: the approval would refuse every call", () => {
   const problems = onBehalfProblems(
     [forget({ calledBy: "The person, on its page", callers: "app" })],

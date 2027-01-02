@@ -169,7 +169,7 @@ export const CUSTOMER_READS = new Map([
 ]);
 
 /** Whether an issue is a service desk's request; undefined when Jira does not say, or names a type nobody knows. */
-const isRequest = (at: Site, issue: string) =>
+export const isRequest = (at: Site, issue: string) =>
   Effect.gen(function* isRequestOf() {
     const { fields } = yield* at
       .send({

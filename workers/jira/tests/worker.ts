@@ -21,6 +21,10 @@ export const worker = (
     /** The account is an API token rather than a sign-in. */
     readonly token?: boolean;
     readonly noDefault?: boolean;
+    /** Who calls; the agent harness unless given. */
+    readonly caller?: string;
+    /** The person lets their clicks in the console change things. */
+    readonly clicks?: boolean;
     /** Nothing is connected. */
     readonly none?: boolean;
     /** In place of the fake Jira's own answer; undefined for that one. */
@@ -33,11 +37,12 @@ export const worker = (
   const jira = fakeJira(options);
   const gate = new GateStandIn();
   const tested = productTestWorker({
-    caller: { worker: "harness" },
+    caller: { worker: options.caller ?? "harness" },
     fake: (request) => options.instead?.(request, jira) ?? jira.answer(request),
     functions: Layer.mergeAll(served, serve(gate.consume)).pipe(
       Layer.provide(
         settings.of({
+          console_changes: options.clicks === true,
           default_site: options.default_site ?? "",
           due_limit: 1000,
           event_accounts: [],

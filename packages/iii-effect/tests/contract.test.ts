@@ -131,6 +131,7 @@ const marked = (fields: {
   readonly refuses?: string;
   readonly approvedBy?: string;
   readonly calledBy?: string;
+  readonly callers?: "any" | "app";
   readonly keeps?: string;
 }) =>
   defineFunction({
@@ -229,8 +230,8 @@ test("calledBy says who calls a deletion for good no agent can, and goes on the 
     on_behalf: "deletes_for_good",
   });
   const elsewhere =
-    /test::order: calledBy is only for a write marked onBehalf "deletes_for_good"/u;
-  for (const onBehalf of ["spends", "sends", "nobody_else"] as const) {
+    /test::order: calledBy is only for a write marked onBehalf "deletes_for_good" or "sends"/u;
+  for (const onBehalf of ["spends", "nobody_else"] as const) {
     assert.throws(() => marked({ calledBy, onBehalf }), elsewhere, onBehalf);
   }
   assert.throws(() => marked({ calledBy }), elsewhere);
@@ -247,6 +248,28 @@ test("calledBy says who calls a deletion for good no agent can, and goes on the 
       }),
     /calledBy says that nobody is asked, approvedBy that its hub asked the person; keep one/u
   );
+});
+
+test("calledBy stands on a send only where serve keeps everybody but its page out", () => {
+  const calledBy = "The person, by a click on the worker's page";
+  const spec = marked({ calledBy, callers: "app", onBehalf: "sends" });
+  assert.deepEqual(viewMetadata(spec, "test"), {
+    called_by: calledBy,
+    caller_bound: true,
+    callers: "app",
+    on_behalf: "sends",
+  });
+  for (const callers of [undefined, "any"] as const) {
+    assert.throws(
+      () =>
+        marked({
+          calledBy,
+          onBehalf: "sends",
+          ...(callers !== undefined && { callers }),
+        }),
+      /test::order: a send says calledBy only beside callers: "app"/u
+    );
+  }
 });
 
 test("an administers write without refuses is refused: it always refuses for now", () => {

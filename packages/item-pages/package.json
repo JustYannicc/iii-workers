@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./change": "./src/change.ts",
+    "./click": "./src/click.ts",
     "./format": "./src/format.ts"
   },
   "scripts": {

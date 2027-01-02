@@ -29,6 +29,7 @@ Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `console_changes` | `false` | Whether a click on the pages of iii's console changes things on GitLab [without asking for an approval](#a-click-in-the-console). Whoever may call `configuration::set` can turn it on |
 | `perPage` | `20` | How many items a page of a list holds when the caller does not say |
 | `logLines` | `200` | How many of the last lines of a job's log `gitlab::job::log` returns when the caller does not say |
 | `pollSeconds` | `60` | Seconds between two looks at an account while something observes its [events](#events) (30 to 3600) |
@@ -201,6 +202,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | `gitlab::items::read` | One of them whole: text, newest conversation, checks, approvals, ties, and in `can` what the account can do now | 5 for an issue; 9 to 12 for an open merge request, since how it would merge is read as `gitlab::mr::view` reads it. In a project of the person's own about 10 more, and about 20 more while it could be merged now: whether a change would run without asking is found out by what the change itself looks at; while its branch is behind the target, what a rebase looks at as well. An earlier part of the conversation is 1, and the item again when it was read more than five minutes ago or changed since |
 | `gitlab::items::files`, `gitlab::items::file` | What a merge request changes, with the threads on the code; one whole file, before or after | 3 for the files, and one for each 40 conversations after the first; with them the item itself when nobody read it in the last five minutes; 1 to 3 for a file |
 | `gitlab::items::choices` | People, labels or milestones to choose from | one for each project, then none for five minutes |
+| `gitlab::items::change` | One change that `can` offered, on the person's click. Only iii's console may call it ([below](#a-click-in-the-console)) | what the function behind it takes |
 
 - What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, an item after 25 seconds, unless `fresh` is given or something changed. A page needs no timer of its own: [`gitlab::items::on-change`](#events) says when to read again.
 - What could not be read is in `problems`, by account or project, beside what could; so is a part GitLab failed on within its answer. When GitLab does not answer, or says to wait, the last answer comes with `late`. What an account may no longer see is forgotten, and does not come back as an older answer.
@@ -212,8 +214,51 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 - While one of several GitLabs gives no answer, its rows can be missing between the others'; `problems` says so. At the end of the others `next` is the cursor that was sent: ask for that part again later, and its rows come.
 - Names to choose from wait 20 seconds at most, however many projects and accounts are asked.
 - GitLab's lists cannot be filtered by checks or by what a review came to. Such a filter is in `unsupported`, and no rows come.
-- An action in `can` names the function for it and the fixed part of its input. A comment has a `can` of its own: an answer to its thread, and for one the account wrote itself a change. Its text, and a description, go only over the one that was read (`was`). One that needs the person's approval says so in `blocked`, since a page cannot ask for that. In [the person's own projects](#what-runs-in-the-persons-own-projects) the plain function is named where its own conditions hold for that change, and for a text that is there already only while it names nobody; only what is typed in, such as an `@`, can still make it refuse. A text with a line that begins with a slash and a word is blocked, since GitLab may carry that out. Deleting a comment asks everywhere.
+- An action in `can` names the function for it and the fixed part of its input. A comment has a `can` of its own: an answer to its thread, and for one the account wrote itself a change. Its text, and a description, go only over the one that was read (`was`). One that needs the person's approval says so in `blocked`, since a page cannot ask for that, or is [a click](#a-click-in-the-console) once the person turned that on. In [the person's own projects](#what-runs-in-the-persons-own-projects) the plain function is named where its own conditions hold for that change, and for a text that is there already only while it names nobody; only what is typed in, such as an `@`, can still make it refuse. A text with a line that begins with a slash and a word is blocked, since GitLab may carry that out. Deleting a comment asks everywhere.
 - A part that GitLab failed on, or that is longer than what was read, is named in `unread`. A comment only members see says `hidden: "internal"`.
+
+### A click in the console
+
+With the setting `console_changes` on, which it is not by itself, a click on the pull requests or issues page of iii's console changes things on GitLab without an approval of its own. Every action that would be `blocked` with `needs_approval` then names `gitlab::items::change`, and its fixed input is `{ do, fixed }`. The page sends what somebody fills in beside them:
+
+```json
+{
+  "do": "mr_comment",
+  "fixed": {
+    "account": "home",
+    "project": "group/project",
+    "iid": 12,
+    "title_now": "Fix the till"
+  },
+  "body": "Looks good."
+}
+```
+
+- **The same change.** Each `do` stands for one function that asks. It is read by that function's contract and runs the code that function runs after its approval, so it is checked and fails the same way. A field in `fixed` counts, whatever was filled in under its name.
+- **No more than it says.** A `do` takes only its own fields: `mr_labels` cannot close a merge request, and `mr_edit` refuses a title that makes it a draft or takes that away, which `mr_draft` and `mr_ready` are for. Merging, merging later and approving need `sha`, the commit that was shown, and fail when a newer one is there. Nothing else can be done this way: no function by its id, no request of the caller's own.
+- **What can set off a merge.** An approval, a resolved thread, a new title or text, and no longer being a draft can set off a merge that waits to happen by itself. For those `fixed` has `auto_merge_shown`: `set`, `not_set`, or `unknown` where GitLab does not say, which is warned of like `set`. GitLab is asked once more right before the change. When it is otherwise by then, or the call does not say what was shown, nothing is changed (`ChangeRefused` with `changed`). GitLab has no write that depends on it, so a merge that is set in the moment between that look and the change is still set off.
+- **What goes with it** is in `also`, for the person to read before: a pipeline that may deploy, approvals that go, environments that stop. It does not say whom GitLab tells, nor what depends on the text that is typed: whom it names, and which issues it closes.
+
+| `do` | The function behind it | Asked once more on the page |
+| --- | --- | --- |
+| `mr_comment`, `mr_reply` | `gitlab::mr::comment-any`, `gitlab::mr::reply-any` | no |
+| `mr_resolve`, `mr_review`, `mr_approve` | `gitlab::mr::reply-any`, `gitlab::mr::review-any`, `gitlab::mr::approve-any` | only while it is, or may be, set to merge by itself; a review only when it can approve |
+| `mr_unapprove` | `gitlab::mr::approve-any` | no |
+| `mr_edit` (title or text) | `gitlab::mr::edit-any` | only while it is, or may be, set to merge by itself |
+| `mr_labels`, `mr_assignees`, `mr_reviewers`, `mr_milestone`, `mr_draft` | `gitlab::mr::edit-any` | no |
+| `mr_ready`, `mr_reopen`, `mr_close` | `gitlab::mr::edit-any` | yes |
+| `mr_merge`, `mr_auto_merge` | `gitlab::mr::merge-any`, with whether the branch is deleted | yes |
+| `mr_stop_auto_merge` | `gitlab::mr::stop-auto-merge-any` | yes |
+| `mr_update_branch` | `gitlab::mr::rebase-any` | yes |
+| `mr_rerun` | `gitlab::pipeline::retry` | yes |
+| `issue_comment`, `issue_edit`, `issue_labels`, `issue_assignees`, `issue_milestone`, `issue_reopen` | `gitlab::issue::comment-any`, `gitlab::issue::edit-any` | no |
+| `issue_close` | `gitlab::issue::close-any` | yes |
+| `edit_comment` | `gitlab::comment::edit-any` | no |
+| `delete_comment` | `gitlab::comment::delete` | yes |
+
+- **Who may call it.** Only a page of the console. Another worker, an agent's chat, `mcp-apps`, `approval-gate`, `iii call` and the worker itself are refused, and so are a call through an observer, one with any metadata, one without a name, and every call while the engine does not say who made it. **The engine says that a page of the console called, not which one or who sat at it. Turn it on only where nobody else can connect to the engine.**
+- **What stays of it.** The call's wide event has `change`: `do`, the project's path and the number of the item, comment, thread or pipeline once the function's contract read them, and for one that failed `failed` with the failure's name and `code` or `status`. Its time and `outcome` stand beside it. No text, title or description is on it. The engine keeps its newest 1,000 log records, for an hour. For longer, run [events](https://github.com/JustYannicc/iii-workers/tree/main/workers/events), which keeps wide events and searches them.
+- Agents are denied it by name, in `agent-guard`'s default list and in `iii-permissions.yaml`. approval-gate never holds it.
 
 ### Downloading a file
 
@@ -817,6 +862,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `ServiceUnavailable` | GitLab or connect could not be reached, or did not answer in time | Try again later; for a change, look first whether it is there, since GitLab may have done it |
 | `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found`, or with a redirect that is not followed; `redirected_to` names another host when it leads to one, but not for `gitlab::api` | Read its `reason`. A change that was redirected to another host may have happened: look before sending it again |
 | `LineNotPlaced` | A comment on a line has no place in the diff that was read, GitLab no longer has that diff, or `sha` alone does not say which it was; nothing was posted | Read `gitlab::mr::diff` again and comment with the `sha` and `version` it gives |
+| `ChangeRefused` | A click in the console was not even tried: `forbidden`, the call is not a page's own; `unsupported`, `console_changes` is off; `invalid`, this change does not take that input; `changed`, what the page showed is otherwise by now. Nothing was changed | Its message says which |
 | `NotDone` | A change that is neither done nor simply refused; `code` says which way ([above](#how-a-change-ends)) | For `half_done`, `timeout` and `unavailable`, read the thing again before sending anything; for the others, read it again and ask anew |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |

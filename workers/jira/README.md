@@ -32,6 +32,7 @@ Entry `default-jira` in the default Compose namespace (`jira` when started direc
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
+| `console_changes` | `false` | Whether a click on the pages of iii's console changes things in Jira [without asking for an approval](#a-click-in-the-console). Whoever may call `configuration::set` can turn it on |
 | `default_site` | empty | The site a call uses when it names none and the account reaches several |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
 | `poll_seconds` | `60` | Seconds between two looks at an account while something observes its [event](#events) (30 to 3600) |
@@ -269,6 +270,7 @@ An issue somebody made in such a project without a request type may be none for 
 | `jira::items::list` | Issues over every site and any projects, a page at a time | one for each source. Three where a project or an issue of the question is not there for the account: Jira refuses all of the query then, its parser says which it was, and the rest is asked for. More than one page only where all of the first was given already, as after a bulk change |
 | `jira::items::read` | One issue whole: text, newest comments, ties, and in `can` what the account can do now | 6: the issue, its comments, what the account may do, its web links, its moves, and once more the fields the moves demand, where they demand some. 7 where Jira does not say with the issue what kind of project it is in, kept for a day. An earlier part of the comments is 1, and the issue again when it was read more than five minutes ago or changed since |
 | `jira::items::choices` | People or labels to choose from | one for each site, then none for five minutes; three where a project is not there for the account |
+| `jira::items::change` | One change that `can` offered, on the person's click. Only iii's console may call it ([below](#a-click-in-the-console)) | what the function behind it takes, and one for each person it gives the issue to or mentions |
 
 The sites an account reaches are asked for at most once a minute beside that.
 
@@ -283,12 +285,46 @@ The sites an account reaches are asked for at most once a minute beside that.
 - `state` is open or closed by the category of the status, with the site's own word for it as `name`. An issue that moved to another project is found under its old id, and answers with its new one; `ref` is the same for both.
 - The text and the comments are Jira's own documents (Atlassian Document Format), as JSON. A comment that is internal, or kept to a role or a group, says `hidden`.
 - On a customer's request `comment` names `jira-service-management::comments::create` and needs `public` besides the text, with "Internal note" and "Reply to the customer" to choose from and neither chosen beforehand. Whether an issue is one is the type of its project, which Jira says with the issue. Where Jira does not say it, or names a type nobody knows the readers of, the comment is `blocked` and says so.
-- `move` has a choice for each transition that is possible now, with the fields Jira demands for it and the issue does not hold yet: a list of values, a number, a date, a text, a comment or the assignee. A move that demands anything else is `blocked`, and says what for. A field that Jira says it has a default for is not asked for.
+- `move` has a choice for each transition that is possible now, with the fields Jira demands for it and the issue does not hold yet: a list of values, a number, a date, a text, a comment where only colleagues read it, or the assignee. A move that demands anything else is `blocked`, and says what for. A field that Jira says it has a default for is not asked for.
 - A title is changed only while nobody changed the issue since it was read. A text is offered to be changed only where plain words keep all it says; otherwise `blocked` says what would be lost. Blanks at the end of a line and empty lines at the end of the text may go, and an emoji becomes the same sign as text.
-- Whatever others see needs the person's approval of exactly that call, and a page can't ask for it yet: those actions are listed `blocked` with `needs_approval`. Watching an issue runs. When a page can ask, it adds the name of whom an issue is given to (`names.people`); every other name is there.
+- Whatever others see needs the person's approval of exactly that call, and a page can't ask for it yet: those actions are listed `blocked` with `needs_approval`. Watching an issue runs. When a page can ask, it adds the name of whom an issue is given to (`names.people`); every other name is there. Once the person turned that on, those actions are [clicks](#a-click-in-the-console) instead.
 - Pull requests are there only as far as Jira itself has them as web links. What only its development panel shows has no public API. Whoever may change the issue can write such a link, so its title says the host unless that is github.com or gitlab.com.
 - What the account may do is Jira's word for the issue. An archived project is not told apart.
 - People to choose from are those Jira finds among the first thousand it looks at, so there may always be `more`: search by name. Somebody without a name is not among them, since nobody could approve giving them an issue.
+
+### A click in the console
+
+With the setting `console_changes` on, which it is not by itself, a click on the issues page of iii's console changes things in Jira without an approval of its own. Every action that would be `blocked` with `needs_approval` then names `jira::items::change`, and its fixed input is `{ do, fixed }`. The page sends what somebody fills in beside them:
+
+```json
+{
+  "do": "edit",
+  "fixed": {
+    "account": "work",
+    "site": "example.atlassian.net",
+    "key": "PROJ-1",
+    "names": { "issue": "Fix the roof" },
+    "unchanged_since": "2026-12-08T10:00:00.000+0100"
+  },
+  "summary": "Fix the roof before spring"
+}
+```
+
+- **The same change.** Each `do` stands for one function that asks. It is read by that function's contract and runs the code that function runs after its approval, so it is checked and fails the same way. A field in `fixed` counts, whatever was filled in under its name. The page knows whom somebody chose only by an id, so the names of those people (`names.people`) are read from Jira here.
+- **No more than it says.** A `do` takes only its own fields, and nothing else can be done this way: no function by its id, no request of the caller's own.
+
+| `do` | The function behind it | Asked once more on the page |
+| --- | --- | --- |
+| `comment`, `edit_comment` | `jira::comments::create`, `jira::comments::update` | no |
+| `delete_comment` | `jira::comments::delete` | yes |
+| `edit`, `labels`, `assignees` | `jira::issues::update` | no |
+| `move` | `jira::issues::transition` | yes: a move can close the issue, and there may be no way back |
+
+- **A move** sets only the fields that very transition demands and the issue holds nothing in, asked of Jira again right before. Any other is refused by its name, and a move that is no longer offered with `changed`.
+- **On a service desk's request** a new comment is no click: it goes through `jira-service-management::comments::create`, whose approval says whether the customer reads it, and stays `blocked` with `needs_approval` here. Where Jira does not say what kind of project it is, the action is `blocked` too, and a call adds nothing. **A move takes no comment** in either of the two, since a move cannot say who reads it: one that demands a comment is `blocked` there.
+- **Who may call it.** Only a page of the console. Another worker, an agent's chat, `mcp-apps`, `approval-gate`, `iii call` and the worker itself are refused, and so are a call through an observer, one with any metadata, one without a name, and every call while the engine does not say who made it. **The engine says that a page of the console called, not which one or who sat at it. Turn it on only where nobody else can connect to the engine.**
+- **What stays of it.** The call's wide event has `change`: `do`, the site, the issue's key and a comment's id once the function's contract read them, for a move the ids of the fields it set, and for one that failed `failed` with the failure's name and `code` or `status`. Its time and `outcome` stand beside it. No text, title or description is on it. The engine keeps its newest 1,000 log records, for an hour. For longer, run [events](https://github.com/JustYannicc/iii-workers/tree/main/workers/events), which keeps wide events and searches them.
+- Agents are denied it by name, in `agent-guard`'s default list and in `iii-permissions.yaml`. approval-gate never holds it.
 
 ### Generated: every documented operation
 
@@ -551,6 +587,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `CommentNotAdded` | The issue is a customer's request. Nothing was added | Call `jira-service-management::comments::create`, as the message says |
 | `WouldLoseFormatting` | The new text would have lost formatting of a description or comment that says something; `lost` names it. Nothing was changed | Send the document that is there with only its words changed; or say in `names.dropped` what the person agrees to lose |
 | `PartsNotKept` | The new text has other pictures or other parts no line can show than what stands there now, in another order, or none because it is plain. Nothing was changed | Read the document again, change only the words around them and send it whole |
+| `ChangeRefused` | A click in the console was not even tried: `forbidden`, the call is not a page's own; `unsupported`, `console_changes` is off; `invalid`, this change does not take that input; `changed`, Jira no longer offers that move. Nothing was changed | Its message says which |
 | `ChangedSince` | Somebody changed the issue after the `unchanged_since` given. Nothing was changed | Read it again |
 | `NothingChanged` | A function that runs without asking could not read what it would replace: a preference, or the person's own columns. Nothing was sent | Try again |
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `before` is what the change replaces, and `rest_unreadable` what it leaves out and cannot send back; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew; for `rest_unreadable`, make the change in Jira itself |

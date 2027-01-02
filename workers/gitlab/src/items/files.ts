@@ -2,7 +2,7 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { invalid, keeping, refreshAfter, stamp } from "item-pages";
+import { invalid, keeping, offeredIn, refreshAfter, stamp } from "item-pages";
 import { ItemsFailed } from "item-pages/format";
 import type { Problem } from "item-pages/format";
 
@@ -10,7 +10,9 @@ import { itemFiles } from "../contracts/items-files.ts";
 import type { Change } from "../contracts/items-files.ts";
 import type { Talk } from "../contracts/items-read.ts";
 import { note } from "../service.ts";
+import { settings } from "../settings.ts";
 import type { Account } from "./accounts.ts";
+import { throughClick } from "./actions.ts";
 import type { Address } from "./address.ts";
 import { asked } from "./asked.ts";
 import { changesOf, commitOf, headMoved, newestFor } from "./diffs.ts";
@@ -85,7 +87,15 @@ const threadsOf = (
         ];
       }
     );
-    return { at, isCut: value.isCut, isLong: isLongUnsaid(value.nodes), talk };
+    const { console_changes: isOn } = yield* settings.get;
+    return {
+      at,
+      isCut: value.isCut,
+      isLong: isLongUnsaid(value.nodes),
+      talk: isOn
+        ? talk.map((entry) => offeredIn(entry, throughClick(room)))
+        : talk,
+    };
   });
 
 const AFTER = /^(?<head>[0-9a-f]+)\.(?<id>\d+)\.(?<from>\d+)$/u;

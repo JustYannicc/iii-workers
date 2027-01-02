@@ -1064,6 +1064,10 @@
     "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
   },
   {
+    "glob": "gitlab::items::change",
+    "why": "A person's own click on the pull requests or issues page: it merges, closes and comments without an approval. It answers only a page of the console anyway; an agent calls the function itself, which asks."
+  },
+  {
     "glob": "gitlab::relay::*",
     "why": "A port through which Git fetches a repository as the connected GitLab account, for the ide worker alone once the person asked for that repository: never through an agent."
   },
@@ -1086,6 +1090,10 @@
   {
     "glob": "*::failure-detail",
     "why": "Generated per worker for one bound call to read a full failure; agents already receive their own failures through the harness path."
+  },
+  {
+    "glob": "jira::items::change",
+    "why": "A person's own click on the issues page: it moves, changes and comments without an approval. It answers only a page of the console anyway; an agent calls the function itself, which asks."
   },
   {
     "glob": "jira::api::add-field-to-default-screen",

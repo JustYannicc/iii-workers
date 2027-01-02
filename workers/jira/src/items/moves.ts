@@ -12,7 +12,7 @@ import type { Input } from "./actions.ts";
 // in Jira, and says so.
 // https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-transitions-get
 import type { Readers } from "./readers.ts";
-import { isForCustomer, readersOf, whyUnsaid } from "./readers.ts";
+import { readersOf, whyUnsaid } from "./readers.ts";
 
 type At = Effect.Success<ReturnType<typeof siteOf>>;
 type Choice = NonNullable<Action["choices"]>[number];
@@ -64,11 +64,7 @@ const wordsOf = (values: readonly Schema.Json[], word: "name" | "value") => {
 const NAMED = new Set(["priority", "resolution", "version", "component"]);
 
 /** What a demanded field is asked for with; undefined for one a page has nothing for. */
-const needOf = (
-  id: string,
-  field: Field,
-  readers: string | undefined
-): Need | undefined => {
+const needOf = (id: string, field: Field): Need | undefined => {
   const { allowedValues, name, schema } = field;
   const type = schema?.type ?? "";
   const label = name ?? id;
@@ -84,10 +80,7 @@ const needOf = (
       : need(`${at}.${word}`, label, { values });
   }
   if (type === "comments-page") {
-    return need(
-      "comment",
-      isForCustomer(readers) ? `${label}, which the customer reads` : label
-    );
+    return need("comment", label);
   }
   if (type === "number") {
     return need(at, label, { of: "number" });
@@ -107,6 +100,9 @@ const isEmpty = (value: Schema.Json | undefined) =>
   value === null ||
   value === "" ||
   (Array.isArray(value) && value.length === 0);
+
+/** Where a comment that goes with a move has only colleagues to read it, which Jira has to say. */
+const isAmongColleagues = ({ isRequest }: Readers) => isRequest === false;
 
 /** The fields these transitions demand and Jira does not fill by itself. */
 const demandedBy = ({ fields }: Transition) =>
@@ -153,14 +149,20 @@ const choiceOf = (
   const demanded = demandedBy(transition).filter((one) => empty.has(one.id));
   const asked = demanded.map((one) => ({
     ...one,
-    need: needOf(one.id, one.field, readers),
+    need: needOf(one.id, one.field),
   }));
-  const needs = asked.flatMap((one) => one.need ?? []);
+  // A move can't say whether a comment is a note or a reply, so on a request it takes none.
+  const needs = asked.flatMap((one) =>
+    one.need === undefined ||
+    (one.need.field === "comment" && !isAmongColleagues(known))
+      ? []
+      : [one.need]
+  );
   const unasked = asked
     .filter((one) => one.need === undefined)
     .map((one) => one.field.name ?? one.id);
   const custom = asked.filter((one) => CUSTOM.test(one.id));
-  const hasComment = needs.some(({ field }) => field === "comment");
+  const hasComment = asked.some((one) => one.need?.field === "comment");
   const names: Input = {
     issue: title,
     status,
@@ -170,15 +172,21 @@ const choiceOf = (
       dropped: [],
       fields: custom.map((one) => one.field.name ?? one.id),
     }),
-    ...(hasComment && readers !== undefined && { seenBy: readers }),
+    ...(hasComment &&
+      isAmongColleagues(known) &&
+      readers !== undefined && { seenBy: readers }),
   };
   const why =
     unasked.length > 0
       ? `Jira asks for ${unasked.join(" and ")} with it, which can't be filled in here. Move it in Jira.`
       : undefined;
   const silent =
-    hasComment && readers === undefined
-      ? `Jira asks for a comment with it. ${whyUnsaid(known, "Move it in Jira.")}`
+    hasComment && !isAmongColleagues(known)
+      ? `Jira asks for a comment with it. ${
+          known.isRequest === true
+            ? "On a service desk's request the customer would read it, and a move can't say that they should not. Move it in Jira."
+            : whyUnsaid(known, "Move it in Jira.")
+        }`
       : undefined;
   const blocked = why ?? silent;
   return {
@@ -199,6 +207,19 @@ interface Offered {
   readonly empty: ReadonlySet<string>;
   readonly possible: readonly Transition[];
 }
+
+/**
+ * What a move takes: the fields this very transition demands, the issue holds nothing in and a page can
+ * ask for, by their ids, `comment` among them. Undefined for one that is not offered now.
+ */
+export const takenBy = ({ empty, possible }: Offered, to: string) => {
+  const transition = possible.find(({ id }) => id === to);
+  return transition === undefined
+    ? undefined
+    : demandedBy(transition).flatMap(({ field, id }) =>
+        empty.has(id) && needOf(id, field) !== undefined ? [id] : []
+      );
+};
 
 /** Every move that is possible now, as the page gets it. */
 export const movesIn = ({ empty, possible }: Offered, of: Of) =>

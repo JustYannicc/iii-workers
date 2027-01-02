@@ -24,6 +24,9 @@ rules:
   - "!jira::issues::watch-look"
   # Tells pages of changes: whoever could call it could tell them of changes there were not.
   - "!jira::items::look"
+  # A person's own click on a page of the console, which asks for no approval. It refuses every other
+  # caller itself; an agent calls the function that asks.
+  - "!jira::items::change"
   # What several projects or the whole site share, and who may do what: no approval of one call
   # says whom it reaches, so no agent ever calls them, and they always refuse.
   - "!jira::api::add-field-to-default-screen"
