@@ -16,7 +16,7 @@ from settings import settings
 from replies import ROUTES, TEXT, reply
 
 API, variant = sys.argv[1:]
-configured = variant in ("profile", "command", "file")
+configured = variant in ("profile", "command", "file", "vision")
 print("variant", variant)
 EXPECTED = ROUTES[API]
 EXE = "/trial/grok"
@@ -42,6 +42,10 @@ if configured:
     env.update(GROK_MEMORY="0", GROK_SUBAGENTS="0", OTEL_SDK_DISABLED="true")
 if configured or variant == "no-suggestions":
     env["GROK_PROMPT_SUGGESTIONS"] = "0"
+if configured or variant == "no-refresh":
+    env["GROK_TITLE_REFRESH"] = "0"
+if configured or variant == "no-turn-summary":
+    env["GROK_TURN_SUMMARY"] = "0"
 summary = variant == "label-summary"
 (folder / "config.toml").write_text(settings(API, URL, variant))
 
@@ -105,13 +109,13 @@ class Gateway(BaseHTTPRequestHandler):
         if body.get("model") != "m" and not is_summary:
             return self.reject("wrong model")
         if count:
+            self.respond(200, b'{"input_tokens":10}')
             print("POST count_tokens status=200")
-            return self.respond(200, b'{"input_tokens":10}')
+            return
         stream = body.get("stream") is True
         main = "Say hello." in json.dumps(body.get("input", body.get("messages", [])))
         calls.append(main and not is_summary)
         number = len(calls)
-        print(f"POST {route} #{number} status=200 stream={stream} summary_alias={is_summary} prompt={main} tools={bool(body.get('tools'))}")
         seen.describe(body)
         if configured:
             for t in body.get("tools") or []:
@@ -125,6 +129,7 @@ class Gateway(BaseHTTPRequestHandler):
             data = data.replace(b'"model":"m"', b'"model":"m-summary"')
         self.respond(200, data, stream)
         seen.sent()
+        print(f"POST {route} #{number} status=200 stream={stream} summary_alias={is_summary} prompt={main} tools={bool(body.get('tools'))}")
 
 
 class Server(ThreadingHTTPServer):
@@ -243,8 +248,10 @@ def exchange(start):
     if variant == "effort":
         print("ACP effort selector", any(opt.get("category") == "thought_level"
                 or opt.get("id") in ("effort", "reasoning_effort") for opt in opened.get("configOptions", [])))
-    result = ask(start + 1, "session/prompt", sessionId=opened["sessionId"],
-                 prompt=[dict(type="text", text="Say hello.")])
+    prompt = [dict(type="text", text="Say hello.")]
+    if variant == "vision":
+        prompt.append(dict(type="image", mimeType="image/png", data=seen.PIXEL))
+    result = ask(start + 1, "session/prompt", sessionId=opened["sessionId"], prompt=prompt)
     reason = result.get("stopReason")
     print("stopReason", reason if reason in reasons else "other")
     end = time.monotonic() + 2
@@ -291,6 +298,8 @@ with open(HOME / "stderr", "w") as log:
         text = (HOME / "stderr").read_text(errors="replace").lower()
         tags = ("invalid", "unexpected", "timeout", "parse", "stream", "missing field", "error")
         print("stderr categories", [tag for tag in tags if tag in text])
+if variant == "vision" and not seen.attached:
+    sys.exit("No image in the conversation request")
 if failures or not any(calls):
     sys.exit("Expected only valid gateway calls, including the prompt.")
 print("Gateway turn completed", API)

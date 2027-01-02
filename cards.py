@@ -4,6 +4,34 @@ import json
 from replies import encode
 
 
+def marker_tool(tools, kind):
+    """A side request can carry a different tool list than the actual turn."""
+    names = {"command": {"bash", "shell", "run_shell_command", "run_terminal_command"},
+             "file": {"write", "write_file", "write_to_file"}}
+    for tool in tools:
+        function = tool.get("function") or {}
+        if function.get("name", "").lower() not in names[kind]:
+            continue
+        params = function.get("parameters") or {}
+        fields = params.get("properties") or {}
+        if kind == "command":
+            if "command" not in fields:
+                continue
+            args = {"command": "echo written > made.txt"}
+            if "is_background" in fields:
+                args["is_background"] = False
+        else:
+            path = next((key for key in ("path", "file_path", "filePath") if key in fields), None)
+            if not path or "content" not in fields:
+                continue
+            args = {path: "made.txt", "content": "written"}
+        if "description" in fields:
+            args["description"] = "Write the example marker"
+        if all(name in args for name in (params.get("required") or [])):
+            return function["name"], args
+    return None
+
+
 class Card:
     def __init__(self, kind, workspace):
         self.kind = kind
@@ -32,22 +60,17 @@ class Card:
             return None
         if "Say hello." not in json.dumps(latest) or self.called:
             return None
-        tools = [t.get("function", {}) for t in body["tools"]]
-        names = ("bash", "Bash", "shell") if self.kind == "command" else ("write", "write_file", "Write")
-        tool = next((t for t in tools if t.get("name") in names), None)
-        if not tool:
-            raise AssertionError("Expected a supported tool")
-        props = tool["parameters"]["properties"]
-        if self.kind == "command":
-            args = {"command": "echo written > made.txt"}
-            if "description" in props:
-                args["description"] = "Write the example marker"
-        else:
-            field = next(key for key in ("path", "file_path", "filePath") if key in props)
-            args = {field: str(self.path), "content": "written"}
+        action = marker_tool(body["tools"], self.kind)
+        if not action:
+            # Answer this request normally. A later request can still offer the
+            # marker tool. check() requires the call and a card at turn end.
+            print("Marker tool unavailable in this request", self.kind)
+            return None
+        name, args = action
+        print("Calling marker tool", name)
         self.called = True
         call = dict(id="call_marker", type="function",
-                    function=dict(name=tool["name"], arguments=encode(args)))
+                    function=dict(name=name, arguments=encode(args)))
         if stream:
             call["index"] = 0
         message = dict(role="assistant", tool_calls=[call])
@@ -65,6 +88,8 @@ class Card:
                 + frame([], usage) + "data: [DONE]\n\n").encode()
 
     def check(self):
+        print("Card outcome", self.kind, "called", self.called, "cards", self.count,
+              "allowed", self.allow, "marker", self.path.exists(), "tool_result", self.result)
         if not self.called or self.count != 1 or self.path.exists() != self.allow:
             raise AssertionError("Permission card outcome did not match")
         if self.allow:

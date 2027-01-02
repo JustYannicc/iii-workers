@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: b960b6ea8f9b92d09bb09e0d3d0d9722ea8f783f
+  SOURCE: 693fc54b41d48973bcd39cd7290ae3a5f070d436
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -32,7 +32,7 @@ jobs:
           path: workers
           persist-credentials: false
       - uses: actions/setup-node@v4
-        with: { node-version: 24, package-manager-cache: false }
+        with: { node-version: 24 }
       - name: Build console pages
         working-directory: workers
         run: |
@@ -65,12 +65,14 @@ jobs:
           docker run --rm --network none -v "$RUNNER_TEMP/profile:/trial-test:ro" grok-trial profile
   standalone:
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - run: docker build -t grok-trial .
+      - name: Check the example tools and image detector
+        run: python3 fixture_test.py
       - name: Protocols, request counts and ACP permission cards
         run: |
           status=0
@@ -86,9 +88,10 @@ jobs:
           }
           for api in chat_completions responses messages; do
             run_trial "$api" profile
+            run_trial "$api" vision
             run_trial "$api" effort
           done
-          for variant in baseline no-retries no-suggestions label-summary command file; do
+          for variant in baseline no-retries no-suggestions no-refresh no-turn-summary label-summary command file; do
             run_trial chat_completions "$variant"
           done
           exit "$status"
