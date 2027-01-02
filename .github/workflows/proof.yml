@@ -1,0 +1,80 @@
+name: Gateway profiles in eight ACP agents
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 8099469c4190ab611d0460dd95d0d0784062ca90
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: lint }
+          - { test: rust }
+          - { test: agents, version: pinned }
+          - { test: agents, version: latest }
+          - { test: cline, version: pinned }
+          - { test: qwen, version: pinned }
+          - { test: kimi, version: pinned }
+          - { test: vibe, version: pinned }
+          - { test: gemini, version: pinned }
+          - { test: copilot, version: pinned, node: 22 }
+          - { test: omp, version: pinned, node: 22 }
+          - { test: fast-agent, version: pinned, node: 22 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node || 24 }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.test == 'omp'
+        with: { bun-version: latest }
+      - uses: actions/setup-python@v6
+        if: matrix.test == 'fast-agent'
+        with: { python-version: '3.13' }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Rust
+        if: matrix.test == 'lint' || matrix.test == 'rust'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Existing agents with a local model
+        if: matrix.test == 'agents'
+        working-directory: acp-client
+        run: bash tests/real-agents.sh ${{ matrix.version }}
+      - name: Gateway profile with a local model
+        if: matrix.test != 'agents' && matrix.test != 'lint' && matrix.test != 'rust'
+        working-directory: acp-client
+        run: bash tests/real-profiles.sh ${{ matrix.version }} ${{ matrix.test }}
