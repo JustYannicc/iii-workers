@@ -3510,7 +3510,7 @@ const choiceFailure = (failure: Failure, ready: boolean) =>
   failure.code === "function_not_found"
     ? new SaidHere({
         message:
-          "Connect needs to be restarted before you can change how agents use this account.",
+          "Part of iii has to be restarted before you can change how agents use this account.",
       })
     : failure;
 

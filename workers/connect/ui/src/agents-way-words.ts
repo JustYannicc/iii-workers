@@ -30,22 +30,18 @@ export const untickedWords = (name: string, way: Listed, now: number) => {
 
 type Outstanding = (typeof chooseAgentsWay.output.Type)["still_out"];
 
+/** How many other places still have the sign-in; null where that could not be checked. */
 export const stillOut = ({ copies, deliveries }: Outstanding) => {
-  const left = [];
-  if (copies !== null && copies > 0) {
-    left.push(`${copies} ${copies === 1 ? "copy" : "copies"}`);
-  }
-  if (deliveries !== null && deliveries > 0) {
-    left.push(`${deliveries} ${deliveries === 1 ? "delivery" : "deliveries"}`);
-  }
+  const places = (copies ?? 0) + (deliveries ?? 0);
   const words = [];
-  if (left.length > 0) {
-    const verb = (copies ?? 0) + (deliveries ?? 0) === 1 ? "is" : "are";
-    words.push(`${left.join(" and ")} ${verb} still out, iii tries again.`);
+  if (places > 0) {
+    words.push(
+      `The normal sign-in is still in ${places} other ${places === 1 ? "place" : "places"}. iii tries again to take it back.`
+    );
   }
   if (copies === null || deliveries === null) {
     words.push(
-      "iii couldn't check whether every copy has been taken back. It tries again."
+      "iii couldn't check whether the normal sign-in is still somewhere else. It tries again."
     );
   }
   return words.length > 0 ? words.join(" ") : undefined;

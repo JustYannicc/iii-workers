@@ -178,7 +178,7 @@ test("a missing way back with tools off gives the usual failure", async () => {
   await pressInDialog(BACK);
   await vi.waitFor(() => {
     assert.ok(page.row().includes(GENERIC));
-    assert.ok(!page.row().includes("Connect needs to be restarted"));
+    assert.ok(!page.row().includes("has to be restarted"));
     assert.ok(page.row().includes("Agent tools"));
     assert.ok(!page.row().includes("missing handler"));
   });
@@ -187,7 +187,7 @@ test("a missing way back with tools off gives the usual failure", async () => {
 test.each([
   [
     "missing",
-    "Connect needs to be restarted before you can change how agents use this account.",
+    "Part of iii has to be restarted before you can change how agents use this account.",
   ],
   ["changed", "That name now belongs to a different account."],
 ])(
@@ -222,18 +222,18 @@ test("another account with the same name cannot take over a pending choice", asy
   assert.deepEqual(page.writes, []);
 });
 
-test("a choice that left copies out says so under the switch after Save", async () => {
+test("a sign-in that is still somewhere else is said under the switch after Save", async () => {
   await open(NORMAL, { counts: { copies: 2, deliveries: null } });
   await tick(SWITCH);
   await tick(REFUSE);
   await pressInDialog("Save");
   await vi.waitFor(() => {
     assert.ok(
-      dialogText().includes("2 copies are still out, iii tries again.")
+      dialogText().includes("The normal sign-in is still in 2 other places.")
     );
     assert.ok(
       dialogText().includes(
-        "iii couldn't check whether every copy has been taken back."
+        "iii couldn't check whether the normal sign-in is still somewhere else."
       )
     );
     assert.ok(field(SWITCH).checked);
