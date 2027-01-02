@@ -368,6 +368,38 @@ test("nobody can catch the refusal of a write handed over for the end", async ()
   );
 });
 
+test("a write handed over in a savepoint that goes back is never saved", async () => {
+  await run(() =>
+    Effect.gen(function* goneWithSavepoint() {
+      const { sql, token } = yield* setup;
+      const inSavepoint = (ending: Effect.Effect<void, string>) =>
+        within(token, (atEnd: AtEnd<never>) =>
+          Effect.andThen(
+            write("beside"),
+            Effect.ignore(
+              sql.withTransaction(
+                Effect.andThen(
+                  atEnd(
+                    lastWrite(() => sql`INSERT INTO written VALUES ('gone')`)
+                  ),
+                  ending
+                )
+              )
+            )
+          )
+        );
+      // Whether the savepoint goes back or not: it is no place for such a write.
+      for (const ending of [Effect.fail("caught"), Effect.void]) {
+        const work = inSavepoint(ending);
+        for (const use of [work, joined(token, work)]) {
+          assert.ok(Exit.isFailure(yield* Effect.exit(use)));
+        }
+      }
+      assert.deepEqual(yield* values, []);
+    })
+  );
+});
+
 test("a write kept for after its transaction is refused", async () => {
   await run(() =>
     Effect.gen(function* keepForLater() {

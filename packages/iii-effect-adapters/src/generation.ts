@@ -633,24 +633,46 @@ export const fencedWith = <Q, QE, QR, A, E, R, E2 = never>(
 /** Hands over a write for the end of the transaction. Its refusal ends that. */
 export type AtEnd<E> = (
   write: LastWrite<E>
-) => Effect.Effect<void, SqlError.SqlError>;
+) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
-// Whoever kept it for later is refused, or their write would be lost in silence.
-const collector = <E>(add: (write: LastWrite<E>) => void) => {
-  let open = true;
-  const atEnd: AtEnd<E> = (write) =>
-    Effect.suspend(() => {
-      if (!open) {
-        return Effect.fail(halfDone());
-      }
-      add(write);
-      return Effect.void;
-    });
-  const close = Effect.sync(() => {
-    open = false;
+const activeTransaction = Effect.gen(function* findActive() {
+  const sql = yield* SqlClient.SqlClient;
+  return Option.getOrUndefined(
+    yield* Effect.serviceOption(sql.transactionService)
+  );
+});
+
+// It takes writes for the one transaction it was made in, while the work there runs. A
+// savepoint of that work's own is another one: if it went back, its write would stay.
+const collecting = <A, E, R, E2>(
+  add: (write: LastWrite<E2>) => void,
+  work: (atEnd: AtEnd<E2>) => Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* collectWrites() {
+    const own = yield* activeTransaction;
+    let open = true;
+    let strayed = false;
+    const atEnd: AtEnd<E2> = (write) =>
+      activeTransaction.pipe(
+        Effect.flatMap((active) => {
+          if (open && own !== undefined && active === own) {
+            add(write);
+            return Effect.void;
+          }
+          strayed = true;
+          return Effect.fail(halfDone());
+        })
+      );
+    const value = yield* work(atEnd).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          open = false;
+        })
+      )
+    );
+    // Even if somebody caught that.
+    return strayed ? yield* Effect.fail(halfDone()) : value;
   });
-  return { atEnd, close };
-};
 
 /**
  * Work that may run in a sequential `leaseTransaction`. There it needs no check and
@@ -661,6 +683,7 @@ const collector = <E>(add: (write: LastWrite<E>) => void) => {
  * `atEnd` is for a write that nothing in this transaction reads any more: whoever asks
  * for that row later in it still finds the old one. Either way it goes out, in the order
  * given, in front of the last lease check, and nobody can catch its refusal before that.
+ * In a savepoint that `work` opens itself it refuses, and that ends the transaction.
  */
 export const within = <A, E, R, E2 = never>(
   token: Generation,
@@ -670,20 +693,14 @@ export const within = <A, E, R, E2 = never>(
     if (!found) {
       return fencedWith(token, nothing, () => {
         const last: LastWrite<E2>[] = [];
-        const { atEnd, close } = collector<E2>((write) => {
+        return collecting<A, E, R, E2>((write) => {
           last.push(write);
-        });
-        return work(atEnd).pipe(
-          Effect.ensuring(close),
-          Effect.map((value) => ({ last, value }))
-        );
+        }, work).pipe(Effect.map((value) => ({ last, value })));
       });
     }
-    const { atEnd, close } = collector<E2>((write) => {
+    return collecting<A, E, R, E2>((write) => {
       found.joined.push(write);
-    });
-    return work(atEnd).pipe(
-      Effect.ensuring(close),
+    }, work).pipe(
       Effect.onError(() =>
         Effect.sync(() => {
           found.broken = true;
