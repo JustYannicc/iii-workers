@@ -65,6 +65,8 @@ const holder = 'the-one-trying'
 const part = async (name, run) => { console.log(`--- ${name}`); try { await run() } catch (e) { is(`${name} went through`, false, said(e)) } await call('control', { holder, seconds: 0 }) }
 // The question of the worker's own lock check, word for word.
 const LOCK = "dumpsys window policy 2>/dev/null | grep -E '^ *(showing|screenState)='; dumpsys trust 2>/dev/null | grep -E 'deviceLocked='; exit 0"
+// What stands in front, for a part that fails: a slow machine shows "isn't responding" now and then.
+const front = () => note(`in front: ${sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity processes | grep -c 'mNotResponding=true'; cat /proc/loadavg").trim().split(/\s*\n\s*/).join(' | ')}`)
 const timed = (line) => { const at = Date.now(), out = sh(line).trim(); return [Date.now() - at, out] }
 try {
   const boot = Date.now(); let on = await call('devices::boot', { anyway: true }, 200_000); if (on.no) note(`boot: ${on.no}`)
@@ -89,7 +91,7 @@ try {
   const finger = (phase, y) => call('touch', { phase, x, y, picture: size, holder })
   const said_ = [await finger('down', size.height * 0.8)]; for (let i = 1; i <= 12; i++) { said_.push(await finger('move', size.height * (0.8 - i * 0.045))); await wait(16) } said_.push(await finger('up', size.height * 0.26)); await wait(1500)
   is('a finger drawn over the picture is taken', said_.every((s) => s.ok), said_.find((s) => !s.ok)); is('Settings moved with it', before !== '' && (await look(holder)) !== before); is(`and the picture showed it (${(v.counts.delta ?? 0) - had} more pictures)`, (v.counts.delta ?? 0) - had >= 5, v.counts)
-  await call('control', { holder, seconds: 60 }); const turned = await call('rotate', { holder }), at_ = Date.now(), wide = await until(12_000, () => v.sizes.some((size) => size.width > size.height)); is(`turning gives a wide picture (${Date.now() - at_} ms), sizes: ${JSON.stringify(v.sizes.map((size) => `${size.width}x${size.height}`))}`, turned.ok && !!wide, [turned, v.why])
+  await call('control', { holder, seconds: 60 }); const turned = await call('rotate', { holder }), at_ = Date.now(), wide = await until(12_000, () => v.sizes.some((size) => size.width > size.height)); is(`turning gives a wide picture (${Date.now() - at_} ms), sizes: ${JSON.stringify(v.sizes.map((size) => `${size.width}x${size.height}`))}`, turned.ok && !!wide, [turned, v.why]) || front()
   await call('rotate', { holder }); await wait(2500); writeFileSync(join(R, 'stream.bin'), Buffer.concat(v.all))
   await call('control', { holder, seconds: 60 }); const times = []; for (let i = 0; i < 10; i++) { const at = Date.now(); await finger('down', size.height * 0.5); await finger('up', size.height * 0.5); times.push(Date.now() - at); await wait(150) } note(`down and up together, ten times: ${times.sort((a, b) => a - b).join(', ')} ms`)
   await call('control', { holder, seconds: 0 }); await v.stop(); await clean('after the last viewer left')
@@ -121,7 +123,7 @@ try {
 
   if (worker.exitCode !== null || worker.signalCode) { worker = start(); await until(40_000, async () => (await state()) === 'Booted') }
   await part('the screen as text', async () => {
-  await unlock(); await call('apps::terminate', { bundle_id: 'com.android.settings' }); await call('apps::launch', { bundle_id: 'com.android.settings' }); await wait(3000); const text = await look(), net = ref(text, 'Network'); is(`Settings is read as text (${text.split('\n').length} lines)`, !!net, text.slice(0, 300))
+  await unlock(); await call('apps::terminate', { bundle_id: 'com.android.settings' }); await call('apps::launch', { bundle_id: 'com.android.settings' }); await wait(3000); const text = await look(), net = ref(text, 'Network'); is(`Settings is read as text (${text.split('\n').length} lines)`, !!net, text.slice(0, 300)) || front()
   if (net) { const tap = await call('tap', { ref: net }); await wait(2000); const then = await look(); const went = tap.ok && then !== text && /Internet|SIM|Airplane/.test(then); if (API >= 36) is('a tap by its ref opens the page behind it', went, [tap, then.slice(0, 200)]); else note(`a tap by ref before Android 16: ${went ? 'works' : JSON.stringify(tap)}`) }
   is('no text of a screen stays on the emulator', sh('ls -a /data/local/tmp /sdcard | grep -iE "window_dump|iii-"; true').trim() === '', sh('ls -a /data/local/tmp /sdcard'))
 
