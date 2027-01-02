@@ -42,9 +42,9 @@ export const newTop = (base: string, profile: Profile, shown: NewPage) =>
 const role = (
   base: string,
   key: string,
-  r: readonly [string, string, string]
+  r: readonly [string, string, string | undefined]
 ) =>
-  `<div componentkey="entity-collection-item-${key}"><a href="https://www.linkedin.com/company/1/"><figure></figure></a><a href="${base}/details/experience/edit/forms/position/${key}/"><div><div><div><p>${r[0]}</p><p>${r[1]}</p></div></div>${r[2] === undefined ? "" : `<p>${r[2]}</p>`}<p>Exampleville · Hybrid</p></div></a><p>A note of LinkedIn's</p></div>`;
+  `<div componentkey="entity-collection-item-${key}"><a href="https://www.linkedin.com/company/1/"><figure></figure></a><a href="${base}/details/experience/edit/forms/position/${key}/"><div><div><div><p>${r[0]}</p><p>${r[1]}</p></div></div>${r[2] === undefined ? "" : `<p>${r[2]}</p>`}<p>8001 Exampleville · Hybrid</p></div></a><p>A note of LinkedIn's</p></div>`;
 
 const LISTS = {
   education: (base: string, { schools }: Profile) =>
