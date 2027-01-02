@@ -7,8 +7,8 @@ permissions:
 # iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
-  L0: fb931819dc326953c7d49b62fd730d5d1566d763
-  L16: 1e1a1488fc0b11c9cb6711b3095c9c13f514c93b
+  L0: 3b10da3d52dd0823dabfa6192b4dfad4e2b1eff5
+  L16: 5cc6f3a6a698f28056c7f87918bf4ecceb5ee990
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -29,11 +29,8 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: provider-claude-code, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: acp-client, layers: "16", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: provider-openai-codex, layers: "16", kind: merged, crates: provider-openai-codex, pages: "llm-router provider-openai-codex", engine: true }
           - { name: harness, layers: "16", kind: harness, pages: harness, engine: true }
-          - { name: checks, layers: "16", kind: checks }
-          - { name: with-the-real-claude-code, layers: "16", kind: real }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
