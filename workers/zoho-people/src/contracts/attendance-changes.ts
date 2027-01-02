@@ -2,6 +2,7 @@
 // person's approval of exactly that call, and says in one line what it does.
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { MaybeDone } from "web-sessions/contracts";
 
 import {
   Clock,
@@ -19,7 +20,11 @@ import { WebFailure } from "./pages.ts";
 import { forWhom, goesTo, said, saying, whose } from "./said.ts";
 
 const Changed = Schema.Struct({ ok: Schema.Literal(true) });
-const WebAskFailure = Schema.Union([WebFailure, NeedsPersonApproval]);
+const WebAskFailure = Schema.Union([
+  WebFailure,
+  NeedsPersonApproval,
+  MaybeDone,
+]);
 
 /**
  * Managers or others may be notified of a changed entry, and of a late or early check-in or
@@ -30,7 +35,7 @@ const TOLD = "managers may be told";
 
 const punching = (way: "in" | "out") =>
   asking({
-    description: `Checks the person ${way} now, as the Check-${way} button in Zoho People does. Where Zoho does not let the person's role check ${way} through its API, it presses that button on the web app instead, through iii's browser worker, once the person has signed in there with zoho-people::pages::sign-in; a note cannot be sent that way, and note_left_out then says so, and Zoho may record a location with it.`,
+    description: `Checks the person ${way} now, as the Check-${way} button in Zoho People does. Where Zoho does not let the person's role check ${way} through its API, it presses that button on the web app instead, once the person has connected the website for that account on Connections; a note cannot be sent that way, and note_left_out then says so, and Zoho may record a location with it. On MaybeDone, read attendance before trying again.`,
     error: WebAskFailure,
     id: `zoho-people::attendance::check-${way}`,
     input: Schema.Struct({

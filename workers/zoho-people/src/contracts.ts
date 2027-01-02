@@ -28,7 +28,6 @@ export {
   WebFailure,
   WebSignInRequired,
   readPage,
-  signIn,
 } from "./contracts/pages.ts";
 export {
   Job,
@@ -135,6 +134,7 @@ export {
   describeDeleteTimesheet,
   describeUpdateFor,
 } from "./contracts/timesheets.ts";
+export { MaybeDone } from "web-sessions/contracts";
 export { AlreadySubmitted } from "./contracts/submitted.ts";
 export { NotWhatWasApproved } from "./contracts/asking.ts";
 export { NeedsPersonApproval } from "person-approval/contract";

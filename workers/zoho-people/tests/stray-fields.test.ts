@@ -66,7 +66,6 @@ const OTHERS = [
   other(contracts.startTimer, undefined, { date: "2026-03-05", job_id: "1" }),
   other(contracts.pauseTimer, undefined, { time_log_id: "1" }),
   other(contracts.resumeTimer, undefined, { time_log_id: "1" }),
-  other(contracts.signIn, undefined, { minutes: 5 }),
 ];
 
 const Write = Schema.Struct({ id: Schema.String, onBehalf: Schema.String });

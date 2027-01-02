@@ -5,10 +5,10 @@ Zoho People's attendance, time tracker, timers, timesheets, leave and holidays a
 ## Install
 
 ```sh
-iii call compose::add worker=zoho-people worker=connect worker=browser
+iii call compose::add worker=zoho-people worker=connect worker=web-sessions worker=browser
 ```
 
-`browser` is needed only for the web-app functions (`pages::*`, and check-in where Zoho refuses the person's role).
+Website reads and the attendance buttons need `web-sessions` with contract 8 and its `browser` worker. The API works on its own.
 
 ## Quickstart
 
@@ -33,8 +33,6 @@ Entry `default-zoho-people` in the default Compose namespace (`zoho-people` when
 | --- | --- | --- |
 | `date_format` | `dd-MMM-yyyy` | The organisation's date format, as in Zoho People's Settings > Company. Zoho takes and gives many dates in it |
 | `date_formats` | `{}` | Another format for one account, by its name: `{"work":"dd/MM/yyyy"}` |
-| `page_wait_seconds` | `20` | How long a page of the web app may take to open, and then to finish loading |
-| `sign_in_minutes` | `10` | How long `pages::sign-in` waits for the person |
 
 ### Connecting Zoho People
 
@@ -66,9 +64,19 @@ Zoho’s [scope list](https://www.zoho.com/people/api/scopes.html) also names `d
 
 What a person may do still depends on their role in Zoho People: a scope never grants more than the web app would.
 
-### Sign in the browser, for the web app
+### Sign in to the website
 
-The browser worker's profile needs a Zoho sign-in of its own, made once by the person: `iii call zoho-people::pages::sign-in` opens Zoho People in a tab of the browser worker, which the iii console shows, and waits until the person has signed in there and pressed “I'm signed in”. The worker never sees a password. The browser worker has one profile, so at each data centre it is signed in as one person: the sign-in is recorded against the connect account it was made for (in iii's `state` worker, scope `zoho-people.web`), and the web-app functions refuse any other account with `WebSignInRequired`. That record is the person's word when they press Continue; the page itself is not checked for who is signed in.
+The API service already uses `zoho-people`. Give its website a separate id, `zoho-people-web`. Whoever runs the engine adds `"zoho-people-web":"zoho-people"` to the JSON objects in Connect's `CONNECT_SERVICE_OWNERS` and web-sessions' `WEB_SESSIONS_SITE_OWNERS` before starting the workers. Both workers check that the same worker owns the site.
+
+1. Open **Connections → Zoho People**. Connect your API account first if you have not already done so.
+2. Choose the website sign-in for that account and its data centre.
+3. Sign in as the same person in iii's **Browser** app. Finish any security checks. If asked, press **I'm signed in**. Wait for Connections to show the website as connected.
+
+If you used an earlier version, sign in to the website once more. At startup the worker forgets its old record of who used each browser profile. It leaves your API sign-in alone. It uses only the website account Connect links to that API account, even after a rename.
+
+`pages::read` accepts only `home/dashboard`, `attendance/entry/summary-mode:list` and `leavetracker/holiday/list`. It returns the page title and main text. The old `url` field is gone because it identified the organisation.
+
+The website selectors and English button labels in [site.ts](src/site.ts) still need checking on a signed-in page. Before using the buttons, check the visible account email and attendance control against that file. A website check-in or check-out verifies the account and previews the button before clicking it. It reports success only once the other button appears. If you get `MaybeDone`, check today's attendance before considering another attempt.
 
 ## What a person can do in Zoho People, and how
 
@@ -98,7 +106,7 @@ Of the 28 things below, 21 go through Zoho's API, 7 through another route (2 bui
 | Ask for a leave grant, see and cancel such requests | `leave-grants::create`, `::list`, `::cancel` |  |  |
 | See an employee's record | `employees::get` |  |  |
 | Check in or out where Zoho refuses the role through its API |  | `attendance::check-in`, `::check-out` press the home page's button (built) |  |
-| See any page: approvals inbox, audit history, reports, team views, settings |  | `pages::read` (built) |  |
+| See the dashboard, attendance summary or holiday list |  | `pages::read` (built) |  |
 | Start or end a break |  | `attendance::break-start`, `::break-end`: the home page's Break button (refuses until built) |  |
 | Approve or reject leave, regularization, permission, comp-off or leave grants |  | `approvals::decide`: the Approvals page, or Zoho Flow's Approve record (refuses until built) |  |
 | Withdraw a submitted timesheet |  | `timesheets::withdraw`: the timesheet's Withdraw action (refuses until built) |  |
@@ -107,7 +115,7 @@ Of the 28 things below, 21 go through Zoho's API, 7 through another route (2 bui
 
 ## Functions
 
-Every function takes `account`; most take `employee`, another employee's email, and are about the person the account signed in as without it. Reads are marked read-only and open to agents. The person's own time and timers run without asking; every other write runs only once the person approved exactly that call, but for `pages::sign-in` ([Permissions](#permissions)).
+Every function takes `account`; most take `employee`, another employee's email, and are about the person the account signed in as without it. Reads are marked read-only and open to agents. The person's own time and timers run without asking; every other write runs only once the person approved exactly that call ([Permissions](#permissions)).
 
 A list includes `left_out` only when it skipped rows it could not read. For leave and holidays this also counts unreadable days of entries it kept. A time log whose duration cannot be read stays in the list with `hours: null`. A recorded zero stays zero.
 
@@ -143,8 +151,7 @@ A list includes `left_out` only when it skipped rows it could not read. For leav
 | `zoho-people::leave-grants::list`, `::create`, `::cancel` | Leave grants: extra leave of a grant type |
 | `zoho-people::employees::get` | An employee's record |
 | `zoho-people::admin-settings::update` | Change an organisation setting (refuses until its route is built) |
-| `zoho-people::pages::read` | A page of the web app as text, by its address after `zp#` |
-| `zoho-people::pages::sign-in` | Wait for the person to sign in in the browser worker |
+| `zoho-people::pages::read` | The title and main text of a supported website view |
 
 ## Failures
 
@@ -160,12 +167,13 @@ A list includes `left_out` only when it skipped rows it could not read. For leav
 | `AlreadySubmitted` | The time log, or the timesheet over the day time would go on, is waiting for approval or approved, or Zoho did not say (`approval`); nothing was changed | Ask the person, and use `time-logs::update-for`, or `::create-for` for a new log, with their own address as `employee`: each runs once they approve the call, and Zoho may still refuse it. To delete submitted time, delete its timesheet first (`timesheets::delete`), and see with `time-logs::list` whether the time is still there. A timer's is paused or resumed once the timesheet is withdrawn in Zoho People or deleted |
 | `NotTheirTime` | The time log is under another address than the account's (or than the employee's named), was not made by a timer or runs already (`timers::pause`, `::resume`), was made by one (a new day or length), or Zoho did not say whose it is or not all of what it was (`why`); nothing was changed | Take the id from `time-logs::list` or `timers::get`; another employee's log is changed with `time-logs::update-for`. `unreadable`: change it in Zoho People |
 | `NeedsAnotherRoute` | Zoho's API cannot do this; its route is named and not built yet | The person does it in Zoho People's web app |
-| `BrowserUnavailable` | The browser worker is not running or could not open the page | Start `browser`; try again |
-| `WebSignInRequired` | The browser worker is not signed in to Zoho as this account | The person runs `pages::sign-in` once |
+| `BrowserUnavailable` | The browser worker is not running or could not open the page | Check the page and the website workers |
+| `WebSignInRequired` | The browser worker is not signed in to Zoho as this account | Choose the website for the API account in Connections and finish in iii's Browser app |
+| `MaybeDone` | The attendance button may have been pressed | Read back attendance before trying again |
 
 ## Permissions
 
-Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking. Each also refuses time that is submitted or approved, and to put time on a day in a timesheet that is. `pages::sign-in` runs without asking too: only the person can finish it.
+Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking. Each also refuses time that is submitted or approved, and to put time on a day in a timesheet that is.
 
 Every other write goes to an approver or a colleague, or changes the employer's record, so the worker holds it to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. A write refuses a call with a field it does not take, names the field and changes nothing. The person reads one line, for example:
 

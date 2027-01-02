@@ -10,7 +10,7 @@ This worker turns Zoho People into functions. Each one acts as one Zoho account 
 
 Days are always ISO dates (2026-03-05), times of day HH:MM, and times YYYY-MM-DDTHH:MM in the person's own time zone in Zoho; hours are decimals (7.75). Zoho itself speaks the organisation's date format; the worker converts, and its `date_format` setting must match the organisation's (dd-MMM-yyyy unless an admin changed it).
 
-For what Zoho's API does not show, the worker reads Zoho People's own web pages through iii's browser worker, in a profile the person signed in to once. It needs `connect` and, for pages, `browser` on the same engine.
+Website reads and attendance buttons use the website account linked to the API account in Connections. Only the person can sign in.
 
 ## When to Use
 
@@ -21,18 +21,19 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - A manager's timesheet decision: `zoho-people::timesheets::decide`.
 - Leave: `zoho-people::leave::balance` for what is left and each type's id, then `zoho-people::leave::create`; `zoho-people::leave::cancel` to withdraw. Any cancelled request may first wait for the approver to agree: look at its status after.
 - Other requests, which go to the approver or may count at once where the organisation set none: working from home (`zoho-people::remote-work::create`), on duty away (`zoho-people::duty-requests::create`), an hourly permission (`zoho-people::permissions::create`), compensatory off for a day worked (`zoho-people::comp-off::create`), a leave grant (`zoho-people::leave-grants::create`). On-duty and permission requests are cancelled with the `form_id` their list gives.
-- Something the API does not give (approvals inbox, audit history, reports, team views): `zoho-people::pages::read` with the page's address after `zp#`.
-- For `AccountNotFound`, direct the person to Connections → Zoho People to sign in at their own data centre. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to sign in once through `zoho-people::pages::sign-in`.
+- Use `zoho-people::pages::read` for the dashboard, attendance summary or holiday list. It returns the title and main text.
+- For `AccountNotFound`, direct the person to Connections → Zoho People to sign in at their own data centre. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to choose the website for that API account in Connections and finish signing in at their data centre in iii’s Browser app. An earlier website sign-in must be made again once.
 
 ## Boundaries
 
-- It cannot connect an account or sign in for anyone. The browser tab that `zoho-people::pages::sign-in` opens is only for an existing connection. Never ask for a password or token in a chat.
-- The person's own time runs without asking: `zoho-people::time-logs::create` and `::update`, and the timers. `zoho-people::pages::sign-in` does too, since only the person can finish it. Every other write goes to an approver, a colleague or the employer's record, and runs only once the person approved exactly that call; without it, it fails with `NeedsPersonApproval`.
+- It cannot connect an account or sign in for anyone. Never ask for a password or token in a chat.
+- The person's own time runs without asking: `zoho-people::time-logs::create` and `::update`, and the timers. Every other write goes to an approver, a colleague or the employer's record, and runs only once the person approved exactly that call; without it, it fails with `NeedsPersonApproval`.
 - What the person approves is read out by name, so those calls take the names and days that go with an id (`type_name`, `job_name`, `from`, `to`, `employee_name` when it is not the person's own), as the lists give them; a permission's `type_name` comes from `zoho-people::permissions::types`, by the `type_id` in the list. When Zoho has it otherwise they fail with `NotWhatWasApproved` and change nothing: list again and ask anew. A call too long for the 256 characters the person is shown is refused: name less at once.
 - Zoho applies its own rules: future days, weekends, holidays, more than the attendance hours, a role without the right to edit entries. Its refusal comes back as `ServiceRefused` with its status and code, not Zoho's words; do not retry it unchanged.
-- Time logs are read at most 31 days at a time.
+- If a website check-in or check-out returns `MaybeDone`, read the attendance record before trying again. Never assume the click failed.
+- Time logs are read at most 31 days at a time. Report `left_out` when a list is incomplete. Unknown hours are `null`. Keep them out of totals and say the total is incomplete.
 - Changing or deleting time logs, and pausing or resuming a timer, act only on the person's own: another's id fails with `NotTheirTime` and changes nothing. `::update` keeps the day, job, length, billing, work item and description where the call leaves them out, and hands back what they were in `before`; a location or comments on the log may be lost, with `::update-for` too. Time that is waiting for approval or approved is left alone by `::update`, `::delete` and the timers (`AlreadySubmitted`), and none is logged, moved or started on a day in such a timesheet. To delete submitted time, `zoho-people::timesheets::delete` takes its timesheet away first, once the person approves; then list whether the time is still there. A time log a timer made keeps its day and length. To change submitted time, and for another employee's time, use `zoho-people::time-logs::update-for` and `::create-for`, which the person approves; for the person's own, give their address as `employee`.
-- Some things Zoho's API cannot do have functions that fail with `NeedsAnotherRoute`, naming the route that will do them: breaks, approving leave or regularization, withdrawing a timesheet, cancelling some days of a leave, organisation settings. On that failure, tell the person to do it in Zoho People's web app; `zoho-people::pages::read` shows what waits on the approvals page.
+- Some things Zoho's API cannot do have functions that fail with `NeedsAnotherRoute`, naming the route that will do them: breaks, approving leave or regularization, withdrawing a timesheet, cancelling some days of a leave, organisation settings. On that failure, tell the person to do it in Zoho People's web app.
 - A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 - Only Zoho People: other Zoho products (Mail, CRM, Projects) are not reached by it.
 
@@ -86,5 +87,4 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::leave-grants::cancel` — cancel a leave-grant request.
 - `zoho-people::employees::get` — an employee's record: id, department, title, manager.
 - `zoho-people::admin-settings::update` — change an organisation setting, for an administrator (refuses until its route is built).
-- `zoho-people::pages::read` — a page of the web app as the person sees it, as text.
-- `zoho-people::pages::sign-in` — open the web app in the browser worker and wait for the person to sign in there once.
+- `zoho-people::pages::read` — title and main text of a supported view.

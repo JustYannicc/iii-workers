@@ -2,7 +2,7 @@
 // Zoho sign-in serves it and any other Zoho product a person turns on, at the account's own data
 // centre (people.zoho.eu for an account at zoho.eu).
 import { defineService } from "connect/service";
-import { zoho } from "zoho-suite";
+import { DATA_CENTRES, zoho } from "zoho-suite";
 
 export const service = defineService(
   zoho({
@@ -53,3 +53,18 @@ export const service = defineService(
     ],
   })
 );
+
+// The website is a separate sign-in on the same Connections row. API accounts stay in
+// the Zoho suite. A website account is linked by Connect, never by a shared label.
+export const websiteId = "zoho-people-web";
+export const peopleAt = (centre: string) => `https://people.${centre}`;
+export const webService = defineService({
+  api: { base_url: peopleAt(DATA_CENTRES[0]) },
+  auth: { type: "web_session", site: websiteId },
+  connecting: {
+    part_of: service.id,
+    adds: "Attendance buttons and website views",
+  },
+  id: websiteId,
+  name: "Zoho People",
+});

@@ -2,7 +2,6 @@
 import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
-import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -26,7 +25,8 @@ import {
   listHolidaysLive,
   listLeaveLive,
 } from "./leave.ts";
-import { WEB_SCOPE, readPageLive, signInLive } from "./pages.ts";
+import { cleanup } from "./legacy.ts";
+import { readPageLive } from "./pages.ts";
 import {
   cancelCompOffLive,
   cancelGrantLive,
@@ -56,8 +56,9 @@ import {
   startBreakLive,
   withdrawTimesheetLive,
 } from "./routes.ts";
-import { service } from "./service.ts";
+import { service, webService } from "./service.ts";
 import { settings } from "./settings.ts";
+import { website } from "./site.ts";
 import {
   createTimeLogLive,
   listClientsLive,
@@ -148,18 +149,15 @@ const functions = serve(
   deleteTimesheetLive,
   updateTimeLogForLive,
   readPageLive,
-  signInLive,
   ...Object.values(describing)
 );
 
-// The functions on the declared settings, and the description connect needs, registered when the
-// worker starts.
 runMain(
   Layer.mergeAll(
-    functions.pipe(
-      Layer.provide(settings.layer),
-      Layer.provide(keyValueStore({ scope: WEB_SCOPE }))
-    ),
-    service.registered
+    functions.pipe(Layer.provide(settings.layer)),
+    service.registered,
+    webService.registered,
+    website.registered,
+    cleanup
   ).pipe(Layer.provide(worker))
 );

@@ -13,6 +13,9 @@
 # ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's, time
 # that is submitted or approved, and to put time on a day in a timesheet that is.
 #
+# A person signs in on Connections. Website reads are limited to declared views.
+# The attendance buttons require the same approval as their API calls.
+#
 # The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration

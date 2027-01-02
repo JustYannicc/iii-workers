@@ -1,231 +1,209 @@
-// The other route, against a stand-in for iii's browser worker: a tab per call, the web app at the
-// account's data centre, the sign-in left to the person, and the Check-in button when the API
-// refuses the person's role.
 import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
+import { run as webRun } from "web-sessions/contracts";
+import { withWebSessions } from "web-sessions/testing";
 
 import {
-  BrowserUnavailable,
   checkIn,
+  checkOut,
   readPage,
   ServiceRefused,
-  signIn,
   WebSignInRequired,
 } from "../src/contracts.ts";
-import {
-  act,
-  elements,
-  handoff,
-  navigate,
-  startSession,
-  stopSession,
-} from "../src/web/browser.ts";
-import { gated, gateLayer, once } from "./gate.ts";
+import { website } from "../src/site.ts";
+import { fromSession, gated, gateLayer, once } from "./gate.ts";
 import { standIn, zoho } from "./stand-in.ts";
 
-/** The browser worker and the gate, both beside the worker. */
-const withGate = (layer: ReturnType<typeof browser>["layer"]) => ({
-  ...gated,
-  others: Layer.mergeAll(layer, gateLayer),
-});
+const refused = zoho({ response: { errors: { code: 7038 }, status: 1 } });
+const home = "https://people.zoho.eu";
+const path = "/sample/zp";
+const member = "ada@example.com";
+const dashboard = (button: string, who: string) =>
+  `<title>People</title><span class="account-email">${who}</span><main>Hours</main><form method="post" action="/punch"><button class="attendance-check">${button}</button></form>`;
 
-const PORTAL = "https://people.zoho.eu/acme/zp";
+interface Page {
+  readonly who?: string;
+  readonly before?: string;
+  readonly after?: string;
+  readonly signedOut?: boolean;
+  readonly linked?: boolean;
+}
 
-/** A browser whose profile is signed in to Zoho, or not, and what was asked of it. */
-const browser = (options: {
-  signedIn: boolean;
-  buttons?: string[];
-  busyReads?: number;
-}) => {
-  const calls: { id: string; input: unknown }[] = [];
-  let busy = options.busyReads ?? 0;
-  // The person signs in during a handoff; the profile keeps it for later tabs.
-  let { signedIn } = options;
-  let at = "";
-  const seen = <A>(id: string, input: unknown, answer: A) => {
-    calls.push({ id, input });
-    return Effect.succeed(answer);
-  };
-  const layer = serve(
-    implement(startSession, (input) => {
-      at = signedIn
-        ? `${PORTAL}#home/dashboard`
-        : "https://accounts.zoho.eu/signin";
-      return seen(startSession.id, input, { session_id: "tab1", url: at });
-    }),
-    implement(navigate, (input) => {
-      at = input.url;
-      return seen(navigate.id, input, {
-        ok: true,
-        title: "Zoho People",
-        url: at,
-      });
-    }),
-    implement(elements, (input) => {
-      busy -= 1;
-      return seen(elements.id, input, {
-        busy: busy >= 0,
-        elements: (options.buttons ?? []).map((label, index) => ({
-          label,
-          ref: `n${String(index + 1)}`,
-          role: "button",
-        })),
-        text:
-          busy >= 0 ? "" : "Attendance Summary\nMon 05 08:15 - 20:00 11:45 Hrs",
-        title: "Zoho People",
-        url: at,
-      });
-    }),
-    implement(act, (input) => seen(act.id, input, { ok: true })),
-    implement(handoff, (input) => {
-      signedIn = true;
-      return seen(handoff.id, input, {
-        confirmed: true,
-        url: `${PORTAL}#home/dashboard`,
-        via: "in_page",
-      });
-    }),
-    implement(stopSession, (input) => seen(stopSession.id, input, {}))
+// Join the two packages' test engines at their public run contract. The site, approval
+// and click all run through web-sessions' own functions.
+const open = async (page: Page = {}) => {
+  let loads = 0;
+  const h = await withWebSessions(
+    website,
+    {
+      [`${home}/`]: { redirect: path },
+      [home + path]: () => {
+        loads += 1;
+        return page.signedOut === true && loads === 2
+          ? '<input type="password">'
+          : dashboard(page.before ?? "Check-in", page.who ?? member);
+      },
+      [`POST ${home}/punch`]: () =>
+        dashboard(page.after ?? "Check-out", member),
+    },
+    {
+      accounts: [],
+      worker: "zoho-people",
+      owners: { "zoho-people-web": "zoho-people" },
+    }
   );
-  return { calls, layer };
-};
-
-test("a page is read only once a sign-in is recorded for the account, at its data centre, and its tab is closed", async () => {
-  const fake = browser({ busyReads: 2, signedIn: false });
-  const { run } = standIn(zoho({}), withGate(fake.layer));
-  const before = await run(call(readPage, { page: "home/dashboard" }));
-  assert.ok(
-    before._tag === "Failure" && before.failure instanceof WebSignInRequired
-  );
-  assert.match(before.failure.message, /zoho-people::pages::sign-in/u);
-  assert.equal(
-    fake.calls.length,
-    0,
-    "no tab is opened for an account not signed in"
-  );
-
-  const result = await run(
-    Effect.andThen(
-      call(signIn, {}),
-      call(readPage, { page: "attendance/entry/summary-mode:list" })
+  await h.connect("linked", { origins: [home] });
+  const runs: (typeof webRun.input.Type)[] = [];
+  const bridge = serve(
+    implement(webRun, (input) =>
+      Effect.gen(function* forward() {
+        runs.push(input);
+        const answer = yield* Effect.promise(
+          async () => await h.run(call(webRun, input))
+        );
+        return answer._tag === "Success"
+          ? answer.success
+          : yield* Effect.fail(answer.failure);
+      })
     )
   );
+  const api = standIn(refused, {
+    caller: "harness",
+    others: Layer.merge(gateLayer, bridge),
+    websites: page.linked === false ? {} : { "zoho-people-web": "linked" },
+  });
+  return {
+    ...h,
+    ...api,
+    runs,
+    clicks: () => h.seen.filter((r) => r.method === "POST").length,
+  };
+};
+
+test("a read uses the linked account at its own data centre and returns no address", async ({
+  onTestFinished,
+}) => {
+  const h = await open();
+  onTestFinished(h.close);
+  const read = await h.run(
+    call(readPage, { page: "attendance/entry/summary-mode:list" })
+  );
+  assert.ok(read._tag === "Success", JSON.stringify(read));
+  assert.deepEqual(read.success, { title: "People", text: "Hours" });
+  assert.equal(h.runs[0]?.intent, "read");
+  assert.equal(h.runs[0]?.account, "linked");
+  assert.equal(h.runs[0]?.origin, home);
+  assert.equal(h.clicks(), 0);
+});
+test("a matching account name cannot replace a missing link", async ({
+  onTestFinished,
+}) => {
+  const h = await open({ linked: false });
+  onTestFinished(h.close);
+  const read = await h.run(call(readPage, { page: "home/dashboard" }));
   assert.ok(
-    result._tag === "Success",
-    String(result._tag === "Failure" && result.failure)
+    read._tag === "Failure" && read.failure instanceof WebSignInRequired
   );
-  assert.deepEqual(result.success, {
-    text: "Attendance Summary\nMon 05 08:15 - 20:00 11:45 Hrs",
-    title: "Zoho People",
-    url: `${PORTAL}#attendance/entry/summary-mode:list`,
+  assert.match(read.failure.message, /Connections.*Browser/u);
+  assert.equal(h.seen.length, 0);
+});
+test("an undeclared view is refused without repeating it", async ({
+  onTestFinished,
+}) => {
+  const h = await open();
+  onTestFinished(h.close);
+  const read = await h.run(call(readPage, { page: "orders/submit" }));
+  assert.ok(read._tag === "Failure");
+  assert.match(read.failure.message, /home\/dashboard/u);
+  assert.doesNotMatch(read.failure.message, /orders/u);
+  assert.equal(h.seen.length, 0);
+});
+for (const [reason, option] of [
+  ["a longer account name", { who: `${member}.invalid` }],
+  ["the opposite button", { before: "Check-out" }],
+  ["a partial match", { before: "Check-in now" }],
+  ["sign-out during navigation", { signedOut: true }],
+] as const) {
+  test(`check-in refuses ${reason} before the click`, async ({
+    onTestFinished,
+  }) => {
+    const h = await open(option);
+    onTestFinished(h.close);
+    const result = await h.run(once(checkIn, {}));
+    assert.ok(result._tag === "Failure");
+    assert.equal(h.runs.length, 1);
+    assert.equal(
+      result.failure._tag,
+      "signedOut" in option ? "WebSignInRequired" : "BrowserUnavailable"
+    );
+    assert.doesNotMatch(JSON.stringify(result.failure), /sample|example\.com/u);
+    assert.equal(h.clicks(), 0);
+    if ("signedOut" in option) {
+      assert.equal(h.seen.filter((r) => r.path === path).length, 2);
+    }
   });
-  const starts = fake.calls.filter(
-    (each) => each.id === "browser::sessions::start"
-  );
-  assert.deepEqual(
-    starts.map((each) => each.input),
-    [
-      { ttl_ms: 360_000, url: "https://people.zoho.eu/" },
-      { ttl_ms: 303_000, url: "https://people.zoho.eu/" },
-    ]
-  );
-  assert.equal(fake.calls.at(-1)?.id, "browser::sessions::stop");
-});
-
-test("signing in hands the tab to the person, with a wait as long as the sign-in may take", async () => {
-  const fake = browser({ signedIn: false });
-  const { run } = standIn(zoho({}), withGate(fake.layer));
-  const result = await run(call(signIn, {}));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    signed_in: true,
-    url: `${PORTAL}#home/dashboard`,
+}
+for (const [fn, before, after] of [
+  [checkIn, "Check-in", "Check-out"],
+  [checkOut, "Check-out", "Check-in"],
+] as const) {
+  test(`${before} needs one approval for one click and checks the other button`, async ({
+    onTestFinished,
+  }) => {
+    const h = await open({ before, after });
+    onTestFinished(h.close);
+    const input = { note: "Delayed" };
+    const denied = await h.run(call(fn, input));
+    assert.ok(
+      denied._tag === "Failure" && denied.failure._tag === "NeedsPersonApproval"
+    );
+    assert.equal(h.sent.length, 0);
+    const result = await h.run(once(fn, input));
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success, { ok: true, note_left_out: true });
+    const replay = await h.run(call(fn, input, fromSession));
+    assert.ok(
+      replay._tag === "Failure" && replay.failure._tag === "NeedsPersonApproval"
+    );
+    assert.equal(h.clicks(), 1);
+    assert.equal(h.sent.length, 1);
+    const [run] = h.runs;
+    assert.ok(run && run.intent !== "read");
+    const preview = run.steps.findIndex((step) => step.do === "preview");
+    assert.deepEqual(run.steps[preview - 1], {
+      do: "expect",
+      css: ".account-email",
+      text: member,
+      equals: true,
+    });
+    assert.deepEqual(run.intent.approval?.shows, {});
+    assert.deepEqual(run.intent.approval?.arguments, input);
   });
-  const asked = fake.calls.find((each) => each.id === "browser::handoff");
-  assert.deepEqual(asked?.input, {
-    confirm_label: "I'm signed in",
-    instructions:
-      "Sign in to Zoho People as ada@example.com, then press the button.",
-    session_id: "tab1",
-    timeout_ms: 60_000,
-  });
+}
+test("a check-in whose button never changes may have happened", async ({
+  onTestFinished,
+}) => {
+  const h = await open({ after: "Check-in" });
+  onTestFinished(h.close);
+  const result = await h.run(once(checkIn, {}));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "MaybeDone");
+  assert.equal(h.clicks(), 1);
 });
-
-test("a browser signed in to Zoho as someone not recorded is asked to sign out first", async () => {
-  const fake = browser({ signedIn: true });
-  const { run } = standIn(zoho({}), withGate(fake.layer));
-  const result = await run(call(signIn, {}));
-  assert.ok(result._tag === "Success");
-  const asked = fake.calls.find((each) => each.id === "browser::handoff");
-  assert.match(
-    String(Reflect.get(asked?.input ?? {}, "instructions")),
-    /^This browser is signed in to Zoho, but not known to be ada@example.com\. Sign out/u
-  );
-});
-
-const REFUSED = zoho({
-  response: {
-    errors: { code: 7038, message: "Permission denied" },
-    status: 1,
-  },
-});
-
-test("check-in uses the API, and only a refusal for the person's role sends it to the page's button", async () => {
-  const api = standIn(
-    zoho({ message: "Request processed successfully.", status: "success" }),
+test("the API alone handles success and refusals unrelated to permissions", async () => {
+  const direct = standIn(zoho({ status: "success" }), gated);
+  const ok = await direct.run(once(checkIn, {}));
+  assert.ok(ok._tag === "Success");
+  assert.equal(direct.sent[0]?.path, "/api/v3/attendance/entries/in");
+  const blocked = standIn(
+    zoho({ response: { errors: { code: 8008 }, status: 1 } }),
     gated
   );
-  const direct = await api.run(once(checkIn, {}));
-  assert.ok(direct._tag === "Success");
-  assert.equal(api.sent[0]?.path, "/api/v3/attendance/entries/in");
-
-  const fake = browser({ buttons: ["Settings", "Check-in"], signedIn: false });
-  const refused = standIn(REFUSED, withGate(fake.layer));
-  const viaPage = await refused.run(
-    Effect.andThen(call(signIn, {}), once(checkIn, { note: "Late train" }))
-  );
+  const answer = await blocked.run(once(checkIn, {}));
   assert.ok(
-    viaPage._tag === "Success",
-    String(viaPage._tag === "Failure" && viaPage.failure)
-  );
-  assert.deepEqual(
-    fake.calls.find((each) => each.id === "browser::act")?.input,
-    { action: "click", ref: "n2", session_id: "tab1" }
-  );
-  // The button takes no note, and the answer says so.
-  assert.deepEqual(viaPage.success, { note_left_out: true, ok: true });
-});
-
-test("check-in never falls back to the page for a refusal that is not about permission", async () => {
-  const fake = browser({ buttons: ["Check-in"], signedIn: true });
-  const { run } = standIn(
-    zoho({
-      response: {
-        errors: { code: 8008, message: "Cannot log time during Weekend" },
-        status: 1,
-      },
-    }),
-    withGate(fake.layer)
-  );
-  const result = await run(once(checkIn, {}));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ServiceRefused
-  );
-  assert.equal(fake.calls.length, 0);
-});
-
-test("without the button on the page, check-in fails plainly rather than clicking anything else", async () => {
-  const fake = browser({ buttons: ["Check-out"], signedIn: false });
-  const { run } = standIn(REFUSED, withGate(fake.layer));
-  const result = await run(Effect.andThen(call(signIn, {}), once(checkIn, {})));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof BrowserUnavailable
-  );
-  assert.equal(
-    fake.calls.some((each) => each.id === "browser::act"),
-    false
+    answer._tag === "Failure" && answer.failure instanceof ServiceRefused
   );
 });
