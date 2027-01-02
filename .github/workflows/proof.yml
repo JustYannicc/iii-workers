@@ -5,67 +5,45 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: b233f5feee519524233705dc5f08d92345a10848
+  COMMIT: 1692ec0a12496a6a8f6cc47229aebf4336e2b6f6
+  BASE: d5ce2f56a0ef805145c360946e849e25a89b47f7
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   rust:
+    name: ide (${{ matrix.what }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { folder: harness/tests/integration, run: "cargo test --locked --no-fail-fast && cargo clippy --locked --all-targets -- -D warnings && cargo fmt --check", pages: harness }
+          - { what: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: clippy and format, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages || matrix.folder }}
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
       - name: Get the engine that some tests start
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - working-directory: ${{ matrix.folder }}
+      - working-directory: ide
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
   page:
-    name: the console's chat tests, types and style
+    name: the ide's page (types, tests, style, words)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" b8077a1dea47c9b0a3a68db12f1ae6d5f8d1c8c2 && git checkout -q "$COMMIT"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" "$BASE" && git checkout -q "$COMMIT"
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - { working-directory: ade/web, run: "pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib" }
-      - { working-directory: ade/web, if: "always()", run: "pnpm exec tsc -p tsconfig.app.json --noEmit" }
-      - { working-directory: ade/web, if: "always()", run: "git diff --name-only --diff-filter=d --relative b8077a1dea47c9b0a3a68db12f1ae6d5f8d1c8c2 HEAD -- . | xargs -r pnpm exec biome check" }
-      - { if: "always()", run: "pnpm --filter chat-app lint:design" }
-  stack:
-    name: the console forks a chat, in a real browser on a running stack
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - name: Engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration ade
-      - name: The browser test
-        working-directory: ade/web
-        run: |
-          pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && pnpm typecheck:e2e
-          b="$GITHUB_WORKSPACE/target/harness-stack-bin"; export III_BIN="$(command -v iii)" HARNESS_INTEGRATION_BIN=$b/harness-integration HARNESS_BIN=$b/harness CONSOLE_BIN=$b/ade QUEUE_BIN=$b/queue III_DIRECTORY_BIN=$b/iii-directory SESSION_MANAGER_BIN=$b/session-manager CONTEXT_MANAGER_BIN=$b/context-manager CRON_BIN=$b/cron STATE_BIN=$b/state DATABASE_BIN=$b/database CONSOLE_E2E_ARTIFACTS_DIR="$GITHUB_WORKSPACE/target/console-e2e"
-          pnpm exec playwright test e2e/fork.spec.ts
-      - name: What the run's own check says
-        if: failure()
-        run: find target/console-e2e -name '*.json' -size -200k -not -path '*/playwright-output/*' | while read -r f; do echo "== $f"; jq -r '.. | objects | (.error?, .violations?, .classification?, .detail?) | select(. != null)' "$f" 2>/dev/null | head -c 6000; done
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - { working-directory: ide/ui, run: "npx --no-install vitest run" }
+      - { working-directory: ide/ui, if: "always()", run: "npx --no-install tsc --noEmit" }
+      - { if: "always()", run: "git diff --name-only --diff-filter=d $BASE $COMMIT -- ide/ui | xargs -r npx --yes @biomejs/biome@2.4.10 check" }
+      - { if: "always()", run: "sudo apt-get install -y -q ripgrep > /dev/null && git diff --name-only --diff-filter=d $BASE $COMMIT | xargs -d '\\n' scripts/check-terminology.sh" }
