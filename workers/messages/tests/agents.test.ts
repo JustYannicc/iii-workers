@@ -407,6 +407,45 @@ test("a network that did not answer its backend is named, and one closed to the 
   );
 });
 
+test("an account that is not connected is named beside its old chats, and a closed one only as left out", async () => {
+  const world = twoNetworks();
+  await world.run(
+    Effect.gen(function* signedOut() {
+      world.now.unconnected.add("wa");
+      for (const who of [AGENT, CONSOLE]) {
+        for (const input of [{}, { account: "mix:wa" }]) {
+          const chats = yield* world.as(who, (sent) =>
+            call(c.chatsList, input, sent)
+          );
+          assert.ok(chats.chats.some(({ network }) => network === "WhatsApp"));
+          assert.deepEqual(
+            chats.unanswered.map(({ backend, network }) => [backend, network]),
+            [["mix", "WhatsApp"]]
+          );
+          assert.match(
+            chats.unanswered[0]?.reason ?? "",
+            /^an account on WhatsApp is not connected just now/u
+          );
+        }
+        const found = yield* world.as(who, (sent) =>
+          call(c.search, { query: "parcel" }, sent)
+        );
+        assert.deepEqual(
+          found.unanswered.map(({ network }) => network),
+          ["WhatsApp"]
+        );
+      }
+      world.now.unconnected.clear();
+      world.now.unconnected.add("tg");
+      const closed = yield* world.as(AGENT, (sent) =>
+        call(c.chatsList, {}, sent)
+      );
+      assert.deepEqual(closed.unanswered, []);
+      assert.deepEqual(closed.networks_left_out, ["telegram"]);
+    })
+  );
+});
+
 test("a search that names an open chat and an account on a closed network is refused, and asks nobody", async () => {
   const world = twoNetworks();
   await world.run(

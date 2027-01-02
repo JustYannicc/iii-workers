@@ -155,6 +155,27 @@ export const silentAt = (backend: string, networks: readonly string[] = []) =>
     reason: `${network} did not answer just now, so what is there is missing here`,
   }));
 
+/** The networks on which an account is not connected, each said as unanswered: its chats are old. */
+export const unconnectedAt = (
+  backend: string,
+  networks: readonly string[] = []
+) =>
+  networks.map((network) => ({
+    backend,
+    network,
+    reason: `an account on ${network} is not connected just now, so what arrived since is missing here: messages::accounts::list shows what it needs, and one missing there needs a new sign-in`,
+  }));
+
+/** What an answer says is missing from it, by network. */
+export interface SaysMissing {
+  readonly silent_networks?: readonly string[];
+  readonly unconnected_networks?: readonly string[];
+}
+export const missingAt = (backend: string, answer: SaysMissing) => [
+  ...silentAt(backend, answer.silent_networks),
+  ...unconnectedAt(backend, answer.unconnected_networks),
+];
+
 /** Asks each of `backends` (every running one unless given) at once; one failing leaves the rest. */
 export const gather = <A, E extends { readonly message: string }, R>(
   one: (backend: string) => Effect.Effect<A, E, R>,

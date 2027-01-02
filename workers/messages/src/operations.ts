@@ -105,11 +105,17 @@ export const FileBytes = Schema.Struct({
 });
 
 /** What a backend says beside an answer about everything it has: whose part of it is missing. */
-export const SilentNetworks = {
+export const MissingNetworks = {
   silent_networks: optional(
     Schema.Array(Schema.String).annotate({
       description:
         "Networks the person has an account on that did not answer just now, as accounts name them: what is theirs is missing here. Left out when every one answered, and when an account or chat was named.",
+    })
+  ),
+  unconnected_networks: optional(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "Networks on which an account of the person's (the one named, when one was) is not connected just now, such as signed out: what arrived since is missing here. Left out when every one is connected.",
     })
   ),
 };

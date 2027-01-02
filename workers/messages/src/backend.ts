@@ -99,7 +99,7 @@ export const backendContracts = (backend: string) => {
       input: op.AccountsListInput,
       output: Schema.Struct({
         ...op.AccountsListOutput.fields,
-        ...op.SilentNetworks,
+        ...op.MissingNetworks,
       }),
     }),
     attachment: defineFunction({
@@ -123,7 +123,7 @@ export const backendContracts = (backend: string) => {
       input: op.ChatsListInput,
       output: Schema.Struct({
         ...op.ChatsListOutput.fields,
-        ...op.SilentNetworks,
+        ...op.MissingNetworks,
       }),
     }),
     delete: defineFunction({
@@ -185,7 +185,7 @@ export const backendContracts = (backend: string) => {
       input: op.SearchInput,
       output: Schema.Struct({
         ...op.SearchPage.fields,
-        ...op.SilentNetworks,
+        ...op.MissingNetworks,
       }),
     }),
     send: defineFunction({

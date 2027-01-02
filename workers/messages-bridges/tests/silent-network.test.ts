@@ -181,3 +181,70 @@ test("a room that names no account is not said to be there when two logins could
     JSON.stringify(asked)
   );
 });
+
+const ACCOUNT = `whatsapp:${LOGIN}`;
+
+/** WhatsApp alone, in `state`, or gone from its bridge when none is given. */
+const signedInAs = async (state?: { error?: string; state_event: string }) => {
+  const w = await world({ settings: { foundSeconds: 1 } });
+  if (state !== undefined) {
+    w.wa.logins.push({ id: LOGIN, name: PHONE, state });
+  }
+  await w.keep("main");
+  return w;
+};
+
+test.each([
+  "LOGGED_OUT",
+  "BAD_CREDENTIALS",
+  "UNKNOWN_ERROR",
+  "TRANSIENT_DISCONNECT",
+])(
+  "an account in %s is named beside its old chats, also when it is asked for alone",
+  async (state_event) => {
+    const w = await signedInAs({ state_event });
+    const { accounts, chats, found } = await listings(w);
+    assert.ok(chats.chats.some(({ id }) => id === ROOM));
+    const own = await w.run(call(c.chats, { account: ACCOUNT }));
+    assert.ok(own._tag === "Success", JSON.stringify(own));
+    const inRoom = await w.run(call(c.search, { chat: ROOM, query: "hello" }));
+    assert.ok(inRoom._tag === "Success", JSON.stringify(inRoom));
+    for (const answer of [
+      accounts,
+      chats,
+      found,
+      own.success,
+      inRoom.success,
+    ]) {
+      assert.deepEqual(answer.unconnected_networks, ["WhatsApp"]);
+      assert.ok(!("silent_networks" in answer));
+    }
+  }
+);
+
+test.each([{ state_event: "CONNECTED" }, { state_event: "BACKFILLING" }])(
+  "an account in $state_event is not named",
+  async (state) => {
+    const { accounts, chats, found } = await listings(await signedInAs(state));
+    for (const answer of [accounts, chats, found]) {
+      assert.ok(!("unconnected_networks" in answer), JSON.stringify(answer));
+    }
+  }
+);
+
+test("an account gone from its bridge is named, and asked for alone it needs a new sign-in", async () => {
+  const w = await signedInAs();
+  const { accounts, chats, found } = await listings(w);
+  for (const answer of [accounts, chats, found]) {
+    assert.deepEqual(answer.unconnected_networks, ["WhatsApp"]);
+  }
+  const asked = await w.run(call(c.chats, { account: ACCOUNT }));
+  assert.ok(
+    asked._tag === "Failure" && asked.failure._tag === "BackendUnavailable",
+    JSON.stringify(asked)
+  );
+  assert.equal(
+    asked.failure.reason,
+    "WhatsApp is signed out here: it needs a new sign-in"
+  );
+});

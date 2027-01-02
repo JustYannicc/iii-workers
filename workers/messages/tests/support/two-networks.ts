@@ -197,6 +197,8 @@ interface Now {
   readonly unlisted: Set<string>;
   /** Accounts on a network whose bridge does not answer: not listed, and the backend names it. */
   readonly silent: Set<Account>;
+  /** Accounts that are not connected: their chats are there, and the backend names the network. */
+  readonly unconnected: Set<Account>;
   /** Backend functions that fail, by id, with words that quote a chat. */
   readonly failing: Set<string>;
   /** A message, by id, that a search finds by the words of its edit first, and again by its own. */
@@ -232,6 +234,7 @@ export const twoNetworks = (options: Options = {}) => {
     edited: undefined,
     failing: new Set(),
     silent: new Set(),
+    unconnected: new Set(),
     stored:
       options.mayRead === undefined ? {} : { agentsMayRead: options.mayRead },
     unlisted: new Set(),
@@ -253,6 +256,15 @@ export const twoNetworks = (options: Options = {}) => {
             )
           : Effect.sync(() => answer(input));
       };
+    const unconnectedOf = (account?: string) => {
+      const cutOff = accounts.filter(
+        (id) =>
+          now.unconnected.has(id) && (account === undefined || id === account)
+      );
+      return cutOff.length === 0
+        ? {}
+        : { unconnected_networks: cutOff.map((id) => NETWORK[id]) };
+    };
     const silentOf = (ids: readonly Account[]) => {
       const silent = ids.filter((id) => now.silent.has(id));
       return silent.length === 0
@@ -269,6 +281,7 @@ export const twoNetworks = (options: Options = {}) => {
         b.accounts,
         answering(b.accounts.id, () => ({
           ...silentOf(accounts),
+          ...unconnectedOf(),
           accounts: accounts.flatMap((id) =>
             now.unlisted.has(id) || now.silent.has(id)
               ? []
@@ -302,6 +315,7 @@ export const twoNetworks = (options: Options = {}) => {
           const to = from + (input.limit ?? 25);
           const page = {
             ...(input.account === undefined && silentOf(accounts)),
+            ...unconnectedOf(input.account),
             chats: chosen.slice(from, to),
           };
           return to < chosen.length
@@ -358,6 +372,7 @@ export const twoNetworks = (options: Options = {}) => {
           const from = Number(input.cursor ?? "0");
           const to = from + (input.limit ?? 20);
           const page = {
+            ...unconnectedOf(input.account),
             messages: found
               .slice(from, to)
               .filter(

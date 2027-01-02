@@ -8,6 +8,7 @@ import { searchPeople } from "./bridges.ts";
 // What the hub reads through the homeserver and the bridges: accounts, chats, a chat's history,
 // one message, search, people, and an attachment's bytes. Each answers only the hub (`fromHub`).
 import type { Building } from "./building.ts";
+import { pageOfChats } from "./chat-pages.ts";
 import {
   accounts,
   attachment,
@@ -52,6 +53,7 @@ import {
   refuse,
   silentNetworks,
   snapshot,
+  unconnectedNetworks,
 } from "./shared.ts";
 import type { Portal } from "./shared.ts";
 
@@ -85,7 +87,8 @@ export const accountsLive = implement(accounts, () =>
   Effect.gen(function* listing() {
     yield* fromHub("bridges");
     // Only the logins an account here keeps: a found one is never offered to the hub.
-    const { all, answered, silent, unanswered } = yield* everyKeptLogin;
+    const { all, answered, silent, unanswered, unconnected } =
+      yield* everyKeptLogin;
     // A status read: connect is told of each kept account whose login changed.
     yield* reportHealthOf(all);
     yield* note({ unanswered });
@@ -94,6 +97,7 @@ export const accountsLive = implement(accounts, () =>
         logins.map((login) => accountOf(bridge.network, login))
       ),
       ...silentNetworks(silent),
+      ...unconnectedNetworks(unconnected),
     };
   })
 );
@@ -126,29 +130,23 @@ export const chatsLive = implement(chats, (input) =>
       const portal = portalOf(id, joined, logins, user);
       return portal === undefined ? [] : [chatOfPortal(portal)];
     });
-    const chosen = every
-      .filter(
-        (each) =>
-          (input.account === undefined || each.account === input.account) &&
-          (input.kind === undefined || each.kind === input.kind) &&
-          (input.unread_only !== true || each.unread_count > 0) &&
-          (input.query === undefined || matches(each, input.query))
-      )
-      .toSorted((a, b) =>
-        (b.last_activity ?? "").localeCompare(a.last_activity ?? "")
-      );
-    const from = Number(input.cursor ?? "0");
-    const most = input.limit ?? 25;
-    const page = chosen.slice(from, from + most);
-    const more = from + most < chosen.length;
-    yield* note({ chats: page.length, rooms: Object.keys(rooms).length });
+    const chosen = every.filter(
+      (each) =>
+        (input.account === undefined || each.account === input.account) &&
+        (input.kind === undefined || each.kind === input.kind) &&
+        (input.unread_only !== true || each.unread_count > 0) &&
+        (input.query === undefined || matches(each, input.query))
+    );
+    const page = yield* pageOfChats(chosen, input.cursor, input.limit ?? 25);
+    yield* note({ chats: page.chats.length, rooms: Object.keys(rooms).length });
     const answer: Building<Page> = {
-      chats: page,
-      has_more: more,
+      chats: page.chats,
+      has_more: page.older !== undefined,
       ...(input.account === undefined && silentNetworks(logins.silent)),
+      ...unconnectedNetworks(logins.unconnected, input.account),
     };
-    if (more) {
-      answer.older = String(from + most);
+    if (page.older !== undefined) {
+      answer.older = page.older;
     }
     return answer;
   })
@@ -307,10 +305,13 @@ export const searchLive = implement(search, (input) =>
     });
     const roomIds = [...new Set(found.results.map(({ room }) => room))];
     const rooms = roomIds.length === 0 ? {} : yield* snapshot(roomIds);
-    if (input.chat !== undefined && logins.silent.size > 0) {
-      // Found or not: a chat of a silent network is said to be one, never to hold nothing.
-      yield* onePortalWith(input.chat, logins);
-    }
+    // Found or not: a chat of a silent network, or of an account that is not connected, is said to
+    // be one, never to hold nothing.
+    const named =
+      input.chat !== undefined &&
+      logins.silent.size + logins.unconnected.size > 0
+        ? (yield* onePortalWith(input.chat, logins)).account
+        : input.account;
     const portals = new Map(
       roomIds.flatMap((id) => {
         const joined = rooms[id];
@@ -351,6 +352,7 @@ export const searchLive = implement(search, (input) =>
       ...(input.account === undefined &&
         input.chat === undefined &&
         silentNetworks(logins.silent)),
+      ...unconnectedNetworks(logins.unconnected, named),
     };
     if (found.next !== undefined) {
       answer.older = found.next;
