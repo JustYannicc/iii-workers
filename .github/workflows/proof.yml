@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  AT: "fcc8091646c2857e24643782eba0d9bcad532957"
+  AT: "bec383fe071f99192fbf9b8cf6719534f4aefe61"
   BASE: "e247fb683070fe294c381576dd2a72a7829e059a"
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -147,7 +147,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fcc8091646c2857e24643782eba0d9bcad532957 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bec383fe071f99192fbf9b8cf6719534f4aefe61 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
