@@ -55,7 +55,7 @@ export const useAddServer = (consoleAddress: () => string) => {
     key: string;
     reply: ReturnType<typeof serverReply>;
   }>();
-  const [closed, setClosed] = useState<ReturnType<typeof serverReply>>();
+  const [closed, setClosed] = useState<typeof open>();
   const send = useAtomSet(changeServer);
   const target = useRef<HTMLFieldSetElement>(null);
   const opener = useRef<Element | null>(null);
@@ -90,9 +90,7 @@ export const useAddServer = (consoleAddress: () => string) => {
       setOpen(undefined);
     },
     leave: () => {
-      if (open?.key === ADDRESS_FORM) {
-        setClosed(open.reply);
-      }
+      setClosed(open);
       setOpen(undefined);
     },
     handleBegin,
@@ -287,13 +285,15 @@ const ServerDialog = ({
 };
 
 export const AddServer = (props: AddProps) => {
-  const { canAdd, add, locked } = props;
+  const { canAdd, add, locked, proposed } = props;
   const adding = useAtomValue(serverChanges).get(ADDRESS_FORM)?.busy === "add";
-  const { problem } = useAtomValue(add.closed ?? CLOSED);
+  const { problem } = useAtomValue(add.closed?.reply ?? CLOSED);
+  // While its proposal is listed, the sentence stands there.
+  const onRow = proposed.some(({ id }) => id === add.closed?.key);
   return (
     <>
       <fieldset
-        className="flex min-w-0 flex-col items-start gap-2"
+        className="flex min-w-0 flex-col items-start gap-2 outline-none"
         ref={add.target}
         aria-label="Add a server"
         tabIndex={-1}
@@ -309,7 +309,7 @@ export const AddServer = (props: AddProps) => {
             {adding ? "Adding…" : "Add a server"}
           </Button>
         )}
-        {problem !== undefined && (
+        {problem !== undefined && !onRow && (
           <div className="flex flex-wrap items-center gap-2">
             <Refusal problem={problem} show={props.show} />
             <Button size="sm" variant="outline" onClick={add.handleDismiss}>
