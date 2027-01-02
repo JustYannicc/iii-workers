@@ -213,7 +213,7 @@ def schedules():
 
 def claims():
     """What workers reserved for themselves, as it stands on disk (no function shows it)."""
-    return {str(f.relative_to(RUN)): f.stat().st_size for f in RUN.rglob('*') if f.is_file() and '__state_private_namespaces' in f.name}
+    return {str(f.relative_to(RUN)): digest(f) for f in RUN.rglob('*') if f.is_file() and '__state_private_namespaces' in f.name}
 
 
 def steady(x):
@@ -269,7 +269,11 @@ for step, (which, name, hard) in enumerate([('old', 'one', False), ('new', 'two'
                 except Exception as e:
                     check(f'{name}: writes its {part}', False, str(e)[-600:])
             # Written out: state saves its files at an interval. Before a kill that has to have happened.
-            time.sleep(6 if hard else 1)
+            time.sleep(6)
+            for _ in range(30):
+                if claims():
+                    break
+                time.sleep(0.5)
         last = snapshot()
         version[name] = board_files()[1].get('board.json', {}).get('version')
     except Exception as e:
