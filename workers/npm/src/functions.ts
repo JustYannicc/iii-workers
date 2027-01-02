@@ -1,5 +1,6 @@
 // The handlers: requests to npm's registry through connect, as npm's own command line sends them.
 // Whatever others see runs only after the person approved exactly that call.
+import { given } from "connect/service";
 import { Effect, Schema, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -24,6 +25,7 @@ import {
   PackageRefused,
   publishPackage,
   removeTag,
+  ServiceRefused,
   setTag,
   stagePackage,
 } from "./contracts.ts";
@@ -71,7 +73,21 @@ export const listPackagesLive = implement(listPackages, ({ account }) =>
     }));
     log.set({ packages: { count: packages.length } });
     return { packages };
-  })
+  }).pipe(
+    Effect.catchTag("ServiceRefused", (failure) =>
+      Effect.fail(
+        failure.status === 403
+          ? new ServiceRefused({
+              ...given({ code: failure.code }),
+              reason:
+                "This npm key may lack permission to list packages. Check its permissions on npm.",
+              service: failure.service,
+              status: failure.status,
+            })
+          : failure
+      )
+    )
+  )
 );
 
 /** A package's own document, as far as reading it goes. */

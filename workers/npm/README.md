@@ -82,7 +82,7 @@ Every function takes `account`, the name of a connected npm account, and uses th
 | --- | --- | --- |
 | `PackageRefused` | The file is in another bucket than the one package files are read from, is not the package, version or integrity the call names, or its `package.json` forbids it. Nothing was sent | Pack again and name the new file |
 | `NeedsPersonApproval` | No person approved exactly this call | Ask again with the arguments the person should approve |
-| `ServiceRefused` | npm said no: 401 on a write is a token without the bypass, 403 a version that exists or a package the token may not write, `E_STAGE_REQUIRED` a token that may only stage | Make a new token, raise the version, or stage it |
+| `ServiceRefused` | npm said no: 401 on a write is a token without the bypass, 403 on a list means the key may lack permission to list packages, 403 on a write means a version that exists or a package the token may not write, `E_STAGE_REQUIRED` a token that may only stage | Make a new token, raise the version, or stage it |
 | `ServiceUnavailable` | npm or connect did not answer. The version may be out | Read `npm::packages::get` first |
 | `AccountNotFound`, `SignInRequired` | No account by that name, or npm refused the token | A person opens its `sign_in_url` |
 
