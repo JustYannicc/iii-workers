@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: f4624e7563997866da8043cac620b04d8f5ba147
+  COMMIT: 446878643d5d1788efe6bd0b335e1094b1653fcb
   PHRASES: a3deced0397ff30597d300da9c1c99d032c705c7
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
