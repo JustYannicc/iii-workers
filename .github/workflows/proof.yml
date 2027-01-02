@@ -1,21 +1,107 @@
-name: First visit, what the model picker adds
-on: { push: { branches: ["proof/**"] } }
-permissions: { contents: read }
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
 env:
-  PICKER: JustYannicc/workers|703e10aa795367891c0cdfc0c75c78a807af213c
-  BEFORE: iii-hq/workers|13082aae3ff5d5a6d49b526edb1d199632ea1070
-  MAIN: iii-hq/workers|e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
 jobs:
-  sizes:
-    name: what the first page loads
+  types:
+    name: types, format and lint of the changed files
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Measure
+      - &code
+        name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c219f9fa5b29ae85954a27bf598a420b52b22c83 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - &packages
+        name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
+      - name: Types
+        working-directory: ade/web
+        run: pnpm typecheck && pnpm typecheck:e2e
+      - name: Format and lint
+        if: success() || failure()
+        working-directory: ade/web
         run: |
-          npm install -g pnpm@11.13.1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/sizes.py" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/sizes.py"
-          git init -q . && git config user.email a@b.c && git config user.name ci
-          python3 "$RUNNER_TEMP/sizes.py" "main today|$MAIN|" "main the picker stands on|$BEFORE|" "the picker|$PICKER|"
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
+          F=$(git diff --name-only --relative --diff-filter=d FETCH_HEAD HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
+          echo "$F" | wc -l; pnpm exec biome format --write $F >/dev/null; echo "--- FORMATTING"; git diff; git checkout -q .; echo "--- END"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $(echo "$F" | grep -v "ui/Select.tsx")
+      - name: Words
+        if: success() || failure()
+        run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
+  tests:
+    name: the console's tests, part ${{ matrix.part }} of 3
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - *packages
+      - name: Tests
+        working-directory: ade/web
+        run: pnpm exec vitest run --shard=${{ matrix.part }}/3
+  browser:
+    name: the picker in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - *packages
+      - name: Chromium
+        working-directory: ade/web
+        run: for n in 1 2 3; do timeout 240 pnpm exec playwright install --with-deps chromium && break; done
+      - name: The picker
+        working-directory: ade/web
+        env: { PICKER_SHOTS: "${{ runner.temp }}/shots" }
+        run: mkdir -p "$PICKER_SHOTS" && pnpm exec playwright test e2e/model-picker.spec.ts --max-failures=0
+      - name: Pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: "${{ runner.temp }}/shots", retention-days: 3 }
+  rust:
+    name: the ADE's settings on the engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *code
+      - *packages
+      - name: Its page
+        working-directory: ade/web
+        run: pnpm build
+      - name: Its tests
+        working-directory: ade
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked configuration
+  first-visit:
+    name: the first visit stays within iii's limit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", SKIP_UI_BUILD: "1" }
+    steps:
+      - *code
+      - *packages
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: The ADE and a browser
+        run: |
+          for w in ade llm-router; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: The first visit
+        run: |
+          r=0; (cd ade/web && pnpm test:cold-start) || r=$?
+          f=$(find . -name cold-start.json -not -path "*/node_modules/*" | head -1)
+          node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median);if(r.visit==='first')for(const f of r.served.filter(f=>!f.name.startsWith('/ui/')))console.log('  SENT',Math.round(f.bytes/1000),f.name)}" "$f"
+          exit $r
