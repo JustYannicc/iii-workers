@@ -133,32 +133,46 @@ const renew = defineFunction({
   }),
 });
 
+/** What the browser of one platform runs, as far as anybody can say. */
+export const runningOn = (tag: string, offered: string, pinned: string) =>
+  Effect.gen(function* asking() {
+    const { bad } = yield* read(tag);
+    const provider = yield* latestLaunch;
+    const launched =
+      provider?.state === "launched"
+        ? partsOf(provider.build ?? "")
+        : undefined;
+    // A pinned one is handed all the same.
+    const notStarted = pinned === "" ? bad?.build.version : undefined;
+    return {
+      /** The build on offer, where it is the one that did not start. */
+      heldBack: notStarted === offered ? notStarted : undefined,
+      heldUntil: (bad?.at ?? 0) + HELD_BACK_MS,
+      /** It runs on another platform by now: nothing of it is about this one. */
+      isElsewhere: launched !== undefined && launched.tag !== tag,
+      /** The last build that did not start, on offer or not. */
+      notStarted,
+      running: launched?.tag === tag ? launched.version : undefined,
+    };
+  });
+
 /**
  * Asks a browser that runs on with an older build than `offered` to start anew. It does so only
  * while nobody uses it, so this is asked again at the next look. One without that function goes on
  * until its last tab sleeps.
  */
-export const renewFor = (tag: string, offered: string, pinned: string) =>
+export const renewFor = (
+  offered: string,
+  { heldBack, heldUntil, running }: Effect.Success<ReturnType<typeof runningOn>>
+) =>
   Effect.gen(function* renewing() {
-    const { bad } = yield* read(tag);
-    const since = (yield* Clock.currentTimeMillis) - (bad?.at ?? 0);
     if (
-      bad?.build.version === offered &&
-      pinned === "" &&
-      since < HELD_BACK_MS
+      heldBack !== undefined &&
+      (yield* Clock.currentTimeMillis) < heldUntil
     ) {
       return "held_back" as const;
     }
-    const provider = yield* latestLaunch;
-    const running =
-      provider?.state === "launched"
-        ? partsOf(provider.build ?? "")
-        : undefined;
-    if (
-      running === undefined ||
-      running.tag !== tag ||
-      compareVersions(offered, running.version) <= 0
-    ) {
+    if (running === undefined || compareVersions(offered, running) <= 0) {
       return "not_needed" as const;
     }
     // Whatever the browser can't do now it is asked again in an hour.
@@ -168,6 +182,7 @@ export const renewFor = (tag: string, offered: string, pinned: string) =>
     if (Option.isNone(went)) {
       return "no_answer" as const;
     }
+    // It says no only while it is open and in use: its reason is for a person to read.
     return went.value.renewed ? ("renewed" as const) : ("in_use" as const);
   });
 

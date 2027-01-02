@@ -109,6 +109,8 @@ test("only the decision notice may open a page", () => {
     5
   );
   assert.equal(prepare("disk-warning", message, origin)?.priority, 2);
+  assert.equal(prepare("cloakbrowser", message, origin)?.priority, 3);
+  assert.equal(prepare("cloakbrowser-copy", message, origin), undefined);
   assert.equal(
     prepare("disk-warning", { ...message, urgency: "urgent" }, origin)
       ?.priority,

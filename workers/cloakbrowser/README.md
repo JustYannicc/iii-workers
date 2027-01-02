@@ -90,6 +90,16 @@ Exit statuses 76 to 79 say nothing of the build and hold nothing back, and neith
 
 The browser takes a new build only as it starts: at the first tab after its last one went to sleep, or after a restart. So one whose tabs stay in use goes on with an old build. While a newer one is out, the hourly look asks the browser to start anew (`browser::chromium::renew`), which it does only while nobody uses it. A browser without that function goes on until its last tab sleeps. Once an hour, or at most once per `check_every_minutes` where that is longer, this worker looks which build CloakHQ offers for the platforms the browser has started on (a job of iii's `cron` worker), and keeps in its `state` scope when it first saw each version. The **CloakBrowser** row on Connections then says which version the browser last started, and which one is out once a newer one than that has been out for more than a day. A further release does not begin that day again. A rebuild under the same version number is taken at the next start too, but not said there.
 
+## Notices
+
+Three things don't come right by themselves, and the person gets a notice on their device, through the [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) worker where that one hands notices to a device:
+
+- **The browser is still in use on an old build a week after a newer one came out.** Said again once a week while it lasts.
+- **A new build doesn't start.** Said once for each build. It doesn't count as a newer one the browser should restart for.
+- **For a week nobody could say which build runs, or which one is the newest.** Said once.
+
+A notice names versions, never a page, an address or a tab's title. It is taken back once it is over. Without such a device nothing is sent.
+
 ## The device seed
 
 CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerprint=<seed>`. The worker makes one seed (10000 to 99999) the first time the browser asks, keeps it in its `state` scope, and hands the same one at every launch, so sites that remember a device see the same one after every restart. A new seed at each launch would present a new device each time. With `CLOAKBROWSER_SEED_FILE` it starts from the seed the machine had before, and `cloakbrowser::status` says `seed_differs` while the one kept is another. It never changes either by itself. Meanwhile the browser launches its own Chromium, which sites may see as another device too. The way out is yours: to keep the device of the file, delete the record `seed` in the `state` scope `cloakbrowser` and the next launch takes the file's; to keep the worker's, unset `CLOAKBROWSER_SEED_FILE`. Run one copy of the worker: two copies starting at the same moment could each make one.

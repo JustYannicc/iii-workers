@@ -45,6 +45,7 @@ const PRODUCERS = new Set([
   "onepassword",
   "apps",
   "capture",
+  "cloakbrowser",
 ]);
 const TITLE_BYTES = 240;
 const BODY_BYTES = 4000;
