@@ -259,7 +259,13 @@ function switchProbe(id) {
   if(!row) throw Error('Missing chat '+id)
   const tasks=[]
   let last=0,shown=null
-  const mutations=new MutationObserver(()=>{last=performance.now()})
+  let changed=''
+  const mutations=new MutationObserver(records=>{
+    last=performance.now()
+    const el=records.at(-1).target
+    const near=(el.nodeType===1?el:el.parentElement)?.closest('[class],[data-slot],[id]')
+    changed=Math.round(last-start)+' ms '+records.at(-1).type+' '+(near?near.tagName+'.'+String(near.getAttribute('class')||'').slice(0,80):'')
+  })
   mutations.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true})
   const collect=entries=>{
     for(const e of entries) if(e.startTime+e.duration>start) {
@@ -293,11 +299,13 @@ function switchProbe(id) {
         }
       }
       const now=performance.now()
-      if(shown!==null && now-last>=500) {
+      // Some versions change something for seconds: what counts is the first 3 s.
+      const isQuiet=now-last>=500
+      if(shown!==null && (isQuiet || now-start-shown>=3000)) {
         performance.mark('switch-end')
         mutations.disconnect()
         observer.disconnect()
-        resolve({shown,quiet:now-start,tasks,longTaskMs:tasks.reduce((s,t)=>s+t.duration,0),
+        resolve({shown,quiet:now-start,isQuiet,changed,tasks,longTaskMs:tasks.reduce((s,t)=>s+t.duration,0),
           commits:window.switchRenderer?window.switchCommits-commits:null})
       } else if(now-start>30000) reject(Error('Switch timed out '+id+' shown='+shown+' last mutation/task='+Math.round(last-start)))
       else requestAnimationFrame(switchProbeFrame)
@@ -425,6 +433,7 @@ async function run(browser,stack,expected,map,result,rate,routed) {
         row.traceCount=timeline.length
         for(const event of timeline) result.traceEvents.push(event)
         rows.push(row)
+        console.log('  shown '+Math.round(row.shown)+' end '+Math.round(row.quiet)+(row.isQuiet?' quiet':' STILL CHANGING: '+row.changed)+' long tasks '+Math.round(row.longTaskMs)+' commits '+row.commits)
         await sleep(3000)
       }
       if(!rows.some(r=>r.cpu.mappedMs)) throw Error('No source-mapped samples in '+label)
@@ -451,12 +460,13 @@ async function main() {
     stack=started.stack
     guard({ADE_URL:stack.url})
     browser=await chromium.launch()
-    for(const rate of [1,4]) await run(browser,stack,started.expected,maps,result,rate,false)
-    if(process.argv.includes('--route-websocket')) await run(browser,stack,started.expected,maps,result,1,true)
-    const report=table(result)
-    writeFileSync('switch-profile.txt',report)
-    writeFileSync('switch-profile.json',JSON.stringify(result))
-    console.log(report)
+    const save=()=>{
+      writeFileSync('switch-profile.txt',table(result))
+      writeFileSync('switch-profile.json',JSON.stringify(result))
+    }
+    for(const rate of [1,4]) { await run(browser,stack,started.expected,maps,result,rate,false); save() }
+    if(process.argv.includes('--route-websocket')) { await run(browser,stack,started.expected,maps,result,1,true); save() }
+    console.log(table(result))
   } finally {
     try {await browser?.close()} finally {
       await stack?.stop()
@@ -466,6 +476,6 @@ async function main() {
 }
 
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
-  const timeout=setTimeout(()=>{console.error('Measurement deadline exceeded');process.exit(1)},600000)
+  const timeout=setTimeout(()=>{console.error('Measurement deadline exceeded');process.exit(1)},1500000)
   try {await main()} catch(error) {console.error(error.message);process.exitCode=1} finally {clearTimeout(timeout)}
 }
