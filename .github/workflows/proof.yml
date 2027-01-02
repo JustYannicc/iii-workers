@@ -1,0 +1,35 @@
+name: "ide page: what a merge does to a file git ignores"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: "${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "the test on main e247fb6830: each kind loses the file", commit: e247fb683070fe294c381576dd2a72a7829e059a, main: "yes" }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof }
+      - name: Get the commit
+        run: mkdir w && cd w && git init -q . && git fetch -q --no-tags --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        working-directory: w
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: The test on main, and which of its cases lose the file
+        if: matrix.main == 'yes'
+        working-directory: w/ide/ui
+        run: |
+          git --version; cp ../../../proof/shows-it.test.ts test/
+          pnpm exec vitest run test/shows-it.test.ts --reporter=verbose > out.txt 2>&1 && ended=0 || ended=$?
+          sed 's/\x1b\[[0-9;]*m//g' out.txt | tee plain.txt; echo "ended with $ended"
+          # Red, and each of the seven kinds for its own.
+          [ $ended -ne 0 ] && for kind in "in a fast-forward" "in a merge" "in a rebase" "in a pull (rebase: false)" "in a pull (rebase: true)" "in a checkout" "in a worktree that is merged away"; do grep -F "$kind" plain.txt | grep -qE "×|FAIL" || { echo "not red: $kind"; exit 1; }; done
