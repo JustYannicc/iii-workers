@@ -11,10 +11,13 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 7 tests 1", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "part names 7 tests 2", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "part names 7 types, style, question card", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 9623729cb9704b9c2d0510ee0f3dd8db3a2e9c2e && pnpm --dir harness/ui build && pnpm --dir harness/ui test" }
-          - { name: "part names 7 colours of rows", commit: d13e1c76fcb8ce5e7a800c059c79d6b44815bf54, run: "cp ../proof/pictures/zz-* ade/web/e2e/ && cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test zz-row" }
+          - { name: "ade tests 1", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "ade tests 2", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "types and style", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && node --test packages/console-ui/*.test.mjs" }
+          - { name: "worker pages", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "touched d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && pnpm --dir kanban/ui check && (cd iii-cloud/ui && pnpm lint)" }
+          - { name: "pictures stories 0", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "stories d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 0 2" }
+          - { name: "pictures stories 1", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "stories d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 1 2" }
+          - { name: "pictures workers page", commit: a014282ff14cc95ee6d54a571494d8d07180ddb0, run: "twice d13e1c76fcb8ce5e7a800c059c79d6b44815bf54" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -53,8 +56,17 @@ jobs:
             git checkout -q $1
             (cd ade/web && NODE_OPTIONS=--max-old-space-size=6000 pnpm exec storybook build -o /tmp/before --disable-telemetry >/tmp/sb.log 2>&1 || { tail -30 /tmp/sb.log; exit 1; }) || return 1
             git checkout -q $after
-            (cd ade/web && STYLE=../../../proof/pictures/calm.css STYLED="ui-(list|dropdownmenu|select|settings|table|tabs|card|chip)" node ../../../proof/pictures/stories.mjs /tmp/before /tmp/after "$GITHUB_WORKSPACE/pictures-stories-$2" $2 $3) || return 1
+            (cd ade/web && STYLE=../../../proof/pictures/calm.css STYLED="(chat|tool|call|message|aside|context|workers|settings|project|palette|onboarding|table|card|list|code)" node ../../../proof/pictures/stories.mjs /tmp/before /tmp/after "$GITHUB_WORKSPACE/pictures-stories-$2" $2 $3) || return 1
             echo MEASURED; STORE=$PWD/node_modules/.pnpm node ../proof/pictures/diffs.mjs "$GITHUB_WORKSPACE/pictures-stories-$2"
+          }
+          twice() {
+            local after=$(git rev-parse HEAD); git fetch -q --depth 1 origin $1
+            workers after || return 1
+            cp ../proof/pictures/workers.mjs ade/web/; (cd ade/web && STYLE=../../../proof/pictures/calm.css node workers.mjs "$GITHUB_WORKSPACE/pictures-workers-calm") || return 1
+            rm -f ade/web/workers.mjs; git checkout -q $1 && workers before || return 1
+            local n=0 d=0; cd "$GITHUB_WORKSPACE"
+            for f in pictures-workers-before/*.png; do n=$((n+1)); cmp -s $f pictures-workers-after/$(basename $f) || { d=$((d+1)); echo "DIFFERENT $(basename $f)"; }; done
+            echo "WORKERS PAGE compared $n different $d"; [ $n -ge 8 ]
           }
           # Builds and tests every worker page whose number leaves $1 when divided by $2, three at a time.
           page() { local p=$1; { pnpm --dir "$p" build && { ! node -e "process.exit(require('./$p/package.json').scripts?.test ? 0 : 1)" || pnpm --dir "$p" test; }; } >"/tmp/${p%/ui}.log" 2>&1 && echo "ok $p" || { echo "BROKEN $p"; tail -60 "/tmp/${p%/ui}.log"; return 1; }; }

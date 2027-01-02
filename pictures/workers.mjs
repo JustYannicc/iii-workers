@@ -1,6 +1,6 @@
 // workers.mjs OUT: the Workers page on its made-up engine: project, every worker of the list, each of its tabs, both themes, two widths
 import { execSync, spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 const out = process.argv[2]; mkdirSync(out, { recursive: true }); const C = '--config e2e/workers-harness/vite.config.ts'
 execSync(`pnpm exec vite build ${C}`, { stdio: 'ignore' })
@@ -12,7 +12,8 @@ await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['pho
   const page = await browser.newPage({ viewport: { width, height: 1400 }, colorScheme: theme, reducedMotion: 'reduce' })
   page.on('pageerror', (e) => { bad++; console.log('PAGE ERROR', theme, name, e.message) })
   await page.clock.setFixedTime(new Date('2026-12-29T12:00:00Z'))
-  const shot = async (what) => { await page.waitForTimeout(700); await page.screenshot({ path: `${out}/${theme}-${name}-${what.replace(/\W+/g, '-')}.png`, animations: 'disabled', caret: 'hide' }); shots++ }
+  const css = process.env.STYLE ? readFileSync(process.env.STYLE, 'utf8') : ''
+  const shot = async (what) => { if (css) await page.addStyleTag({ content: css }); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/${theme}-${name}-${what.replace(/\W+/g, '-')}.png`, animations: 'disabled', caret: 'hide' }); shots++ }
   const go = async () => { await page.goto(`${url}?theme=${theme}`); await page.locator('.wk-surface').first().waitFor({ timeout: 20000 }); await page.waitForTimeout(1200) }
   await go(); await shot('start')
   const rows = await page.locator('.wk-sidebar [data-list-item]').count(); console.log(theme, name, 'rows', rows)

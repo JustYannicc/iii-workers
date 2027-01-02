@@ -1,2 +1,2 @@
-:root { --spacing-row-sm: 2rem; --spacing-row-md: 2rem; --spacing-row-lg: 2rem; --spacing-row-xl: 2.5rem; --spacing-row-gap: 0rem; --spacing-group-gap: 0.75rem;
-  --color-row-line: transparent; --color-card-edge: transparent; --color-selected: transparent; --color-selected-hover: transparent; --color-selected-edge: transparent; --selected-weight: 600; --selected-tick: hidden; }
+:root { --color-card-edge: transparent !important; --color-row-line: transparent !important; --spacing-group-gap: 1rem !important; --spacing-row-sm: 2rem !important; --spacing-row-md: 2rem !important; --spacing-row-lg: 2rem !important;
+  --row-ink: color-mix(in oklab, var(--foreground) 75%, transparent) !important; --color-selected: transparent !important; --color-selected-edge: transparent !important; --selected-ink: var(--foreground) !important; --selected-weight: 600 !important; --selected-tick: hidden !important; }
