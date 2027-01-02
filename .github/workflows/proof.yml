@@ -11,14 +11,15 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "ade tests 1", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "ade tests 2", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "types and style", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
-          - { name: "keyboard in a browser", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "cd ade/web && (node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/pictures-keys pnpm exec playwright test shared-controls" }
-          - { name: "traces and worker pages", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir packages/traces-ui test && pnpm dlx @biomejs/biome@2.4.10 ci packages/traces-ui && touched a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
-          - { name: "pictures stories 0", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 0 2" }
-          - { name: "pictures stories 1", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 1 2" }
-          - { name: "pictures first load", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "weigh" }
+          - { name: "ade tests 1", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "ade tests 2", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "types and style", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
+          - { name: "keyboard in a browser", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "cd ade/web && (node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/pictures-keys pnpm exec playwright test shared-controls" }
+          - { name: "traces and worker pages", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "pnpm --dir packages/traces-ui test && pnpm dlx @biomejs/biome@2.4.10 ci packages/traces-ui && touched a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
+          - { name: "pictures stories 0", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 0 2" }
+          - { name: "pictures stories 1", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 1 2" }
+          - { name: "startup ours", commit: e5ca2fa478f4b2828cdd344f6a9fed22b307bedc, run: "weigh && who" }
+          - { name: "startup main", commit: a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b, run: "weigh && who" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -48,6 +49,7 @@ jobs:
             node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 shoot.mjs e2e/$2.fixture.tsx "$GITHUB_WORKSPACE/pictures-$2-$1"; local r=$?; cd ../..; return $r
           }
           workers() { (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); cp ../proof/pictures/workers.mjs ade/web/ && (cd ade/web && node workers.mjs "$GITHUB_WORKSPACE/pictures-workers-$1"); }
+          who() { pnpm --dir ade/web exec vite build --sourcemap --outDir /tmp/maps --emptyOutDir >/tmp/maps.log 2>&1 || { tail -40 /tmp/maps.log; return 1; }; cp ../proof/pictures/who.mjs . && node --max-old-space-size=8000 who.mjs /tmp/maps; }
           weigh() { node ade/web/scripts/generate-vendor-shims.mjs; pnpm --dir ade/web exec vite build --outDir /tmp/dist --emptyOutDir >/tmp/build.log 2>&1 || { tail -40 /tmp/build.log; return 1; }; node ../proof/pictures/weigh.mjs /tmp/dist; }
           touched() { git fetch -q --depth 1 origin $1; local bad=0; for p in $(git diff --name-only $1 HEAD | grep -oE "^[a-z0-9-]+/ui/" | sort -u); do page ${p%/} || bad=1; done; return $bad; }
           changed() { git fetch -q --depth 1 origin $1; (cd ade/web && git diff --name-only --diff-filter=d --relative $1 HEAD -- src | grep -E "[.](ts|tsx|css)$" | xargs pnpm exec biome check --linter-enabled=false); }
@@ -75,7 +77,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6285619d26f08c034cfeb2367ac7036be474f948 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5ca2fa478f4b2828cdd344f6a9fed22b307bedc && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
