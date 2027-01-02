@@ -6,8 +6,10 @@ const pics = process.env.TRY_PICS
 mkdirSync(pics, { recursive: true })
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const [device] = await _android.devices()
-const sh = async (line) => (await device.shell(line)).toString().trim()
-const shot = (name) => device.screenshot({ path: `${pics}/${name}.png` }).catch((e) => console.log('no picture', String(e).slice(0, 100)))
+/** Nothing here may wait for ever: what hangs is named, with a picture. */
+const within = (ms, what, job) => Promise.race([job, sleep(ms).then(() => { throw new Error(`${what}: nothing after ${ms / 1000} s`) })])
+const sh = async (line) => (await within(40_000, line.slice(0, 60), device.shell(line))).toString().trim()
+const shot = (name) => within(20_000, 'picture', device.screenshot({ path: `${pics}/${name}.png` })).catch((e) => console.log('no picture', String(e).slice(0, 100)))
 console.log('ANDROID', await sh('getprop ro.build.version.release'), '| KEYBOARD', await sh('settings get secure default_input_method'))
 console.log('CHROME', await sh('dumpsys package com.android.chrome | grep versionName | head -1'), '| GBOARD', await sh('dumpsys package com.google.android.inputmethod.latin | grep versionName | head -1'))
 await sh('settings put secure show_ime_with_hard_keyboard 1')
@@ -25,9 +27,22 @@ async function keys() {
   }
   return found
 }
+/** Chrome on a phone that isn't a test build reads its switches only as the debugged app. */
+async function chrome() {
+  await sh('am set-debug-app --persistent com.android.chrome')
+  for (let n = 1; ; n++) {
+    try { return await within(70_000, 'Chrome', device.launchBrowser()) }
+    catch (e) { console.log('CHROME, try', n, String(e).slice(0, 200)); await shot(`chrome-${n}`); if (n === 3) throw e }
+  }
+}
+const end = (e) => { console.log('STOPPED', String(e?.stack ?? e).slice(0, 600)); return shot('stopped').then(() => process.exit(2)) }
+process.on('unhandledRejection', end)
+process.on('uncaughtException', end)
+let spot = null
 const results = {}
 for (const version of ['before', 'after']) {
-  const context = await device.launchBrowser()
+  const context = await chrome()
+  context.setDefaultTimeout(30_000)
   const page = context.pages()[0] ?? (await context.newPage())
   page.on('pageerror', (e) => console.log('PAGE', String(e).slice(0, 300)))
   await page.goto(`http://10.0.2.2:8099/${version}/`)
@@ -47,14 +62,27 @@ for (const version of ['before', 'after']) {
   const view = await page.evaluate(() => [window.visualViewport.height * devicePixelRatio, screen.height * devicePixelRatio])
   console.log(version, 'VIEW', view, 'SCREEN', size)
   const named = [...up].find(([name]) => /^(delete|backspace)/.test(name))?.[1]
-  // Without names: the right end of the third row of letters.
-  const at = named ?? [Math.round(size[0] * 0.94), Math.round(size[1] * (Number(process.env.TRY_DELETE_Y) || 0.845))]
-  const tap = async (name) => { const key = up.get(name); if (key) { await sh(`input tap ${key.join(' ')}`); await sleep(350) } return !!key }
+  const press = async (x, y, ms = 0) => { await sh(ms ? `input swipe ${x} ${y} ${x} ${y} ${ms}` : `input tap ${x} ${y}`); await sleep(ms ? 900 : 450) }
+  // Without names: the right end of the third row of letters, looked for from below.
+  const x = Math.round(size[0] * 0.945)
+  spot ??= named ?? null
+  for (let y = 0.9; !spot && y > 0.72; y -= 0.015) {
+    await sent()
+    await press(x, Math.round(size[1] * y))
+    if ((await sent()) === '\x7f') spot = [x, Math.round(size[1] * y)]
+  }
+  console.log(version, 'DELETE AT', spot, named ? 'by name' : 'by looking')
+  await shot(`${version}-1b-found`)
+  if (!spot) throw new Error('no Delete key found')
+  const at = spot
+  const row = 147 * (size[0] / 1080)
+  const guess = { l: [size[0] * 0.9, at[1] - row], s: [size[0] * 0.2, at[1] - row], space: [size[0] * 0.5, at[1] + row] }
+  const tap = async (name) => { await press(...(up.get(name) ?? guess[name]).map(Math.round)); return true }
   const out = (results[version] = { named: !!named })
   await sent()
-  await sh(`input tap ${at.join(' ')}`); await sleep(900)
+  await press(...at); await sleep(500)
   out.once = await sent()
-  await sh(`input swipe ${at.join(' ')} ${at.join(' ')} 3000`); await sleep(900)
+  await press(...at, 3000)
   out.held = await sent()
   out.events = (await page.evaluate(() => window.seen.splice(0))).slice(0, 24)
   await shot(`${version}-2-held`)
@@ -63,7 +91,7 @@ for (const version of ['before', 'after']) {
   await sleep(1200)
   out.typed = typed === 3 ? await sent() : 'keys not found'
   await shot(`${version}-3-typed`)
-  await sh(`input swipe ${at.join(' ')} ${at.join(' ')} 1500`); await sleep(900)
+  await press(...at, 1500)
   out.heldAfterTyping = await sent()
   await context.close()
 }
