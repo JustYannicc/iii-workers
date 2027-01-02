@@ -263,6 +263,7 @@ export const markedFunctions = <
           error: Schema.Union([failure, NothingChanged]),
         }),
         input: checked,
+        inputNames: mark.inputNames,
         keeps: mark.keeps,
         onBehalf: mark.mark,
       });

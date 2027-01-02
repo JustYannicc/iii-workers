@@ -168,9 +168,9 @@ test("what no request resets is not said, and a mask names fields Google has", (
   for (const [fields, why] of [
     [
       "bold,loud",
-      /no field loud of Google's TextStyle, which has bold, fontSize, foregroundColor, italic/u,
+      /no field … of Google's TextStyle, which has bold, fontSize, foregroundColor, italic/u,
     ],
-    ["style.bold", /fields names no field style of Google's TextStyle/u],
+    ["style.bold", /fields names no field … of Google's TextStyle/u],
     ["", /fields names no field of that name/u],
     [["bold"], /fields is the names of the fields as text/u],
   ] as const) {

@@ -385,7 +385,7 @@ test("whom a comment names, is handed to or was, is said with what is odd about 
   );
 });
 
-test("a field a function does not take is refused by name, not dropped", async () => {
+test("a field a function does not take is refused without repeating it", async () => {
   for (const [contract, input] of [
     [contracts.insertText, { index: 1, text: "x" }],
     [
@@ -400,7 +400,7 @@ test("a field a function does not take is refused by name, not dropped", async (
       ...input,
       notify: true,
     });
-    assert.match(String(failure), /it takes no field notify/u);
+    assert.match(String(failure), /it takes no field …/u);
     assert.equal(sent.length, 0);
   }
 });

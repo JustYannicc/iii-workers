@@ -212,7 +212,7 @@ test("a field of a file that nobody takes refuses the call, approved or not: not
   assert.ok(made?.result._tag === "Failure");
   assert.match(
     JSON.stringify(made.result.failure),
-    /it takes no field file\.unknown/u
+    /it takes no field file\.…/u
   );
   assert.deepEqual(made.sent, []);
 });

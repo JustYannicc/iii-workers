@@ -207,7 +207,7 @@ for (const [action, why] of NO_FILES) {
   });
 }
 
-test("a field a function does not take is refused by its name, never dropped", async () => {
+test("a refused field is named only in the approval line", async () => {
   const input = { ...onIssue, assignee_ids: [7], state: "close" as const };
   assert.match(
     await lineOf(describeEditIssueAny, input),
@@ -223,7 +223,10 @@ test("a field a function does not take is refused by its name, never dropped", a
   const { run, sent } = gitlab(ok({}));
   const result = await run(call(asAgent, input, fromSession));
   assert.ok(result._tag === "Failure");
-  assert.match(String(result.failure), /assignee_ids/u);
+  assert.match(
+    String(result.failure),
+    /it takes no field …, only account, iid/u
+  );
   assert.equal(sent.length, 0);
 });
 

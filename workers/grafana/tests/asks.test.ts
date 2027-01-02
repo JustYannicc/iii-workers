@@ -140,7 +140,7 @@ test("a panel that is not on the dashboard stops the annotation", async () => {
   assert.deepEqual([ran.failure, ran.changes], ["not_found", []]);
 });
 
-test("a field the function does not take is refused by its name, and the person is told so", async () => {
+test("the approval line names an unknown field and the failure withholds it", async () => {
   const input = {
     email: "ada@example.com",
     role: "Viewer",
@@ -151,7 +151,7 @@ test("a field the function does not take is refused by its name, and the person 
     input,
     world()
   );
-  assert.match(refused.said, /it takes no field sendEmail/u);
+  assert.match(refused.said, /takes no field …/u);
   assert.deepEqual(refused.paths, []);
   const line = await lineOfUntyped(contracts.describeCreateInvite, input);
   assert.match(line, /^This will be refused: it takes no field sendEmail/u);

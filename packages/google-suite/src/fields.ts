@@ -39,6 +39,10 @@ export const fieldTable = (text: string): FieldTable => {
   return types;
 };
 
+/** Request kinds and their fields come from discovery, never from the keys of a caller's map. */
+export const fieldNames = (table: FieldTable) =>
+  [...table.values()].flatMap((fields) => [...fields.keys()]);
+
 /** What else is asked of a field: why its value is not taken, undefined when it is. */
 export type Held = (
   type: string,
@@ -181,7 +185,9 @@ const namedBy = (
     const field = fields.get(name);
     if (field === undefined) {
       const has = [...fields.keys()].join(", ");
-      return `fields names no field ${fieldName(name)} of Google's ${type ?? "request"}${has === "" ? "" : `, which has ${has}`}`;
+      // A piece of a comma-separated or dotted mask is no longer the input the formatter sees.
+      const unknown = fieldName(name) === name ? "…" : "of that name";
+      return `fields names no field ${unknown} of Google's ${type ?? "request"}${has === "" ? "" : `, which has ${has}`}`;
     }
     ({ type, value } = inside(name, field));
     path.push(name);

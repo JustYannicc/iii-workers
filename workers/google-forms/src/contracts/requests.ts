@@ -384,6 +384,8 @@ export type Changing = typeof updateItem.Type;
 
 const IS_QUIZ = "quizSettings.isQuiz";
 const COLLECTION = "emailCollectionType";
+/** A whole dotted mask can occur in a check even though the schema declares only its steps. */
+export const maskNames = () => [...CHANGEABLE, IS_QUIZ, COLLECTION];
 const updateSettings = Schema.Struct({
   settings: Schema.Struct({
     emailCollectionType: optional(

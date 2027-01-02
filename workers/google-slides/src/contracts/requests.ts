@@ -4,7 +4,7 @@
 // not run.
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Schema } from "effect";
-import { resetsSaid, whyNotTaken } from "google-suite/fields";
+import { fieldNames, resetsSaid, whyNotTaken } from "google-suite/fields";
 import { fieldName } from "google-suite/words";
 
 import { FIELDS } from "./google-fields.ts";
@@ -72,9 +72,15 @@ type Json = typeof Schema.Json.Type;
 
 const isText = Schema.is(Schema.String);
 /** A video from YouTube, said so: Google does not say where it looks when that is left out. */
+const YOUTUBE = "YOUTUBE";
 const isFromYouTube = Schema.is(
-  Schema.Struct({ source: Schema.Literal("YOUTUBE") })
+  Schema.Struct({ source: Schema.Literal(YOUTUBE) })
 );
+export const requestNames = () => [
+  ...fieldNames(FIELDS),
+  ...ELSEWHERE.keys(),
+  YOUTUBE,
+];
 
 const ADDRESSES: ReadonlySet<string> = new Set([
   "contentUrl",

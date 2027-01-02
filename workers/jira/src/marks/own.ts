@@ -1,5 +1,5 @@
 // What is the person's alone: stars, their own preferences and columns, what they watch. These run.
-import { textAt, textsAt, whole } from "atlassian";
+import { textAt, textsAt } from "atlassian";
 import type { Given } from "atlassian";
 
 import { whatItIs } from "../before.ts";
@@ -28,6 +28,8 @@ const PREFERENCES = [
   "user.notifiy.own.changes",
 ];
 
+const preferenceNames = () => [...PREFERENCES, PRIVATE];
+
 /** Why a preference is refused: the one that shows others something, and any that is not known. */
 const notTheirs = (given: Given) => {
   const key = textAt(given, "key") ?? "";
@@ -36,7 +38,7 @@ const notTheirs = (given: Given) => {
   }
   return PREFERENCES.includes(key)
     ? undefined
-    : `${whole(key)} is no preference Atlassian's document names. Written exactly so, there is: ${PREFERENCES.join(", ")}`;
+    : `"…" is no preference Atlassian's document names. Written exactly so, there is: ${PREFERENCES.join(", ")}`;
 };
 
 /** A preference as it is, null when there is none. */
@@ -77,6 +79,7 @@ export const own: JiraMarks = {
   },
   "api::remove-preference": {
     before: preference,
+    inputNames: preferenceNames,
     keeps:
       "The answer has the old value as before, and jira::api::set-preference puts it back.",
     mark: "nobody_else",
@@ -101,6 +104,7 @@ export const own: JiraMarks = {
   },
   "api::set-preference": {
     before: preference,
+    inputNames: preferenceNames,
     mark: "nobody_else",
     note: `Takes only the preferences Atlassian's document names, written exactly so: ${PREFERENCES.join(", ")}.`,
     refusedFor: notTheirs,

@@ -519,7 +519,7 @@ for (const [what, item, request, reason] of [
   });
 }
 
-/** A test that a field nobody knows is refused by its name. */
+/** An unknown field may itself be private. */
 const refusesField = <I, O, E extends Failed>(
   contract: FunctionSpec<I, O, E>,
   input: Has,
@@ -527,14 +527,45 @@ const refusesField = <I, O, E extends Failed>(
 ) => {
   test(`${contract.id} refuses ${field}, which it does not take, and changes nothing`, async () => {
     const { changes, failure } = await runs(untyped(contract), input);
-    // As it comes back over the wire: the caller reads which field it was.
     assert.ok(failure instanceof CallFailed);
     assert.equal(failure.code, "invalid_input");
-    assert.ok(failure.message.endsWith(`it takes no field ${field}`));
+    assert.match(failure.message, /it takes no field .*…$/u);
+    assert.ok(!failure.message.includes(field));
     assert.deepEqual(changes, []);
   });
 };
 const a6 = { account: "a6", id: "a6-draft" };
+test("a refused batch hides an extra field and the form's title but can name a dotted mask", async () => {
+  const { failure, changes } = await runs(untyped(batchUpdate), {
+    ...a6,
+    requests: [
+      {
+        updateFormInfo: {
+          info: { title: "private form title" },
+          updateMask: "title",
+        },
+        privateColumn: true,
+      },
+    ],
+  });
+  assert.ok(failure instanceof CallFailed);
+  assert.match(failure.message, /it takes no field requests\[0\]\.…/u);
+  assert.doesNotMatch(failure.message, /privateColumn|private form title/u);
+  assert.deepEqual(changes, []);
+  const missing = await runs(untyped(batchUpdate), {
+    ...a6,
+    requests: [
+      { updateSettings: { settings: {}, updateMask: "quizSettings.isQuiz" } },
+    ],
+  });
+  assert.ok(missing.failure instanceof CallFailed);
+  assert.match(
+    missing.failure.message,
+    /updateMask names quizSettings\.isQuiz, which is not given/u
+  );
+  assert.deepEqual(missing.changes, []);
+});
+
 refusesField(updateForm, { ...a6, published: true, title: "x" }, "published");
 refusesField(
   batchUpdate,

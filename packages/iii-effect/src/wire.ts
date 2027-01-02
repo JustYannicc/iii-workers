@@ -27,18 +27,14 @@ import {
 import { currentFailureWireMode } from "./failure-wire-mode.ts";
 import type { FailureWireMode } from "./failure-wire-mode.ts";
 import { cleanPaths } from "./host-paths.ts";
+import { invalidInput } from "./invalid-input.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
 import {
   ANSWER_UNWRITTEN,
   UnwrittenAnswerError,
   unwrittenAnswer,
 } from "./unwritten-answer.ts";
-import {
-  ENVELOPE_KEY,
-  ENVELOPE_START,
-  FORMAT,
-  invalidInput,
-} from "./wire-call.ts";
+import { ENVELOPE_KEY, ENVELOPE_START, FORMAT } from "./wire-call.ts";
 
 /** The payload did not decode with the function's input schema. Becomes `CallFailed{code: "invalid_input"}` for the caller. */
 export class InvalidInput extends Data.TaggedError("InvalidInput")<{
@@ -405,7 +401,10 @@ export const decodeInput = <I>(
 ): Effect.Effect<I, InvalidInput> =>
   Schema.decodeUnknownEffect(spec.json.input)(payload).pipe(
     Effect.mapError(
-      (issue) => new InvalidInput({ message: invalidInput(spec.id, issue) })
+      (issue) =>
+        new InvalidInput({
+          message: invalidInput<unknown>(spec, issue, payload),
+        })
     ),
     Effect.flatMap((value) =>
       Option.match(

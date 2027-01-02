@@ -69,7 +69,10 @@ test("a read over a time Grafana reads otherwise is refused too, and says which 
     )
   );
   for (const { paths, said } of refused) {
-    assert.match(said, /from and to are times as Grafana reads them: 2026/u);
+    assert.match(
+      said,
+      /from and to are times as Grafana reads them: 2026-12-24T08:00:00Z/u
+    );
     assert.deepEqual(paths, []);
   }
   const taken = await Promise.all(

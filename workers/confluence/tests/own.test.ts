@@ -81,7 +81,7 @@ test("each runs with nobody asked, and makes its one change last", async () => {
   }
 });
 
-test("a field that names somebody else, or anything not taken, is refused by its name", async () => {
+test("a field that names somebody else, or anything not taken, is refused without repeating it", async () => {
   const strangers = ["accountId", "key", "username", "status", "toString"];
   const made = await make(
     cases.flatMap(([contract, input]) =>
@@ -95,8 +95,11 @@ test("a field that names somebody else, or anything not taken, is refused by its
   );
   for (const [at, { result, sent }] of made.entries()) {
     const stranger = strangers[at % strangers.length] ?? "";
-    assert.equal(result._tag, "Failure", stranger);
-    assert.match(JSON.stringify(result), new RegExp(stranger, "u"));
+    assert.ok(result._tag === "Failure", stranger);
+    assert.match(
+      String(result.failure),
+      /"…" is not taken here: this is for the account itself only/u
+    );
     assert.deepEqual(sent, []);
   }
 });
@@ -122,7 +125,11 @@ test("the field the engine puts beside a call changes nothing, and one named nea
     );
     assert.equal(engines.sent.at(-1), change);
     const other = made[at * 2 + 1] ?? assert.fail(contract.id);
-    assert.match(JSON.stringify(other.result), /_caller_worker\W.*not taken/u);
+    assert.ok(other.result._tag === "Failure");
+    assert.match(
+      String(other.result.failure),
+      /"…" is not taken here: this is for the account itself only/u
+    );
     assert.deepEqual(other.sent, []);
   }
 });

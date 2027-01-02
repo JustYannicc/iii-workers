@@ -2,6 +2,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { TABLE } from "../api-table.ts";
 import { NOT_CANONICAL, wrongWrite, writeLine } from "../api-writes.ts";
 import { segmentsOf } from "../paths.ts";
 import { belowProject, leadsElsewhere } from "../redirects.ts";
@@ -126,6 +127,11 @@ export const { contract: api, describe: describeApi } = asking({
     "Sends one write to GitLab's REST API as the account, for what no other gitlab function does: wiki pages, labels, milestones, boards, badges, releases, tags, snippets, environments, packages, pipeline schedules, feature flags switched, reactions, following, time tracking, issue links, draft comments, editing and deleting comments, and the like. Only the writes its README lists go out, since a person can only agree to an effect somebody knows; any other fails, saying what to do instead. A project or group is named in the path, never by number, and a project's path changes only what is its own.",
   error: AskFailure,
   id: "gitlab::api",
+  inputNames: () =>
+    TABLE.flatMap(({ fields, named }) => [
+      ...Object.keys(fields),
+      ...named.map(({ thing }) => thing),
+    ]),
   input: Schema.Struct({
     account,
     body: optional(

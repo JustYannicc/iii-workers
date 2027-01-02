@@ -325,7 +325,7 @@ test("a field of several options is set only while it holds the ones the person 
   assert.equal(await setting([], { value: null }), "not_found");
 });
 
-test("a name a custom field, a requester, a file or a macro's comment does not take is refused by that name", async () => {
+test("a name a custom field, a requester, a file or a macro's comment does not take is refused without repeating it", async () => {
   const { run, sent } = answering(world());
   const told = async (made: Effect.Effect<unknown, unknown, IIIWorker>) => {
     const result = await run(made);
@@ -338,7 +338,7 @@ test("a name a custom field, a requester, a file or a macro's comment does not t
     await told(
       call(untyped(updateTicket), { ...ticket, custom_fields: [field] })
     ),
-    /it takes no field value_new, only id, title, value, value_now/u
+    /it takes no field …, only id, title, value, value_now/u
   );
   assert.match(
     await told(
@@ -348,7 +348,7 @@ test("a name a custom field, a requester, a file or a macro's comment does not t
         subject: "Jam",
       })
     ),
-    /it takes no field nme/u
+    /it takes no field …/u
   );
   assert.match(
     await told(
@@ -360,7 +360,7 @@ test("a name a custom field, a requester, a file or a macro's comment does not t
         uploads: [file],
       })
     ),
-    /it takes no field name, only/u
+    /it takes no field …, only/u
   );
   const comment = {
     files: [{ id: 100, name: "manual.pdf" }],
@@ -384,7 +384,7 @@ test("a name a custom field, a requester, a file or a macro's comment does not t
         comment: { ...comment, publc: false },
       })
     ),
-    /it takes no field publc, only/u
+    /it takes no field …, only/u
   );
   assert.match(
     await told(
@@ -396,7 +396,7 @@ test("a name a custom field, a requester, a file or a macro's comment does not t
         },
       })
     ),
-    /it takes no field nme, only id, name/u
+    /it takes no field …, only id, name/u
   );
   assert.equal(sent.length, 0);
 });

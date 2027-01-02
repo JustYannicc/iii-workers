@@ -54,13 +54,13 @@ const reads = {
 };
 
 for (const [id, read] of Object.entries(reads)) {
-  test(`${id}: a cursor under a key that names no service is refused by that key, and nobody is asked`, async () => {
+  test(`${id}: a cursor under a key that names no service is refused without quoting the key, and nobody is asked`, async () => {
     const { asked, run } = paged();
     const refused = await run(read({ Demo: "p2", demo: "p2" }));
     assert.ok(refused._tag === "Failure");
     assert.match(
       String(refused.failure),
-      /this key names no service.*\["cursors"\]\["Demo"\]/su
+      /this key names no service.*\["cursors"\]\["…"\]/su
     );
     assert.deepEqual(asked, []);
   });

@@ -237,7 +237,7 @@ test("a call no approval helps is refused before anybody is asked, and its line 
   }
 });
 
-test("what the call cannot show is refused by its name: files, HTML, a forward", async () => {
+test("files, HTML and forwarding are refused without quoting the extra field", async () => {
   for (const extra of [
     { attachments: [] },
     { html: "<b>Hi</b>" },
@@ -251,7 +251,7 @@ test("what the call cannot show is refused by its name: files, HTML, a forward",
       there
     );
     const [name = ""] = Object.keys(extra);
-    assert.match(String(failure?.message), new RegExp(`no field ${name}`, "u"));
+    assert.match(String(failure?.message), /takes no field …/u, name);
     assert.deepEqual(sent, []);
   }
 });

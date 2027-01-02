@@ -47,7 +47,7 @@ for (const one of changes) {
   });
 }
 
-test("a misspelt name inside a matcher of a silence is refused by that name", async () => {
+test("a misspelt name inside a matcher of a silence is refused without repeating it", async () => {
   const { run, sent } = answering(() => ok({}));
   const result = await run(
     call(untyped(contracts.createSilence), {
@@ -57,10 +57,7 @@ test("a misspelt name inside a matcher of a silence is refused by that name", as
     })
   );
   assert.ok(result._tag === "Failure");
-  assert.match(
-    JSON.stringify(result.failure),
-    /it takes no field is_regx, only/u
-  );
+  assert.match(JSON.stringify(result.failure), /it takes no field …, only/u);
   assert.equal(sent.length, 0);
 });
 

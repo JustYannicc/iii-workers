@@ -189,6 +189,7 @@ export const updateOwnFilter = defineFunction({
   description: `Changes the name or description of the person's own private Jira filter; what is left out stays. Its query is changed by jira::api::update-filter, which asks: an automation rule may run on it. ${RUNS}`,
   error: Alone,
   id: "jira::filters::update",
+  inputNames: () => QUERY.keys(),
   input: only(
     {
       account,

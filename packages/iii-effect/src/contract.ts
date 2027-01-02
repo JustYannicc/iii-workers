@@ -96,6 +96,8 @@ export interface FunctionSpec<I, O, E> {
   readonly id: string;
   readonly description: string;
   readonly input: WireSchema<I>;
+  /** Extra fixed names that input checks can say. See `defineFunction`. */
+  readonly inputNames?: (() => Iterable<string>) | undefined;
   readonly output: WireSchema<O>;
   /** The typed failures the handler may return. Callers decode them back into this type. */
   readonly error: WireSchema<E> | undefined;
@@ -534,6 +536,12 @@ export const defineFunction = <I, O, E = never>(spec: {
    * form does not start.
    */
   readonly title?: string | undefined;
+  /**
+   * Fixed field names and choices a check knows beyond the schema, from source alone.
+   * Never include anything from a call. Read only on invalid input, for the check's words,
+   * never for its path or the schema the engine lists.
+   */
+  readonly inputNames?: (() => Iterable<string>) | undefined;
   readonly input: WireSchema<I>;
   readonly output: WireSchema<O>;
   readonly error?: WireSchema<E> | undefined;
@@ -704,6 +712,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     guarding: guardSpec(spec.id, spec.guard, spec.guarding),
     id: spec.id,
     input: spec.input,
+    inputNames: spec.inputNames,
     json: {
       error: spec.error === undefined ? undefined : jsonCodec(spec.error),
       input: jsonCodec(spec.input),

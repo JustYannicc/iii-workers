@@ -46,6 +46,7 @@ import {
   TooFast,
 } from "./model.ts";
 import * as op from "./operations.ts";
+import { networkNames } from "./too-late.ts";
 
 export {
   BackendUnavailable,
@@ -502,6 +503,7 @@ export const edit = defineFunction({
   description:
     "Changes the text of a message the person sent, where the network allows it; one somebody else sent is refused. The new text replaces the old as plain text, so formatting is not kept; a message that is not plain text (a picture, a voice note, a location) may be refused, to be edited in the network's own app.",
   input: editAsk.input,
+  inputNames: networkNames,
   output: op.Done,
 });
 
@@ -524,6 +526,7 @@ export const remove = defineFunction({
   description:
     "Deletes a message the person sent, for everyone; one somebody else sent is refused, also where the person could delete it as an admin. Deleting only their own copy (for_everyone false) is refused: the network's own app does that.",
   input: removeAsk.input,
+  inputNames: networkNames,
   output: op.Done,
 });
 

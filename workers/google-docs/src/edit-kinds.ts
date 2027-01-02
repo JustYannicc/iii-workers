@@ -6,7 +6,7 @@
 import { Schema } from "effect";
 import { fieldName } from "google-suite/words";
 
-import { whyNotRequest } from "./google-fields.ts";
+import { googleNames, whyNotRequest } from "./google-fields.ts";
 
 export const EDITS = [
   "addDocumentTab",
@@ -71,6 +71,8 @@ const ELSEWHERE: ReadonlyMap<string, string> = new Map([
     "google-docs::dropdowns::update-definition",
   ],
 ]);
+
+export const editNames = () => [...googleNames(), ...ELSEWHERE.keys()];
 
 export const EditRequest = Schema.Record(Schema.String, Schema.Json).check(
   Schema.makeFilter((request) => {

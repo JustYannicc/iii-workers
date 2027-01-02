@@ -526,7 +526,7 @@ test("a filter's query is not changed here, and the refusal says what changes it
   assert.deepEqual(made?.sent, []);
 });
 
-test("a field for somebody else, or for sharing, is refused by its name and nothing is sent", async () => {
+test("a field for somebody else or for sharing is refused without repeating it, and nothing is sent", async () => {
   const fields = [
     "accountId",
     "sharePermissions",
@@ -541,12 +541,11 @@ test("a field for somebody else, or for sharing, is refused by its name and noth
       )
     )
   );
-  for (const [at, { result, sent }] of made.entries()) {
+  for (const { result, sent } of made) {
     assert.equal(result._tag, "Failure");
-    assert.ok(
-      JSON.stringify(result).includes(
-        `${fields[at % fields.length]}: not taken`
-      )
+    assert.match(
+      JSON.stringify(result),
+      /…: not taken here\. Nothing was changed\./u
     );
     assert.deepEqual(sent, []);
   }
@@ -571,7 +570,7 @@ test("the field the engine puts beside a call changes nothing, and one named nea
     const other = made[at * 2 + 1] ?? assert.fail(change);
     assert.match(
       JSON.stringify(other.result),
-      /_caller_worker: not taken here/u
+      /…: not taken here\. Nothing was changed\./u
     );
     assert.deepEqual(other.sent, []);
   }

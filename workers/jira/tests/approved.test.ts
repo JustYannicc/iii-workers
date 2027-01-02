@@ -175,7 +175,7 @@ test("a field inside another that nobody takes refuses the call, approved or not
     assert.ok(result._tag === "Failure", name);
     assert.match(
       JSON.stringify(result.failure),
-      new RegExp(`it takes no field ${field}\\.unknown`, "u")
+      new RegExp(`it takes no field ${field}\\.…`, "u")
     );
     assert.deepEqual(sent, [], name);
   }

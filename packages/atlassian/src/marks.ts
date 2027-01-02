@@ -316,6 +316,8 @@ interface Keeps {
 
 /** It runs: the person's own things. */
 interface Runs<S, F, R> extends Acts<S, F, R>, Marked, Keeps {
+  /** Fixed choices a refusal can list beside the fields in the schema. */
+  readonly inputNames?: () => Iterable<string>;
   /** Every field it takes; anything else is refused. */
   readonly takes: readonly string[];
 }

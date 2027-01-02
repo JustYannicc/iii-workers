@@ -14,11 +14,14 @@ import {
   unreadableBy,
 } from "./backslash-keys.ts";
 import type { FunctionSpec } from "./contract.ts";
+import { places } from "./error-places.ts";
 import {
   FAILURE_DETAIL_TIMEOUT_MS,
   isSafeFailureCode,
 } from "./failure-identifiers.ts";
+import { redactedFailureFields } from "./failure-redaction.ts";
 import { CallFailed } from "./failures.ts";
+import { invalidInput } from "./invalid-input.ts";
 import { isRecord } from "./is-record.ts";
 
 // `{"iii-effect": FORMAT, "origin": <function id>, "failure": <typed failure>, "message": <its
@@ -348,28 +351,27 @@ export const callFailure = <E, R = never>(
   const raw = body.failure;
   // The raw body is never passed on: a caller with an outdated contract gets a failure it cannot
   // mistake for a typed one, and neither can the callers above it.
-  const undecodable = (reason: string) => {
-    const jsonFailure = Option.getOrUndefined(
-      Schema.decodeUnknownOption(Schema.Json)(body.failure)
-    );
+  if (spec.json.error === undefined) {
     return fail(
       "undecodable_failure",
-      `${spec.id} failed with ${tagOfJson(jsonFailure)}, which this caller's contract cannot decode: ${reason}`
+      `${spec.id} failed with ${tagOfJson(raw)}, which this caller's contract cannot decode: the contract declares no failures`
     );
-  };
-  if (spec.json.error === undefined) {
-    return undecodable("the contract declares no failures");
   }
   return Schema.decodeUnknownEffect(spec.json.error)(raw).pipe(
     Effect.matchEffect({
-      onFailure: (issue) => undecodable(issue.message),
+      onFailure: (issue) => {
+        const tag = tagOfJson(
+          redactedFailureFields(spec, { _tag: tagOfJson(raw) })
+        );
+        return fail(
+          "undecodable_failure",
+          `${spec.id} failed with ${tag}, which this caller's contract cannot decode${places()?.answer<unknown>(spec.error, issue, raw) ?? ""}`
+        );
+      },
       onSuccess: (typed) => Effect.fail(typedOf(typed)),
     })
   );
 };
-
-export const invalidInput = (id: string, issue: { readonly message: string }) =>
-  `invalid input for ${id}: ${issue.message}`;
 
 /** Encode a caller's input; input the schema refuses fails the call before it is sent. */
 export const encodeInput = <I>(
@@ -382,7 +384,7 @@ export const encodeInput = <I>(
         new CallFailed({
           code: "invalid_input",
           functionId: spec.id,
-          message: invalidInput(spec.id, issue),
+          message: invalidInput(spec, issue, value),
         })
     )
   );
@@ -401,7 +403,7 @@ export const decodeOutput = <O>(
         new CallFailed({
           code: "invalid_output",
           functionId: spec.id,
-          message: issue.message,
+          message: `The answer of ${spec.id} does not fit its contract${places()?.answer<unknown>(spec.output, issue, value) ?? ""}`,
         })
     ),
     Effect.flatMap((decoded) =>

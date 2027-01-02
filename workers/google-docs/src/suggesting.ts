@@ -27,7 +27,12 @@ import {
   requiredRevisionId,
   TabNotFound,
 } from "./fields.ts";
-import { resetBy, saysResets, whyNotRequest } from "./google-fields.ts";
+import {
+  googleNames,
+  resetBy,
+  saysResets,
+  whyNotRequest,
+} from "./google-fields.ts";
 
 /**
  * What can be suggested: the requests this worker's own content and formatting edits send. Not a
@@ -236,6 +241,7 @@ export const { contract: createSuggestion, describe: describeSuggestion } =
       "Proposes edits to a Google Doc as suggestions, as in Suggesting mode, for its editors to accept or reject; all or none. Those who may only view the document do not see them until one is accepted. Google may email the document's owner. Requests are Google's own, such as { insertText: { text, location: { index } } }. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
     error: Schema.Union([Failure, TabNotFound]),
     id: "google-docs::suggestions::create",
+    inputNames: googleNames,
     input: Schema.Struct({
       account,
       document_id: documentId,

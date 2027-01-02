@@ -457,6 +457,15 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     /takes no field title here.*gitlab::issue::edit changes the rest/u,
   ],
   [
+    "an unknown field beside the wiki fields",
+    {
+      body: { content: "private page", privateColumn: true, title: "Draft" },
+      method: "POST",
+      path: `${P}/wikis`,
+    },
+    /takes no field … here, only content, format, title/u,
+  ],
+  [
     "a field whose name is a caller's text",
     {
       body: { 'title "x". As account': "x" },

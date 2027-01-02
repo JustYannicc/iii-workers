@@ -233,11 +233,11 @@ test("a spreadsheet read by filter asks for formatted values only, and caps them
   ]);
 });
 
-test("a filter with a field it does not have, or with two kinds in one, is refused by its name", async () => {
+test("a filter with a field it does not have, or with two kinds in one, is refused without quoting an undeclared key", async () => {
   const filters = [
     [{ a1_range: "A1", grid_range: { sheet_id: 7 } }, "grid_range"],
     [{ a1_range: "A1", sheet_id: 7 }, "sheet_id"],
-    [{ grid_range: { sheet: 1, sheet_id: 7 } }, "grid_range.sheet"],
+    [{ grid_range: { sheet: 1, sheet_id: 7 } }, "grid_range.…"],
   ] as const;
   for (const contract of [
     batchGetValuesByDataFilter,

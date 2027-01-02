@@ -162,6 +162,7 @@ interface Asks<I, O, E> {
   readonly error: WireSchema<E>;
   readonly id: string;
   readonly input: Fielded<I>;
+  readonly inputNames?: FunctionSpec<I, O, E>["inputNames"];
   /** What the person approving it reads. */
   readonly line: (input: I) => string;
   readonly output: WireSchema<O>;

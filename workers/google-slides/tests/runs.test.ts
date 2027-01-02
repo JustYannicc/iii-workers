@@ -48,6 +48,15 @@ const CHARTS = [
   "replaceAllShapesWithSheetsChart",
 ] as const;
 
+test("a refused request repeats neither the extra field nor the text to insert", async () => {
+  const { failure, sent } = await batch([
+    { insertText: { text: "private slide text", privateColumn: true } },
+  ]);
+  assert.match(failure, /no field … in Google's InsertTextRequest/u);
+  assert.doesNotMatch(failure, /privateColumn|private slide text/u);
+  assert.equal(sent, 0);
+});
+
 test("a batch takes every kind on its list, and none beside it", async () => {
   const all = await batch(
     REQUESTS.map((kind) => ({
@@ -85,14 +94,14 @@ test("a batch takes every kind on its list, and none beside it", async () => {
       { updateTextStyle: { style: { link: { url: { a: 1 } } } } },
       /url in Google's Link is an address as text/u,
     ],
-    [{ shareWithEveryone: {} }, /it takes no request shareWithEveryone/u],
-    [{ create_line: {} }, /it takes no request create_line/u],
+    [{ shareWithEveryone: {} }, /it takes no request …/u],
+    [{ create_line: {} }, /it takes no request …/u],
     [{ createLine: {}, insertComment: {} }, /comments::create/u],
     [{ createLine: {}, deleteObject: {} }, /one key/u],
     [{}, /one key/u],
     [
       { createLine: { notify: true } },
-      /no field notify in Google's CreateLineRequest/u,
+      /no field … in Google's CreateLineRequest/u,
     ],
     [
       {
@@ -100,7 +109,7 @@ test("a batch takes every kind on its list, and none beside it", async () => {
           style: { link: { ping: true, url: "https://example.com" } },
         },
       },
-      /no field ping in Google's Link/u,
+      /no field … in Google's Link/u,
     ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
@@ -113,18 +122,18 @@ test("a batch takes every kind on its list, and none beside it", async () => {
   assert.equal(shown.sent, 1);
 });
 
-test("a field a function does not take is refused by name, not dropped", async () => {
+test("a field a function does not take is refused without repeating it", async () => {
   const { run, sent } = slides();
   for (const [contract, input, why] of [
     [
       createImage,
       { page_id: "p", share: true, url: "https://example.com/a.png" },
-      /it takes no field share/u,
+      /it takes no field …/u,
     ],
     [
       styleText,
       { object_id: "p", style: { bold: true, notify: true } },
-      /it takes no field style\.notify/u,
+      /it takes no field style\.…/u,
     ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone

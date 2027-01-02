@@ -1,5 +1,5 @@
 // A function a worker writes by hand, on the rules of the generated ones: what it does not take is
-// refused by name, its line shows every field, and its names are held to what Atlassian says.
+// refused, its line shows every field, and its names are held to what Atlassian says.
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
@@ -110,11 +110,11 @@ test("an approved call runs once its names hold, and one that was not approved d
   assert.deepEqual(done, []);
 });
 
-test("a field it does not take is refused by its name, and nothing is sent", async () => {
+test("only the approval line names the field it refuses, and nothing is sent", async () => {
   gate.clear();
   const result = await run({ ...CALL, visibility: "public" });
-  assert.equal(result._tag, "Failure");
-  assert.match(JSON.stringify(result), /visibility.* is not taken here/u);
+  assert.ok(result._tag === "Failure");
+  assert.match(String(result.failure), /"…" is not taken here/u);
   assert.deepEqual([gate.asked, done], [[], []]);
   assert.equal(
     asked.shown({ ...CALL, visibility: "public" }),

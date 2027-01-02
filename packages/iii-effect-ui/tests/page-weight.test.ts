@@ -9,17 +9,22 @@ const contracts = path.resolve(
   "../../iii-effect/src/contract-entry.ts"
 );
 
-/** Whether a contract bundled for `platform` brings the code that writes JSON Schemas. */
-const writesJsonSchema = async (platform: "browser" | "node") => {
+const client = path.resolve(
+  import.meta.dirname,
+  "../../iii-effect/src/client-entry.ts"
+);
+
+/** Whether a bundle for `platform` brings the code that writes JSON Schemas. */
+const writesJsonSchema = async (
+  platform: "browser" | "node",
+  entry = contracts
+) => {
   const { metafile } = await build({
     bundle: true,
     format: "esm",
     metafile: true,
     platform,
-    stdin: {
-      contents: `import { defineFunction } from ${JSON.stringify(contracts)}; console.log(defineFunction);`,
-      resolveDir: import.meta.dirname,
-    },
+    entryPoints: [entry],
     write: false,
   });
   return Object.values(metafile.outputs).some(({ inputs }) =>
@@ -33,4 +38,8 @@ const writesJsonSchema = async (platform: "browser" | "node") => {
 test("a page leaves out the check of its contracts' numbers, which a worker makes", async () => {
   assert.equal(await writesJsonSchema("browser"), false);
   assert.equal(await writesJsonSchema("node"), true);
+});
+
+test("calling from a page leaves out JSON Schema conversion too", async () => {
+  assert.equal(await writesJsonSchema("browser", client), false);
 });
