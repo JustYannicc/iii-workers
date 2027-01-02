@@ -55,12 +55,12 @@ Layers and tools beside iii's own workers.
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
 | [inbox](workers/inbox) | Questions for a person and what waits across agent sessions. |
 | [ledger](workers/ledger) | Record private pooled model usage and compare it with historical API prices. |
+| [markdown-notes](workers/markdown-notes) | A folder of Markdown notes as a Git repository the engine holds, with search, links, tags, writes, history and sync with Obsidian on a person's devices. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
 | [narration](workers/narration) | Turns script lines into audio files with exact durations and word timings, one clip per line, in one voice. |
 | [notify](workers/notify) | Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions. |
-| [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [onepassword](workers/onepassword) | Keeps the values of iii's secrets worker as 1Password items, as its vault backend. |
 | [onepassword-app](workers/onepassword-app) | Offers the person's website logins from the 1Password app on their own computer to iii's browser, unlocked by them for each sign-in. |
 | [outgoing](workers/outgoing) | Puts a file of an agent's own chat or browser tab where another worker can send it. |
