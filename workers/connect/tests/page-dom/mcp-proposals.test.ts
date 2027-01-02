@@ -182,7 +182,7 @@ test("a changed proposal stays refused at its row", async () => {
   await vi.waitFor(() => {
     assert.match(
       page.button(`Dismiss ${host}`).closest("li")?.textContent ?? "",
-      /Something changed in the meantime\. Look at it again, then press Connect\./u
+      /Something changed in the meantime\. Look at it again, then try once more\./u
     );
     assert.equal(dialogIsOpen(), false);
   });

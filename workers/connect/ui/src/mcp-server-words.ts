@@ -32,7 +32,7 @@ const REFUSALS: Readonly<Record<McpServerRefused["code"], string>> = {
     "There's already a rule for this server, so it can't be added here.",
   cant_check: CANT_CHECK,
   changed:
-    "Something changed in the meantime. Look at it again, then press Connect.",
+    "Something changed in the meantime. Look at it again, then try once more.",
   not_added: "It wasn't added. Nothing was changed.",
   incomplete:
     "It stopped halfway. Look for the server in the list to finish adding it or remove it.",

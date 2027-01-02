@@ -120,7 +120,7 @@ test.each([
   ["cant_check", "Can't check this right now. Try again in a moment."],
   [
     "changed",
-    "Something changed in the meantime. Look at it again, then press Connect.",
+    "Something changed in the meantime. Look at it again, then try once more.",
   ],
   ["not_added", "It wasn't added. Nothing was changed."],
   ["unknown_code", "That didn't go through. Try again in a moment."],

@@ -112,6 +112,45 @@ test.each(["dismiss", "lost answer"])(
   }
 );
 
+test.each([true, false])(
+  "a lost answer after Close is said once (proposal still listed %s)",
+  async (listed) => {
+    const answer = Promise.withResolvers<unknown>();
+    const world: World = {
+      proposed: [proposal],
+      write: async () => await answer.promise,
+    };
+    const page = await draw(world);
+    clock();
+    await page.press(connect);
+    await pastPress();
+    await pressIn(dialog(), "Close");
+    assert.equal(dialogIsOpen(), false);
+    if (!listed) {
+      world.proposed = [];
+    }
+    await act(async () => {
+      answer.reject(new Error("lost"));
+      await Promise.allSettled([answer.promise]);
+    });
+    // The sentence moves from the row to the button once the next list is in.
+    await vi.waitFor(() => {
+      assert.equal(findButton(page.container, connect) !== undefined, listed);
+    });
+    const said = [...page.container.querySelectorAll('[role="alert"]')];
+    assert.equal(said.length, 1);
+    assert.match(said[0]?.textContent ?? "", /Couldn't tell whether it was/u);
+    const group = page.button(BUTTON).closest("fieldset");
+    assert.equal(group?.contains(said[0] ?? null), !listed);
+    if (!listed) {
+      assert.ok(!page.container.textContent.includes(host));
+      await pastPress();
+      await page.press("Dismiss");
+      assert.equal(page.container.querySelector('[role="alert"]'), null);
+    }
+  }
+);
+
 test("a pane joining during a held refresh cannot discard the sign-in", async () => {
   const answer = Promise.withResolvers<unknown>();
   const world: World = { write: async () => await answer.promise };
