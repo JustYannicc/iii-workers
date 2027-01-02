@@ -5,7 +5,7 @@ import { call, callerName, EvlogLogger, implement } from "iii-effect";
 import { reportZone } from "./calendar.ts";
 import type { Range } from "./calendar.ts";
 import { UsageReport, UsageUnavailable, usageReport } from "./contracts.ts";
-import { readDatabase, transport } from "./database.ts";
+import { leftAtStop, readDatabase, transport } from "./database.ts";
 import { restricted } from "./ingest.ts";
 import { usageAnswer, usageWindow } from "./period.ts";
 import { readUsage } from "./usage-coverage.ts";
@@ -23,6 +23,7 @@ const stored = (range: Range) =>
     return yield* readUsage(range).pipe(
       Effect.provide(readDatabase(url)),
       restricted,
+      leftAtStop,
       Effect.mapError(unavailable)
     );
   });

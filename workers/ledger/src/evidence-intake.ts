@@ -9,6 +9,7 @@ import { openCutoff } from "pool-restore";
 import { telemetryScope } from "pool-restore/telemetry";
 
 import { evidenceBytes, evidencePut, EvidenceRefused } from "./contracts.ts";
+import { leftAtStop } from "./database.ts";
 import type { IntakeTrust } from "./evidence-trust.ts";
 import { decodePayload } from "./hourly-evidence.ts";
 
@@ -224,6 +225,7 @@ export const putEvidence = <E>(
         Effect.provide(intake.database, { local: true }),
         Effect.timeout("20 seconds"),
         privateSql,
+        leftAtStop,
         storing.withPermitsIfAvailable(1)
       );
       return Option.isSome(result)

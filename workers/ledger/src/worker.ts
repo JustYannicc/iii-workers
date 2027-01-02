@@ -12,7 +12,7 @@ import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
-import { databaseUrl, tickDatabase } from "./database.ts";
+import { databaseUrl, leftAtStop, tickDatabase } from "./database.ts";
 import { evidencePutLive } from "./evidence-intake.ts";
 import type { Intake } from "./evidence-intake.ts";
 import { trustFromEnvironment } from "./evidence-trust.ts";
@@ -99,6 +99,10 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
       "Record private pooled model usage and compare it with historical API prices.",
     name: manifest.name,
     version: manifest.version,
+    // A pool gives Ledger two seconds to end. Cutting work off is safe: the
+    // next start sweeps again, reports write nothing, and a capture is stored
+    // once per id.
+    shutdownGrace: 0,
   });
 
   let state: "disabled" | "waiting" | "ready" | "unavailable" = enabled
@@ -119,7 +123,8 @@ export const ledger = (connect: typeof layer, enabled: boolean) => {
       const database = databaseLayer(url, 30_000);
       const token = yield* startupGeneration(pool, task).pipe(
         Effect.provide(database),
-        restricted
+        restricted,
+        leftAtStop
       );
       const maintenance = Effect.gen(function* maintain() {
         const due = yield* fenced(token, sweep(days));
