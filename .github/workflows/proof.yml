@@ -12,7 +12,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a7f3ebacf6505928be2f11ce942a1a0f0ac9d9d && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 350503fa44ac6f837800b8e5153d7af4df48cfed && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Write the schemas and the format
         working-directory: code/crates/device-contract
         run: |
@@ -61,7 +61,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a7f3ebacf6505928be2f11ce942a1a0f0ac9d9d && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 350503fa44ac6f837800b8e5153d7af4df48cfed && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Install iii 0.28.2
@@ -78,4 +78,7 @@ jobs:
           node_modules/.bin/playwright install --with-deps --no-shell chromium
       - name: Test the page against its own engine
         working-directory: code/crates/device-contract
-        run: node tests/example.mjs
+        run: |
+          for f in example/*.js tests/*.mjs; do node --input-type=module --check < "$f" || exit 1; done
+          node tests/schemas.mjs
+          node tests/example.mjs
