@@ -16,21 +16,19 @@ export interface LastWrite<E = never> {
   ) => E | SqlError.SqlError | undefined;
 }
 
+/** With `row` PostgreSQL's answer has to have that form, whether or not `refuses` looks. */
 export const lastWrite = <Row = unknown, E = never>(
   statement: LastWrite["statement"],
   row?: Schema.Codec<Row, unknown>,
-  refuses?: (rows: readonly Row[]) => E | undefined
+  refuses: (rows: readonly Row[]) => E | undefined = constUndefined
 ): LastWrite<E> => {
-  if (!(row && refuses)) {
+  if (!row) {
     return { refusal: constUndefined, statement };
   }
   const decode = Schema.decodeUnknownOption(Schema.Array(row));
   return {
     statement,
     refusal: (rows) =>
-      Option.match(decode(rows), {
-        onNone: unexpected,
-        onSome: (found) => refuses(found),
-      }),
+      Option.match(decode(rows), { onNone: unexpected, onSome: refuses }),
   };
 };

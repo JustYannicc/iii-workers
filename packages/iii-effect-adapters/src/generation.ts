@@ -630,29 +630,27 @@ export const fencedWith = <Q, QE, QR, A, E, R, E2 = never>(
   body: (answer: Effect.Effect<Q, QE, QR>) => Effect.Effect<Ending<A, E2>, E, R>
 ) => leaseTransaction(token, questions, body);
 
-export type AtEnd = <E>(
+/** Hands over a write for the end of the transaction. Its refusal ends that. */
+export type AtEnd<E> = (
   write: LastWrite<E>
-) => Effect.Effect<void, E | SqlError.SqlError, SqlClient.SqlClient>;
+) => Effect.Effect<void, SqlError.SqlError>;
 
-// Without a transaction to join the write goes out at once, and only in the fenced one
-// it was handed out for.
-const atOnce =
-  (level: Transaction | undefined): AtEnd =>
-  (write) =>
-    Effect.gen(function* writeNow() {
-      const sql = yield* SqlClient.SqlClient;
-      const active = yield* Effect.serviceOption(sql.transactionService);
-      if (Option.isNone(active) || active.value !== level) {
-        return yield* Effect.fail(halfDone());
+// Whoever kept it for later is refused, or their write would be lost in silence.
+const collector = <E>(add: (write: LastWrite<E>) => void) => {
+  let open = true;
+  const atEnd: AtEnd<E> = (write) =>
+    Effect.suspend(() => {
+      if (!open) {
+        return Effect.fail(halfDone());
       }
-      const refused = firstRefusal(
-        [write],
-        yield* sql.batch([write.statement(sql)])
-      );
-      if (refused) {
-        return yield* Effect.fail(refused.because);
-      }
+      add(write);
+      return Effect.void;
     });
+  const close = Effect.sync(() => {
+    open = false;
+  });
+  return { atEnd, close };
+};
 
 /**
  * Work that may run in a sequential `leaseTransaction`. There it needs no check and
@@ -661,33 +659,31 @@ const atOnce =
  * fenced by itself.
  *
  * `atEnd` is for a write that nothing in this transaction reads any more: whoever asks
- * for that row later in it still finds the old one. It goes out, in the order given,
- * with the last lease check.
+ * for that row later in it still finds the old one. Either way it goes out, in the order
+ * given, in front of the last lease check, and nobody can catch its refusal before that.
  */
-export const within = <A, E, R>(
+export const within = <A, E, R, E2 = never>(
   token: Generation,
-  work: (atEnd: AtEnd) => Effect.Effect<A, E, R>
+  work: (atEnd: AtEnd<E2>) => Effect.Effect<A, E, R>
 ) =>
   Effect.flatMap(boundTo(token), (found) => {
     if (!found) {
-      return fenced(
-        token,
-        Effect.gen(function* workFenced() {
-          const sql = yield* SqlClient.SqlClient;
-          const active = yield* Effect.serviceOption(sql.transactionService);
-          return yield* work(atOnce(Option.getOrUndefined(active)));
-        })
-      );
-    }
-    const atEnd: AtEnd = (write) =>
-      Effect.flatMap(boundTo(token), (still) => {
-        if (still !== found) {
-          return Effect.fail(halfDone());
-        }
-        found.joined.push(write);
-        return Effect.void;
+      return fencedWith(token, nothing, () => {
+        const last: LastWrite<E2>[] = [];
+        const { atEnd, close } = collector<E2>((write) => {
+          last.push(write);
+        });
+        return work(atEnd).pipe(
+          Effect.ensuring(close),
+          Effect.map((value) => ({ last, value }))
+        );
       });
+    }
+    const { atEnd, close } = collector<E2>((write) => {
+      found.joined.push(write);
+    });
     return work(atEnd).pipe(
+      Effect.ensuring(close),
       Effect.onError(() =>
         Effect.sync(() => {
           found.broken = true;

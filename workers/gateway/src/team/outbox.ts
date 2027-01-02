@@ -149,7 +149,9 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       inPlace(false, serial.withPermits(1)(fenced(token, body)));
     // A hook that fails ends the route's transaction, whose own checks enclose it.
     const join = <A, E>(
-      work: (atEnd: AtEnd) => Effect.Effect<A, E, SqlClient.SqlClient>
+      work: (
+        atEnd: AtEnd<InvalidAttempt>
+      ) => Effect.Effect<A, E, SqlClient.SqlClient>
     ) => inPlace(true, within(token, work));
 
     const { first, progress, pendingWeeks } = yield* run(recover(token));

@@ -159,7 +159,7 @@ export const admissible = (
 
 /** One delivery, which the quarter has to take or the transaction ends. */
 export const admitUsage = (
-  atEnd: AtEnd,
+  atEnd: AtEnd<InvalidAttempt>,
   progress: Progress,
   bucket: number,
   delivery: string

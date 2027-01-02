@@ -18,7 +18,7 @@ import {
   withConfirmation,
   within,
 } from "iii-effect-adapters/generation";
-import type { Generation } from "iii-effect-adapters/generation";
+import type { AtEnd, Generation } from "iii-effect-adapters/generation";
 import { lastWrite } from "iii-effect-adapters/last-write";
 import {
   named,
@@ -333,6 +333,37 @@ test("work beside another fiber's savepoint keeps a savepoint of its own", async
         )
       );
       assert.deepEqual(yield* values, ["kept"]);
+    })
+  );
+});
+
+test("nobody can catch the refusal of a write handed over for the end", async () => {
+  await run(() =>
+    Effect.gen(function* catchEarly() {
+      const { sql, token } = yield* setup;
+      const refused = lastWrite(
+        () => sql`INSERT INTO written VALUES ('refused') RETURNING value`,
+        Schema.Unknown,
+        () => "refused"
+      );
+      // The answer has another form than it has to, and nobody looks further.
+      const odd = lastWrite(
+        () => sql`INSERT INTO written VALUES ('odd') RETURNING value`,
+        Schema.Struct({ value: Schema.Finite })
+      );
+      for (const last of [refused, odd]) {
+        const work = within(token, (atEnd: AtEnd<string>) =>
+          Effect.ignore(atEnd(last))
+        );
+        for (const use of [
+          work,
+          joined(token, work),
+          sql.withTransaction(work),
+        ]) {
+          assert.ok(Exit.isFailure(yield* Effect.exit(use)));
+        }
+      }
+      assert.deepEqual(yield* values, []);
     })
   );
 });
