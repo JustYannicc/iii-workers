@@ -51,7 +51,7 @@ For the API, Sheets asks Google for one scope, `https://www.googleapis.com/auth/
 
 `spreadsheets::export` passes Drive's questions back as `QuestionOpen` and gives a `.txt` file with `left_out` when Google gives plain text for a CSV request. On these accounts, creating or importing a spreadsheet stops before a Drive request.
 
-For an account whose agents use [Google's Sheets tools](https://developers.google.com/workspace/sheets/api/reference/mcp), enable the Sheets MCP server in the Google Cloud project. Its [sign-in](https://developers.google.com/workspace/guides/configure-mcp-servers) asks for `drive.readonly`, `drive.file`, `spreadsheets.readonly` and `spreadsheets`. Each account goes its own way throughout a read. A refused tool call never goes on to the API.
+For an account whose agents use [Google's Sheets tools](https://developers.google.com/workspace/sheets/api/reference/mcp), enable the Sheets MCP server in the Google Cloud project. Its [sign-in](https://developers.google.com/workspace/guides/configure-mcp-servers) asks for `spreadsheets.readonly`. Each account goes its own way throughout a read. A refused tool call never goes on to the API.
 
 - `spreadsheets::get`, `spreadsheets::structure` and `cells::get` ask `get_spreadsheet` for the same fields as the API. A cell's formula, note, link, format, validation and chips still come from the grid. The tool describes its answer as the same spreadsheet resource, so no fields are dropped for this route.
 - `spreadsheets::read` asks `get_spreadsheet` for the tabs, then `get_values` for a requested range only as the first account that could open the spreadsheet. Without a range, `values` is still null.
