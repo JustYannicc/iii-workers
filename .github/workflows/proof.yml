@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: be556be9e6e889321599211a2ed3098590cc2aa5
+  SOURCE: ef52468e92e9355fc44a4a7ff113789504536153
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -22,8 +22,12 @@ jobs:
         include:
           - { test: lint }
           - { test: rust }
-          - { test: agents, version: pinned }
-          - { test: agents, version: latest }
+          - { test: agents, version: pinned, try: 1 }
+          - { test: agents, version: latest, try: 1 }
+          - { test: agents, version: pinned, try: 2 }
+          - { test: agents, version: latest, try: 2 }
+          - { test: agents, version: pinned, try: 3 }
+          - { test: agents, version: latest, try: 3 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
