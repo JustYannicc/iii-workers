@@ -122,6 +122,7 @@ export const {
   save: setHeadline,
 } = change(
   "set-headline",
+  "Set your headline",
   "Sets the headline under the person's name on their LinkedIn profile.",
   headlineAsk
 );
@@ -132,6 +133,7 @@ export const {
   save: setAbout,
 } = change(
   "set-about",
+  "Set your About text",
   "Sets the About section of the person's LinkedIn profile to the given text.",
   aboutAsk
 );
@@ -142,6 +144,7 @@ export const {
   save: editExperience,
 } = change(
   "experience::edit",
+  "Change a job in your profile",
   "Changes the given fields of one role in the experience on the person's LinkedIn profile; the rest stay. LinkedIn's form reads the employment type, the location type and an end of present back in words other than the call's, so they change only beside a field it reads back as given.",
   editRoleAsk
 );
@@ -152,6 +155,7 @@ export const {
   save: removeExperience,
 } = change(
   "experience::remove",
+  "Remove a job from your profile",
   "Removes one role from the experience on the person's LinkedIn profile.",
   removeRoleAsk
 );
@@ -162,6 +166,7 @@ export const {
   save: editEducation,
 } = change(
   "education::edit",
+  "Edit a school in your profile",
   "Changes the given fields of one school in the education on the person's LinkedIn profile; the rest stay.",
   editSchoolAsk
 );
@@ -172,6 +177,7 @@ export const {
   save: removeEducation,
 } = change(
   "education::remove",
+  "Remove a school you listed",
   "Removes one school from the education on the person's LinkedIn profile.",
   removeSchoolAsk
 );
@@ -182,6 +188,7 @@ export const {
   save: addSkill,
 } = change(
   "skills::add",
+  "Add a skill",
   "Adds a skill to the person's LinkedIn profile, taking LinkedIn's first suggestion for the name only when it reads exactly as given.",
   addSkillAsk
 );
@@ -192,39 +199,42 @@ export const {
   save: removeSkill,
 } = change(
   "skills::remove",
+  "Remove a skill",
   "Removes one skill from the person's LinkedIn profile.",
   removeSkillAsk
 );
 
 const OPEN_TO_WORK = profileId("open-to-work::set");
+const OPEN_TO_WORK_TITLE = "Set Open to work";
 const OPEN_TO_WORK_SAYS =
   "Turns Open to work on on the person's LinkedIn profile, with who can see it (the form's choice, read right before Save). It takes no roles: LinkedIn puts its own suggestion for each on the form, which cannot be read back, so the person adds them in LinkedIn's app. Turning it off is refused with NeedsAnotherRoute, asking no approval: LinkedIn's form shows nothing that reads as the call's own words when it deletes Open to work, so web-sessions has nothing to hold the save to.";
 
 export const previewSetOpenToWork = defineFunction({
-  ...previewing(OPEN_TO_WORK, OPEN_TO_WORK_SAYS),
+  ...previewing(OPEN_TO_WORK, OPEN_TO_WORK_TITLE, OPEN_TO_WORK_SAYS),
   error: Schema.Union([...failures, NeedsAnotherRoute]),
   input: openToWorkAsk.input,
 });
 
 export const setOpenToWork = defineFunction({
-  ...saving(OPEN_TO_WORK),
+  ...saving(OPEN_TO_WORK, OPEN_TO_WORK_TITLE),
   description: OPEN_TO_WORK_SAYS,
   error: Schema.Union([...failures, NeedsPersonApproval, NeedsAnotherRoute]),
   input: openToWorkAsk.input,
 });
 
 const ADD_FEATURED = profileId("featured::add");
+const ADD_FEATURED_TITLE = "Feature a link or post";
 const ADD_FEATURED_SAYS =
   "Adds a link, or one of the person's own posts, to the Featured section of their LinkedIn profile. An uploaded file is refused with NeedsAnotherRoute, asking no approval: web-sessions has no step that uploads a file.";
 
 export const previewAddFeatured = defineFunction({
-  ...previewing(ADD_FEATURED, ADD_FEATURED_SAYS),
+  ...previewing(ADD_FEATURED, ADD_FEATURED_TITLE, ADD_FEATURED_SAYS),
   error: Schema.Union([...failures, NeedsAnotherRoute]),
   input: addFeaturedAsk.input,
 });
 
 export const addFeatured = defineFunction({
-  ...saving(ADD_FEATURED),
+  ...saving(ADD_FEATURED, ADD_FEATURED_TITLE),
   description: ADD_FEATURED_SAYS,
   error: Schema.Union([...failures, NeedsPersonApproval, NeedsAnotherRoute]),
   input: addFeaturedAsk.input,
@@ -236,6 +246,7 @@ export const {
   save: removeFeatured,
 } = change(
   "featured::remove",
+  "Remove a featured item",
   "Removes one item from the Featured section of the person's LinkedIn profile.",
   removeFeaturedAsk
 );

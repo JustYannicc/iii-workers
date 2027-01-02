@@ -54,8 +54,9 @@ const refusal = (spec: Refusal) => {
 };
 
 /** The parts of a refusing function that changes something, if it worked. */
-const refusingWrite = (spec: Refusal) => ({
+const refusingWrite = (spec: Refusal & { readonly title: string }) => ({
   ...refusal(spec),
+  title: spec.title,
   refuses: `Not offered yet: ${spec.capability}.`,
 });
 /** The parts of a refusing function that only reads. */
@@ -118,6 +119,7 @@ export const presentationHistory = defineFunction({
 
 export const restoreVersion = change({
   ...refusingWrite({
+    title: "Restore a version (not offered)",
     capability: "restoring an earlier version",
     does: "Makes an earlier version of a presentation the current one again.",
     id: "google-slides::presentations::restore-version",
@@ -137,6 +139,7 @@ export const {
   describe: describePublishPresentation,
 } = refused({
   ...refusingWrite({
+    title: "Publish a presentation (not offered)",
     capability: "publishing to the web",
     does: "Publishes a presentation to the web, with how it plays, or stops publishing it.",
     id: "google-slides::presentations::publish",
@@ -179,6 +182,7 @@ export const listComments = defineFunction({
 export const { contract: createComment, describe: describeCreateComment } =
   refused({
     ...refusingWrite({
+      title: "Write a comment (not offered)",
       capability: "commenting",
       does: "Adds a comment to a presentation as a whole, or a reply to one. Drive cannot place a comment on a slide or an element; the editor does not show such anchors.",
       id: "google-slides::comments::create",
@@ -202,6 +206,7 @@ export const { contract: createComment, describe: describeCreateComment } =
 export const { contract: resolveComment, describe: describeResolveComment } =
   refused({
     ...refusingWrite({
+      title: "Resolve a comment (not offered)",
       capability: "resolving or reopening a comment",
       does: "Resolves a comment, or reopens it, with an optional reply.",
       id: "google-slides::comments::resolve",
@@ -223,6 +228,7 @@ export const { contract: resolveComment, describe: describeResolveComment } =
 
 export const importSlides = change({
   ...refusingWrite({
+    title: "Import slides (not offered)",
     capability: "importing slides from another presentation",
     does: "Copies slides from another presentation into this one, keeping their theme or taking this one's.",
     id: "google-slides::slides::import",
@@ -246,6 +252,7 @@ export const importSlides = change({
 
 export const setLayout = change({
   ...refusingWrite({
+    title: "Change a slide's layout (not offered)",
     capability: "changing the layout of an existing slide",
     does: "Applies another of the deck's layouts to a slide that already exists.",
     id: "google-slides::slides::set-layout",
@@ -263,6 +270,7 @@ export const setLayout = change({
 
 export const setTransition = change({
   ...refusingWrite({
+    title: "Set a transition (not offered)",
     capability: "slide transitions",
     does: "Sets how a slide, or every slide, comes in when presenting.",
     id: "google-slides::slides::transition",
@@ -291,6 +299,7 @@ export const setTransition = change({
 
 export const animateObject = change({
   ...refusingWrite({
+    title: "Animate an object (not offered)",
     capability: "animations",
     does: "Adds an animation to an element when presenting.",
     id: "google-slides::objects::animate",
@@ -326,6 +335,7 @@ export const animateObject = change({
 
 export const setTheme = change({
   ...refusingWrite({
+    title: "Change the theme (not offered)",
     capability: "changing the theme",
     does: "Applies one of Google's themes, or another presentation's theme, to the deck.",
     id: "google-slides::presentations::set-theme",
@@ -350,6 +360,7 @@ export const setTheme = change({
 
 export const createWordArt = change({
   ...refusingWrite({
+    title: "Add word art (not offered)",
     capability: "word art",
     does: "Puts word art on a slide.",
     id: "google-slides::word-art::create",
@@ -365,6 +376,7 @@ export const createWordArt = change({
 
 export const cropImage = change({
   ...refusingWrite({
+    title: "Crop a picture (not offered)",
     capability: "cropping an image",
     does: "Crops an image on a slide by a share of each side.",
     id: "google-slides::images::crop",
@@ -394,6 +406,7 @@ export const cropImage = change({
 
 export const uploadImage = change({
   ...refusingWrite({
+    title: "Upload a picture (not offered)",
     capability: "inserting an image from Drive or from a file",
     does: "Puts an image from the person's Drive, or uploaded as bytes, on a slide.",
     id: "google-slides::images::upload",
@@ -417,6 +430,7 @@ export const uploadImage = change({
 
 export const createVideoFromDrive = change({
   ...refusingWrite({
+    title: "Add a video from Drive (not offered)",
     capability: "inserting a video from Drive",
     does: "Puts a video from the person's Drive on a slide.",
     id: "google-slides::videos::create-from-drive",
@@ -435,6 +449,7 @@ export const createVideoFromDrive = change({
 
 export const createChart = change({
   ...refusingWrite({
+    title: "Add a chart (not offered)",
     capability: "inserting a chart from Google Sheets",
     does: "Puts a chart from a Google Sheet on a slide, linked so it can be refreshed, or as a picture.",
     id: "google-slides::charts::create",

@@ -27,6 +27,7 @@ const itemId = Id.annotate({
 const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const updateForm = change({
+  title: "Change a form's title or description",
   description: `Changes the title or the description people see on a Google Form. The name in Drive stays. ${ON_A_DRAFT} So does one that has text now, whose formatting and links Google's API does not show, so that nobody could put them back; one that is empty is filled. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::update",
@@ -58,6 +59,7 @@ const EmailCollection = Schema.Literals([
 ]);
 
 export const setSettings = change({
+  title: "Change a form's settings",
   description: `Makes a Google Form a quiz, and sets whether it collects responders' addresses. People who answer a quiz see their grade at once unless a person set that otherwise in Google Forms. ${ON_A_DRAFT} So does is_quiz false, on any form, also to undo is_quiz true: it deletes every question's grading for good. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::set-settings",
@@ -104,6 +106,7 @@ export const QuestionType = Schema.Literals([
 ]);
 
 export const createQuestion = change({
+  title: "Add a question",
   description: `Adds a question to a Google Form: short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, date or time, at the end unless index says where. ${ON_A_DRAFT} File upload questions cannot be added through Google's API (google-forms::questions::create-file-upload says so); grids and branching go through google-forms::forms::batch-update.`,
   error: ChangeFailure,
   id: "google-forms::questions::create",
@@ -177,6 +180,7 @@ export const createQuestion = change({
 });
 
 export const moveItem = change({
+  title: "Move a question or part",
   description: `Moves a question or other item of a Google Form so that it ends up at index, counted from 0 in the list as it is after the move: 0 makes it first, the number of items less one makes it last. ${ON_A_DRAFT} So does a section that choices lead to. Where it was comes back as before.`,
   error: Schema.Union([ChangeFailure, ItemNotFound]),
   id: "google-forms::items::move",
@@ -209,6 +213,7 @@ const deleting = lined({
   line: deleteItemLine,
 });
 export const deleteItem = defineFunction({
+  title: "Delete a question or part",
   ...deleting.parts,
   description: `Deletes a question or other item of a Google Form for good, with its choices, points and right answers: Google Forms keeps no older version. Google does not say whether answers already given to it can still be read, or what becomes of choices that lead to a deleted section. ${ASKS}`,
   error: Schema.Union([SendFailure, ItemNotFound]),

@@ -101,6 +101,7 @@ const unreadable = (matchers: readonly Match[]) =>
 
 export const { contract: createSilence, describe: describeCreateSilence } =
   asking({
+    title: "Silence alerts",
     description:
       "Silences alerts: those whose labels match every matcher send no notifications, to anybody, until the silence ends. Starts now.",
     error: Schema.Union([AskFailure, SilenceTooLong]),
@@ -148,6 +149,7 @@ const NOW =
 
 export const { contract: expireSilence, describe: describeExpireSilence } =
   asking({
+    title: "End a silence",
     description:
       "Ends a silence now, so the alerts it covered notify again. What it was comes back in before, to make it again, unless a value of it is left out there.",
     error: AskFailure,

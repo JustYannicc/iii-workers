@@ -74,6 +74,7 @@ const When = Schema.String.annotate({ description: "An RFC 3339 time." });
 
 export const { contract: joinConference, describe: describeJoinConference } =
   refused({
+    title: "Join a meeting (not offered)",
     ...asksLater(
       "google-meet::conferences::join",
       "Joins a call as the account, with the microphone and camera on or off, to be heard, seen, share a screen, raise a hand, react or read captions."
@@ -89,6 +90,7 @@ export const { contract: joinConference, describe: describeJoinConference } =
   });
 
 export const leaveConference = change({
+  title: "Leave a meeting (not offered)",
   description: later("Leaves a call the account joined."),
   error: Schema.Union([Failure, NotOffered]),
   id: "google-meet::conferences::leave",
@@ -112,6 +114,7 @@ export const {
   contract: admitParticipant,
   describe: describeAdmitParticipant,
 } = refused({
+  title: "Let someone in (not offered)",
   ...asksLater(
     "google-meet::participants::admit",
     "Lets in people who ask to join a call the account hosts: those named, or everyone waiting."
@@ -134,6 +137,7 @@ export const {
   contract: removeParticipant,
   describe: describeRemoveParticipant,
 } = refused({
+  title: "Remove someone from a call (not offered)",
   ...asksLater(
     "google-meet::participants::remove",
     "Removes someone from a call the account hosts, without blocking them: they may come back."
@@ -149,6 +153,7 @@ export const {
 
 export const { contract: muteParticipant, describe: describeMuteParticipant } =
   refused({
+    title: "Mute someone (not offered)",
     ...asksLater(
       "google-meet::participants::mute",
       "Mutes someone in a call the account hosts, or everyone."
@@ -165,6 +170,7 @@ export const { contract: muteParticipant, describe: describeMuteParticipant } =
   });
 
 export const { contract: sendChat, describe: describeSendChat } = refused({
+  title: "Write in the meeting chat (not offered)",
   ...asksLater(
     "google-meet::chat::send",
     "Writes a message in a call's chat as the account. With continuous meeting chat, invited people of the organisation read it without being in the call."
@@ -212,6 +218,7 @@ export const listChat = defineFunction({
 
 export const { contract: startRecording, describe: describeStartRecording } =
   refused({
+    title: "Start recording (not offered)",
     ...asksLater(
       "google-meet::recordings::start",
       "Starts a recording, a transcript or Gemini's notes in a call going on. Ahead of a call, google-meet::spaces::update turns them on for the space, which asks the person too."
@@ -227,6 +234,7 @@ export const { contract: startRecording, describe: describeStartRecording } =
 
 export const { contract: stopRecording, describe: describeStopRecording } =
   refused({
+    title: "Stop recording (not offered)",
     ...asksLater(
       "google-meet::recordings::stop",
       "Stops a recording, a transcript or Gemini's notes in a call: the one named, and no other going on beside it."
@@ -263,6 +271,7 @@ export const downloadRecording = defineFunction({
 });
 
 export const { contract: createPoll, describe: describeCreatePoll } = refused({
+  title: "Run a poll (not offered)",
   ...asksLater(
     "google-meet::polls::create",
     "Runs a poll in a call the account hosts, and in its live stream. The host gets a report with names and answers."
@@ -284,6 +293,7 @@ export const {
   contract: setBreakoutRooms,
   describe: describeSetBreakoutRooms,
 } = refused({
+  title: "Set up breakout rooms (not offered)",
   ...asksLater(
     "google-meet::breakout-rooms::set",
     "Sets up breakout rooms in a call the account hosts, with who is asked to go where: each may stay in the main room."
@@ -309,6 +319,7 @@ export const {
 
 export const { contract: startLiveStream, describe: describeStartLiveStream } =
   refused({
+    title: "Start a live stream (not offered)",
     ...asksLater(
       "google-meet::live-streams::start",
       "Starts live streaming a call the account hosts. Viewers may read its chat and write in it, unless the host turned that off."

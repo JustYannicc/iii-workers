@@ -32,6 +32,7 @@ const readByCustomer = (what: string) =>
 
 export const createRequestAsked = askedByHand(
   {
+    title: "Raise a request",
     description:
       "Raises a customer request in a service desk, in the person's name or on behalf of a customer. jira-service-management::request-types::list and jira-service-management::request-types::fields say which types there are and what each needs.",
     error: Failure,
@@ -68,6 +69,7 @@ export const describeCreateRequest = createRequestAsked.line;
 
 export const createCommentAsked = askedByHand(
   {
+    title: "Comment on a request",
     description:
       "Adds a comment to a customer request: a public reply the customer reads, or with public false an internal note for agents only.",
     error: Failure,
@@ -89,6 +91,7 @@ export const describeCreateComment = createCommentAsked.line;
 
 export const transitionRequestAsked = askedByHand(
   {
+    title: "Move a request to its next step",
     description:
       "Moves a customer request by one of the transitions jira-service-management::transitions::list gives, optionally with a comment the customer may read.",
     error: Failure,
@@ -119,6 +122,7 @@ export const describeTransitionRequest = transitionRequestAsked.line;
 
 export const answerApprovalAsked = askedByHand(
   {
+    title: "Answer an approval",
     description:
       "Approves or declines an approval of a customer request, in the person's name.",
     error: Failure,
@@ -146,6 +150,7 @@ const File = Schema.Struct({
 
 export const addAttachmentsAsked = askedByHand(
   {
+    title: "Attach a file to a request",
     description:
       "Attaches files to a customer request, optionally with a comment: public, as the customer sees it in the portal, or with public false for agents only.",
     error: Failure,
@@ -170,6 +175,7 @@ export const describeAddAttachments = addAttachmentsAsked.line;
 
 export const createCustomerAsked = askedByHand(
   {
+    title: "Create a customer",
     description:
       "Makes a customer account on the site for an email address, for no desk in particular; the account signed in has to be a Jira administrator. They may be mailed: Atlassian's reference does not say. jira-service-management::api::invite-customer invites somebody to one desk by email instead, and mails them.",
     error: Failure,
@@ -189,6 +195,7 @@ export const describeCreateCustomer = createCustomerAsked.line;
 
 export const addCustomersAsked = askedByHand(
   {
+    title: "Add customers to a service desk",
     description: `Lets people who have an account on the site into a service desk as its customers, by account id, so they can raise requests in it; the account signed in has to administer the desk. They may be mailed: Atlassian's reference does not say. Whoever is a customer of it already stays one. ${SOME_ADDED}`,
     error: Failure,
     id: "jira-service-management::customers::add",

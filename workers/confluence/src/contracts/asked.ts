@@ -43,6 +43,7 @@ const before = Schema.Struct({
 
 export const createPageAsked = askedByHand(
   {
+    title: "Create a page",
     description:
       "Creates a Confluence page in a space, under a parent page or at the top of the space's page tree, from text or storage format.",
     error: Failure,
@@ -65,6 +66,7 @@ export const describeCreatePage = createPageAsked.line;
 
 export const updatePageAsked = askedByHand(
   {
+    title: "Change a page",
     description:
       "Replaces a Confluence page's title or body, as a new version. What the call leaves out stays. A new body needs version, and fails with 409 when the page changed since. Plain text does not replace a body that has more than paragraphs: the call is refused and nothing changes, naming what would go, also when that came to it after the person approved, then as WouldLoseFormatting; send storage. Changes only a page that is published: a draft or one in the trash is refused, naming what changes it.",
     error: Schema.Union([Failure, WouldLoseFormatting]),
@@ -97,6 +99,7 @@ export const describeUpdatePage = updatePageAsked.line;
 
 export const deletePageAsked = askedByHand(
   {
+    title: "Delete a page",
     description:
       "Moves a Confluence page to the space's trash, where a space admin can restore it.",
     error: Failure,
@@ -116,6 +119,7 @@ export const describeDeletePage = deletePageAsked.line;
 
 export const createBlogPostAsked = askedByHand(
   {
+    title: "Write a blog post",
     description:
       "Publishes a blog post in a Confluence space from text or storage format, in the person's name; colleagues watching the space are told.",
     error: Failure,
@@ -137,6 +141,7 @@ export const describeCreateBlogPost = createBlogPostAsked.line;
 
 export const renameBlogPostAsked = askedByHand(
   {
+    title: "Rename a blog post",
     description:
       "Gives a published Confluence blog post another title, as a new version, and keeps its text. A draft or one in the trash is refused, naming what changes it.",
     error: Failure,
@@ -158,6 +163,7 @@ export const describeRenameBlogPost = renameBlogPostAsked.line;
 
 export const updateBlogPostAsked = askedByHand(
   {
+    title: "Change a blog post",
     description:
       "Replaces a Confluence blog post's title or body as a new version. What the call leaves out stays. A new body needs version, and fails with 409 when the post changed since. Plain text does not replace a body that has more than paragraphs: the call is refused and nothing changes, naming what would go, also when that came to it after the person approved, then as WouldLoseFormatting; send storage. Changes only a post that is published: a draft or one in the trash is refused, naming what changes it.",
     error: Schema.Union([Failure, WouldLoseFormatting]),
@@ -181,6 +187,7 @@ export const describeUpdateBlogPost = updateBlogPostAsked.line;
 
 export const createCommentAsked = askedByHand(
   {
+    title: "Comment on a page",
     description:
       "Adds a footer comment to a Confluence page, in the person's name.",
     error: Failure,
@@ -204,6 +211,7 @@ export const describeCreateComment = createCommentAsked.line;
 
 export const createInlineCommentAsked = askedByHand(
   {
+    title: "Comment on a passage",
     description:
       "Adds an inline comment to a passage of a Confluence page, in the person's name. Name the passage by its words; when they occur more than once, say which occurrence.",
     error: Failure,
@@ -236,6 +244,7 @@ export const describeCreateInlineComment = createInlineCommentAsked.line;
 
 export const resolveInlineCommentAsked = askedByHand(
   {
+    title: "Resolve a comment on a passage",
     description:
       "Resolves an inline comment on a Confluence page, or reopens it, keeping what it says.",
     error: Failure,
@@ -258,6 +267,7 @@ export const describeResolveInlineComment = resolveInlineCommentAsked.line;
 
 export const uploadAttachmentAsked = askedByHand(
   {
+    title: "Attach a file",
     description:
       "Attaches a file to a Confluence page or blog post, in the person's name; a file of the same name becomes its next version. Watchers are told unless minor_edit is true, the default.",
     error: Failure,

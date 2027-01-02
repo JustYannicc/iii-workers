@@ -203,6 +203,7 @@ const output = Schema.Struct({
 });
 
 export const reviewMr = inTheirOwn({
+  title: "Review a merge request",
   description: DOES,
   fails: Schema.Union(NOT_PLACED),
   id,
@@ -214,6 +215,7 @@ export const reviewMr = inTheirOwn({
 });
 
 export const reviewMrAny = defineFunction({
+  title: "Review a merge request (asks)",
   approvalDescribe: describeId({ id: anyOf(id) }),
   description: `${DOES} ${anywhere(id)} ${ASKS} It runs only if they were shown the whole call.`,
   error: Schema.Union([AskFailure, ...NOT_PLACED]),

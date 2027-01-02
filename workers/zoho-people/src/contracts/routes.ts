@@ -36,6 +36,7 @@ interface Planned<I, O> {
   readonly onBehalf?: "administers" | "sends";
   readonly output: Schema.Codec<O, unknown>;
   readonly route: string;
+  readonly title: string;
 }
 
 /** A function that waits for its route: its contract, its line, and the failure it answers. */
@@ -63,6 +64,7 @@ export const {
   describe: describeStartBreak,
   plan: START_BREAK,
 } = waiting({
+  title: "Start a break (not offered)",
   capability: "start a break now",
   does: "Starts a break now, as the Break button on Zoho People's home page does.",
   id: "zoho-people::attendance::break-start",
@@ -85,6 +87,7 @@ export const {
   describe: describeEndBreak,
   plan: END_BREAK,
 } = waiting({
+  title: "End a break (not offered)",
   capability: "end a break now",
   does: "Ends the running break and resumes work, as Zoho People's home page does.",
   id: "zoho-people::attendance::break-end",
@@ -104,6 +107,7 @@ export const {
   describe: describeDecideRequest,
   plan: DECIDE_REQUEST,
 } = waiting({
+  title: "Answer a request (not offered)",
   capability:
     "approve or reject leave, regularization, permission, compensatory-off or leave-grant requests",
   does: "Approves or rejects a request waiting for the person the account signed in as.",
@@ -136,6 +140,7 @@ export const {
   describe: describeWithdrawTimesheet,
   plan: WITHDRAW_TIMESHEET,
 } = waiting({
+  title: "Withdraw a timesheet (not offered)",
   capability: "withdraw a submitted timesheet",
   does: "Takes a submitted timesheet back from approval, so it can be changed and sent again. zoho-people::timesheets::delete deletes it instead.",
   id: "zoho-people::timesheets::withdraw",
@@ -157,6 +162,7 @@ export const {
   describe: describeCancelLeaveDays,
   plan: CANCEL_LEAVE_DAYS,
 } = waiting({
+  title: "Cancel some days of leave (not offered)",
   capability: "cancel some days of a leave and keep the rest",
   does: "Cancels some days of a multi-day leave request and keeps the others.",
   id: "zoho-people::leave::cancel-days",
@@ -189,6 +195,7 @@ export const {
   describe: describeChangeSetting,
   plan: CHANGE_SETTING,
 } = waiting({
+  title: "Change admin settings (not offered)",
   capability:
     "change the organisation's settings (attendance policy, breaks, geo or IP rules, leave types, time tracker rules)",
   does: "Changes one of the organisation's Zoho People settings, for an administrator.",

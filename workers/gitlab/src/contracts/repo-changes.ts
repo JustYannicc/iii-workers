@@ -16,6 +16,7 @@ const Base64 = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/u));
 
 export const { contract: createUpload, describe: describeCreateUpload } =
   asking({
+    title: "Upload a file",
     description:
       "Attaches a file to a GitLab project, as dropping it on an issue or comment does, and returns the Markdown that shows it. Put that Markdown in an issue, merge request or comment.",
     error: AskFailure,
@@ -66,6 +67,7 @@ export const {
   describe: describeCreateBranchAny,
   own: createBranch,
 } = split({
+  title: "Create a branch",
   when: `${STARTS_NOTHING}, and no open merge request is set to merge by itself`,
   description:
     "Makes a branch of a GitLab repository from a branch, tag or commit.",
@@ -87,6 +89,7 @@ export const {
 
 export const { contract: deleteBranch, describe: describeDeleteBranch } =
   asking({
+    title: "Delete a branch",
     description:
       "Deletes a branch of a GitLab repository for good. A protected or default branch refuses.",
     error: AskFailure,

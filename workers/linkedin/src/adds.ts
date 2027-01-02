@@ -14,6 +14,7 @@ export const {
   save: addExperience,
 } = change(
   "experience::add",
+  "Add a job to your profile",
   `Adds a role to the experience on the person's LinkedIn profile. ${SHARES}`,
   addRoleAsk
 );
@@ -24,6 +25,7 @@ export const {
   save: addEducation,
 } = change(
   "education::add",
+  "Add a school to your profile",
   `Adds a school to the education on the person's LinkedIn profile. ${SHARES}`,
   addSchoolAsk
 );

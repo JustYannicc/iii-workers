@@ -61,6 +61,7 @@ const next_page_token = Schema.NullOr(Schema.String).annotate({
 
 export const { contract: copySpreadsheet, describe: describeCopySpreadsheet } =
   refused({
+    title: "Copy a spreadsheet (not offered)",
     ...refusing("Makes a copy of the spreadsheet (File > Make a copy)."),
     id: "google-sheets::spreadsheets::copy",
     input: Schema.Struct({
@@ -87,6 +88,7 @@ export const {
   contract: shareSpreadsheet,
   describe: describeShareSpreadsheet,
 } = refused({
+  title: "Share a spreadsheet (not offered)",
   ...refusing(
     "Gives a person, a group, a domain or anyone with the link access to the spreadsheet, changes it, or takes it away (role none) (Share)."
   ),
@@ -159,6 +161,7 @@ export const {
 });
 
 export const moveSpreadsheet = change({
+  title: "Move a spreadsheet (not offered)",
   ...refusing("Moves the spreadsheet to a Drive folder (File > Move)."),
   id: "google-sheets::spreadsheets::move",
   input: Schema.Struct({ account, folder_id, spreadsheet_id }),
@@ -168,6 +171,7 @@ export const moveSpreadsheet = change({
 });
 
 export const trashSpreadsheet = change({
+  title: "Put it in the trash (not offered)",
   ...refusing(
     "Moves the spreadsheet to the trash, where Drive keeps it for 30 days, or takes it back out (File > Move to trash)."
   ),
@@ -188,6 +192,7 @@ export const trashSpreadsheet = change({
 });
 
 export const importSpreadsheet = change({
+  title: "Import data into a spreadsheet",
   description:
     "Makes a new Google Sheet, which only the account can open, from a csv or tsv file in UTF-8 without a function in it, or an Excel workbook (xlsx) whose formulas reach no address, through the google-drive worker, which reads it through and uploads it converted (up to 5 MB). A table with a function, a workbook with a formula such as IMAGE, macros, connections or a pivot table, and an xls or ods file are refused, since a formula in one may fetch an address as soon as the sheet exists: upload the file as it is with google-drive::files::upload, then make it a Google Sheet with google-drive::files::copy-any and convert_to spreadsheet, which asks the person. Importing into an existing spreadsheet (into: new tab, replace, append, at a cell, as File > Import does) is not offered yet: it fails with NotOffered, which names the planned route.",
   error: Schema.Union([Failure, NotOffered]),
@@ -235,6 +240,7 @@ export const {
   contract: emailSpreadsheet,
   describe: describeEmailSpreadsheet,
 } = refused({
+  title: "Email a spreadsheet (not offered)",
   ...refusing(
     "Emails the spreadsheet (File > Email): as an attachment, its content in the mail, or a note to its collaborators."
   ),
@@ -399,6 +405,7 @@ const commenting = (action: typeof CommentAction.Type) => {
 };
 
 export const { contract: addComment, describe: describeAddComment } = refused({
+  title: "Write a comment (not offered)",
   ...refusing(
     "Comments on a cell or on the whole spreadsheet, replies, edits, resolves, reopens or deletes a comment (Insert > Comment)."
   ),
@@ -423,6 +430,7 @@ export const { contract: addComment, describe: describeAddComment } = refused({
 });
 
 export const insertFileChip = change({
+  title: "Insert a link to a file (not offered)",
   ...refusing(
     "Puts a smart chip for a Drive file in a cell, inside its text where an @ stands (type @ and the file's name)."
   ),

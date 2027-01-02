@@ -52,6 +52,7 @@ const refusesToRead = (id: string, description: string) => ({
 });
 
 export const sendMessage = defineFunction({
+  title: "Send a message (not offered)",
   ...refusesToSend(
     "sendMessage",
     "messages::send",
@@ -62,6 +63,7 @@ export const sendMessage = defineFunction({
 });
 
 export const inviteConnection = defineFunction({
+  title: "Connect with someone (not offered)",
   ...refusesToSend(
     "inviteConnection",
     "connections::invite",
@@ -78,6 +80,7 @@ export const inviteConnection = defineFunction({
 });
 
 export const createPost = defineFunction({
+  title: "Write a post (not offered)",
   ...refusesToSend(
     "createPost",
     "posts::create",
@@ -88,6 +91,7 @@ export const createPost = defineFunction({
 });
 
 export const createComment = defineFunction({
+  title: "Write a comment (not offered)",
   ...refusesToSend(
     "createComment",
     "comments::create",
@@ -98,6 +102,7 @@ export const createComment = defineFunction({
 });
 
 export const addReaction = defineFunction({
+  title: "React to a post (not offered)",
   ...refusesToSend(
     "addReaction",
     "reactions::add",
@@ -108,6 +113,7 @@ export const addReaction = defineFunction({
 });
 
 export const endorse = defineFunction({
+  title: "Endorse a skill (not offered)",
   ...refusesToSend(
     "endorse",
     "endorsements::give",
@@ -120,6 +126,7 @@ export const endorse = defineFunction({
 // Viewing a profile while signed in shows in that member's "Who viewed your profile": they are
 // told of it, so it is a send.
 export const getPerson = defineFunction({
+  title: "Read someone's profile (not offered)",
   ...refusesToSend(
     "getPerson",
     "people::get",
@@ -134,6 +141,7 @@ export const getPerson = defineFunction({
 });
 
 export const followMember = defineFunction({
+  title: "Follow someone (not offered)",
   ...refusesToSend(
     "followMember",
     "follows::add",
@@ -144,6 +152,7 @@ export const followMember = defineFunction({
 });
 
 export const readFeed = defineFunction({
+  title: "Read your feed (not offered)",
   ...refusesToRead("feed::list", "Reads the person's LinkedIn feed."),
   input: Schema.Struct({ account }),
   output: Schema.Struct({
@@ -154,6 +163,7 @@ export const readFeed = defineFunction({
 });
 
 export const searchJobs = defineFunction({
+  title: "Search jobs (not offered)",
   ...refusesToRead("jobs::search", "Searches LinkedIn's job listings."),
   input: Schema.Struct({ account, query: Text }),
   output: Schema.Struct({
@@ -168,6 +178,7 @@ export const searchJobs = defineFunction({
 });
 
 export const applyJob = defineFunction({
+  title: "Apply for a job (not offered)",
   ...refusesToSend(
     "applyJob",
     "jobs::apply",
@@ -178,6 +189,7 @@ export const applyJob = defineFunction({
 });
 
 export const setPhoto = defineFunction({
+  title: "Change your photo (not offered)",
   ...refusesToSend(
     "setPhoto",
     "profile::photo::set",

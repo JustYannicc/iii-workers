@@ -167,6 +167,8 @@ interface Asks<I, O, E> {
   /** What the person approving it reads. */
   readonly line: (input: I) => string;
   readonly output: WireSchema<O>;
+  /** What a person calls it. */
+  readonly title: string;
 }
 
 /** The input with whatever else the caller gave, which the line then names. */
@@ -230,6 +232,8 @@ export const STARTS_NOTHING =
 
 /** The id of the function that asks, for the one that runs in the person's own project alone. */
 export const anyOf = (id: string) => `${id}-any`;
+/** What a person calls the one that asks. */
+export const withApproval = (title: string) => `${title} (asks)`;
 /** What the one that asks says of itself beside what both do. */
 export const anywhere = (id: string) =>
   `For what ${id} refuses: it does the same in any project.`;
@@ -252,6 +256,7 @@ export const inTheirOwn = <I, O, F = never>({
   readonly id: string;
   readonly input: WireSchema<I>;
   readonly output: WireSchema<O>;
+  readonly title: string;
   /** What else has to hold, in words: the conditions its handler looks for. */
   readonly when?: string | undefined;
 }) => {
@@ -280,7 +285,7 @@ export const split = <I extends Given, O, F = never>({
   readonly fails?: WireSchema<F>;
   readonly when?: string;
 }) => {
-  const { createsLinkedItem, description, id, output, wrong } = spec;
+  const { createsLinkedItem, description, id, output, title, wrong } = spec;
   return {
     ...asking({
       ...spec,
@@ -288,6 +293,7 @@ export const split = <I extends Given, O, F = never>({
       error:
         fails === undefined ? AskFailure : Schema.Union([AskFailure, fails]),
       id: anyOf(id),
+      title: withApproval(title),
     }),
     own: inTheirOwn({
       createsLinkedItem,
@@ -298,6 +304,7 @@ export const split = <I extends Given, O, F = never>({
         Schema.check(Schema.makeFilter((given: I) => wrong?.(given) ?? true))
       ),
       output,
+      title,
       when,
     }),
   };

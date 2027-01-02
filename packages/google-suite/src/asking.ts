@@ -40,6 +40,8 @@ interface Spec<I, O, E> {
   readonly inputNames?: FunctionSpec<I, O, E>["inputNames"];
   readonly input: Schema.Codec<I, unknown>;
   readonly output: WireSchema<O>;
+  /** What a person calls it. */
+  readonly title: string;
 }
 
 /** Why an edit loses nothing for good (`keeps`): Google's version history has the file before it. */
@@ -112,7 +114,10 @@ type Asks<I extends object, O, E, W extends string, T extends string> = Lined<
   Spec<I, O, E>;
 
 const asksWith = <I extends object, O, E>(
-  spec: Pick<Spec<I, O, E>, "description" | "error" | "inputNames" | "output">,
+  spec: Pick<
+    Spec<I, O, E>,
+    "description" | "error" | "inputNames" | "output" | "title"
+  >,
   { describing, parts }: ReturnType<typeof partsOf<I>>
 ) => {
   const contract = defineFunction<
@@ -121,6 +126,7 @@ const asksWith = <I extends object, O, E>(
     E | NeedsPersonApproval | NotWhatWasApproved
   >({
     ...parts,
+    title: spec.title,
     inputNames: spec.inputNames,
     output: spec.output,
     description: `${spec.description} It runs only after the person approves exactly this call.`,
@@ -161,6 +167,7 @@ export const refused = <I extends object, O, E>({
   const { describing, parts } = lined(spec);
   const contract = defineFunction<I, O, E | NeedsPersonApproval>({
     ...parts,
+    title: spec.title,
     inputNames: spec.inputNames,
     description: spec.description,
     output: spec.output,

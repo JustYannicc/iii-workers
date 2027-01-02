@@ -62,6 +62,7 @@ export const Transition = Schema.Struct({
 export const createIssueAsked = askedByHand(
   {
     createsLinkedItem: true,
+    title: "Create an issue",
     description:
       "Creates a Jira issue in a project. jira::issue-types::list and jira::create-fields::list say which types the project has and which fields each needs.",
     error: Failure,
@@ -134,6 +135,7 @@ const labelsOf = (field: "add_labels" | "remove_labels", description: string) =>
 
 export const updateIssueAsked = askedByHand(
   {
+    title: "Change an issue",
     description:
       "Changes fields of a Jira issue: summary, description, assignee, priority, labels, due date or any field by id. Fields left out stay as they are. Formatting that a new description loses (a table, a link) goes only when names.dropped says so; pictures and other parts no line can show always stay. To change the status, use jira::issues::transition.",
     error: Schema.Union([
@@ -210,6 +212,7 @@ export const describeUpdateIssue = updateIssueAsked.line;
 
 export const deleteIssueAsked = askedByHand(
   {
+    title: "Delete an issue",
     description:
       "Deletes a Jira issue for good. An issue with subtasks is deleted only with delete_subtasks.",
     error: Failure,
@@ -230,6 +233,7 @@ export const describeDeleteIssue = deleteIssueAsked.line;
 
 export const transitionIssueAsked = askedByHand(
   {
+    title: "Move an issue to its next step",
     description:
       "Moves a Jira issue along its workflow, by a transition's id or name or the status it moves to, such as Done; optionally with a comment.",
     error: Failure,
@@ -262,6 +266,7 @@ export const describeTransitionIssue = transitionIssueAsked.line;
 
 export const createCommentAsked = askedByHand(
   {
+    title: "Comment on an issue",
     description:
       "Adds a comment to a Jira issue, in the person's name. Not to a customer's request, an issue in a project of the type service_desk: jira-service-management::comments::create does that, and says whether the customer reads it.",
     error: Schema.Union([Failure, CommentNotAdded]),
@@ -284,6 +289,7 @@ export const describeCreateComment = createCommentAsked.line;
 
 export const updateCommentAsked = askedByHand(
   {
+    title: "Edit a comment",
     description:
       "Replaces the text of a comment on a Jira issue. Who may read it stays as it is. Formatting that a new text loses (a table, a link) goes only when names.dropped says so; pictures and other parts no line can show always stay.",
     error: Schema.Union([
@@ -330,6 +336,7 @@ export const describeUpdateComment = updateCommentAsked.line;
 
 export const deleteCommentAsked = askedByHand(
   {
+    title: "Delete a comment",
     description: "Deletes a comment from a Jira issue.",
     error: Failure,
     id: "jira::comments::delete",
@@ -349,6 +356,7 @@ export const describeDeleteComment = deleteCommentAsked.line;
 
 export const addWorklogAsked = askedByHand(
   {
+    title: "Log work on an issue",
     description:
       "Logs time on a Jira issue in the person's name, such as 1h 30m, optionally with a comment. The remaining estimate goes down by the time logged unless adjust_estimate says leave.",
     error: Failure,

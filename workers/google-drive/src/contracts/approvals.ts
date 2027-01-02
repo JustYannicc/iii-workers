@@ -90,6 +90,7 @@ const TOLD = line`Who asked and every reviewer who can open it get an email`;
 
 export const { contract: startApproval, describe: describeStartApproval } =
   asking({
+    title: "Ask for an approval",
     description:
       "Asks people to approve a file of a Google Drive account. Drive emails those who can open the file, so share it with them first. Say with lock_file whether the file is locked against edits from the start, and with on_change what an edit does to the answers given; with reset the last approval locks the file.",
     error: Failure,
@@ -119,11 +120,13 @@ const onApproval = { ...onFile, id: Id, started_by: Who };
 
 const answer = (
   verb: "approve" | "decline" | "cancel",
+  title: string,
   does: string,
   says: Said,
   then: Said
 ) =>
   asking({
+    title,
     description: does,
     error: Failure,
     id: `google-drive::approvals::${verb}`,
@@ -139,6 +142,7 @@ const answer = (
 export const { contract: approveApproval, describe: describeApproveApproval } =
   answer(
     "approve",
+    "Approve a file",
     "Approves an approval on a file, as one of its reviewers. The last one to approve locks the file, unless it was started otherwise.",
     line`Approve what was asked by`,
     line`The last yes may lock the file. `
@@ -146,6 +150,7 @@ export const { contract: approveApproval, describe: describeApproveApproval } =
 export const { contract: declineApproval, describe: describeDeclineApproval } =
   answer(
     "decline",
+    "Turn down an approval",
     "Declines an approval on a file, as one of its reviewers, which ends it.",
     line`Decline what was asked by`,
     line`That ends it. `
@@ -153,6 +158,7 @@ export const { contract: declineApproval, describe: describeDeclineApproval } =
 export const { contract: cancelApproval, describe: describeCancelApproval } =
   answer(
     "cancel",
+    "Cancel an approval",
     "Cancels an approval on a file, as the person who started it or an editor of the file.",
     line`Cancel the approval asked by`,
     nothing
@@ -160,6 +166,7 @@ export const { contract: cancelApproval, describe: describeCancelApproval } =
 
 export const { contract: commentApproval, describe: describeCommentApproval } =
   asking({
+    title: "Comment on an approval",
     description:
       "Adds a comment to an approval on a file, without answering it.",
     error: Failure,
@@ -177,6 +184,7 @@ export const {
   contract: reassignApproval,
   describe: describeReassignApproval,
 } = asking({
+  title: "Ask someone else for an approval",
   description:
     "Adds reviewers to an approval in progress, or hands a reviewer's part to someone else; a reviewer who answered cannot be replaced.",
   error: Failure,

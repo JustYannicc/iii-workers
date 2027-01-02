@@ -66,6 +66,7 @@ const kind = ({ mime_type, size }: NamedFile) =>
   KINDS.get(mime_type) ?? line`${exact(mime_type)}, ${sized(size)}`;
 
 export const { contract: replaceFile, describe: describeReplace } = asking({
+  title: "Replace a file's content",
   description:
     "Gives a file in Google Drive the content of another one as its new version. Everyone who can open the file gets it, by its public link too; Drive keeps the version before for 30 days, or until there are 100 newer ones. Upload the new content with google-drive::files::upload first and name that file in `from`: the person's own and not shared. Both are files with bytes, not Google Docs, Sheets or Slides. The file stays where it is.",
   error: Failure,
@@ -100,6 +101,7 @@ const INTO = {
 } as const;
 
 export const { contract: copyAnyFile, describe: describeCopyAny } = asking({
+  title: "Copy a file to a shared place",
   description:
     "Copies a file of a Google Drive account where google-drive::files::copy refuses: into a shared folder, whose people then have the copy; a Google Sheet, whose copy brings a copy of the form it collects answers from; a Google Form, whose copy may take answers at once; another Google file, such as a script; or a file made a Google Sheet, whose formulas may fetch addresses. To put new content into a shared folder, upload it with google-drive::files::upload and copy it from there.",
   error: Failure,

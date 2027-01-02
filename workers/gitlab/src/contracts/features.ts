@@ -199,6 +199,7 @@ const wrongOf = ({ feature, now, to }: Change, visibility: Visibility) => {
 
 export const { contract: changeFeatures, describe: describeChangeFeatures } =
   asking({
+    title: "Turn a project's features on or off",
     description:
       "Changes who can use parts of a project: issues, code, wiki, CI/CD, its website, packages and so on, or turns them off. What is in a part that is turned off or closed is kept, and is there again when it is opened. Merge requests and CI/CD cannot be open to more people than the code: change those in the same call, or where one has no room, to close them before the code, and to open them after it. It is done only when the answer's changed is true.",
     error: AskFailure,

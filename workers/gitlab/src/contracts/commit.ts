@@ -221,6 +221,7 @@ const DOES =
 
 /** Nobody has to read this one, so it holds as many files as a message of iii's does (64 MiB). */
 export const commitFiles = inTheirOwn({
+  title: "Commit files",
   description: DOES,
   id,
   input: takesOnly(Committing).check(
@@ -231,6 +232,7 @@ export const commitFiles = inTheirOwn({
 });
 
 export const commitFilesAny = defineFunction({
+  title: "Commit files (asks)",
   approvalDescribe: describeId({ id: anyOf(id) }),
   description: `${DOES} ${anywhere(id)} ${ASKS} It runs only if they were shown the whole call, which nobody can be with what looks like a credential in it: push that with git. One above 95,000 characters, about 28 for each file beside its path and content, is refused: split it, or push it with git.`,
   error: AskFailure,

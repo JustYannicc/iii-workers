@@ -33,6 +33,7 @@ const parts = {
     to: Schema.String,
   }),
   output: Schema.Struct({ done: Schema.Boolean }),
+  title: "Do it",
 };
 const line = (input: typeof parts.input.Type) =>
   approvalLine(says`Tell ${exact(input.to)}`, { account: input.account });

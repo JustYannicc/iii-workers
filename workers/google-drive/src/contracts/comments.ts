@@ -129,6 +129,7 @@ const TOLD = line`People in the file may get an email`;
 
 export const { contract: createComment, describe: describeCreateComment } =
   asking({
+    title: "Write a comment",
     description:
       "Comments on a file of a Google Drive account, for everyone who can open it. People it mentions as +email are notified by Drive.",
     error: Failure,
@@ -155,6 +156,7 @@ const contentNow = start("What it says now");
 
 export const { contract: updateComment, describe: describeUpdateComment } =
   asking({
+    title: "Edit a comment",
     description: "Changes the words of a comment on a file, as its author.",
     error: Failure,
     id: "google-drive::comments::update",
@@ -174,6 +176,7 @@ export const { contract: updateComment, describe: describeUpdateComment } =
 
 export const { contract: deleteComment, describe: describeDeleteComment } =
   asking({
+    title: "Delete a comment",
     description:
       "Deletes a comment on a file for good, with everyone's replies to it; only its author may.",
     error: Failure,
@@ -244,6 +247,7 @@ const comment = (input: {
   line`the comment by ${who(input.comment_by)}, ${cut(input.comment_text)},`;
 
 export const { contract: createReply, describe: describeCreateReply } = asking({
+  title: "Reply to a comment",
   description:
     "Replies to a comment on a file, and can resolve or reopen it. Needs content, action or both.",
   error: Failure,
@@ -277,6 +281,7 @@ export const { contract: createReply, describe: describeCreateReply } = asking({
 });
 
 export const { contract: updateReply, describe: describeUpdateReply } = asking({
+  title: "Edit a reply",
   description: "Changes the words of a reply to a comment, as its author.",
   error: Failure,
   id: "google-drive::replies::update",
@@ -296,6 +301,7 @@ export const { contract: updateReply, describe: describeUpdateReply } = asking({
 });
 
 export const { contract: deleteReply, describe: describeDeleteReply } = asking({
+  title: "Delete a reply",
   description: "Deletes a reply to a comment for good; only its author may.",
   error: Failure,
   id: "google-drive::replies::delete",

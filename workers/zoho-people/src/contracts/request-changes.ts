@@ -52,6 +52,7 @@ export const {
   contract: createRemoteWork,
   describe: describeCreateRemoteWork,
 } = asking({
+  title: "Ask to work from home",
   description: `Asks to work from home over a range of at most 31 days, as Remote Work Requests in Zoho People does. ${COUNTS}`,
   error: AskFailure,
   id: "zoho-people::remote-work::create",
@@ -81,6 +82,7 @@ export const {
   contract: cancelRemoteWork,
   describe: describeCancelRemoteWork,
 } = asking({
+  title: "Cancel a day worked from home",
   description: `Cancels a work-from-home request. ${HELD}`,
   error: AskFailure,
   id: "zoho-people::remote-work::cancel",
@@ -109,6 +111,7 @@ const unsaid = (part: "half" | "quarter" | "whole" | undefined) =>
 
 export const { contract: createOnDuty, describe: describeCreateOnDuty } =
   asking({
+    title: "Ask to work away from the office",
     description: `Asks to be on duty away from the office over a range, as whole, half or quarter days, or between two times each day. ${COUNTS}`,
     error: AskFailure,
     id: "zoho-people::duty-requests::create",
@@ -169,6 +172,7 @@ export const { contract: createOnDuty, describe: describeCreateOnDuty } =
 
 export const { contract: cancelOnDuty, describe: describeCancelOnDuty } =
   asking({
+    title: "Cancel a request for work away",
     description: `Cancels an on-duty request. ${HELD}`,
     error: AskFailure,
     id: "zoho-people::duty-requests::cancel",
@@ -192,6 +196,7 @@ export const {
   contract: createPermission,
   describe: describeCreatePermission,
 } = asking({
+  title: "Ask for a short absence",
   description: `Applies for an hourly permission, a short absence within a day. ${COUNTS}`,
   error: AskFailure,
   id: "zoho-people::permissions::create",
@@ -220,6 +225,7 @@ export const {
   contract: cancelPermission,
   describe: describeCancelPermission,
 } = asking({
+  title: "Cancel a short absence",
   description: `Cancels an hourly-permission request. ${HELD}`,
   error: AskFailure,
   id: "zoho-people::permissions::cancel",
@@ -249,6 +255,7 @@ export const {
 
 export const { contract: createCompOff, describe: describeCreateCompOff } =
   asking({
+    title: "Ask for time off for a day worked",
     description: `Asks for compensatory off for a day worked that was not a working day. ${COUNTS}`,
     error: AskFailure,
     id: "zoho-people::comp-off::create",
@@ -302,6 +309,7 @@ export const { contract: createCompOff, describe: describeCreateCompOff } =
 
 export const { contract: cancelCompOff, describe: describeCancelCompOff } =
   asking({
+    title: "Cancel time off for a day worked",
     description: `Cancels a compensatory-off request. ${HELD}`,
     error: AskFailure,
     id: "zoho-people::comp-off::cancel",
@@ -323,6 +331,7 @@ export const { contract: cancelCompOff, describe: describeCancelCompOff } =
 // Leave grants ----------------------------------------------------------------------------------
 
 export const { contract: createGrant, describe: describeCreateGrant } = asking({
+  title: "Ask for extra leave",
   description: `Asks for a leave grant: extra days or hours of a grant leave type. ${COUNTS}`,
   error: AskFailure,
   id: "zoho-people::leave-grants::create",
@@ -350,6 +359,7 @@ export const { contract: createGrant, describe: describeCreateGrant } = asking({
 });
 
 export const { contract: cancelGrant, describe: describeCancelGrant } = asking({
+  title: "Cancel a request for extra leave",
   description: `Cancels a leave-grant request. ${HELD}`,
   error: AskFailure,
   id: "zoho-people::leave-grants::cancel",

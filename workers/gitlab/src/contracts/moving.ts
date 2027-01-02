@@ -37,6 +37,7 @@ const newAddress = (say: Say, project: string, path: string) =>
 
 export const { contract: changeAddress, describe: describeChangeAddress } =
   asking({
+    title: "Change a project's address",
     description:
       "Changes the last part of a project's address, in the same group or namespace. Links, clones and pushes are led on from the old address until another project takes it. What goes by the address breaks at once: CI files other projects include from it, images pulled from it, API calls that name it by its path, a website without a domain of its own, and trust that a cloud, a vault or a Kubernetes agent puts in its jobs by the path. Tell the person. Where another project had the new address before, a deleted one too, GitLab 19.1 and later give its jobs no ID token until a person sets ci_id_token_sub_claim_components to begin with project_id, and then changes the trust at each cloud or vault, since the tokens name the project otherwise from then on; an older one lets them pass for that project wherever its old path is still trusted. gitlab::project::edit changes its name, not this. A project the account cannot see at the new address is not noticed.",
     error: AskFailure,

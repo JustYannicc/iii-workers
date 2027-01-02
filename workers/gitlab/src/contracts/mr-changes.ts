@@ -158,6 +158,7 @@ export const {
   describe: describeCreateMrAny,
   own: createMr,
 } = split({
+  title: "Create a merge request",
   when: `${STARTS_NOTHING}, it does not delete the branch once merged, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
   createsLinkedItem: true,
   description:
@@ -313,6 +314,7 @@ export const {
   describe: describeEditMrAny,
   own: editMr,
 } = split({
+  title: "Edit a merge request",
   when: `the merge request is not set to merge by itself, state is not close, for a new title, target or state it comes from this project, ${STARTS_NOTHING}, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off`,
   description:
     "Changes a GitLab merge request: its title, description, target, labels, assignees or reviewers; closes or reopens it. Fields left out stay as they are; before in the answer is the merge request as it was.",
@@ -400,6 +402,7 @@ export const {
   describe: describeMergeMrAny,
   own: mergeMr,
 } = split({
+  title: "Merge a merge request",
   when: `sha is given and still the head, neither when_pipeline_succeeds nor remove_source_branch is true and the merge request itself is not set to delete its branch, its checks passed or it has none, the person opened it from a branch of the project, ${STARTS_NOTHING}, with CI/CD on no environment is up, GitLab never rebases it first, no other open merge request is set to merge by itself or has its head among these commits, the person opened every issue it closes, the project has no template for the message, and neither it nor its commits name anybody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)`,
   description:
     "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds. In a project with other people, merging asks. Always give sha, the head that was read. It is merged only when the answer's merged is true, otherwise why_not says what GitLab tells of why not; a refusal says why.",
@@ -522,6 +525,7 @@ export const {
   describe: describeApproveMrAny,
   own: approveMr,
 } = split({
+  title: "Approve a merge request",
   when: "the merge request is not set to merge by itself",
   description:
     "Approves a GitLab merge request as the account, or takes the approval back. Always give sha, the head that was read; a refusal says why.",
@@ -601,6 +605,7 @@ export const {
   describe: describeCommentMrAny,
   own: commentMr,
 } = split({
+  title: "Comment on a merge request",
   when: "the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description:
     "Comments on a GitLab merge request as the account. With path and a line, the comment sits on that line of the diff and starts a thread: line for an added line, old_line for a removed one, both for an unchanged one. Give sha and version, as gitlab::mr::diff answered them with the line, or after a push the comment can land on another line.",
@@ -693,6 +698,7 @@ export const {
   describe: describeReplyMrAny,
   own: replyMr,
 } = split({
+  title: "Reply to a review comment",
   when: "the merge request is not set to merge by itself, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description:
     "Answers in a thread of a GitLab merge request, and resolves or reopens the thread.",

@@ -113,6 +113,24 @@ export const idOf = (table: OperationTable, operation: Operation) =>
 const GOING =
   /^Currently being removed\. |(?:This endpoint is )?Deprecated(?: and will be removed on| from)?(?: <b>[^<]*<\/b>)?\.(?: Please)?(?: Use (?:POST )?`?\/[\w/]+`? instead\.)?/giu;
 
+/** The most characters iii-effect takes in a title. */
+const TITLE_LENGTH = 40;
+
+/** A title, or none when it is longer than a title may be: the id stands there then. */
+export const titled = (title: string) =>
+  title.length <= TITLE_LENGTH ? title : undefined;
+
+/**
+ * What a person calls an operation: Atlassian's summary where that is one short line, else its name
+ * in words.
+ */
+export const titleOf = ({ name, summary }: Operation) => {
+  const said = summary.replaceAll(GOING, "").trim().replace(/\.$/u, "");
+  return said !== "" && said.length <= TITLE_LENGTH && !/[.<`]/u.test(said)
+    ? said
+    : `${name.slice(0, 1).toUpperCase()}${name.slice(1).replaceAll("-", " ")}`;
+};
+
 /**
  * What an operation does, in Atlassian's words, and where it is documented; first, for one that
  * goes, until when it works and what to use instead, and after the summary what a call replaces.
@@ -163,6 +181,7 @@ export const apiFunctions = <F, R>(
         description: `${describedBy(table, operation)}${begunSaid(table, operation)}`,
         error: failingAs(options.failure, table, operation),
         id: idOf(table, operation),
+        title: titled(titleOf(operation)),
         input,
         output,
         ...(operation.effect === "read" ? { readOnly: true } : {}),

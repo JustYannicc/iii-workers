@@ -86,6 +86,7 @@ export const batchGetValuesByDataFilter = defineFunction({
 });
 
 export const updateValues = change({
+  title: "Write a range",
   description:
     "Overwrites the cells of one range of a spreadsheet with rows of values, starting at its first cell. A range's first cell is enough.",
   error: Failure,
@@ -107,6 +108,7 @@ export const updateValues = change({
  */
 export const { contract: updateAnyFormula, describe: describeAnyFormula } =
   askingWithTotals({
+    title: "Write formulas that reach outside",
     description:
       "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language. Write an address out in the formula where you can: the person reads where it leads, and of one that cells put together that nobody can judge it.",
     error: Failure,
@@ -133,6 +135,7 @@ export const { contract: updateAnyFormula, describe: describeAnyFormula } =
   });
 
 export const batchUpdateValues = change({
+  title: "Write several ranges",
   description:
     "Overwrites the cells of several ranges of a spreadsheet in one request.",
   error: Failure,
@@ -149,6 +152,7 @@ export const batchUpdateValues = change({
 });
 
 export const batchUpdateValuesByDataFilter = change({
+  title: "Write selected values",
   description:
     "Overwrites the cells each data filter selects, starting at its first cell, in one request.",
   error: Failure,
@@ -169,6 +173,7 @@ export const batchUpdateValuesByDataFilter = change({
 });
 
 export const appendValues = change({
+  title: "Add rows",
   description:
     "Adds rows after the last row of the table in range: a tab's name, or the table's range. The rows go below whatever table Google finds there.",
   error: Failure,
@@ -196,6 +201,7 @@ export const appendValues = change({
 });
 
 export const clearValues = change({
+  title: "Clear a range",
   description:
     "Empties the cells of one range of a spreadsheet. Their formatting stays.",
   error: Failure,
@@ -213,6 +219,7 @@ export const clearValues = change({
 });
 
 export const batchClearValues = change({
+  title: "Clear several ranges",
   description:
     "Empties the cells of several ranges of a spreadsheet in one request. Their formatting stays.",
   error: Failure,
@@ -227,6 +234,7 @@ export const batchClearValues = change({
 });
 
 export const batchClearValuesByDataFilter = change({
+  title: "Clear selected values",
   description:
     "Empties the cells data filters select, in one request. Their formatting stays.",
   error: Failure,

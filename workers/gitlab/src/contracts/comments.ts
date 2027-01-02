@@ -54,6 +54,7 @@ export const {
   describe: describeEditCommentAny,
   own: editComment,
 } = split({
+  title: "Edit a comment",
   when: "the person opened the issue, when it is a comment on one, and the new text names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20)",
   description:
     "Changes the text of a comment the account wrote on a GitLab merge request or issue, on a line of the diff too.",
@@ -77,6 +78,7 @@ export const {
 
 export const { contract: deleteComment, describe: describeDeleteComment } =
   asking({
+    title: "Delete a comment",
     description:
       "Deletes a comment the account wrote on a GitLab merge request or issue, for good. Answers to it stay.",
     error: Schema.Union([AskFailure, NotDone]),

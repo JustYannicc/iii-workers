@@ -176,6 +176,7 @@ const PAIRS = [
 
 export const { contract: changeMerging, describe: describeChangeMerging } =
   asking({
+    title: "Change how a project merges",
     description:
       "Changes how a project merges: its method, squashing, what a merge needs, whether branches go after it, and what its commits say. Give only what changes: a true or false is the opposite of what it is now, and each of the others needs its _now. gitlab::api::get of the project answers them all. What a group above the project asks for when merging stays in force beside it, and GitLab does not tell here. It is done only when the answer's changed is true.",
     error: AskFailure,

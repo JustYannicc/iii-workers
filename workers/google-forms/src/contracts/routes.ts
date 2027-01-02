@@ -45,8 +45,9 @@ const refuses = ({ capability }: Refusal) =>
   `Google's Forms API does not offer ${capability}.`;
 
 /** The parts of a refusing function. */
-const refusingWrite = (spec: Refusal) => ({
+const refusingWrite = (spec: Refusal & { readonly title: string }) => ({
   ...refusal(spec),
+  title: spec.title,
   refuses: refuses(spec),
 });
 /** The parts of a refusing function that only reads. */
@@ -76,6 +77,7 @@ export const {
   describe: describeCreateFileUpload,
 } = refused({
   ...refusingWrite({
+    title: "Ask for a file (not offered)",
     capability: "adding a file upload question",
     does: "Adds a question that takes files, saved to the form owner's Drive; responders must sign in to Google.",
     id: "google-forms::questions::create-file-upload",
@@ -170,6 +172,7 @@ const Rule = Schema.Union([
 export const { contract: setValidation, describe: describeSetValidation } =
   refused({
     ...refusingWrite({
+      title: "Check answers as typed (not offered)",
       capability: "response validation on a question",
       does: "Sets the rule an answer must meet, and the error shown when it does not; or removes it. The kinds and conditions are the editor's: number, text, length, regex (short answer and paragraph) and checkboxes.",
       id: "google-forms::questions::set-validation",
@@ -189,6 +192,7 @@ export const { contract: setValidation, describe: describeSetValidation } =
 
 export const { contract: setTheme, describe: describeSetTheme } = refused({
   ...refusingWrite({
+    title: "Change the look (not offered)",
     capability: "the theme: colours, header image and fonts",
     does: "Sets a form's theme colour, the background shade made from it, its header image and the font of each text style.",
     id: "google-forms::forms::set-theme",
@@ -222,6 +226,7 @@ export const {
   describe: describeSetResponseOptions,
 } = refused({
   ...refusingWrite({
+    title: "Change who may answer (not offered)",
     capability:
       "response options: one response per person, editing after submitting, seeing the summary, the confirmation message, the progress bar and shuffled questions",
     does: "Sets how people answer: one response each, editing after submitting, seeing results, a link to answer again, a copy of their answers, autosave, the confirmation message, a progress bar, shuffled question order.",
@@ -251,6 +256,7 @@ export const {
   describe: describeSetClosedMessage,
 } = refused({
   ...refusingWrite({
+    title: "Set the closing message (not offered)",
     capability: "the message shown when a form no longer accepts responses",
     does: "Sets what people see when the form takes no more answers.",
     id: "google-forms::forms::set-closed-message",
@@ -265,6 +271,7 @@ export const {
 export const { contract: deleteResponses, describe: describeDeleteResponses } =
   refused({
     ...refusingWrite({
+      title: "Delete an answer (not offered)",
       capability: "deleting responses",
       does: "Deletes the responses named, or every response with all: true. It cannot be undone.",
       id: "google-forms::responses::delete",
@@ -287,6 +294,7 @@ export const { contract: deleteResponses, describe: describeDeleteResponses } =
 
 export const { contract: linkSheet, describe: describeLinkSheet } = refused({
   ...refusingWrite({
+    title: "Send answers to a sheet (not offered)",
     capability: "choosing or creating the spreadsheet responses go to",
     does: "Sends a form's responses to an existing Google Sheet, a new one, or none.",
     id: "google-forms::responses::link-sheet",
@@ -315,6 +323,7 @@ export const { contract: linkSheet, describe: describeLinkSheet } = refused({
 
 export const setEmailNotifications = change({
   ...refusingWrite({
+    title: "Set answer emails (not offered)",
     capability: "email notifications for new responses",
     does: "Turns the signed-in account's own email about each new response on or off (each editor sets their own). google-forms::watches::create notifies a Pub/Sub topic instead.",
     id: "google-forms::notifications::set-email",
@@ -338,6 +347,7 @@ export const shortLink = defineFunction({
 
 export const { contract: sendForm, describe: describeSendForm } = refused({
   ...refusingWrite({
+    title: "Email a form (not offered)",
     capability: "sending a form by email",
     does: "Emails the form to people from the account itself, with its link or the form in the message, as the editor's Send does. A plain link can also go out with google-forms::forms::get's responder_link and a mail worker.",
     id: "google-forms::forms::send",

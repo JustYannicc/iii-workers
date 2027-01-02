@@ -32,6 +32,7 @@ import { googleObject } from "./google-fields.ts";
 
 export const { contract: insertPerson, describe: describeInsertPerson } =
   asking({
+    title: "Mention a person",
     description:
       "Inserts a person chip into a Google Doc, as typing @ and a name does: it shows their name and links to their email address, and gives them no access. Google does not say whether they are told. To only write a name, use google-docs::text::insert.",
     error: Schema.Union([Failure, TabNotFound]),
@@ -60,6 +61,7 @@ export const { contract: insertPerson, describe: describeInsertPerson } =
 
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#DateElementProperties
 export const insertDate = change({
+  title: "Insert a date",
   description:
     "Inserts a date chip into a Google Doc, as typing @today or a date does.",
   error: Failure,
@@ -103,6 +105,7 @@ export const insertDate = change({
 });
 
 export const insertRichLink = change({
+  title: "Insert a link to a file",
   description:
     "Inserts a link chip into a Google Doc, as pasting a link and choosing the chip does: a Drive file, a Calendar event, a YouTube video or another page Google recognises, shown with its title, which everyone who can read the document then reads too.",
   error: Failure,
@@ -152,6 +155,7 @@ const options = Schema.Array(DropdownOption).check(
 );
 
 export const createDropdownDefinition = change({
+  title: "Define a dropdown",
   description:
     "Defines a dropdown's list of options in a Google Doc (2 to 50), as Insert > Dropdown does; place it with google-docs::dropdowns::insert.",
   error: Failure,
@@ -174,6 +178,7 @@ export const createDropdownDefinition = change({
 });
 
 export const updateDropdownDefinition = change({
+  title: "Change a dropdown's choices",
   description:
     "Changes a dropdown's title or options in a Google Doc. options is the whole new list; a chip showing a removed option needs a replacement in replacements, and which chips showed it is not answered. It answers the title and options it replaced in before.",
   error: Failure,
@@ -200,6 +205,7 @@ export const updateDropdownDefinition = change({
 });
 
 export const deleteDropdownDefinition = change({
+  title: "Delete a dropdown's definition",
   description:
     "Deletes a dropdown's list of options from a Google Doc; Google refuses while a chip still uses it. It answers the list in before, which google-docs::dropdowns::define makes again.",
   error: Failure,
@@ -214,6 +220,7 @@ export const deleteDropdownDefinition = change({
 });
 
 export const insertDropdown = change({
+  title: "Insert a dropdown",
   description:
     "Places a dropdown chip in a Google Doc from a list made with google-docs::dropdowns::define, showing one option (the first unless given).",
   error: Failure,
@@ -228,6 +235,7 @@ export const insertDropdown = change({
 });
 
 export const selectDropdown = change({
+  title: "Choose a dropdown's value",
   description:
     "Picks another option in a dropdown chip of a Google Doc, as clicking it does.",
   error: Failure,

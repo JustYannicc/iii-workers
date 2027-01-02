@@ -54,6 +54,7 @@ const Thing = onlyTheirs({
   }),
 });
 export const watchPage = defineFunction({
+  title: "Watch a page",
   ...watching(
     "pages::watch",
     "Watches a Confluence page, blog post or other item.",
@@ -62,6 +63,7 @@ export const watchPage = defineFunction({
   input: Thing,
 });
 export const unwatchPage = defineFunction({
+  title: "Stop watching a page",
   ...watching(
     "pages::unwatch",
     "Stops watching a Confluence page, blog post or other item.",
@@ -72,6 +74,7 @@ export const unwatchPage = defineFunction({
 
 const OneSpace = onlyTheirs({ space: SpaceRef });
 export const watchSpace = defineFunction({
+  title: "Watch a space",
   ...watching(
     "spaces::watch",
     "Watches all of a Confluence space.",
@@ -80,6 +83,7 @@ export const watchSpace = defineFunction({
   input: OneSpace,
 });
 export const unwatchSpace = defineFunction({
+  title: "Stop watching a space",
   ...watching(
     "spaces::unwatch",
     "Stops watching a Confluence space.",
@@ -95,6 +99,7 @@ const OneLabel = onlyTheirs({
   ).annotate({ description: "The label's name, such as release." }),
 });
 export const watchLabel = defineFunction({
+  title: "Watch a label",
   ...watching(
     "labels::watch",
     "Watches a label: Confluence mails the account when something gets it.",
@@ -103,6 +108,7 @@ export const watchLabel = defineFunction({
   input: OneLabel,
 });
 export const unwatchLabel = defineFunction({
+  title: "Stop watching a label",
   ...watching(
     "labels::unwatch",
     "Stops watching a label.",

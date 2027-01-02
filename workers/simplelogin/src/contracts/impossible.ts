@@ -57,6 +57,7 @@ const THE_PERSON =
 
 const accountAction = (
   id: string,
+  title: string,
   does: string,
   capability: string,
   reason = THE_PERSON
@@ -64,6 +65,7 @@ const accountAction = (
   impossible(does, { capability, reason }, (parts) =>
     defineFunction({
       ...parts,
+      title,
       id,
       input: takesOnly(Schema.Struct({ account })),
       output: Done,
@@ -72,18 +74,21 @@ const accountAction = (
 
 export const changePassword = accountAction(
   "simplelogin::account::password",
+  "Change the password (not offered)",
   "Changes the SimpleLogin account's password.",
   "Changing the password"
 );
 
 export const twoFactor = accountAction(
   "simplelogin::account::two-factor",
+  "Change two-factor sign-in (not offered)",
   "Turns two-factor sign-in or security keys on or off, or shows recovery codes.",
   "Two-factor sign-in"
 );
 
 export const createApiKey = accountAction(
   "simplelogin::account::api-key",
+  "Create an API key (not offered)",
   "Makes a new API key for the account.",
   "Making an API key",
   `${THE_PERSON} A key is linked to this engine once, through connect's page.`

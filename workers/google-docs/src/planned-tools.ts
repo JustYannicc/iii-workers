@@ -30,6 +30,7 @@ const madeObject = Schema.Struct({ ...editedFields, object_id: Schema.String });
 const points = Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0)));
 
 export const insertImageFromDrive = runsLater({
+  title: "Insert a Drive picture (not offered)",
   capability: "Insert > Image from Drive, Photos, the camera or an upload",
   id: "google-docs::images::insert-from-drive",
   input: Schema.Struct({
@@ -50,6 +51,7 @@ const fraction = Schema.Finite.check(
 );
 
 export const editImage = runsLater({
+  title: "Edit a picture (not offered)",
   capability: "Image options: alt text, size, crop, recolour, text wrapping",
   id: "google-docs::images::edit",
   input: Schema.Struct({
@@ -86,6 +88,7 @@ export const editImage = runsLater({
 });
 
 export const checkChecklistItem = runsLater({
+  title: "Tick a checklist item (not offered)",
   capability: "Tick or untick a checklist item",
   id: "google-docs::checklists::check",
   input: Schema.Struct({
@@ -103,6 +106,7 @@ export const checkChecklistItem = runsLater({
 });
 
 export const restartListNumbering = runsLater({
+  title: "Restart a list's numbers (not offered)",
   capability: "Format > Bullets and numbering > Restart numbering",
   id: "google-docs::lists::restart-numbering",
   input: Schema.Struct({
@@ -120,6 +124,7 @@ export const restartListNumbering = runsLater({
 });
 
 export const sortTable = runsLater({
+  title: "Sort a table (not offered)",
   capability: "Sort a table by a column",
   id: "google-docs::tables::sort",
   input: Schema.Struct({
@@ -138,6 +143,7 @@ export const sortTable = runsLater({
 });
 
 export const duplicateTab = runsLater({
+  title: "Copy a tab (not offered)",
   capability: "Duplicate a tab",
   id: "google-docs::tabs::duplicate",
   input: Schema.Struct({ ...doc, tab_id: Schema.String }),
@@ -148,6 +154,7 @@ export const duplicateTab = runsLater({
 
 export const { contract: addReaction, describe: describeAddReaction } =
   asksLater({
+    title: "React with an emoji (not offered)",
     capability: "React with an emoji to text or a comment",
     id: "google-docs::reactions::add",
     input: Schema.Struct({
@@ -183,6 +190,7 @@ export const { contract: addReaction, describe: describeAddReaction } =
   });
 
 export const checkSpelling = readsLater({
+  title: "Check spelling (not offered)",
   capability: "Tools > Spelling and grammar",
   id: "google-docs::spelling::check",
   input: Schema.Struct({ ...doc, tab_id: tabId }),
@@ -207,6 +215,7 @@ const Made = Schema.Struct({
 });
 
 export const compareDocuments = runsLater({
+  title: "Compare documents (not offered)",
   capability: "Tools > Compare documents",
   id: "google-docs::documents::compare",
   input: Schema.Struct({
@@ -222,6 +231,7 @@ export const compareDocuments = runsLater({
 });
 
 export const translateDocument = runsLater({
+  title: "Translate a document (not offered)",
   capability: "Tools > Translate document",
   id: "google-docs::documents::translate",
   input: Schema.Struct({
@@ -237,6 +247,7 @@ export const translateDocument = runsLater({
 });
 
 export const insertCitation = runsLater({
+  title: "Insert a citation (not offered)",
   capability: "Tools > Citations",
   id: "google-docs::citations::insert",
   input: Schema.Struct({
@@ -254,6 +265,7 @@ export const insertCitation = runsLater({
 });
 
 export const updatePreferences = runsLater({
+  title: "Change your preferences (not offered)",
   capability:
     "Tools > Preferences: substitutions, smart quotes, automatic links",
   id: "google-docs::preferences::update",

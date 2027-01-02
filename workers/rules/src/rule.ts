@@ -240,6 +240,7 @@ export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
   });
   return {
     contract: defineFunction({
+      title: rule.title,
       description: `Rule: ${rule.sentence} Answers continue, deny, hold or skip for one call that is about to run; rules::decide asks it, and asking changes nothing.`,
       guard: {
         unguarded:

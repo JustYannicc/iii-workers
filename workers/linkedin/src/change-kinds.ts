@@ -26,7 +26,8 @@ export const SaveErrors = Schema.Union([...failures, NeedsPersonApproval]);
 export const profileId = (id: string) => `linkedin::profile::${id}`;
 
 /** A change's preview: it opens the form and reads it, saving nothing and asking nobody. */
-export const previewing = (id: string, description: string) => ({
+export const previewing = (id: string, title: string, description: string) => ({
+  title: `${title} (preview)`,
   description: `Previews ${id}, saving nothing: ${description} Fills in LinkedIn's form and returns the change in words and what the form shows right before Save; ${id} with the same input saves it once the person agrees.`,
   error: Errors,
   guard: guardOf("read"),
@@ -40,7 +41,8 @@ export const previewing = (id: string, description: string) => ({
  * it runs only on the person's approval of exactly that call, and its describe function says in
  * one line what the call would do.
  */
-export const saving = (id: string) => ({
+export const saving = (id: string, title: string) => ({
+  title,
   approvalDescribe: describeId({ id }),
   error: SaveErrors,
   guard: guardOf("write"),
@@ -59,14 +61,19 @@ type Ask<I extends object> = ReturnType<typeof asked<I>>;
  */
 export const change = <I extends object>(
   id: string,
+  title: string,
   description: string,
   { described, input }: Ask<I>
 ) => {
-  const save = defineFunction({ ...saving(profileId(id)), description, input });
+  const save = defineFunction({
+    ...saving(profileId(id), title),
+    description,
+    input,
+  });
   return {
     describe: describeContract({ ...save, input: described }),
     preview: defineFunction({
-      ...previewing(profileId(id), description),
+      ...previewing(profileId(id), title, description),
       input,
     }),
     save,

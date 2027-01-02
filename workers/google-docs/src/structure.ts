@@ -51,6 +51,7 @@ const uri = Schema.String.check(
 ).annotate({ description: "A public http or https address of the image." });
 
 export const updateDocumentStyle = change({
+  title: "Change the page setup",
   description:
     "Sets up the pages of a Google Doc, or of one tab, as File > Page setup does: size, margins, background colour, and whether the first page or even pages get their own header and footer.",
   error: Failure,
@@ -67,6 +68,7 @@ export const updateDocumentStyle = change({
 });
 
 export const updateNamedStyle = change({
+  title: "Change a text style",
   description:
     "Changes what a named style such as Normal text or Heading 1 looks like across a Google Doc, as Format > Paragraph styles > Update to match does.",
   error: Failure,
@@ -106,6 +108,7 @@ export const updateNamedStyle = change({
 });
 
 export const insertSectionBreak = change({
+  title: "Insert a section break",
   description:
     "Starts a new section of a Google Doc's body, on the next page or continuing on the same one, as Insert > Break > Section break does. A line break goes before it.",
   error: Failure,
@@ -123,6 +126,7 @@ export const insertSectionBreak = change({
 });
 
 export const updateSectionStyle = change({
+  title: "Format a section",
   description:
     "Sets the columns, margins and page numbering of the sections of a Google Doc that overlap a range, as Format > Columns does. columnProperties is every column there is then.",
   error: Failure,
@@ -150,6 +154,7 @@ const fillIt = (kind: string) =>
   `Fill it with google-docs::text::insert or google-docs::text::append and its ${kind}_id as segment_id. Google refuses a second one of the same kind.`;
 
 export const createHeader = change({
+  title: "Add a header",
   description: `Adds a header to a Google Doc, or to one section of it, as Insert > Headers and footers does. ${fillIt("header")}`,
   error: Failure,
   id: "google-docs::headers::create",
@@ -158,6 +163,7 @@ export const createHeader = change({
 });
 
 export const createFooter = change({
+  title: "Add a footer",
   description: `Adds a footer to a Google Doc, or to one section of it, as Insert > Headers and footers does. ${fillIt("footer")}`,
   error: Failure,
   id: "google-docs::footers::create",
@@ -166,6 +172,7 @@ export const createFooter = change({
 });
 
 export const deleteHeader = change({
+  title: "Delete a header",
   description: `Removes a header from a Google Doc, with what it says. ${HISTORY}`,
   error: Failure,
   id: "google-docs::headers::delete",
@@ -175,6 +182,7 @@ export const deleteHeader = change({
 });
 
 export const deleteFooter = change({
+  title: "Delete a footer",
   description: `Removes a footer from a Google Doc, with what it says. ${HISTORY}`,
   error: Failure,
   id: "google-docs::footers::delete",
@@ -184,6 +192,7 @@ export const deleteFooter = change({
 });
 
 export const createFootnote = change({
+  title: "Add a footnote",
   description:
     "Adds a footnote at an index of a Google Doc's body, as Insert > Footnote does. Write its text with google-docs::text::insert or google-docs::text::append and its footnote_id as segment_id.",
   error: Failure,
@@ -222,6 +231,7 @@ export const TabMade = Schema.Struct({
 });
 
 export const createTab = change({
+  title: "Add a tab",
   description:
     "Adds a tab to a Google Doc, as the + beside Document tabs does, at the top level or under another tab.",
   error: Failure,
@@ -231,6 +241,7 @@ export const createTab = change({
 });
 
 export const updateTab = change({
+  title: "Change a tab",
   description:
     "Renames a tab of a Google Doc, gives it an icon, or moves it: to another position or under another tab.",
   error: Failure,
@@ -247,6 +258,7 @@ export const updateTab = change({
 });
 
 export const deleteTab = change({
+  title: "Delete a tab",
   description: `Deletes a tab of a Google Doc with everything in it, the tabs nested under it included. ${HISTORY}`,
   error: Failure,
   id: "google-docs::tabs::delete",
@@ -256,6 +268,7 @@ export const deleteTab = change({
 });
 
 export const replaceImage = change({
+  title: "Replace a picture",
   description:
     "Replaces an image of a Google Doc with another from a public address, as Image options > Replace image does: the new one fills the old one's box, cropped to fit. Google takes some effects of the old image off.",
   error: Failure,
@@ -274,6 +287,7 @@ export const replaceImage = change({
 });
 
 export const deletePositionedObject = change({
+  title: "Delete a placed object",
   description: `Removes an image placed beside the text (a positioned object, as opposed to one in line) from a Google Doc. An image in line is removed with google-docs::content::delete. ${HISTORY}`,
   error: Failure,
   id: "google-docs::positioned-objects::delete",

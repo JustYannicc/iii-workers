@@ -61,6 +61,7 @@ export const TERMINAL_PLAN: Plan = {
 
 export const { contract: jobTerminal, describe: describeJobTerminal } = refused(
   {
+    title: "Open a job's terminal (not offered)",
     description: `Would open the web terminal of a running GitLab job, to run commands in it. It always fails with NotOffered: ${TERMINAL_PLAN.reason} A command does whatever the job may, with its secrets, so no agent runs one.`,
     error: PlannedFailure,
     id: "gitlab::job::terminal",
@@ -104,6 +105,7 @@ const tokenOf = (group: string | undefined, project: string | undefined) => {
 
 export const { contract: createToken, describe: describeCreateToken } = refused(
   {
+    title: "Create an access token (not offered)",
     description: notYet(
       "Makes a project, group or personal access token and keeps it in the engine's secret store, handing back only its secret:// name.",
       TOKEN_PLAN

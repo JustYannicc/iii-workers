@@ -84,6 +84,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
       "Logs another employee's time against a job in Zoho People, where the account may.",
     error: AskFailure,
     id: CREATE_FOR,
+    title: "Log time for someone else",
     input: Schema.Struct({ ...logged, employee: theirs, job_name: jobName }),
     line: (input) =>
       fitted(
@@ -110,6 +111,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
       "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. Its day, job, hours or range, billing, work item and description stay as they were where the call leaves them out: Zoho is asked to change the day and the job only where the call names them, and the worker sends the others again. Hours take the place of a range, whose from and to go. A location or comments on it may be lost: Zoho gives neither back and does not say whether they stay. The day and length of one a timer made cannot be changed, and its length is not sent.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: UPDATE_FOR,
+    title: "Change someone else's logged time",
     input: Schema.Struct({
       ...relogged,
       approval_now: approvalNow,
@@ -175,6 +177,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
 
 export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
   asking({
+    title: "Delete logged time",
     description:
       "Deletes time logs of the person's own, for good, and hands back what each was in before, but for the stretches a timer ran, which only Zoho had. The worker first reads every one, and deletes none when one is of another day, job or length than the call says, anybody else's (NotTheirTime), or waiting for approval or approved (AlreadySubmitted): its timesheet has to go first, with zoho-people::timesheets::delete. As many at once as the person can read in one line: two or three.",
     error: Schema.Union([AskFailure, NotTheirTime, AlreadySubmitted]),
@@ -218,6 +221,7 @@ export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
 
 export const { contract: createTimesheet, describe: describeCreateTimesheet } =
   asking({
+    title: "Create a timesheet",
     description:
       "Puts the time logged over a range and not submitted yet into a timesheet, for the person or, where the account may, another employee, and sends it for approval when submit is true.",
     error: AskFailure,
@@ -294,6 +298,7 @@ export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
       "Deletes one timesheet in Zoho People for good, submitted and approved ones too, where Zoho lets the account: the way to time that is submitted, which no other function deletes. Nothing is deleted when the timesheet reads otherwise than the call says. Zoho does not say whether the time in it stays: before hands back every time log it held, but not when a timer ran, and zoho-people::time-logs::list says which are still there.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: DELETE_SHEET,
+    title: "Delete a timesheet",
     input: Schema.Struct({
       account,
       employee: Email.annotate({
@@ -387,6 +392,7 @@ const apart = ({ decision: rest, time_logs: logs = [] }: Decided) =>
 
 export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
   asking({
+    title: "Approve or reject a timesheet",
     description:
       "Approves or rejects a timesheet submitted to the person the account signed in as, whole or time log by time log, at that person's own level where there are several approvers. Nothing is decided when the timesheet reads otherwise than the call says.",
     error: AskFailure,

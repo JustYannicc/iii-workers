@@ -113,6 +113,7 @@ export const getDrive = defineFunction({
 });
 
 export const createDrive = change({
+  title: "Create a shared drive",
   description:
     "Creates a shared drive, with the account as its only member. Pass the same request_id when trying again, so a retry cannot make a second one.",
   error: Failure,
@@ -135,6 +136,7 @@ const color = Schema.optionalKey(
 const name = Schema.optionalKey(Schema.NonEmptyString);
 
 export const updateDrive = change({
+  title: "Change a shared drive",
   description:
     "Renames a shared drive or changes its color, for everyone in it, and answers how it was in before. Its restrictions, a theme, and acting as an administrator are google-drive::drives::update-any, which asks the person.",
   error: Failure,
@@ -211,6 +213,7 @@ const RULES = [
 
 export const { contract: updateAnyDrive, describe: describeUpdateAnyDrive } =
   asking({
+    title: "Change who may do what in a shared drive",
     description:
       "Changes a shared drive's restrictions (who may be given access, whether viewers may download, who shares folders) or its theme, or changes one as an administrator of the Workspace domain.",
     error: Failure,
@@ -273,6 +276,7 @@ const withItsBin = (files: number | undefined) => {
 };
 
 export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
+  title: "Delete a shared drive",
   description:
     "Deletes a shared drive for good, for everyone in it. Drive refuses one that still holds files outside its bin unless with_items is true, which deletes them too and needs as_admin. What is in its bin goes either way.",
   error: Failure,
@@ -316,6 +320,7 @@ export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
 });
 
 export const hideDrive = change({
+  title: "Hide a shared drive",
   description: "Hides a shared drive from the account's default view.",
   error: Failure,
   id: "google-drive::drives::hide",
@@ -324,6 +329,7 @@ export const hideDrive = change({
 });
 
 export const unhideDrive = change({
+  title: "Show a hidden shared drive",
   description:
     "Shows a hidden shared drive in the account's default view again.",
   error: Failure,

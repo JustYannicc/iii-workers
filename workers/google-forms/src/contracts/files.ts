@@ -34,6 +34,7 @@ const Name = Schema.String.check(Schema.isMinLength(1));
 const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
 
 export const copyForm = change({
+  title: "Copy a form",
   description: `Copies a Google Form, questions and settings, into a new form, without its responses, through the google-drive worker. The copy is not published, also when the original is. A legacy form fails with AsksFirst: ${ASKING.copy} copies it once the person approved it.`,
   error: Schema.Union([RunFailure, CopyMayBePublished]),
   id: "google-forms::forms::copy",
@@ -62,6 +63,7 @@ const Trashed = Schema.Struct({
 });
 
 export const trashForm = change({
+  title: "Put a form in the trash",
   description: `Moves a Google Form of the account's own to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days, then deletes it for good. A published form, one that others have too, or one that is not the account's own, fails with AsksFirst, changing nothing: ${ASKING.trash} does it once the person approved it.`,
   error: RunFailure,
   id: "google-forms::forms::trash",
@@ -84,6 +86,7 @@ const trash = lined({
   line: trashLine,
 });
 export const trashAny = defineFunction({
+  title: "Put an open form in the trash",
   ...trash.parts,
   description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, one that others have too, or one that is not the account's own. After 30 days in the bin it is deleted for good, for everyone, with its answers; a spreadsheet they also went to stays. Until then others can still open it, Google says of any file, and does not say whether people can still open and answer a published form there: google-forms::forms::set-publish-settings stops them first. ${ASKS}`,
   error: SendFailure,
@@ -93,6 +96,7 @@ export const trashAny = defineFunction({
 export const describeTrashAny = trash.describing(trashAny);
 
 export const renameForm = change({
+  title: "Rename a form",
   description: `Changes the name a Google Form has in Drive, through the google-drive worker, and hands the old one back (its title people see is google-forms::forms::update). A published form without a title fails with AsksFirst, since Google may show people this name instead: ${ASKING.change} gives it a title first.`,
   error: RunFailure,
   id: "google-forms::forms::rename",
@@ -105,6 +109,7 @@ export const renameForm = change({
 });
 
 export const { contract: shareForm, describe: describeShareForm } = refused({
+  title: "Share a form (not offered)",
   description:
     "Adds an editor to a Google Form, or lets people respond to it: a person, group, domain or anyone with the link. Letting people respond is a permission on its published view, which google-drive does not set yet. Not done here: google-drive::permissions::create does it, so that the person is asked in one place. Fails with NeedsAnotherRoute, naming it.",
   error: Schema.Union([Failure, NeedsAnotherRoute]),

@@ -79,6 +79,7 @@ const otherName = ({
 };
 
 export const { contract: runPipeline, describe: describeRunPipeline } = asking({
+  title: "Run a pipeline",
   description: "Starts a new GitLab pipeline on a branch or tag.",
   error: AskFailure,
   id: "gitlab::pipeline::run",
@@ -100,6 +101,7 @@ export const { contract: runPipeline, describe: describeRunPipeline } = asking({
 
 export const { contract: retryPipeline, describe: describeRetryPipeline } =
   asking({
+    title: "Run a pipeline's failed jobs again",
     description: "Runs a GitLab pipeline's failed and canceled jobs again.",
     error: AskFailure,
     id: "gitlab::pipeline::retry",
@@ -115,6 +117,7 @@ export const { contract: retryPipeline, describe: describeRetryPipeline } =
 
 export const { contract: cancelPipeline, describe: describeCancelPipeline } =
   asking({
+    title: "Cancel a pipeline",
     description:
       "Cancels a GitLab pipeline's jobs that have not finished, and the pipelines it started.",
     error: AskFailure,
@@ -130,6 +133,7 @@ export const { contract: cancelPipeline, describe: describeCancelPipeline } =
   });
 
 export const { contract: retryJob, describe: describeRetryJob } = asking({
+  title: "Run a job again",
   description: "Runs one GitLab job again, as a new job.",
   error: AskFailure,
   id: "gitlab::job::retry",
@@ -144,6 +148,7 @@ export const { contract: retryJob, describe: describeRetryJob } = asking({
 });
 
 export const { contract: cancelJob, describe: describeCancelJob } = asking({
+  title: "Cancel a job",
   description: "Cancels one running or pending GitLab job.",
   error: AskFailure,
   id: "gitlab::job::cancel",
@@ -158,6 +163,7 @@ export const { contract: cancelJob, describe: describeCancelJob } = asking({
 });
 
 export const { contract: playJob, describe: describePlayJob } = asking({
+  title: "Start a manual job",
   description:
     "Starts a GitLab job that waits for a person, such as a manual deploy.",
   error: AskFailure,

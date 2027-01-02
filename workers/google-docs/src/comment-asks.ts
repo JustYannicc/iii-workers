@@ -101,6 +101,7 @@ const withReplies = (authors: readonly (string | null)[]) => {
 
 export const { contract: createComment, describe: describeCreateComment } =
   asking({
+    title: "Write a comment",
     description:
       "Comments on a range of a Google Doc, as Insert > Comment does, optionally assigning it to someone. Whoever may comment on the document or edit it can read it; Google shows no comments to those who may only view it. Google may email each person named in it by address.",
     error: AskFailure,
@@ -127,6 +128,7 @@ const BEGIN = { REOPEN: "Reopen", RESOLVE: "Resolve" } as const;
 
 export const { contract: replyComment, describe: describeReplyComment } =
   asking({
+    title: "Reply to a comment",
     description:
       "Replies to a comment or a suggestion of a Google Doc. With action RESOLVE or REOPEN it resolves or reopens the comment, with or without words.",
     error: AskFailure,
@@ -208,6 +210,7 @@ export const { contract: replyComment, describe: describeReplyComment } =
 
 export const { contract: updateComment, describe: describeUpdateComment } =
   asking({
+    title: "Edit a comment",
     description:
       "Edits the words of a comment or reply of a Google Doc that the account wrote.",
     error: AskFailure,
@@ -229,6 +232,7 @@ export const { contract: updateComment, describe: describeUpdateComment } =
 
 export const { contract: deleteComment, describe: describeDeleteComment } =
   asking({
+    title: "Delete a comment",
     description:
       "Deletes a comment of a Google Doc for good, with everyone's replies to it; only its author may.",
     error: AskFailure,
@@ -250,6 +254,7 @@ export const { contract: deleteComment, describe: describeDeleteComment } =
   });
 
 export const { contract: deleteReply, describe: describeDeleteReply } = asking({
+  title: "Delete a reply",
   description:
     "Deletes one reply to a comment or a suggestion of a Google Doc for good; only its author may. Google refuses one that resolves, reopens or assigns.",
   error: AskFailure,
@@ -309,6 +314,7 @@ export const {
   contract: acceptSuggestion,
   describe: describeAcceptSuggestion,
 } = asking({
+  title: "Accept a suggested edit",
   description:
     "Accepts a suggested edit of a Google Doc, as the tick on the suggestion does; it needs edit access. Those who may only view the document see the change from then on: Google shows them no suggestions. If it is published to the web, so may its readers there.",
   error: AskFailure,
@@ -325,6 +331,7 @@ export const {
   contract: rejectSuggestion,
   describe: describeRejectSuggestion,
 } = asking({
+  title: "Reject a suggested edit",
   description:
     "Rejects a suggested edit of a Google Doc, as the cross on it does; it needs edit access, unless the account made the suggestion.",
   error: AskFailure,
@@ -339,6 +346,7 @@ export const {
   contract: deleteSuggestion,
   describe: describeDeleteSuggestion,
 } = asking({
+  title: "Withdraw a suggested edit",
   description:
     "Withdraws a suggestion of a Google Doc that the account made itself, for good, with everyone's replies to it.",
   error: AskFailure,
