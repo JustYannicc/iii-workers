@@ -1,4 +1,3 @@
-import { PreviewCard } from '@base-ui/react/preview-card'
 import { createRoot } from 'react-dom/client'
 import {
   Tooltip,
@@ -12,6 +11,7 @@ import {
   TooltipProvider as TraceProvider,
   TooltipTrigger as TraceTrigger,
 } from '../../../packages/traces-ui/src/ui/shadcn/tooltip'
+import { Markdown } from '../src/lib/markdown'
 import '../src/index.css'
 
 const Hint = ({ kind }: { kind: string }) => {
@@ -24,17 +24,8 @@ const Hint = ({ kind }: { kind: string }) => {
         </TraceTooltip>
       </TraceProvider>
     )
-  if (kind === 'preview')
-    return (
-      <PreviewCard.Root>
-        <PreviewCard.Trigger render={<button type="button" />}>Open</PreviewCard.Trigger>
-        <PreviewCard.Portal>
-          <PreviewCard.Positioner side="bottom" className="z-50">
-            <PreviewCard.Popup className="bg-popover p-1.5">Rename this chat</PreviewCard.Popup>
-          </PreviewCard.Positioner>
-        </PreviewCard.Portal>
-      </PreviewCard.Root>
-    )
+  // A message's picture that only loads in its preview, as the chat draws it.
+  if (kind === 'preview') return <Markdown>{'![Open](/home/me/shot.png)'}</Markdown>
   return (
     <Tooltip>
       <TooltipTrigger render={<button type="button" />}>Open</TooltipTrigger>

@@ -11,7 +11,11 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "wheel over a hint, main and with the repair", commit: e247fb683070fe294c381576dd2a72a7829e059a, run: "cp ../proof/wheel/zz-* ade/web/e2e/ && (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null; WHICH=main pnpm exec playwright test zz-wheel) && git apply ../proof/wheel/repair.diff && (cd ade/web && WHICH=repaired pnpm exec playwright test zz-wheel) && rm ade/web/e2e/zz-* && pnpm --dir ade/web typecheck" }
+          - { name: "wheel over a hint, repaired, has to pass", commit: 860d62c2c881fd6ca99b713513d2287cf7181366, run: "cp ../proof/wheel/zz-* ade/web/e2e/ && cd ade/web && (node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); WHICH=repaired pnpm exec playwright test zz-wheel" }
+          - { name: "wheel over a hint, main, passes only if all six hints fail", commit: e247fb683070fe294c381576dd2a72a7829e059a, run: "cp ../proof/wheel/zz-* ade/web/e2e/ && cd ade/web && (node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); WHICH=main pnpm exec playwright test zz-wheel | tee out.txt; grep -qE '^ +6 failed' out.txt && grep -qE '^ +2 passed' out.txt" }
+          - { name: "ade tests 1", commit: 860d62c2c881fd6ca99b713513d2287cf7181366, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "ade tests 2", commit: 860d62c2c881fd6ca99b713513d2287cf7181366, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "types, style, traces, first visit", commit: 860d62c2c881fd6ca99b713513d2287cf7181366, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed e247fb683070fe294c381576dd2a72a7829e059a && pnpm dlx @biomejs/biome@2.4.10 ci packages/traces-ui && pnpm --dir packages/traces-ui test && (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null; pnpm test:cold-start)" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
