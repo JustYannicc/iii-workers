@@ -30,3 +30,9 @@ export const listener = (wanted: string | null | undefined) =>
     }
     return installed;
   });
+
+/** What the engine is asked, with the words to listen for only when there are some. */
+export const withTerms = <Args extends object>(
+  args: Args,
+  terms: readonly string[] = []
+) => (terms.length === 0 ? args : { ...args, terms });

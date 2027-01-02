@@ -7,7 +7,7 @@ import { withCodes } from "./codes.ts";
 import { follow, SherpaFailed } from "./contracts.ts";
 import { Engine } from "./engine.ts";
 import { growing, Reading } from "./growing.ts";
-import { listener } from "./listening.ts";
+import { listener, withTerms } from "./listening.ts";
 import { settings } from "./settings.ts";
 
 /** The router gives up on a call after 30 minutes; before that, the caller hears why it ended. */
@@ -92,14 +92,16 @@ const followed = (
         engine
           .run(
             "follow",
-            {
-              files: installed.layoutFor().files,
-              key: `${model}|${threads}`,
-              ...(input.terms?.length ? { terms: input.terms } : {}),
-              pcm16: pcm.toString("base64"),
-              rate,
-              threads,
-            },
+            withTerms(
+              {
+                files: installed.layoutFor().files,
+                key: `${model}|${threads}`,
+                pcm16: pcm.toString("base64"),
+                rate,
+                threads,
+              },
+              input.terms
+            ),
             model
           )
           .pipe(
