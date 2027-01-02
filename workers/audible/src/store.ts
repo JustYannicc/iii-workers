@@ -15,6 +15,7 @@ import {
   removeFromWishlist,
   searchCatalog,
 } from "./contracts.ts";
+import { LAST_PAGE } from "./contracts/shapes.ts";
 import { wishlist } from "./look.ts";
 import { at, note, service } from "./service.ts";
 import type { Marketplace } from "./service.ts";
@@ -41,6 +42,19 @@ const Products = Schema.Struct({
   products: Schema.Array(RawProduct),
   total_results: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
+
+const pageDetails = (
+  answer: typeof Products.Type,
+  size: number,
+  page: number
+) => {
+  const count = answer.total_results;
+  const total =
+    count === undefined || count === null ? null : Math.round(count);
+  const more =
+    total === null ? answer.products.length >= size : page * size < total;
+  return { more, next_page: more && page < LAST_PAGE ? page + 1 : null, total };
+};
 
 export const searchCatalogLive = implement(
   searchCatalog,
@@ -86,7 +100,7 @@ export const searchCatalogLive = implement(
       yield* note({ count: products.length });
       return {
         products,
-        total: Math.round(answer.total_results ?? products.length),
+        ...pageDetails(answer, size, page ?? 1),
       };
     })
 );
@@ -175,10 +189,10 @@ export const wishlistPage = (
     })
     .pipe(
       service.as(Products),
-      Effect.map(({ products, total_results: total }) => {
-        const items = products.map(productIn(marketplace));
-        return { items, total: Math.round(total ?? items.length) };
-      })
+      Effect.map((answer) => ({
+        items: answer.products.map(productIn(marketplace)),
+        ...pageDetails(answer, size, page),
+      }))
     );
 
 export const listWishlistLive = implement(
