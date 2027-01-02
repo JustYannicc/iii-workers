@@ -10,7 +10,8 @@ III, BEFORE, AFTER, CHAT, WORK = sys.argv[1], *[pathlib.Path(p).resolve() for p 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 PDF = base64.b64encode(b"%PDF-1.4 made up for this test").decode()
 WAV = base64.b64encode(b"RIFF\x24\0\0\0WAVEfmt made up, no sound in it").decode()
-MODELS = {"anthropic": "claude-sonnet-4-6", "xai": "grok-4", "openai": "gpt-5.2", "openai-codex": "codex/future-model"}
+MODELS = {"anthropic": "claude-sonnet-4-6", "xai": "grok-4", "openai": "gpt-5.2", "openai-codex": "codex/future-model", "claude-code": "claude-code/claude-sonnet-4-6"}
+ASTRA = "gpt-6.3-astra"
 
 def sse(*events, names=False):
     out = ""
@@ -25,10 +26,11 @@ CLAUDE_SSE = sse({"type": "message_start", "message": {"usage": {"input_tokens":
                  {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hello"}}, {"type": "content_block_stop", "index": 0},
                  {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}}, {"type": "message_stop"}, names=True)
 LISTS = {"anthropic": {"data": [{"id": MODELS["anthropic"], "display_name": "Claude Sonnet 4.6", "max_input_tokens": 200000, "max_tokens": 64000, "capabilities": {"image_input": {"supported": True}}}]},
-         "xai": {"data": [{"id": "grok-4", "object": "model"}]}, "openai": {"data": [{"id": "gpt-5.2", "object": "model"}]},
+         "xai": {"data": [{"id": "grok-4", "object": "model"}]}, "openai": {"data": [{"id": "gpt-5.2", "object": "model"}, {"id": ASTRA, "object": "model"}]},
          "openai-codex": {"models": [{"slug": "future-model", "display_name": "Future Model", "visibility": "list", "priority": 1, "context_window": 300000,
                                       "supported_reasoning_levels": [{"effort": "low"}], "input_modalities": ["text", "image"], "supported_in_api": False}]}}
-ANSWERS = {"anthropic": CLAUDE_SSE, "xai": CHAT_SSE, "openai": RESPONSES_SSE, "openai-codex": RESPONSES_SSE}
+LISTS["claude-code"] = LISTS["anthropic"]
+ANSWERS = {"anthropic": CLAUDE_SSE, "claude-code": CLAUDE_SSE, "xai": CHAT_SSE, "openai": RESPONSES_SSE, "openai-codex": RESPONSES_SSE}
 
 class Vendor(http.server.BaseHTTPRequestHandler):
     seen, lock = [], threading.Lock()
@@ -57,22 +59,25 @@ def compose(port):
 class Stack:
     def __init__(self, name, programs, port):
         self.name, self.url, self.dir, self.procs = name, f"ws://127.0.0.1:{port}", WORK / name, []
-        (self.dir / "agents").mkdir(parents=True); (self.dir / "codex").mkdir()
+        (self.dir / "agents").mkdir(parents=True); (self.dir / "codex").mkdir(); (self.dir / "claude").mkdir()
         self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), type("V", (Vendor,), {"seen": [], "lock": threading.Lock()}))
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.seen, self.vendor = self.http.RequestHandlerClass.seen, f"http://127.0.0.1:{self.http.server_port}"
         part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
         token = ".".join([part({"alg": "none"}), part({"exp": 4102444800, "https://api.openai.com/auth": {"chatgpt_account_id": "made-up"}}), "x"])
         (self.dir / "codex/auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": token, "id_token": token, "account_id": "made-up"}}))
+        (self.dir / "claude/.credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "made-up", "refreshToken": "made-up", "expiresAt": 4102444800000, "scopes": ["user:inference"], "subscriptionType": "max"}}))
         (self.dir / "worker-compose.yaml").write_text(compose(port))
         self.start("compose", [III, "compose", "--up", "-f", "worker-compose.yaml"], url=False)
         self.wait("state::get")
         entry = {"settings": {"model_manifest_url": ""}, "providers": {
             "anthropic": {"api_key": "made-up", "api_url": f"{self.vendor}/anthropic/v1/messages"}, "xai": {"api_key": "made-up", "api_url": f"{self.vendor}/xai/v1/chat/completions"},
-            "openai": {"api_key": "made-up", "api_url": f"{self.vendor}/openai/v1/responses"}, "openai-codex": {"api_url": f"{self.vendor}/openai-codex/backend-api/codex/responses"}}}
+            "openai": {"api_key": "made-up", "api_url": f"{self.vendor}/openai/v1/responses"}, "openai-codex": {"api_url": f"{self.vendor}/openai-codex/backend-api/codex/responses"},
+            "claude-code": {"api_url": f"{self.vendor}/claude-code/v1/messages"}}}
         self.start("llm-router", [programs / "llm-router"]); self.wait("router::complete")
         self.call("configuration::set", {"id": "llm-router", "value": entry})
         for p in ("provider-openai", "provider-openai-codex"): self.start(p, [programs / p])
+        self.start("provider-claude-code", [CHAT / "provider-claude-code"])
         for p in MODELS: self.wait(f"provider::{p}::stream")
         for p, model in MODELS.items():
             for _ in range(60):
@@ -83,7 +88,7 @@ class Stack:
             else: raise SystemExit(f"{self.name}: {p} never listed {model}: {json.dumps(said)[:400]}")
     def start(self, name, cmd, url=True):
         env = {k: v for k, v in os.environ.items() if k not in ("III_URL", "III_ENGINE_WS_URL")}
-        env |= {"CODEX_HOME": str(self.dir / "codex"), "CODEX_BIN": "/bin/false", "III_TELEMETRY_ENABLED": "false"}
+        env |= {"CODEX_HOME": str(self.dir / "codex"), "CODEX_BIN": "/bin/false", "CLAUDE_CONFIG_DIR": str(self.dir / "claude"), "III_TELEMETRY_ENABLED": "false"}
         if url: env["III_URL"] = self.url
         self.procs.append(subprocess.Popen([str(c) for c in cmd], cwd=self.dir, env=env, stdout=open(self.dir / f"{name}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True))
     def call(self, fn, payload, ok=True):
@@ -117,14 +122,16 @@ CASES = {
     "PDF as bytes": [user({"type": "document", "mime": "application/pdf", "data": PDF})],
     "sound": [user({"type": "audio", "mime": "audio/wav", "data": WAV})],
 }
-NOTHING_SENT = {"PDF as bytes", "sound"}
+# A gateway on this machine and an empty `relay_urls`: the one model that takes sound gets none either.
+FOR_ASTRA = "sound, GPT-6.3 Astra"
+NOTHING_SENT = {"PDF as bytes", "sound", FOR_ASTRA}
 
 def through_the_router(s):
     out = {}
     for p, model in MODELS.items():
-        for case, messages in CASES.items():
+        for case, messages in [*CASES.items(), *([(FOR_ASTRA, CASES["sound"])] if p == "openai" else [])]:
             start = len(s.seen)
-            said = s.call("router::complete", {"provider": p, "model": model, "messages": messages, "session_id": "s-1", "request_id": f"r-{p}-{case.replace(' ', '-')}", "retry_max": 0}, ok=False)
+            said = s.call("router::complete", {"provider": p, "model": ASTRA if case == FOR_ASTRA else model, "messages": messages, "session_id": "s-1", "request_id": f"r-{p}-{case.replace(' ', '-')}", "retry_max": 0}, ok=False)
             sent = [body for who, path, body in s.seen[start:]]
             out[p, case] = {"sent": sent, "answered": "Hello" in json.dumps(said), "said": json.dumps(said)[:500]}
     return out
@@ -173,6 +180,7 @@ for key in got["before"][0]:
     same = b["sent"] == a["sent"]
     word = lambda x: f"{len(x['sent'])} sent, {'ok' if x['answered'] else 'no'}"
     print(f"{key[0]:14}{key[1]:22}{word(b):>16}{word(a):>16}  {same}{'  picture in it' if PNG in json.dumps(a['sent']) else ''}")
+    if key[1] in NOTHING_SENT: print(f"{'':16}after: {a['said'][:230]}")
     if not same: bad.append(f"{key}: another request\n  before {json.dumps(b['sent'])[:1500]}\n  after  {json.dumps(a['sent'])[:1500]}")
     if b["answered"] != a["answered"]: bad.append(f"{key}: another answer\n  before {b['said']}\n  after  {a['said']}")
     want = key[1] not in NOTHING_SENT
