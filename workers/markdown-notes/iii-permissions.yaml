@@ -1,0 +1,54 @@
+# Agent permissions for the markdown-notes worker. First match wins.
+#
+# An agent may read and write without approval. A write (append, daily::append, create, edit, move,
+# delete, restore, conflicts::resolve) changes only the person's own notes, on all their devices.
+# With an agents' folder set, new notes go there, marked as unchecked. Each write is a commit: what a note was before stays in the vault's history, and a write that would
+# replace a file the history does not hold is refused. The device functions are for the Obsidian
+# plugin on a person's devices, never for an agent; agent-guard denies them by default too.
+#
+# markdown-notes::bin::erase and markdown-notes::versions::forget take what nothing brings back: they are left
+# out, so each needs approval, and the deployment puts both in approval-gate's always_ask. Their
+# handlers also refuse unless the person approved exactly that call (package person-approval).
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!markdown-notes::on-config-change"
+  # The person's page in the console, and the event it reads again on.
+  - "!markdown-notes::ui-content"
+  - "!markdown-notes::on-change"
+  - "!markdown-notes::page::notes"
+  - "!markdown-notes::page::versions"
+  - "!markdown-notes::page::text"
+  - "!markdown-notes::page::bring-back"
+  - "!markdown-notes::sync::hello"
+  - "!markdown-notes::sync::changes"
+  - "!markdown-notes::sync::read"
+  - "!markdown-notes::sync::push"
+  - "!markdown-notes::sync::status"
+  - markdown-notes::list
+  - markdown-notes::search
+  - markdown-notes::read
+  - markdown-notes::backlinks
+  - markdown-notes::graph
+  - markdown-notes::tags
+  - markdown-notes::daily::read
+  - markdown-notes::history
+  - markdown-notes::changes
+  - markdown-notes::conflicts::list
+  - markdown-notes::bin::list
+  - markdown-notes::versions::list
+  - markdown-notes::bin::erase::describe
+  - markdown-notes::versions::forget::describe
+  - markdown-notes::devices
+  - markdown-notes::append
+  - markdown-notes::daily::append
+  - markdown-notes::create
+  - markdown-notes::edit
+  - markdown-notes::move
+  - markdown-notes::delete
+  - markdown-notes::restore
+  - markdown-notes::conflicts::resolve

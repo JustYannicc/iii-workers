@@ -901,7 +901,7 @@ A call `approval-gate` holds shows as a card in the chat it came from; `approval
 
 Status: **issue** to iii-hq/workers (`memory`).
 
-`memory` searches only what it stores (`config.rs:26`: `data_dir` is its only store setting), so a person's own notes cannot take part without being copied in, where extraction and consolidation may retire them. In the shape `judge` uses: a source registers `memory-<source>::recall { query, limit }` answering cited hits; `memory::recall` and its hook fan out and merge them, read-only. `obsidian` here would offer `memory-obsidian::recall`.
+`memory` searches only what it stores (`config.rs:26`: `data_dir` is its only store setting), so a person's own notes cannot take part without being copied in, where extraction and consolidation may retire them. In the shape `judge` uses: a source registers `memory-<source>::recall { query, limit }` answering cited hits; `memory::recall` and its hook fan out and merge them, read-only. `markdown-notes` here would offer `memory-markdown-notes::recall`.
 
 ### `ade`: let a configuration form ask Settings to close
 
