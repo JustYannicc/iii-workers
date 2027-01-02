@@ -237,6 +237,14 @@ test("a regular expression literal opens nothing: the strings after it are still
   ]);
 });
 
+test("after a closing parenthesis a slash can open a pattern or divide", () => {
+  assert.deepEqual(patterns("if (ok) /visit_session/u.test(text);"), [
+    "visit_session",
+    "visit_session",
+  ]);
+  assert.deepEqual(patterns("const ratio = total() / count / scale;"), []);
+});
+
 test("a host, a path or a name in a regular expression literal is caught", () => {
   const source = [
     "const VIDEO = /^https:\\/\\/api\\.example\\.app\\/v2\\/videos\\/(?<id>\\d+)$/u;",
@@ -266,6 +274,16 @@ test("a template nested in a substitution is read, and the strings in it", () =>
   assert.deepEqual(caught.toSorted(), ["feed_items", "visitRef"]);
 });
 
+test("nested templates keep raw escapes and leave a space for each substitution", () => {
+  const nested = inner(`inner\\n${sub("'visit_ref'")}end`);
+  const outer = inner(`start${sub(nested)}finish`);
+  assert.deepEqual(literals(outer), [
+    "start finish",
+    "inner\\n end",
+    "visit_ref",
+  ]);
+});
+
 test("the strings inside a substitution are read on their own", () => {
   const source = `const url = \`${sub("base")}/${sub('kind === "podcast" ? "feed_items" : "visit_ref"')}\`;`;
   assert.deepEqual(
@@ -276,6 +294,20 @@ test("the strings inside a substitution are read on their own", () => {
     ).map(({ what }) => what),
     ["feed_items", "visit_ref"]
   );
+});
+
+test("a file that does not parse fails the scan by name", ({
+  onTestFinished,
+}) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "leaks-"));
+  onTestFinished(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  writeFileSync(path.join(folder, "broken.ts"), "const x = {");
+  assert.throws(() => sourceStrings(pathToFileURL(`${folder}/`), "src"), {
+    message: "src/broken.ts does not parse",
+    name: "SyntaxError",
+  });
 });
 
 test("the strings a source file holds are read, and where it imports from is not", () => {
@@ -402,6 +434,19 @@ test("an object's key written without quotes is read for a credential's, a reque
   );
 });
 
+test("a shorthand key is read as a key, the same as one with a value", () => {
+  const source = "const request = { Referer, id };";
+  assert.deepEqual(keys(source), ["Referer", "id"]);
+  assert.deepEqual(
+    scanForLeaks(
+      keys(source).map((text) => ({ key: true, text, where: "sample" })),
+      SITE,
+      new Set()
+    ),
+    [{ what: "Referer", where: "sample" }]
+  );
+});
+
 test("the service's own public site may be named on its own, and no other host, path, port or query", () => {
   for (const own of [
     "Open example.tv to do it there.",
@@ -448,13 +493,25 @@ test("an address, a path of one segment or more, and a credential word are caugh
 test("a string naming where a module imports from is skipped, and a string holding `from '…'` is not", () => {
   const source = [
     'import { a } from "./a.ts";',
+    'import manifest from "./data.json" with { type: "json" };',
     "export const refusals = {",
     `  one: { capability: "taking a video from 'Watch Later'" },`,
     '  two: { capability: "reading feed_items" },',
     "};",
     'const later = await import("./b.ts");',
+    'export * from /* public */ "./c.ts";',
+    'type Item = import("./d.ts").Item;',
+    'const loaded = require("./e.ts");',
   ].join("\n");
+  assert.deepEqual(keys(source), [
+    "type",
+    "one",
+    "capability",
+    "two",
+    "capability",
+  ]);
   assert.deepEqual(literals(source), [
+    "json",
     "taking a video from 'Watch Later'",
     "reading feed_items",
   ]);

@@ -23,6 +23,8 @@
     "person-approval": "workspace:*"
   },
   "devDependencies": {
+    "@babel/parser": "8.0.4",
+    "@babel/types": "8.0.4",
     "@types/node": "^24.10.0",
     "typescript": "7.1.2"
   },
