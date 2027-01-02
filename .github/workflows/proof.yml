@@ -11,7 +11,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "worker pages and the style check", commit: 93fe8fd24d644eea165044e5419a1c49887fd2c2, run: "node --test packages/console-ui/*.test.mjs && touched d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && pnpm --dir kanban/ui check && (cd iii-cloud/ui && pnpm lint)" }
+          - { name: "worker pages and the style check", commit: 2c9953a5083c64f4fb65a03f5cc5248d1e8ed4fe, run: "node --test packages/console-ui/*.test.mjs && touched d13e1c76fcb8ce5e7a800c059c79d6b44815bf54 && pnpm --dir kanban/ui check && (cd iii-cloud/ui && pnpm lint)" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
