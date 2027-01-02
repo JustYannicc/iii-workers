@@ -1,4 +1,4 @@
-name: The suggested next message, with iii's main of 1 January, night
+name: The suggested next message, with iii's main of 2 January
 on:
   push:
     branches: ["proof/**"]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 39c8c6c107c41d1444c91476e786ceee28726686
+  COMMIT: d5e069d2604d5095e20714c8f4973dcace67a919
 jobs:
   page:
     strategy:
@@ -25,7 +25,7 @@ jobs:
         run: |
           red=0
           case ${{ matrix.run }} in
-          checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check --diagnostic-level=error src/lib/start-in-background.ts src/lib/start-in-background.test.ts src/lib/held-message.ts src/lib/held-message.test.ts src/hooks/use-chat-settings.ts src/App.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.next-prompt-sending.test.tsx src/components/chat/ChatView.next-prompt.test.tsx src/components/chat/ChatView.tsx src/components/chat/composer-height.ts src/components/chat/composer/host.ts src/components/chat/composer/lexical-props.ts src/components/chat/composer/next-prompt/NextPromptHint.tsx src/components/chat/composer/next-prompt/next-prompt.test.tsx src/components/chat/composer/next-prompt/use-next-prompt-keys.ts src/components/chat/composer/next-prompt/use-suggestion-room.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/Composer.tsx src/components/chat/conversation-design.css src/components/chat/LexicalShell.tsx src/components/PaletteHost.tsx src/components/sidebar/ChatProjects.stories.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.worst.stories.tsx src/components/sidebar/ListedConversationRow.tsx src/components/sidebar/RowTitle.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/thread-row/types.ts src/hooks/use-conversations.heading.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-next-prompt.ts src/index.css src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/next-prompt.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/NextPromptRow.tsx src/types/chat.ts || red=1 ;;
+          checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check --diagnostic-level=error src/lib/start-in-background.ts src/lib/start-in-background.test.ts src/lib/held-message.ts src/lib/held-message.test.ts src/hooks/use-chat-settings.ts src/App.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.next-prompt-sending.test.tsx src/components/chat/ChatView.next-prompt.test.tsx src/components/chat/ChatView.tsx src/components/chat/composer-height.ts src/components/chat/composer/host.ts src/components/chat/composer/lexical-props.ts src/components/chat/composer/next-prompt/NextPromptHint.tsx src/components/chat/composer/next-prompt/next-prompt.test.tsx src/components/chat/composer/next-prompt/use-next-prompt-keys.ts src/components/chat/composer/next-prompt/use-suggestion-room.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/Composer.tsx src/components/chat/conversation-design.css src/components/chat/LexicalShell.tsx src/components/PaletteHost.tsx src/components/sidebar/ChatProjects.stories.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.reorder.test.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/sidebar/ConversationSidebar.worst.stories.tsx src/components/sidebar/ListedConversationRow.tsx src/components/sidebar/RowTitle.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/thread-row/types.ts src/hooks/use-conversations.heading.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-next-prompt.ts src/index.css src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/next-prompt.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/NextPromptRow.tsx src/types/chat.ts || red=1 ;;
           tests-*) n=${{ matrix.run }}; pnpm exec vitest run --shard=${n#tests-}/3 || red=1 ;;
           esac
           [ $red = 0 ]
@@ -40,7 +40,7 @@ jobs:
       - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }} ${{ matrix.worker == 'cockpit' && 'crates/widget-compiler' || '' }}
       - env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
