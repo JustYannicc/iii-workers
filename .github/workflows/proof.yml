@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  COMMIT: d95339e8fb0dab66e6c51402ed7212d6bcddcb1b
+  COMMIT: 145ff2f5e9fdfc1b6ab85ce8891d8602632843c9
 
 jobs:
   measure:
@@ -40,3 +40,37 @@ jobs:
           retention-days: 7
       - name: Print the quality verdict
         run: tail -n 1 "$RUNNER_TEMP/results/summary.md"
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the worker at the pinned commit
+        run: |
+          git init -q .
+          git fetch --depth 1 https://github.com/JustYannicc/iii-workers.git "$COMMIT"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Packages
+        run: |
+          npm install -g pnpm@12.26.0
+          pnpm install --frozen-lockfile
+          cd workers/provider-sherpa
+          python -m venv python/.venv
+          python/.venv/bin/python -m pip install -q --require-hashes --only-binary=:all: -r python/requirements.txt
+      - name: Types
+        run: pnpm --filter provider-sherpa typecheck
+      - name: Tests
+        if: always()
+        run: pnpm --filter provider-sherpa test
+      - name: Style of the changed files
+        if: always()
+        run: pnpm exec ultracite check workers/provider-sherpa/README.md workers/provider-sherpa/src/contracts.ts workers/provider-sherpa/src/handlers.ts workers/provider-sherpa/src/live.ts workers/provider-sherpa/tests/follow.test.ts workers/provider-sherpa/tests/live.test.ts workers/provider-sherpa/tests/terms.test.ts workers/provider-sherpa/tests/transcribe.test.ts
+      - name: The worker's shape
+        if: always()
+        run: node scripts/check-worker.ts provider-sherpa
