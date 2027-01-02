@@ -137,6 +137,8 @@ const Control = ({
 
 interface Edit {
   readonly blocked: boolean;
+  /** Some answers are given and others still missing: there is something to save or cancel. */
+  readonly unfinished?: boolean;
   readonly change?: Way;
   readonly back?: Way;
   readonly control: ReactElement | null;

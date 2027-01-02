@@ -71,8 +71,10 @@ export const chooseAgain = (
   change: (answers: Answers) => void
 ) => {
   const way = wayOf(answers, ready);
+  const unfinished = way === undefined && Object.keys(answers).length > 0;
   return {
-    blocked: way === undefined && Object.keys(answers).length > 0,
+    blocked: unfinished,
+    unfinished,
     ...(way !== undefined && { change: { account_id, ...way } }),
     control: (
       <div className="flex min-w-0 flex-col gap-2 border-t px-2 pt-3">
