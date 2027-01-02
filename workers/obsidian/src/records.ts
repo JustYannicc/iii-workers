@@ -32,15 +32,16 @@ export const historyLive = implement(
       const log = yield* EvlogLogger;
       const { dir } = yield* current;
       const path = given === undefined ? undefined : yield* notePath(given);
-      const entries = yield* vaultIo(
+      const page = yield* vaultIo(
         historyOf(dir, {
-          limit,
+          limit: limit + 1,
           ...(before === undefined ? {} : { before }),
           ...(path === undefined ? {} : { path }),
         })
       );
+      const entries = page.slice(0, limit);
       log.set({ obsidian: { entries: entries.length, path } });
-      return { entries };
+      return { entries, more: page.length > limit };
     })
 );
 
