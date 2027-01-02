@@ -110,8 +110,13 @@ export const lookAtEvent = (
   return service
     .send({
       account,
+      insteadOfTools: { reason: "watch" },
       method: "GET",
       ...eventsAt(calendar_id ?? PRIMARY, calendar_event_id),
+      query: {
+        fields:
+          "status,start,end,updated,recurrence,attendees(responseStatus,self)",
+      },
     })
     .pipe(
       service.as(WatchEvent),

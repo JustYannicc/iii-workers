@@ -51,7 +51,9 @@ import {
   updateEvent,
   updateListEntry,
   updateRule,
+  watchEvent,
 } from "../src/contracts.ts";
+import { eventWatching } from "../src/event-watch-one.ts";
 import { pollEvents } from "../src/event-watch.ts";
 import { fingerprintOf } from "../src/fingerprint.ts";
 import { settings } from "../src/settings.ts";
@@ -69,8 +71,9 @@ const pollOnce = defineFunction({
 const served = Layer.mergeAll(
   gated,
   functions([account("work")], { concurrency: 1 }),
-  serve(
-    implement(pollOnce, (input) => pollEvents(undefined, input.label))
+  Layer.merge(
+    eventWatching.layer,
+    serve(implement(pollOnce, (input) => pollEvents(undefined, input.label)))
   ).pipe(
     Layer.provide(
       settings.of({
@@ -563,6 +566,17 @@ const cases: readonly Case[] = [
       summary: "Ada's birthday",
     }),
     [OWNER, `POST ${MINE_AT}/events`],
+  ],
+  [
+    "watching one event on a shared calendar",
+    call(watchEvent, {
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      thing: { account: "work", calendar_id: MINE, calendar_event_id: EVENT },
+      watch_id: "w1",
+    }),
+    [
+      `GET ${MINE_AT}/events/evt_1-a?fields=status%2Cstart%2Cend%2Cupdated%2Crecurrence%2Cattendees%28responseStatus%2Cself%29`,
+    ],
   ],
   [
     "the first poll of a watched calendar",

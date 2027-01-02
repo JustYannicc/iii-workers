@@ -2,8 +2,9 @@
 // rules every watch keeps are tested in iii-effect-adapters.
 import assert from "node:assert/strict";
 
+import { request } from "connect/contracts";
 import { withConnect } from "connect/testing";
-import type { Answer } from "connect/testing";
+import type { Answer, StandInOptions } from "connect/testing";
 import { Layer, Result, Schema } from "effect";
 import { call } from "iii-effect";
 import { droppedByWrites } from "person-approval/testing";
@@ -11,6 +12,7 @@ import { test } from "vitest";
 
 import { eventWatchOne } from "../src/event-watch-one-contracts.ts";
 import { eventNews, eventWatching, stateOf } from "../src/event-watch-one.ts";
+import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 const NAMED = { account: "work", calendar_event_id: "e1" };
@@ -27,7 +29,7 @@ const EVENT = {
   updated: "2026-12-20T09:00:00Z",
 };
 
-const watchEvent = async (answer: Answer) =>
+const watchEvent = async (answer: Answer, options?: StandInOptions) =>
   await withConnect(
     eventWatching.layer.pipe(
       Layer.provide(
@@ -43,7 +45,8 @@ const watchEvent = async (answer: Answer) =>
         })
       )
     ),
-    answer
+    answer,
+    { service: service.service, ...options }
   ).run(
     call(eventWatchOne.watch, {
       expires_at: new Date(Date.now() + 86_400_000).toISOString(),
@@ -51,6 +54,67 @@ const watchEvent = async (answer: Answer) =>
       watch_id: "w1",
     })
   );
+
+test("on the tools a watch asks only for the fields that determine news", async () => {
+  const asked: unknown[] = [];
+  const series = { ...EVENT, recurrence: ["RRULE:FREQ=DAILY"] };
+  const answer = Result.getOrThrow(
+    await watchEvent(
+      { body: series, status: 200 },
+      {
+        account: { agents_use: "tools" },
+        intercept: ({ functionId, payload }, proceed) => {
+          if (functionId === request.id) {
+            asked.push(payload);
+          }
+          return proceed;
+        },
+      }
+    )
+  );
+  assert.deepEqual(asked, [
+    {
+      account: "work",
+      instead_of_tools: { reason: "watch" },
+      method: "GET",
+      params: { calendarId: "primary", eventId: "e1" },
+      path: "/calendar/v3/calendars/{calendarId}/events/{eventId}",
+      query: {
+        fields:
+          "status,start,end,updated,recurrence,attendees(responseStatus,self)",
+      },
+      service: "google-calendar",
+    },
+  ]);
+  assert.equal(answer.status, "active");
+});
+
+test("the same changes are news without the title or guest addresses", () => {
+  const full = {
+    ...EVENT,
+    attendees: EVENT.attendees.map((guest, i) => ({
+      ...guest,
+      email: `guest${i}@example.com`,
+    })),
+    summary: "Team meeting",
+  };
+  const before = stateOf(
+    {
+      ...EVENT,
+      attendees: [{ self: true }, { responseStatus: "needsAction" }],
+      start: { dateTime: "2026-12-28T09:00:00+01:00" },
+    },
+    NOW,
+    NAMED
+  );
+  const now = stateOf(EVENT, NOW, NAMED);
+  assert.deepEqual(now, stateOf(full, NOW, NAMED));
+  assert.deepEqual(eventNews(before.snapshot, now.snapshot), [
+    "moved",
+    "guest_declined",
+    "guests_changed",
+  ]);
+});
 
 test("watch answers times and counts, never the title, the place or an address", async () => {
   const later = { dateTime: new Date(Date.now() + 172_800_000).toISOString() };
@@ -77,7 +141,7 @@ test("watch answers times and counts, never the title, the place or an address",
 
 test("a cancelled event is done at once", async () => {
   const answer = Result.getOrThrow(
-    await watchEvent({ body: { id: "e1", status: "cancelled" }, status: 200 })
+    await watchEvent({ body: { status: "cancelled" }, status: 200 })
   );
   assert.deepEqual(
     [answer.status, answer.snapshot.state],
