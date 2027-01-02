@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  COMMIT: 145ff2f5e9fdfc1b6ab85ce8891d8602632843c9
+  COMMIT: 7f8f13484399f12718dc986aab02f3aa3d9f7389
 
 jobs:
   measure:
@@ -30,7 +30,6 @@ jobs:
       - name: Measure greedy decoding and two dictionary sizes
         working-directory: workers/provider-sherpa
         run: |
-          python eval/terms/test_score.py
           python eval/terms/measure.py "$RUNNER_TEMP/results"
           cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -64,14 +63,17 @@ jobs:
           cd workers/provider-sherpa
           python -m venv python/.venv
           python/.venv/bin/python -m pip install -q --require-hashes --only-binary=:all: -r python/requirements.txt
+      - name: The scorer's own test
+        run: python workers/provider-sherpa/eval/terms/test_score.py
       - name: Types
+        if: always()
         run: pnpm --filter provider-sherpa typecheck
       - name: Tests
         if: always()
         run: pnpm --filter provider-sherpa test
       - name: Style of the changed files
         if: always()
-        run: pnpm exec ultracite check workers/provider-sherpa/README.md workers/provider-sherpa/src/contracts.ts workers/provider-sherpa/src/handlers.ts workers/provider-sherpa/src/live.ts workers/provider-sherpa/tests/follow.test.ts workers/provider-sherpa/tests/live.test.ts workers/provider-sherpa/tests/terms.test.ts workers/provider-sherpa/tests/transcribe.test.ts
+        run: pnpm exec ultracite check workers/provider-sherpa/README.md workers/provider-sherpa/src/listening.ts workers/provider-sherpa/src/contracts.ts workers/provider-sherpa/src/handlers.ts workers/provider-sherpa/src/live.ts workers/provider-sherpa/tests/follow.test.ts workers/provider-sherpa/tests/live.test.ts workers/provider-sherpa/tests/terms.test.ts workers/provider-sherpa/tests/transcribe.test.ts
       - name: The worker's shape
         if: always()
         run: node scripts/check-worker.ts provider-sherpa
