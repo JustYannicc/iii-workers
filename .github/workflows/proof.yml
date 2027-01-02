@@ -1,26 +1,62 @@
-name: An end-to-end test of a public commit
+name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: "daac2015c3eee4a15aa7a461fe60500f0b1fcc16"
+  COMMIT: "bde1810a950972e40bc8e1f7404dd3e8fd81c989"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  e2e:
-    name: "directory::mine::list against the released workers"
+  worker:
+    name: "iii-directory: page and worker"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_URL: "ws://127.0.0.1:9"
+      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
     steps:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Get the commit and the script
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      - name: Build the page
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" iii-directory
+      - name: The page's tests and types
+        run: |
+          (cd iii-directory/ui && pnpm test && pnpm exec tsc --noEmit)
+      - name: iii's word check
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep >/dev/null
+          git diff --name-only --diff-filter=d HEAD~1 HEAD | xargs -d '\n' scripts/check-terminology.sh
+      - name: ONNX Runtime, as iii's CI brings it
+        run: |
+          root="$(ORT_LIB_PATH="$RUNNER_TEMP/onnxruntime" iii-directory/scripts/provision-onnxruntime.sh)"
+          { echo "ORT_LIB_PATH=$root"; echo "ORT_PREFER_DYNAMIC_LINK=0"; } >> "$GITHUB_ENV"
+      - name: Style and Clippy
+        working-directory: iii-directory
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: All tests of the worker
+        working-directory: iii-directory
+        run: cargo test --locked --all-features --no-fail-fast
+  e2e:
+    name: "directory::mine::* against the released workers"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:my-setup.sh" > iii-directory/tests/e2e/my-setup.sh
       - name: iii's engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
