@@ -10,12 +10,12 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [harness, session-manager] }
+      matrix: { worker: [harness, session-manager, provider-claude-code, acp-client, harness-tui] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92f2f9c3c71fd6464a4634347e45dc2b70a2b721 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 54c1934b30c0f5e4f98c8e6656e8099cbe8614ea && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92f2f9c3c71fd6464a4634347e45dc2b70a2b721 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 54c1934b30c0f5e4f98c8e6656e8099cbe8614ea && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -69,30 +69,29 @@ jobs:
         if: ${{ !cancelled() }}
         run: cd approval-gate && cargo test --locked --all-features --no-fail-fast
   lines:
-    name: home, a line for every function
+    name: cockpit, a line for every function
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: The pull request, with the diff of 3847
+      - name: The pull request
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92f2f9c3c71fd6464a4634347e45dc2b70a2b721 && git checkout -q FETCH_HEAD
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/3847.diff" https://github.com/iii-hq/workers/pull/3847.diff && git apply "$RUNNER_TEMP/3847.diff"
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 54c1934b30c0f5e4f98c8e6656e8099cbe8614ea && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" home
+          bash "$RUNNER_TEMP/pages.sh" cockpit crates/widget-compiler
       - name: The test
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd home && cargo test --locked every_function_of_the_repository_has_its_line_written_down
+          cd cockpit && cargo test --locked every_function_of_the_repository_has_its_line_written_down
   scenarios:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92f2f9c3c71fd6464a4634347e45dc2b70a2b721 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 54c1934b30c0f5e4f98c8e6656e8099cbe8614ea && git checkout -q FETCH_HEAD
       - name: Engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -102,7 +101,9 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" approval-gate
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database approval-gate harness harness-integration
       - name: Scenarios
         run: |
           for s in INT-066; do
