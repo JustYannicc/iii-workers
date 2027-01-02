@@ -12,7 +12,11 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "console, a chat gets its worktree back", os: ubuntu-24.04, commit: "d2b4735b43ba5fdaab616eb661a7d07266aa0078", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; pnpm exec biome check src/components/chat/ChatView.tsx src/hooks/use-conversations.ts src/hooks/use-conversations.meta.test.tsx src/components/chat/ChatView.subagent-project.test.tsx || red=1; [ $red = 0 ]" }
+          - { name: "ide, all of it", os: ubuntu-24.04, commit: "6cdc47aea35aa3e7406060986877b2d1487cdcb1", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, worktrees on Btrfs", os: ubuntu-24.04, commit: "6cdc47aea35aa3e7406060986877b2d1487cdcb1", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast worktree" }
+          - { name: "ide, worktrees on macOS", os: macos-15, commit: "6cdc47aea35aa3e7406060986877b2d1487cdcb1", folder: ide, run: "cargo test --locked --no-fail-fast worktree" }
+          - { name: "ide, the page", os: ubuntu-24.04, commit: "6cdc47aea35aa3e7406060986877b2d1487cdcb1", folder: ide/ui, run: "red=0; pnpm exec tsc --noEmit || red=1; pnpm exec vitest run || red=1; [ $red = 0 ]" }
+          - { name: "ide, end to end", os: ubuntu-24.04, commit: "6cdc47aea35aa3e7406060986877b2d1487cdcb1", folder: ide, run: "e2e worktree_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
