@@ -594,8 +594,12 @@ export const leaseTransaction = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
     const attempt = sql.withTransaction(
       Effect.gen(function* holdAndTell() {
         begun?.();
-        const work = leased(token, questions, body, sequential === true);
-        const value = yield* failed ? work.pipe(Effect.onError(failed)) : work;
+        const value = yield* leased(
+          token,
+          questions,
+          body,
+          sequential === true
+        ).pipe(Effect.onError((cause) => failed?.(cause) ?? Effect.void));
         if (committed) {
           yield* sql.afterCommit(
             Effect.sync(() => {

@@ -47,7 +47,7 @@ const writer = Effect.gen(function* openWriter() {
             ...window,
             observedAt,
             remaining: state.full ? 0 : window.remaining,
-            resetAt: observedAt + 600_000,
+            resetAt: observedAt + window.periodMs - 1000,
           })),
         },
       ];
@@ -63,6 +63,8 @@ const writer = Effect.gen(function* openWriter() {
     yield* Effect.context<SqlClient.SqlClient>()
   );
   const signal = AbortSignal.timeout(20_000);
+  // The same each time, or the pool takes it for another person's key.
+  const expiresAt = Date.now() + 60_000;
   const authorize = authorization({
     router,
     outbox,
@@ -80,7 +82,7 @@ const writer = Effect.gen(function* openWriter() {
           caller: "caller",
           credential: "credential",
           entitlements: [],
-          expiresAt: Date.now() + 60_000,
+          expiresAt,
           maxConcurrent: 1,
           team: "blue",
         }),

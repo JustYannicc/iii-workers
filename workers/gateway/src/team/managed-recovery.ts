@@ -20,9 +20,7 @@ import type { Route } from "pool-routing";
 
 import {
   accountAudit,
-  journalExclusions,
   readCommitted,
-  requireReadCommitted,
   unresolvedAccounts,
 } from "../proxy/account-audit.ts";
 import { accountsOut } from "../proxy/accounts-out.ts";
@@ -41,7 +39,7 @@ import { StoreAway } from "../proxy/vault-probes.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { learnCosts } from "../routing/costs.ts";
 import { liveHolds } from "../routing/drain.ts";
-import { anyExclusion, union } from "../routing/exclusions.ts";
+import { union } from "../routing/exclusions.ts";
 import { makeRouter, RoutingError } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import { changeCount, shareRead } from "../routing/shared-read.ts";
@@ -80,47 +78,25 @@ const unavailable = () => new TeamUnavailable();
 // The journal uses the lease pool. The router must read that same pool
 // and own the generation whose active turns the vault waits for. With a
 // grant store, Watch's feed joins it: either one failing refuses routing.
+// All of it is one round trip, behind the lock of the route state's row. A
+// store that must not be there is looked for first, one that is there comes last.
 export const managedExclusions = (
   token: Generation,
   options: Pick<RouterOptions, "pool" | "generation">,
-  grants?: GrantWiring["feed"]
-) =>
-  token.pool === options.pool && token.generation === options.generation
-    ? Effect.succeed(
-        requireReadCommitted.pipe(
-          Effect.andThen(
-            grants === undefined
-              ? journalExclusions(options)
-              : anyExclusion(journalExclusions(options), grants)
-          )
-        )
-      )
-    : Effect.fail(unavailable());
-
-// What an admission and a last check ask behind the route state's lock, in one round
-// trip: the journal, and the grant store or that there is none. A store that must not be
-// there is looked for first, one that is there comes last.
-const managedQuestions = (
-  token: Generation,
-  options: Pick<RouterOptions, "pool" | "generation">,
-  grants: GrantWiring
+  feed?: GrantWiring["feed"],
+  absent?: GrantWiring["absent"]
 ) => {
+  if (token.pool !== options.pool || token.generation !== options.generation) {
+    return Effect.fail(unavailable());
+  }
   const journal = answering(
     both(readCommitted, unresolvedAccounts(options)),
     ([, accounts]) => accounts
   );
-  return token.pool === options.pool && token.generation === options.generation
-    ? Effect.succeed(
-        ask(
-          answering(
-            grants.feed
-              ? both(journal, grants.questions)
-              : both(grants.questions, journal),
-            union
-          )
-        )
-      )
-    : Effect.fail(unavailable());
+  const fed = feed ? answering(both(journal, feed), union) : journal;
+  return Effect.succeed(
+    ask(absent ? answering(both(absent, fed), ([, slots]) => slots) : fed)
+  );
 };
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
@@ -443,7 +419,12 @@ export const recover = (
     const router = makeRouter({
       costs,
       onDecided: progress.decided,
-      grantExclusions: yield* managedQuestions(token, routerOptions, grants),
+      grantExclusions: yield* managedExclusions(
+        token,
+        routerOptions,
+        grants.feed,
+        grants.absent
+      ),
       inactiveAccounts: config.inactiveAccounts,
       ...routerOptions,
       check: guard,

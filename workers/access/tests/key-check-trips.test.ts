@@ -38,11 +38,14 @@ test.each([
         const { key } = yield* directory.transact((tx) =>
           issue(tx, session, kind, false)
         );
-        const from = trips;
-        const principal = yield* directory.transact(
+        const look = directory.transact(
           (tx) => verify(tx, key, "verify"),
           "read"
         );
+        // The first look after a write saves the directory once more.
+        yield* look;
+        const from = trips;
+        const principal = yield* look;
         const waited = trips - from;
         console.log(`a check of a ${kind} key: ${waited} round trips`);
         assert.equal(principal.team, "blue");
