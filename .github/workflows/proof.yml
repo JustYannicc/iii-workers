@@ -1,27 +1,15 @@
-name: Voice, the open pull requests joined, and repairs for older workers
+name: Voice, its built page
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  # Only the program for a try: built faster, not smaller.
-  CARGO_PROFILE_RELEASE_LTO: "off"
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
   COMMIT: 892dd2d659e72a4fbad03af2032d74429e3cb83f
 jobs:
-  voice:
-    name: voice ${{ matrix.what }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: page, run: "pnpm --dir voice/ui build && pnpm --dir voice/ui test" }
-          - { what: lint, run: "cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings; r=$?; cargo fmt --all -- --check && exit $r" }
-          - { what: tests, run: "cd voice && cargo test --locked --all-features --no-fail-fast" }
-          - { what: program, run: "cd voice && cargo build --locked --release --bin voice && mkdir -p ../out && cp target/release/voice ../out/ && find target/release -maxdepth 3 -name '*.so*' -exec cp -n {} ../out/ \\; ; ls -la ../out" }
+  page:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 20
     steps:
       - name: Get the commit
         run: |
@@ -29,53 +17,13 @@ jobs:
           test "$(git rev-parse HEAD)" = "$COMMIT"
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Packages and the page
+      - name: The page
         run: |
           npm install -g pnpm@11.13.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" voice
-      - name: What whisper and sherpa need
-        if: matrix.what != 'page'
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
-      - name: An engine for the tests
-        if: matrix.what == 'tests'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          III_RELEASE_TAG: iii/v0.28.0
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
-          sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@master
-        if: matrix.what != 'page'
-        with:
-          toolchain: "1.97.1"
-          components: rustfmt, clippy
-      - name: ${{ matrix.what }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ${{ matrix.run }}
-      - if: matrix.what == 'program'
-        uses: actions/upload-artifact@v4
-        with: { name: voice-program, path: out, retention-days: 7 }
-  policy:
-    name: the tests that read the root rules
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$COMMIT"
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.97.1"
-      - name: policy.sh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          bash "$RUNNER_TEMP/policy.sh"
+          ls -la voice/ui/dist && test -s voice/ui/dist/page.js && test -s voice/ui/dist/styles.css
+          git status --short | head
+          (cd voice/ui/dist && find . -type f | sort | xargs sha256sum)
+      - uses: actions/upload-artifact@v4
+        with: { name: voice-page, path: voice/ui/dist, retention-days: 7 }
