@@ -112,6 +112,13 @@ export const speak = defineFunction({
 
 const optionalString = Schema.optionalKey(Schema.NullOr(Schema.String));
 
+const terms = Schema.optionalKey(
+  Schema.Array(Schema.String).annotate({
+    description:
+      "Names and phrases to listen for in this request, most important first",
+  })
+);
+
 export const transcribe = defineFunction({
   description:
     "Speech to text on a local sherpa-onnx model behind router::transcribe: a 16-bit PCM WAV in, its text and one timed segment per word out. Long recordings are read in pieces of up to 30 seconds, cut where it is quiet.",
@@ -130,8 +137,9 @@ export const transcribe = defineFunction({
       })
     ),
     prompt: optionalString.annotate({
-      description: "Not used: the model takes no hints",
+      description: "Not used: pass names and phrases in terms",
     }),
+    terms,
   }),
   internal: true,
   output: Schema.Struct({
@@ -177,6 +185,7 @@ export const follow = defineFunction({
         description: "Samples a second, 8000 to 48000; 16000 when omitted",
       })
     ),
+    terms,
   }),
   internal: true,
   output: Schema.Struct({

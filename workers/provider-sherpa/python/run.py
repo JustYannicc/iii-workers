@@ -23,6 +23,7 @@ import binascii
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import threading
@@ -31,6 +32,7 @@ import wave
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import lru_cache
 
 import numpy as np
 import sherpa_onnx
@@ -297,19 +299,67 @@ def speak(args):
     }
 
 
-def recognizer_for(args):
+@lru_cache(maxsize=1)
+def alphabet(tokens, vocab):
+    """Cache only model data. Every BPE piece must have an id or sherpa can log the phrase."""
+    with open(tokens, encoding="utf-8") as file:
+        symbols = {line.split()[0] for line in file}
+    with open(vocab, encoding="utf-8") as file:
+        pieces = set()
+        for line in file:
+            piece, score = line.split()
+            float(score)
+            pieces.add(piece)
+    if "▁" not in pieces or not pieces <= symbols:
+        return frozenset()
+    return frozenset(piece for piece in pieces if len(piece) == 1)
+
+
+def hotwords_for(terms, tokens):
+    """As provider_scaffold::terms::fitting, also skipping what Parakeet cannot spell."""
+    vocab = os.path.join(os.path.dirname(tokens), "bpe.vocab")
+    try:
+        letters = alphabet(tokens, vocab)
+    except (OSError, ValueError, IndexError):
+        # Older installations can lack the vocabulary. They still recognise speech.
+        return "", None
+    if not letters:
+        return "", None
+    fitting = {}
+    for raw in terms:
+        # Python split also treats U+001C through U+001F as whitespace. They are controls.
+        if re.search(r"[\x1c-\x1f]", raw):
+            continue
+        term = " ".join(raw.split())
+        # Slash separates phrases and colon introduces a score. Only the encoder adds ▁.
+        if len(term) > 60 or any(c in "/:▁" or (c != " " and c not in letters) for c in term):
+            continue
+        if not 1 <= len(re.findall(r"[^\W_]+", term)) <= 5:
+            continue
+        fitting.setdefault(term.lower(), term)
+        if len(fitting) == 100:
+            break
+    return "/".join(fitting.values()), vocab if fitting else None
+
+
+def recognizer_for(args, vocab=None):
     """The recognizer for `args["key"]`; only one is kept, since each takes most of a gigabyte."""
-    key = args["key"]
+    key = args["key"] + ("|beam" if vocab else "")
     if key not in recognizers:
         files = args["files"]
         for name, path in files.items():
             if not os.path.isfile(path):
                 raise Failure("not_installed", f"{name} is missing from the model's folder")
+        options = {}
+        if vocab:
+            options = dict(decoding_method="modified_beam_search", max_active_paths=2,
+                           modeling_unit="bpe", bpe_vocab=vocab, hotwords_score=1.5)
         recognizers.clear()
         recognizers[key] = sherpa_onnx.OfflineRecognizer.from_transducer(
             **files,
             num_threads=threads_of(args),
             model_type="nemo_transducer",
+            **options,
         )
     return recognizers[key]
 
@@ -389,9 +439,12 @@ def read(args, samples, rate, **turn):
     its turn."""
     with hearing.take(**turn):
         still_wanted(args)
-        recognizer = recognizer_for(args)
+        hotwords, vocab = "", None
+        if args.get("terms"):
+            hotwords, vocab = hotwords_for(args["terms"], args["files"]["tokens"])
+        recognizer = recognizer_for(args, vocab)
         started = time.perf_counter()
-        stream = recognizer.create_stream()
+        stream = recognizer.create_stream(hotwords=hotwords) if hotwords else recognizer.create_stream()
         stream.accept_waveform(rate, loudness(samples))
         recognizer.decode_stream(stream)
         return stream.result, time.perf_counter() - started
@@ -467,6 +520,7 @@ def forget(args):
         heard = [key for key in recognizers if key.startswith(args["prefix"])]
         for key in heard:
             del recognizers[key]
+        alphabet.cache_clear()
     return {"dropped": len(dropped) + len(heard)}
 
 
