@@ -54,6 +54,7 @@ const explanations = [
   ["check_refused", "The account could not be verified."],
   ["not_confirmed", "The sign-in could not be confirmed."],
   ["sign_in_incomplete", "Sign-in did not finish."],
+  ["sign_in_interrupted", "The sign-in tab could no longer be read."],
   ["sign_in_unavailable", "Sign-in is unavailable."],
 ] as const;
 const httpStatus = /^The site returned HTTP (?<status>[4-9]\d{2})\. /u;

@@ -2,7 +2,7 @@
 // button, the site's own check connects the account. Until then the tab stays open. When the check
 // cannot tell, the sign-in is kept beside the account's session, since the person may well be
 // signed in; when there is nothing whole to keep yet, they are asked again.
-import { Clock, Deferred, Effect, Option } from "effect";
+import { Clock, Deferred, Effect, Option, Scope } from "effect";
 import { EvlogLogger, saidOnce } from "iii-effect";
 
 import { turnOf } from "./account-of.ts";
@@ -39,7 +39,8 @@ import {
   waitOnce,
   waitsForPerson,
 } from "./sign-in-ready.ts";
-import { isOpen, pressable, waitForEnd } from "./sign-in-wait.ts";
+import { watchTab } from "./sign-in-tab.ts";
+import { pressable, waitForEnd } from "./sign-in-wait.ts";
 import { Sessions } from "./store.ts";
 import { verdictOf } from "./verdict.ts";
 import type { Verdict } from "./verdict.ts";
@@ -106,6 +107,10 @@ const failedAt = (step: string) =>
     log.set({ web: { failed_at: step } });
   });
 
+/** The tab is closed, or still there and not to be looked at any more. */
+const isGone = (how: string): how is "closed" | "interrupted" =>
+  how === "closed" || how === "interrupted";
+
 /** The call that started it has returned long before this ends. */
 export const byPerson = (
   site: Site,
@@ -145,10 +150,17 @@ export const byPerson = (
     const turn = turnOf(site, s);
     const pace = yield* Pace;
     const minutes = s.sign_in_minutes * 60_000;
+    // Normally afterLastTab waits for the close. A tab we can no longer read may refuse
+    // the close too. Still ask, but let the next sign-in open its own tab at once.
+    let interrupted = false;
+    const scope = yield* Effect.acquireRelease(Scope.make(), (owned, exit) => {
+      const close = Scope.close(owned, exit);
+      return interrupted ? Effect.asVoid(Effect.forkDetach(close)) : close;
+    });
     const tab = yield* openTab(site, rec.account, {
       ttlMs: minutes + 120_000,
       visible: true,
-    });
+    }).pipe(Scope.provide(scope), Effect.map(watchTab));
     const log = yield* EvlogLogger;
     const { confirm, handoff } = yield* pressable(tab);
     // One time limit for the whole sign-in: pressing the button again never extends it.
@@ -198,6 +210,10 @@ export const byPerson = (
         ended === why ? failed(why, fix, status) : failed(ended)
       );
     };
+    const lost = Effect.suspend(() => {
+      interrupted = true;
+      return endUnfinished("sign_in_interrupted");
+    });
     /** iii noticed them, and the check did not say no: never lost when the tab or the time ends. */
     let seemsIn = false;
     // They may have closed it because they were done: the site decides before anything fails.
@@ -221,6 +237,8 @@ export const byPerson = (
       }
       yield* endUnfinished("sign_in_incomplete");
     });
+    /** The two ways it ends without the tab. */
+    const gone = { closed, interrupted: lost };
     for (;;) {
       const end = yield* waitOnce(rec, waits(words));
       if (end === "replaced") {
@@ -229,8 +247,8 @@ export const byPerson = (
         log.set({ web: { replaced: true } });
         return;
       }
-      if (end === "closed") {
-        return yield* closed;
+      if (isGone(end)) {
+        return yield* gone[end];
       }
       const early = end === "pressed" ? yield* pressedEarly : "no";
       if (isOnlyAnswered(early)) {
@@ -258,8 +276,8 @@ export const byPerson = (
         ({ words } = toDo);
         continue;
       }
-      if (toDo.next === "closed") {
-        return yield* closed;
+      if (isGone(toDo.next)) {
+        return yield* gone[toDo.next];
       }
       if (toDo.next === "fail") {
         const { fix, status, why } = toDo.reason;
@@ -279,8 +297,9 @@ export const byPerson = (
         yield* noteLastPage;
         return yield* failed("sign_in_unavailable");
       }
-      if (!(yield* isOpen(tab))) {
-        return yield* closed;
+      const status = yield* tab.status;
+      if (isGone(status)) {
+        return yield* gone[status];
       }
       yield* notice.again;
       words = AGAIN;

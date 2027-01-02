@@ -9,7 +9,7 @@ import { isAllHere } from "./capture.ts";
 import type { Site, Why } from "./contracts.ts";
 import { firstOrigin } from "./origin.ts";
 import { openSignIn } from "./sign-in-page.ts";
-import { isOpen } from "./sign-in-wait.ts";
+import type { SignInTab } from "./sign-in-tab.ts";
 import { stillSigningIn } from "./signing-in.ts";
 import type { Verdict } from "./verdict.ts";
 
@@ -125,7 +125,7 @@ const stillToDo = <E, R>(
  * with, or neither, when what the tab holds may be kept as it is, since no page says they are not in.
  */
 export const whatIsLeft = <E, R>(
-  tab: Tab,
+  tab: SignInTab,
   site: Site,
   verdict: Verdict,
   take: Effect.Effect<void, E, R>,
@@ -164,8 +164,9 @@ export const whatIsLeft = <E, R>(
                 : reason,
           };
     }
-    if (!(yield* isOpen(tab))) {
-      return { next: "closed" as const };
+    const status = yield* tab.status;
+    if (status !== "open") {
+      return { next: status };
     }
     if (answer === "no" || by.early) {
       const words = yield* stillToDo(tab, site, reason.why, take);

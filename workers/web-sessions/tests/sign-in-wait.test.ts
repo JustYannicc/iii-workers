@@ -7,11 +7,15 @@ import { test } from "vitest";
 
 import { BrowserFailed, Browser } from "../src/browser.ts";
 import type { Tab } from "../src/browser.ts";
+import { watchTab } from "../src/sign-in-tab.ts";
 import { waitForEnd } from "../src/sign-in-wait.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 
 const MINUTE = 60_000;
 const failing = Effect.fail(new BrowserFailed({ reason: "cut off" }));
+const refused = Effect.fail(
+  new BrowserFailed({ reason: "not yours", refused: true })
+);
 
 /** The end of a wait of 15 minutes, and how often the browser was asked for it. */
 const endWith = async (
@@ -31,7 +35,7 @@ const endWith = async (
         visible: true,
       });
       const waiting = waitForEnd(
-        change(opened),
+        watchTab(change(opened)),
         (_words, left) => {
           asked += 1;
           return handoff(asked, left);
@@ -70,9 +74,21 @@ test("a hand-off the browser refused is asked for again while the tab is there",
 test("a hand-off refused because the tab is gone says the tab was closed", async () => {
   const { end } = await endWith(
     () => failing,
-    (tab) => ({ ...tab, probe: () => failing })
+    (tab) => ({ ...tab, probe: () => failing, listed: Effect.succeed(false) })
   );
   assert.equal(end, "closed");
+});
+
+test("a tab that is still listed is interrupted, not closed, after the hand-off", async () => {
+  const { asked, end } = await endWith(
+    () => Effect.succeed(false),
+    (tab) => ({
+      ...tab,
+      probe: () => refused,
+      listed: Effect.succeed(true),
+    })
+  );
+  assert.deepEqual({ asked, end }, { asked: 1, end: "interrupted" });
 });
 
 test("one look that a moving page cut off does not close the sign-in", async () => {

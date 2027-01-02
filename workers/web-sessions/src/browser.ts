@@ -13,7 +13,14 @@ export type { Cookie } from "./browser-contracts.ts";
 
 export class BrowserFailed extends Schema.TaggedError<BrowserFailed>()(
   "BrowserFailed",
-  { reason: Schema.String }
+  {
+    reason: Schema.String,
+    /**
+     * The browser turned the call itself down and gave no code for it, as it does in a tab that is
+     * not the caller's. With a code it says something about this moment, such as what the page holds.
+     */
+    refused: Schema.optionalKey(Schema.Literal(true)),
+  }
 ) {}
 
 export interface Point {
@@ -116,6 +123,8 @@ type Run<A> = Effect.Effect<A, BrowserFailed>;
 export interface Tab {
   /** The tab's id at the browser worker. Never leaves web-sessions but for a person's sign-in. */
   readonly id: string;
+  /** Whether the browser's own list still has the tab: runs no script, and needs no right to look. */
+  readonly listed: Run<boolean>;
   /** Only a completed navigation can establish the destination for a document check. */
   readonly go: (url: string, mode?: "document") => Run<string>;
   /** Read the live address and its document together, only for a fragment step. */

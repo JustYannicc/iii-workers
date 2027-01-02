@@ -123,6 +123,13 @@ const REASONS = new Map<string, { readonly code: Said; readonly reason: Said }>(
       },
     ],
     [
+      "sign_in_interrupted",
+      {
+        code: say("web-accounts.why.sign-in-interrupted"),
+        reason: say("web-accounts.reason.sign-in-interrupted"),
+      },
+    ],
+    [
       "sign_in_unavailable",
       {
         code: say("web-accounts.why.sign-in-unavailable"),
