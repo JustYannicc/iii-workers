@@ -129,7 +129,7 @@ Use `messages::backends::list` to see which networks are connected. Each backend
 | `messages::chats::start`, `messages::chats::create`, `messages::chats::update`, `messages::chats::members`, `messages::chats::admins`, `messages::chats::leave`, `messages::people::block`, `messages::typing`, `messages::pin`, `messages::polls::create`, `messages::profile::update`, `messages::calls::start`, `messages::locations::share`, `messages::forward`, `messages::report`, `messages::stories::post` | Not yet: no backend carries them, so each refuses with `NeedsAnotherRoute` before anybody is asked ([below](#writes-no-backend-carries-yet)) |
 | `messages::accounts::link`, `messages::backups::create` | The hub refuses linking and backups and names the route to use |
 | `messages::attachments::get`, `messages::files::get`, `messages::people::search` | A file put into storage; what storage has for a file a write sends; people to write to |
-| `messages::chats::own`, `messages::chats::own-candidates` | The chats the person named as their own; chats that look like theirs, to name |
+| `messages::chats::own`, `messages::chats::own-candidates` | The chats the person named as their own, or candidates to name. The candidate search reads up to 5,000 direct chats per backend and sets `has_more` when there are more it didn't read. |
 | `messages::notes::send` | Tells the person something: a plain text to their own chat; reaches nobody else, so no approval |
 | `messages::on-message` | Event: a message arrived, was edited or deleted, ids only, delivered at least once (deduplicate on `event_id`). Private: only messages calls it, others observe it |
 | `messages::backends::deliver` | How a backend hands over one event; the hub raises it through the engine. Internal |

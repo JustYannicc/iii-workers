@@ -50,6 +50,7 @@ import {
   via,
   viaChat,
 } from "./route.ts";
+import type { Asked } from "./route.ts";
 import { searchBackends } from "./search.ts";
 import { fromOf } from "./shown.ts";
 import { recordAccounts, recordChats } from "./store.ts";
@@ -322,31 +323,84 @@ export const chatsOwnLive = implement(c.chatsOwn, () =>
   })
 );
 
+/** Pages of 100 direct chats the search for the person's own ones reads, per backend, before it stops. */
+const MOST_PAGES = 50;
+
+/** Keep the same account on every page. A joined cursor can contain account ids, so it stays here. */
+const candidatesIn = ({ account, backend }: Asked) =>
+  Effect.gen(function* scanning() {
+    const direct = { kind: "direct" as const, limit: 100 };
+    const input = account === undefined ? direct : { ...direct, account };
+    const seen = new Set<string>();
+    const chats = new Map<string, Chat>();
+    const silent = new Set<string>();
+    let page = yield* ask(backend, (b) => b.chats, input);
+    let failed = false;
+    while (true) {
+      for (const chat of page.chats) {
+        if (isOwn(chat)) {
+          chats.set(chat.id, chat);
+        }
+      }
+      for (const network of page.silent_networks ?? []) {
+        silent.add(network);
+      }
+      const cursor = page.older;
+      if (
+        !page.has_more ||
+        cursor === undefined ||
+        seen.has(cursor) ||
+        seen.size >= MOST_PAGES - 1
+      ) {
+        break;
+      }
+      seen.add(cursor);
+      const next = yield* Effect.result(
+        ask(backend, (b) => b.chats, { ...input, cursor })
+      );
+      if (next._tag === "Failure") {
+        failed = true;
+        break;
+      }
+      page = next.success;
+    }
+    return {
+      chats: [...chats.values()],
+      failed,
+      has_more: page.has_more,
+      silent_networks: [...silent],
+    };
+  });
+
 export const chatsOwnCandidatesLive = implement(c.chatsOwnCandidates, () =>
   Effect.gen(function* proposing() {
-    const asking: typeof c.chatsList.input.Type = {
-      kind: "direct",
-      limit: 100,
-    };
-    const planned = yield* plan(asking, []);
-    const gathered = yield* askEach(planned, ({ account, backend }) =>
-      ask(
-        backend,
-        (b) => b.chats,
-        account === undefined ? planned.rest : { ...planned.rest, account }
-      )
-    );
+    const planned = yield* plan({}, []);
+    const gathered = yield* askEach(planned, candidatesIn);
     const every = gathered.answers.flatMap(({ answer, asked }) =>
       answer.chats.map(tag(asked.backend).chat)
     );
-    const own = yield* readable(every.filter(isOwn), planned.leftOut);
+    const own = yield* readable(every, planned.leftOut);
     const chats = own.map(({ id, network, title }) => ({
       chat: id,
       network,
       title,
     }));
     yield* note({ candidates: chats.length });
-    const { unanswered } = pageAcross(gathered, planned);
-    return { chats, unanswered, ...leftOutOf(planned.leftOut) };
+    const missing = [...gathered.missing];
+    for (const { answer, asked } of gathered.answers) {
+      if (answer.failed) {
+        missing.push({
+          asked,
+          reason: "A later page of direct chats did not answer.",
+        });
+      }
+    }
+    const { unanswered } = pageAcross({ ...gathered, missing }, planned);
+    return {
+      chats,
+      has_more: gathered.answers.some(({ answer }) => answer.has_more),
+      unanswered,
+      ...leftOutOf(planned.leftOut),
+    };
   })
 );

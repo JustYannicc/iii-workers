@@ -319,12 +319,13 @@ export const chatsOwnCandidates = defineFunction({
   ...read,
   ...readsForAll,
   description:
-    "Chats that look like the person's own (a direct chat with nobody but the account itself), for the person to name. Looking like it decides nothing.",
+    "Chats that look like the person's own (a direct chat with nobody but the account itself), for the person to name. Looking like it decides nothing. has_more means there are more direct chats than the search read.",
   error: Failure,
   id: "messages::chats::own-candidates",
   input: Schema.Struct({}),
   output: Schema.Struct({
     chats: Schema.Array(OwnChat),
+    has_more: Schema.Boolean,
     ...leftOut,
     unanswered: Unanswered,
   }),
