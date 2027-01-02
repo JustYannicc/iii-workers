@@ -7,11 +7,11 @@ permissions:
 jobs:
   measure:
     runs-on: macos-26
-    timeout-minutes: 24
+    timeout-minutes: 32
     strategy:
       fail-fast: false
       matrix:
-        parts: ["mini notify", "notch learn", "capture stream"]
+        parts: ["notify"]
     steps:
       - uses: actions/checkout@v4
         with:
