@@ -1,0 +1,45 @@
+name: a look before and after an update of state and kanban
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  NEW: 7a895575c8d9406c269934401a3ffbb519a8d696
+  OLD: 3f0b470d74572aa2379161e5b2e495e336ca8a26
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+  SKIP_WEB_BUILD: "1"
+jobs:
+  there-and-back:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: try }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Both commits
+        run: |
+          for x in "new $NEW" "old $OLD"; do set -- $x
+            mkdir $1 && (cd $1 && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $2 && git checkout -q FETCH_HEAD)
+          done
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" >/dev/null
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: The programs
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          mkdir -p try/new try/old
+          (cd new && bash "$RUNNER_TEMP/pages.sh" state kanban context-manager cron)
+          (cd old && bash "$RUNNER_TEMP/pages.sh" context-manager)
+          for x in "new state" "new kanban" "new context-manager" "new cron" "old context-manager"; do set -- $x
+            (cd $1/$2 && cargo build --locked --bin $2 && cp target/debug/$2 "$GITHUB_WORKSPACE/try/$1/" && rm -rf target)
+          done
+      - name: Look before, look after, and once after a loss made on purpose
+        run: python3 -B try/try.py
