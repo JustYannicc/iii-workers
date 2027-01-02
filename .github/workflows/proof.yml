@@ -1,0 +1,135 @@
+name: Reading aloud, the pull requests joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 4d72353986c34596e4e3b7f37bcf75aa383b6c3b
+  MAIN: a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    name: ${{ matrix.worker }} ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { worker: voice, what: lint }
+          - { worker: voice, what: tests }
+          - { worker: provider-elevenlabs, what: lint }
+          - { worker: provider-elevenlabs, what: tests }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - &commit
+        name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      - &node
+        uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages and the worker's page
+        run: |
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: What whisper and sherpa need
+        if: matrix.worker == 'voice'
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
+      - &engine
+        name: An engine for the tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o "$RUNNER_TEMP/iii.sh"
+          sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+      - name: Format and Clippy
+        if: matrix.what == 'lint'
+        working-directory: ${{ matrix.worker }}
+        run: |
+          r=0
+          cargo fmt --all -- --check || r=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || r=1
+          exit $r
+      - name: All tests
+        if: matrix.what == 'tests'
+        working-directory: ${{ matrix.worker }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cargo test --locked --all-features --no-fail-fast
+  pages:
+    name: voice's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *commit
+      - *node
+      - name: Build and test
+        run: |
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" voice
+          pnpm --dir voice/ui test
+  ade:
+    name: the ADE, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, tests 1/4, tests 2/4, tests 3/4, tests 4/4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *commit
+      - *node
+      - &ade
+        name: Packages
+        run: |
+          npm install -g pnpm@11.13.1
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, design, style of the changed files
+        if: matrix.part == 'checks'
+        run: |
+          r=0
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck) || r=1
+          pnpm --filter chat-app lint:design || r=1
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$MAIN"
+          git diff --name-only --diff-filter=d "$MAIN" HEAD -- ade/web | grep -E '\.(ts|tsx|css)$' | sed 's#^ade/web/##' > "$RUNNER_TEMP/files"
+          (cd ade/web && xargs pnpm exec biome check < "$RUNNER_TEMP/files") || r=1
+          exit $r
+      - name: Tests
+        if: matrix.part != 'checks'
+        run: |
+          part="${{ matrix.part }}"
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard="${part#tests }"
+  first-visit:
+    name: the first visit's limits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *commit
+      - *node
+      - *ade
+      - *engine
+      - name: Build the ADE and visit it
+        env:
+          SKIP_WEB_BUILD: "1"
+        run: |
+          pnpm --dir ade/web build
+          (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          for p in ade/ui session-manager/ui; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path ade/Cargo.toml
+          cargo build --locked --manifest-path session-manager/Cargo.toml
+          export COLD_START_ADE_BIN="$PWD/ade/target/debug/ade" COLD_START_SESSION_MANAGER_BIN="$PWD/session-manager/target/debug/session-manager"
+          cd ade/web && pnpm test:cold-start
