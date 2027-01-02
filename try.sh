@@ -21,14 +21,23 @@ part "without the rule"; sudo pfctl -q -a com.apple/250.Simulators -F all; befor
 [ "$(grep -c " yes$" <<< "$before")" = 15 ] || bad "without the rule not everything answers: the rest would prove little"
 echo "the system's download service: $(cd / && as $T/background http://127.0.0.1:41001/from-service-without 2>&1 | tail -1)"
 asked service-without 5 && echo "it gets through without the rule" || bad "the download service doesn't get through even without the rule: its part below would prove nothing"
-others() { # macOS's player and its web folders: the same question, told and not judged without the rule
-  (cd / && as $T/background "http://127.0.0.1:41001/from-player-$1.m4a" media 2>&1 | tail -1; as mkdir -p /Users/simlock/web; as perl -e 'alarm 15; exec @ARGV' mount_webdav -S "http://127.0.0.1:41001/from-web-$1/" /Users/simlock/web 2>&1 | tail -1)
-  for w in "player-$1.m4a" "web-$1/"; do asked "$w" 2 && echo "$w: gets through" || echo "$w: doesn't"; done; }
-others without
+ways="player-X.m4a web-X/ port-41445 port-41049"
+others() { # More ways macOS may go for a program: its player, a web folder, a Windows share and NFS (both opened by the kernel).
+  rm -f /tmp/asked.txt; : > $1.txt; local at=/Users/simlock/mount; as mkdir -p $at; soon() { (cd / && as perl -e 'alarm 12; exec @ARGV' "$@" 2>&1 | tail -1); }
+  soon $T/background "http://127.0.0.1:41001/from-player-$1.m4a" media; soon mount_webdav -S "http://127.0.0.1:41001/from-web-$1/" $at
+  soon mount_smbfs -N //guest@10.77.7.7:41445/x $at; soon mount_nfs -o tcp,nfsvers=3,port=41049,mountport=41049,soft,retrycnt=0 10.77.7.7:/x $at
+  for w in $ways; do asked "${w/X/$1}" 2 && echo "$w" >> $1.txt; done; (cd / && as umount -f $at 2>/dev/null); true; }
+others without; echo "ways that work without the rule: $(tr '\n' ' ' < without.txt)"
 part "on"; sudo bash $S on || { bad "on"; sudo tail -40 /Library/Simulators/log; exit 1; }
 part "with the rule"; after=$(knock); echo "$after"; alone "$after" || bad "something else than the internet answers"
 echo "the system's download service: $(cd / && as $T/background http://127.0.0.1:41001/from-service-with 2>&1 | tail -1)"; asked service-with 5 && bad "the download service goes round the rule" || echo "it doesn't get through"
-others with | tee others.txt; grep -q "gets through" others.txt && bad "another service of macOS goes round the rule"
+others with; for w in $ways; do
+  if grep -qxF "$w" with.txt; then bad "$w goes round the rule"; elif grep -qxF "$w" without.txt; then echo "$w: closed by the rule"; else echo "$w: SHOWS NOTHING, it didn't get through without the rule either"; fi; done
+part "other users of this Mac"
+may() { (cd / && sudo -u "$1" curl -s -m 5 "http://$2:41001/"); }
+for u in _www _nsurlsessiond nobody; do for a in 127.0.0.1 100.64.7.7 192.168.77.7; do [ -z "$(may $u $a)" ] && echo "$u $a: refused" || bad "$u reaches $a"; done; done
+(cd / && sudo -u _www curl -s -o /dev/null -m 20 https://example.com/) && echo "_www: the internet" || bad "_www has no internet any more"
+for u in root "$(id -un)" _coreaudiod; do for a in 127.0.0.1 100.64.7.7 192.168.77.7; do [ "$(may $u $a)" = "this Mac" ] && echo "$u $a: as before" || bad "$u doesn't reach $a any more"; done; done
 curl -fsS -m 5 http://127.0.0.1:4701/v1/healthz && echo || bad "others don't reach Simlock"
 part "check"; sudo bash $S check 100.64.7.7:41001 || bad "check"
 part "a simulator"; simlock doctor 2>&1 | head -30; simlock catalog --platform ios 2>&1 | tail -15

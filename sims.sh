@@ -59,15 +59,21 @@ setup)
   fi
   [ -d $HOME_OF ] || stop "$HOME_OF isn't there"; chmod 700 $HOME_OF
   ! dseditgroup -o checkmember -m "$WHO" admin >/dev/null 2>&1 || stop "$WHO is an administrator"
-  # macOS fetches for any program that asks its download service (URLSession in the background), and does so
-  # as _nsurlsessiond. Without lines of its own that would be a way round. It keeps the internet over IPv4.
-  local_nets="{ self, 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }"
+  # Some services of macOS fetch for any program that asks, under a user of their own: a rule for $WHO alone
+  # leaves that way round open. So to this Mac itself and to private networks only these may go: root, the
+  # Mac's owner, names (_mdnsresponder) and sound (_coreaudiod, for AirPlay). Everybody else keeps the internet.
+  # pf has no "all but these four", only ranges: between them, and above the last one.
+  owner=$(id -u "${SUDO_USER:?start it with sudo as the owner of this Mac}"); last=0; rest=""
+  for uid in $({ id -u _mdnsresponder; id -u _coreaudiod; echo "$owner"; } | sort -nu); do
+    [ $((uid - last)) -le 1 ] || rest="$rest $last >< $uid,"; last=$uid
+  done
+  [ "$owner" -gt 500 ] && [ "$(id -u "$WHO")" -gt "$owner" ] || stop "$WHO has to come after the owner of this Mac"
   cat > $AT/rule.pf <<R
 pass in quick proto tcp to any port $PORT user $WHO keep state
 block return out quick inet6 proto { tcp, udp } all user $WHO
 block return out quick inet6 proto { tcp, udp } all user _nsurlsessiond
-block return out quick inet proto { tcp, udp } to $local_nets user $WHO
-block return out quick inet proto { tcp, udp } to $local_nets user _nsurlsessiond
+block return out quick inet proto { tcp, udp } to { self, 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } user { $rest > $last }
+block return out quick inet6 proto { tcp, udp } to { self, ::1, fc00::/7, fe80::/10, ff00::/8, ::ffff:0:0/96 } user { $rest > $last }
 R
   [ "$ME" = $AT/sims.sh ] || cp "$ME" $AT/sims.sh; chown root:wheel $AT/*; chmod 644 $AT/rule.pf; chmod 755 $AT/sims.sh
   load && works || stop "the rule doesn't hold; nothing was installed"

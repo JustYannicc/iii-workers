@@ -13,6 +13,10 @@ def udp(at, family):
     s = socket.socket(family, socket.SOCK_DGRAM); s.bind((at, 41003))
     while True: _, who = s.recvfrom(64); s.sendto(b"this Mac", who)
 if len(sys.argv) > 1: h.ThreadingHTTPServer(("127.0.0.1", 41711), Q).serve_forever()   # the user's own service
+def plain(port):   # only notes that somebody connected: for what the kernel opens when a folder is mounted
+    s = socket.create_server(("0.0.0.0", port))
+    while True: c, _ = s.accept(); open("/tmp/asked.txt", "a").write("/from-port-%d\n" % port); print("   asked: port", port, flush=True); c.close()
+for port in (41445, 41049): threading.Thread(target=plain, args=(port,)).start()
 for at in "127.0.0.1 100.64.7.7 192.168.77.7 10.77.7.7".split(): threading.Thread(target=udp, args=(at, socket.AF_INET)).start()
 for at in "::1 fd7a:115c:a1e0::7".split(): threading.Thread(target=udp, args=(at, socket.AF_INET6)).start()
 threading.Thread(target=V6(("::", 41002), Q).serve_forever).start()
