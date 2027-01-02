@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "The page's tests, types, build and style", what: page }
+          - { name: "Pictures of the page, wide and phone", what: look }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

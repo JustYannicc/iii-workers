@@ -46,6 +46,7 @@ const call = async (id: string, payload: Record<string, unknown> = {}) => {
     return asked === 'empty' ? { runs: [], total: 0 } : { runs, total: 23, ...(asked === 'unknown' ? { approvals_unknown: true } : {}) }
   }
   if (id === 'workflow::status') return details[String(payload.run_id)] ?? null
+  if (id === 'session::list') return { sessions: [] }
   if (id === 'session::get') return { meta: { title: titles[String(payload.session_id)] } }
   return null
 }
