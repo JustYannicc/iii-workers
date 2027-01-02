@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 716beb5c231d05a4de12e5420d3ae082f1cfe9c1
+  COMMIT: 6ab382bbc4def3a53b66f4d03a816af7ef103aeb
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
