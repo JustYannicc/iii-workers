@@ -1,0 +1,49 @@
+name: Proof of a public commit
+on:
+  push:
+    branches:
+      - proof/**
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  page:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "#3003: types"
+            commit: 43420954e33d0576a6a3d8c98c63732168638a68
+            run: pnpm typecheck
+          - name: "#3003: style of the changed files (ChatAside.tsx without Biome, main has the same findings)"
+            commit: 43420954e33d0576a6a3d8c98c63732168638a68
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d fb931819dc326953c7d49b62fd730d5d1566d763 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $(echo "$F" | grep -v "/ChatAside.tsx$"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; echo "biome $b eslint $e"; [ $((b + e)) = 0 ]
+          - name: "#3003: tests, sidebar"
+            commit: 43420954e33d0576a6a3d8c98c63732168638a68
+            run: pnpm exec vitest run src/components/sidebar
+          - name: "#3003: tests, the chat"
+            commit: 43420954e33d0576a6a3d8c98c63732168638a68
+            run: pnpm exec vitest run src/components/chat
+          - name: "#3003: tests, everything else"
+            commit: 43420954e33d0576a6a3d8c98c63732168638a68
+            run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git fb931819dc326953c7d49b62fd730d5d1566d763
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: sudo apt-get install -y ripgrep >/dev/null; npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set +e
+          ${{ matrix.run }}
