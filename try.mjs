@@ -55,12 +55,13 @@ const watch = async () => {
   })()
   await until(20_000, () => v.counts.key || v.over); return v
 }
-const look = async () => (await call('observe')).content?.at(-1)?.text ?? ''
+const look = async (holder) => { const seen = await call('observe', holder ? { holder } : {}); if (seen.no) note(`observe: ${seen.no}`); return seen.content?.at(-1)?.text ?? '' }
 const ref = (text, words) => text.split('\n').find((l) => l.includes(words))?.match(/\[ref=([^\]]+)\]/)?.[1]
 const unlock = async () => { sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'); await wait(1500) }
 
-/** One part; when it breaks off, the next ones still run. */
-const part = async (name, run) => { console.log(`--- ${name}`); try { await run() } catch (e) { is(`${name} went through`, false, said(e)) } }
+const holder = 'the-one-trying'
+/** One part; when it breaks off, the next ones still run, and nobody has control. */
+const part = async (name, run) => { console.log(`--- ${name}`); try { await run() } catch (e) { is(`${name} went through`, false, said(e)) } await call('control', { holder, seconds: 0 }) }
 // The question of the worker's own lock check, word for word.
 const LOCK = "dumpsys window policy 2>/dev/null | grep -E '^ *(showing|screenState)='; dumpsys trust 2>/dev/null | grep -E 'deviceLocked='; exit 0"
 const timed = (line) => { const at = Date.now(), out = sh(line).trim(); return [Date.now() - at, out] }
@@ -78,18 +79,18 @@ try {
 
   await part('live video', async () => {
   let v = await watch(); is(`a whole picture comes (${v.first} ms after the call)`, v.counts.key >= 1 && v.sizes.length === 1, [v.counts, v.why])
-  note(`size ${JSON.stringify(v.sizes[0])}`); is('one process and one file of it on the emulator', running().length === 1 && files().length === 1, [running(), files()])
+  note(`size ${JSON.stringify(v.sizes[0])}`); is('one process of it on the emulator, which took its file away itself', running().length === 1 && files().length === 0, [running(), files()])
   const second = await watch(); is('a second viewer shares it', second.counts.key >= 1 && running().length === 1, [second.counts, running()]); await second.stop(); await wait(800); is('and its leaving ends nothing', v.over === null && running().length === 1, v.why)
 
   // Control, then a finger on the picture. Taking control ends the picture, and the page opens it again at once.
-  const holder = 'the-one-trying', took = await call('control', { holder, seconds: 60 }); await until(4000, () => v.over); is('taking control starts the picture anew', !!v.over && !took.no, [took, v.why]); await v.stop(); await clean('after control')
-  v = await watch(); const before = await look(), size = { width: v.sizes[0].width, height: v.sizes[0].height }, x = size.width / 2, had = v.counts.delta ?? 0
+  const took = await call('control', { holder, seconds: 60 }); await until(4000, () => v.over); is('taking control starts the picture anew', !!v.over && !took.no, [took, v.why]); await v.stop(); await clean('after control')
+  v = await watch(); await call('control', { holder, seconds: 60 }); const before = await look(holder), size = { width: v.sizes[0].width, height: v.sizes[0].height }, x = size.width / 2, had = v.counts.delta ?? 0
   const finger = (phase, y) => call('touch', { phase, x, y, picture: size, holder })
   const said_ = [await finger('down', size.height * 0.8)]; for (let i = 1; i <= 12; i++) { said_.push(await finger('move', size.height * (0.8 - i * 0.045))); await wait(16) } said_.push(await finger('up', size.height * 0.26)); await wait(1500)
-  is('a finger drawn over the picture is taken', said_.every((s) => s.ok), said_.find((s) => !s.ok)); is('Settings moved with it', before !== '' && (await look()) !== before); is(`and the picture showed it (${(v.counts.delta ?? 0) - had} more pictures)`, (v.counts.delta ?? 0) - had >= 5, v.counts)
-  const turned = await call('rotate', { holder }), wide = await until(8000, () => v.sizes.length > 1); is(`turning gives the new size ${JSON.stringify(v.sizes.at(-1))}`, turned.ok && !!wide && v.sizes.at(-1).width > v.sizes.at(-1).height, [turned, v.sizes, v.why])
+  is('a finger drawn over the picture is taken', said_.every((s) => s.ok), said_.find((s) => !s.ok)); is('Settings moved with it', before !== '' && (await look(holder)) !== before); is(`and the picture showed it (${(v.counts.delta ?? 0) - had} more pictures)`, (v.counts.delta ?? 0) - had >= 5, v.counts)
+  await call('control', { holder, seconds: 60 }); const turned = await call('rotate', { holder }), wide = await until(8000, () => v.sizes.length > 1); is(`turning gives the new size ${JSON.stringify(v.sizes.at(-1))}`, turned.ok && !!wide && v.sizes.at(-1).width > v.sizes.at(-1).height, [turned, v.sizes, v.why])
   await call('rotate', { holder }); await wait(2500); writeFileSync(join(R, 'stream.bin'), Buffer.concat(v.all))
-  const times = []; for (let i = 0; i < 10; i++) { const at = Date.now(); await finger('down', size.height * 0.5); await finger('up', size.height * 0.5); times.push(Date.now() - at); await wait(150) } note(`down and up together, ten times: ${times.sort((a, b) => a - b).join(', ')} ms`)
+  await call('control', { holder, seconds: 60 }); const times = []; for (let i = 0; i < 10; i++) { const at = Date.now(); await finger('down', size.height * 0.5); await finger('up', size.height * 0.5); times.push(Date.now() - at); await wait(150) } note(`down and up together, ten times: ${times.sort((a, b) => a - b).join(', ')} ms`)
   await call('control', { holder, seconds: 0 }); await v.stop(); await clean('after the last viewer left')
 
   // The lock: nothing may be seen once it is there.
