@@ -1,0 +1,75 @@
+name: Skill phrases through Voice and the router
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 1beed496df327007c364b4edf80a879d0ccc6312
+  PHRASES: a3deced0397ff30597d300da9c1c99d032c705c7
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Get the two commits
+        run: |
+          set -euo pipefail
+          checkout_commit() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$2"
+            git -C "$1" checkout -q FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+          }
+          checkout_commit workers "$COMMIT"
+          checkout_commit phrases "$PHRASES"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build pages in each checkout
+        run: |
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          (cd workers && bash "$RUNNER_TEMP/pages.sh" voice llm-router state)
+          (cd phrases && bash "$RUNNER_TEMP/pages.sh" iii-directory)
+      - name: Voice build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
+      - name: Install the engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o "$RUNNER_TEMP/install-iii.sh"
+          sh "$RUNNER_TEMP/install-iii.sh"
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          engine=$(command -v iii)
+          echo "III_ENGINE_BIN=$engine" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - name: Build the workers and run three fresh engines
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/real"
+          cargo build --locked --manifest-path phrases/iii-directory/Cargo.toml --bin iii-directory
+          cd workers
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          cargo build --locked --manifest-path llm-router/Cargo.toml --bin llm-router --no-default-features
+          export III_STATE_BIN="$CARGO_TARGET_DIR/debug/state"
+          export LLM_ROUTER_BIN="$CARGO_TARGET_DIR/debug/llm-router"
+          export III_DIRECTORY_BIN="$CARGO_TARGET_DIR/debug/iii-directory"
+          for i in 1 2 3; do
+            log="$RUNNER_TEMP/names-$i.log"
+            cargo test --locked --manifest-path voice/Cargo.toml --test names_e2e -- --nocapture 2>&1 | tee "$log"
+            if grep -qi skipping "$log"; then
+              echo "::error::names_e2e skipped on attempt $i"
+              exit 1
+            fi
+            grep -Fq 'test result: ok. 1 passed' "$log"
+          done
