@@ -201,7 +201,7 @@ export const searchMessagesLive = implement(searchMessages, (input) =>
 export const readMessageLive = implement(readMessage, ({ account, id }) =>
   Effect.gen(function* read() {
     const { maxBodyChars } = yield* settings.get;
-    const shaped = yield* byRoute({
+    const answer = yield* byRoute({
       api: () =>
         fetchMessage(account, id, "full").pipe(
           Effect.map((mail) => readOf(mail, maxBodyChars))
@@ -215,12 +215,12 @@ export const readMessageLive = implement(readMessage, ({ account, id }) =>
     log.set({
       gmail: {
         attachments:
-          shaped.attachments.length +
-          (shaped.attachments_without_size?.length ?? 0),
-        truncated: shaped.truncated,
+          answer.attachments.length +
+          (answer.attachments_without_size?.length ?? 0),
+        truncated: answer.truncated,
       },
     });
-    return shaped;
+    return answer;
   })
 );
 
