@@ -13,6 +13,17 @@ const shot = (name) => within(20_000, 'picture', device.screenshot({ path: `${pi
 console.log('ANDROID', await sh('getprop ro.build.version.release'), '| KEYBOARD', await sh('settings get secure default_input_method'))
 console.log('CHROME', await sh('dumpsys package com.android.chrome | grep versionName | head -1'), '| GBOARD', await sh('dumpsys package com.google.android.inputmethod.latin | grep versionName | head -1'))
 await sh('settings put secure show_ime_with_hard_keyboard 1')
+// Nothing of the phone's own comes in between: no messages over the page, no update of Chrome while it is used.
+await sh('settings put global hide_error_dialogs 1')
+await sh('pm grant com.android.chrome android.permission.POST_NOTIFICATIONS').catch((e) => console.log('grant', String(e).slice(0, 100)))
+console.log('STORE', await sh('pm disable-user --user 0 com.android.vending'))
+/** Why Chrome went, as the phone has it. */
+const why = async () => {
+  console.log('CHROME IS', (await sh('pidof com.android.chrome')) || 'gone')
+  console.log('EXITS', (await sh('dumpsys activity exit-info com.android.chrome')).split('\n').filter((l) => /process=|reason=|description=|timestamp=/.test(l)).slice(0, 14).join(' ; ').replace(/\s+/g, ' ').slice(0, 1800))
+  console.log('CRASHES', (await sh('logcat -b crash -d -t 120')).slice(-5000))
+  console.log('ENDED', (await sh("logcat -d | grep -iE 'Killing [0-9]+:com.android.chrome|Force stopping com.android.chrome|lowmemorykiller.*chrome|installPackage|chrome.*(died|crash)' | tail -15")).slice(0, 3000))
+}
 const size = (await sh('wm size')).match(/(\d+)x(\d+)/).slice(1).map(Number)
 /** The keys of the keyboard that is up, by what a screen reader calls them. */
 async function keys() {
@@ -40,7 +51,9 @@ process.on('unhandledRejection', end)
 process.on('uncaughtException', end)
 let spot = null
 const results = {}
-for (const version of ['before', 'after']) {
+for (const turn of ['before', 'after', 'after again']) {
+  const version = turn.split(' ')[0]
+  try {
   const context = await chrome()
   context.setDefaultTimeout(30_000)
   const page = context.pages()[0] ?? (await context.newPage())
@@ -57,10 +70,10 @@ for (const version of ['before', 'after']) {
   await sh(`input tap ${Math.round(size[0] / 2)} ${Math.round(size[1] * 0.35)}`)
   await sleep(4000)
   const up = await keys()
-  await shot(`${version}-1-keyboard`)
-  console.log(version, 'KEYS', [...up.keys()].join(' | ').slice(0, 600))
+  await shot(`${turn}-1-keyboard`)
+  console.log(turn, 'KEYS', [...up.keys()].join(' | ').slice(0, 600))
   const view = await page.evaluate(() => [window.visualViewport.height * devicePixelRatio, screen.height * devicePixelRatio])
-  console.log(version, 'VIEW', view, 'SCREEN', size)
+  console.log(turn, 'VIEW', view, 'SCREEN', size)
   const named = [...up].find(([name]) => /^(delete|backspace)/.test(name))?.[1]
   const press = async (x, y, ms = 0) => { await sh(ms ? `input swipe ${x} ${y} ${x} ${y} ${ms}` : `input tap ${x} ${y}`); await sleep(ms ? 900 : 450) }
   // Without names: the right end of the third row of letters, looked for from below.
@@ -71,19 +84,21 @@ for (const version of ['before', 'after']) {
     await press(x, Math.round(size[1] * y))
     if ((await sent()) === '\x7f') spot = [x, Math.round(size[1] * y)]
   }
-  console.log(version, 'DELETE AT', spot, named ? 'by name' : 'by looking')
-  await shot(`${version}-1b-found`)
+  console.log(turn, 'DELETE AT', spot, named ? 'by name' : 'by looking')
+  await shot(`${turn}-1b-found`)
   if (!spot) throw new Error('no Delete key found')
   const at = spot
   const row = 147 * (size[0] / 1080)
   const guess = { l: [size[0] * 0.9, at[1] - row], s: [size[0] * 0.2, at[1] - row], space: [size[0] * 0.5, at[1] + row] }
   const tap = async (name) => { await press(...(up.get(name) ?? guess[name]).map(Math.round)); return true }
-  const out = (results[version] = { named: !!named, rounds: [] })
+  const out = (results[turn] = { named: !!named, rounds: [] })
   /** What came in since the last look: the deletions, the rest, and which events the keyboard sent. */
   const look = async () => {
     const text = await sent(), seen = await page.evaluate(() => window.seen.splice(0)), kinds = {}
     for (const one of seen) kinds[one] = (kinds[one] ?? 0) + 1
-    return { deleted: [...text].filter((c) => c === '\x7f').length, rest: text.replaceAll('\x7f', ''), kinds }
+    const one = { deleted: [...text].filter((c) => c === '\x7f').length, rest: text.replaceAll('\x7f', ''), kinds }
+    console.log('SAW', turn, JSON.stringify(one))
+    return one
   }
   /** The hidden field: what it holds and whether what is being written is drawn. */
   const field = () => page.evaluate(() => { const f = document.querySelector('textarea'); return f && { length: f.value.length, typed: f.value.replaceAll('\u00a0', ''), opacity: f.style.opacity } })
@@ -94,10 +109,10 @@ for (const version of ['before', 'after']) {
     await press(...at, 2000); r.heldFresh = await look()
     for (const letter of ['l', 's', 'space']) await tap(letter)
     await sleep(1200); r.typed = await look(); r.field = await field()
-    await sleep(1500); await shot(`${version}-${round}-typed`)
+    await sleep(1500); await shot(`${turn}-${round}-typed`)
     await press(...at); await sleep(500); r.onceAfterTyping = await look()
     await press(...at, 2000); r.heldAfterTyping = await look()
-    await shot(`${version}-${round}-deleted`)
+    await shot(`${turn}-${round}-deleted`)
     // A word without an end is still being composed: the keyboard takes its letters itself, then goes on.
     for (const letter of ['s', 'l', 's']) await tap(letter)
     await sleep(600); r.composing = { ...(await look()), field: await field() }
@@ -105,13 +120,16 @@ for (const version of ['before', 'after']) {
     out.rounds.push(r)
   }
   await context.close()
+  } catch (e) { console.log('BROKE OFF', turn, String(e?.stack ?? e).slice(0, 500)); results[turn] ??= { rounds: [] }; results[turn].broke = true; await shot(`${turn}-broke`); await why().catch((x) => console.log('no answer', String(x).slice(0, 200))) }
 }
+await why().catch((x) => console.log('no answer', String(x).slice(0, 200)))
 writeFileSync(`${pics}/results.json`, JSON.stringify(results, null, 2))
 let red = 0
 const check = (what, good) => { if (!good) red++; console.log(good ? 'ok ' : 'RED', what) }
 for (const [version, { rounds }] of Object.entries(results))
   rounds.forEach((r, n) => { for (const [what, one] of Object.entries(r)) console.log('RESULT', version, n + 1, what, JSON.stringify(one)) })
-results.after.rounds.forEach((r, n) => {
+for (const turn of ['after', 'after again']) check(`${turn}: Chrome stays, both rounds done`, !results[turn].broke && results[turn].rounds.length === 2)
+;[...results.after.rounds, ...results['after again'].rounds].forEach((r, n) => {
   const at = `round ${n + 1}:`
   check(`${at} one tap deletes one character`, r.onceFresh.deleted === 1)
   check(`${at} held it goes on deleting`, r.heldFresh.deleted >= 8)
