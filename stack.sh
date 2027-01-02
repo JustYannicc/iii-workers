@@ -1,6 +1,7 @@
 #!/bin/bash
 # iii's released workers, iii-directory from the commit, made-up data, and two pictures. usage: stack.sh PROGRAM PICTURES
 set -euo pipefail
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME # the runner sets them past our own home folder
 E=27710; U=27711; T="$RUNNER_TEMP/look"; S="$T/stack"; export HOME="$T/home" III_TELEMETRY_ENABLED=false
 mkdir -p "$S/workers/iii-directory" "$HOME/.iii/agents" "$2"; cp "$1" "$S/workers/iii-directory/iii-directory"
 for s in release-notes meeting-summary; do mkdir -p "$HOME/.agents/skills/$s"; printf -- '---\nname: %s\ndescription: Made up for a picture.\n---\n\n# Notes\n' "$s" > "$HOME/.agents/skills/$s/SKILL.md"; done
