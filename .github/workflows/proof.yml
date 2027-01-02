@@ -12,11 +12,11 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3022: types and style", commit: 356dc979ee800734635daace3054f8166f22e78e, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/hooks/use-approval-gate-status.ts src/hooks/use-approval-gate-status.test.tsx src/hooks/use-harness-status.ts src/hooks/use-worker-presence.ts src/hooks/use-worker-presence.test.tsx src/lib/conversations-context.tsx src/components/chat/ChatView.tsx src/components/chat/ChatView.gate-unknown.test.tsx src/components/chat/Composer.tsx src/components/chat/ChatSettingsSheet.tsx src/components/permissions/PermissionModePicker.tsx src/components/permissions/PermissionModePicker.test.tsx src/components/permissions/PermissionModeUnknown.tsx src/components/permissions/PermissionModeUnknown.test.tsx; b=$?; pnpm run lint:design; exit $((a + b + $?))" }
-          - { name: "3022: all tests of ade/web, part 1 of 4", commit: 356dc979ee800734635daace3054f8166f22e78e, dir: ade/web, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: "3022: all tests of ade/web, part 2 of 4", commit: 356dc979ee800734635daace3054f8166f22e78e, dir: ade/web, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: "3022: all tests of ade/web, part 3 of 4", commit: 356dc979ee800734635daace3054f8166f22e78e, dir: ade/web, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: "3022: all tests of ade/web, part 4 of 4", commit: 356dc979ee800734635daace3054f8166f22e78e, dir: ade/web, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: "3022: types and style", commit: 610eda3b3c411d4ad0d9744f57e12bf4d3f4624a, dir: ade/web, run: "pnpm run typecheck; a=$?; pnpm exec biome check src/hooks/use-approval-gate-status.ts src/hooks/use-approval-gate-status.test.tsx src/hooks/use-harness-status.ts src/hooks/use-worker-presence.ts src/hooks/use-worker-presence.test.tsx src/lib/conversations-context.tsx src/components/chat/ChatView.tsx src/components/chat/ChatView.gate-unknown.test.tsx src/components/chat/Composer.tsx src/components/chat/ChatSettingsSheet.tsx src/components/permissions/PermissionModePicker.tsx src/components/permissions/PermissionModePicker.test.tsx src/components/permissions/PermissionModeUnknown.tsx src/components/permissions/PermissionModeUnknown.test.tsx; b=$?; pnpm run lint:design; exit $((a + b + $?))" }
+          - { name: "3022: all tests of ade/web, part 1 of 4", commit: 610eda3b3c411d4ad0d9744f57e12bf4d3f4624a, dir: ade/web, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: "3022: all tests of ade/web, part 2 of 4", commit: 610eda3b3c411d4ad0d9744f57e12bf4d3f4624a, dir: ade/web, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: "3022: all tests of ade/web, part 3 of 4", commit: 610eda3b3c411d4ad0d9744f57e12bf4d3f4624a, dir: ade/web, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: "3022: all tests of ade/web, part 4 of 4", commit: 610eda3b3c411d4ad0d9744f57e12bf4d3f4624a, dir: ade/web, run: "pnpm exec vitest run --shard=4/4" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
