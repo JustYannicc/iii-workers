@@ -167,6 +167,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | Package | What it does |
 | --- | --- |
 | [address-guard](packages/address-guard) | Keeps a worker that opens links from being used to reach what only its host can reach. |
+| [approval-receipt](packages/approval-receipt) | Checks that an answer given in approval-gate's name is the gate's. |
 | [atlassian](packages/atlassian) | What the Atlassian suite's service workers share. |
 | [console-blocks](packages/console-blocks) | Dashboard Blocks' free blocks and the shadcn/ui components under them, for a worker's page in iii's console, with the build that makes them work there. |
 | [container-job](packages/container-job) | A worker can share work between calls and, when needed, run tools in rootless Podman. |
