@@ -27,8 +27,10 @@ node --test "$scripts/switch-profile.test.mjs"
 if [ "${2:-}" = --edge ]; then
   node "$scripts/edge.mjs"
   mkdir -p results
-  for state in before after; do
-    if [ $state = after ]; then python3 "$scripts/edge.py"; git diff --stat; (cd ade/web && pnpm exec vite build --sourcemap hidden >/dev/null); touch ade/build.rs; (cd ade && SKIP_WEB_BUILD=1 cargo build --locked --bin ade); fi
+  for state in before-1 after-1 before-2 after-2; do
+git checkout -q -- ade/web/src/components/chat/conversation-design.css
+    case $state in after*) python3 "$scripts/edge.py"; git diff --stat;; esac
+    if [ $state != before-1 ]; then (cd ade/web && pnpm exec vite build --sourcemap hidden >/dev/null); touch ade/build.rs; (cd ade && SKIP_WEB_BUILD=1 cargo build --locked --bin ade); fi
     node "$scripts/switch-profile.mjs"
     mv switch-profile.json "results/$state.json"; mv switch-profile.txt "results/$state.txt"
     node "$scripts/switch-profile.mjs" --why; mv switch-profile.json "results/$state-why.json"; rm switch-profile.txt

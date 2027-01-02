@@ -5,7 +5,10 @@ import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 const { chromium } = createRequire(resolve('ade/web/package.json'))('@playwright/test')
 const old=side=>`:not([data-markdown] :not(:${side}-child) *)`
-const now=side=>`:not(:is([data-markdown] *):not(:${side}-child) *)`
+const count={first:'nth-child',last:'nth-last-child'}
+const now=side=>`:not(:is([data-markdown] *):${count[side]}(n+2) *)`
+// What the first try did: enough only while nothing else asks for last children.
+const order=side=>`:not(:is([data-markdown] *):not(:${side}-child) *)`
 const rule=(side,edge)=>`.chat-prose [data-markdown] :is(li, .chat-prose-quote) > ${side==='first'?'p':''}:${side}-child${edge(side)}`
 const browser=await chromium.launch()
 try {
@@ -38,8 +41,8 @@ try {
   console.log('same elements:',same)
   assert.equal(same.wrong,0); assert.ok(same.picked>1000)
   const counts={}
-  for(const [name,edge] of [['old',old],['new',now]]) {
-    await page.setContent('<style>'+['first','last'].map(s=>rule(s,edge)+'{margin:0}').join('')+'</style><main><section class=chat-prose>'+
+  for(const [name,edge] of [['old',old],['order',order],['new',now]]) {
+    await page.setContent('<style>main > :is(:first-child, :last-child, :only-child) { outline: 0 }'+['first','last'].map(s=>rule(s,edge)+'{margin:0}').join('')+'</style><main><section class=chat-prose>'+
       '<div data-markdown><ul><li><p>a</p><ul><li><p>b</p></li></ul></li></ul><p>c</p></div>'.repeat(500)+'</section></main>')
     const cdp=await page.context().newCDPSession(page), events=[]
     cdp.on('Tracing.dataCollected',({value})=>events.push(...value))
@@ -51,5 +54,5 @@ try {
     counts[name]=Math.max(0,...events.filter(e=>e.name==='UpdateLayoutTree').map(e=>e.args?.elementCount ?? 0))
   }
   console.log('elements restyled when the chat gets a neighbour:',counts)
-  assert.ok(counts.old>1000,'the old form should show the fault'); assert.ok(counts.new<50)
+  assert.ok(counts.old>1000,'the old form should show the fault'); assert.ok(counts.order>1000,'another rule for last children should bring the fault back'); assert.ok(counts.new<50)
 } finally { await browser.close() }
