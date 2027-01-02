@@ -1,4 +1,4 @@
-name: Voice, the open pull requests joined, and repairs for older workers
+name: Voice, the program of an older version
 on:
   push:
     branches: ["proof/**"]
@@ -8,7 +8,7 @@ env:
   # Only the program for a try: built faster, not smaller.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  COMMIT: 892dd2d659e72a4fbad03af2032d74429e3cb83f
+  COMMIT: 2184a04bb0af51ad07d93a74770087f11f6a9e4d
 jobs:
   voice:
     name: voice ${{ matrix.what }}
@@ -16,9 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: page, run: "pnpm --dir voice/ui build && pnpm --dir voice/ui test" }
-          - { what: lint, run: "cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings; r=$?; cargo fmt --all -- --check && exit $r" }
-          - { what: tests, run: "cd voice && cargo test --locked --all-features --no-fail-fast" }
           - { what: program, run: "cd voice && cargo build --locked --release --bin voice && mkdir -p ../out && cp target/release/voice ../out/ && find target/release -maxdepth 3 -name '*.so*' -exec cp -n {} ../out/ \\; ; ls -la ../out" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -59,23 +56,3 @@ jobs:
       - if: matrix.what == 'program'
         uses: actions/upload-artifact@v4
         with: { name: voice-program, path: out, retention-days: 7 }
-  policy:
-    name: the tests that read the root rules
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$COMMIT"
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.97.1"
-      - name: policy.sh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          bash "$RUNNER_TEMP/policy.sh"
