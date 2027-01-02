@@ -6,7 +6,8 @@ permissions:
   contents: read
 jobs:
   android:
-    name: Gboard and Chrome in an Android emulator
+    name: Gboard and Chrome in an Android emulator, API ${{ matrix.api }}
+    strategy: { fail-fast: false, matrix: { api: [34, 36] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -33,7 +34,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         env: { TRY_PICS: "${{ runner.temp }}/pics", TRY_REQUIRE: "${{ github.workspace }}/w/ade/web/package.json" }
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis_playstore
           arch: x86_64
           profile: pixel_7
@@ -42,4 +43,4 @@ jobs:
           script: cd $RUNNER_TEMP/site && (python3 -m http.server 8099 --bind 127.0.0.1 > /dev/null 2>&1 &) && sleep 2 && curl -fs -o /dev/null http://127.0.0.1:8099/after/ && timeout 600 node $GITHUB_WORKSPACE/try/hold-delete.mjs
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: pics, path: "${{ runner.temp }}/pics", if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.api }}", path: "${{ runner.temp }}/pics", if-no-files-found: ignore }

@@ -78,34 +78,48 @@ for (const version of ['before', 'after']) {
   const row = 147 * (size[0] / 1080)
   const guess = { l: [size[0] * 0.9, at[1] - row], s: [size[0] * 0.2, at[1] - row], space: [size[0] * 0.5, at[1] + row] }
   const tap = async (name) => { await press(...(up.get(name) ?? guess[name]).map(Math.round)); return true }
-  const out = (results[version] = { named: !!named })
-  await sent()
-  await press(...at); await sleep(500)
-  out.once = await sent()
-  await press(...at, 3000)
-  out.held = await sent()
-  out.events = (await page.evaluate(() => window.seen.splice(0))).slice(0, 24)
-  await shot(`${version}-2-held`)
-  let typed = 0
-  for (const letter of ['l', 's', 'space']) typed += await tap(letter)
-  await sleep(1200)
-  out.typed = typed === 3 ? await sent() : 'keys not found'
-  await shot(`${version}-3-typed`)
-  await press(...at, 1500)
-  out.heldAfterTyping = await sent()
+  const out = (results[version] = { named: !!named, rounds: [] })
+  /** What came in since the last look: the deletions, the rest, and which events the keyboard sent. */
+  const look = async () => {
+    const text = await sent(), seen = await page.evaluate(() => window.seen.splice(0)), kinds = {}
+    for (const one of seen) kinds[one] = (kinds[one] ?? 0) + 1
+    return { deleted: [...text].filter((c) => c === '\x7f').length, rest: text.replaceAll('\x7f', ''), kinds }
+  }
+  /** The hidden field: what it holds and whether what is being written is drawn. */
+  const field = () => page.evaluate(() => { const f = document.querySelector('textarea'); return f && { length: f.value.length, typed: f.value.replaceAll('\u00a0', ''), opacity: f.style.opacity } })
+  for (let round = 1; round <= 2; round++) {
+    const r = {}
+    await look()
+    await press(...at); await sleep(500); r.onceFresh = await look()
+    await press(...at, 2000); r.heldFresh = await look()
+    for (const letter of ['l', 's', 'space']) await tap(letter)
+    await sleep(1200); r.typed = await look(); r.field = await field()
+    await sleep(1500); await shot(`${version}-${round}-typed`)
+    await press(...at); await sleep(500); r.onceAfterTyping = await look()
+    await press(...at, 2000); r.heldAfterTyping = await look()
+    await shot(`${version}-${round}-deleted`)
+    // A word without an end is still being composed: the keyboard takes its letters itself, then goes on.
+    for (const letter of ['s', 'l', 's']) await tap(letter)
+    await sleep(600); r.composing = { ...(await look()), field: await field() }
+    await press(...at, 2500); r.heldInWord = await look(); r.fieldAfter = await field()
+    out.rounds.push(r)
+  }
   await context.close()
 }
 writeFileSync(`${pics}/results.json`, JSON.stringify(results, null, 2))
-const count = (text) => [...text].filter((c) => c === '\x7f').length
 let red = 0
 const check = (what, good) => { if (!good) red++; console.log(good ? 'ok ' : 'RED', what) }
-for (const [version, r] of Object.entries(results))
-  console.log('RESULT', version, JSON.stringify({ named: r.named, once: r.once, held: count(r.held), heldRaw: r.held.slice(0, 20), typed: r.typed, heldAfterTyping: count(r.heldAfterTyping), events: r.events }))
-const { after } = results
-check('one tap deletes one character', after.once === '\x7f')
-check('held for three seconds it goes on deleting', count(after.held) >= 10)
-check('held, it sends nothing but deletions', /^[\x7f\x17]*$/.test(after.held))
-check('what is typed arrives once and alone', after.typed === 'ls ')
-check('it goes on deleting after typing too', count(after.heldAfterTyping) >= 5)
+for (const [version, { rounds }] of Object.entries(results))
+  rounds.forEach((r, n) => { for (const [what, one] of Object.entries(r)) console.log('RESULT', version, n + 1, what, JSON.stringify(one)) })
+results.after.rounds.forEach((r, n) => {
+  const at = `round ${n + 1}:`
+  check(`${at} one tap deletes one character`, r.onceFresh.deleted === 1)
+  check(`${at} held it goes on deleting`, r.heldFresh.deleted >= 8)
+  check(`${at} what is typed arrives once and alone`, r.typed.rest === 'ls ' && r.typed.deleted === 0)
+  check(`${at} after typing one tap deletes one character`, r.onceAfterTyping.deleted === 1)
+  check(`${at} after typing it goes on deleting`, r.heldAfterTyping.deleted >= 8)
+  check(`${at} held in an unfinished word it goes on behind it`, r.heldInWord.deleted >= 5)
+  check(`${at} deleting sends nothing else`, [r.onceFresh, r.heldFresh, r.onceAfterTyping, r.heldAfterTyping, r.heldInWord].every((one) => /^\x17*$/.test(one.rest)))
+})
 console.log(red ? `-- ${red} RED` : '-- ALL GREEN')
 process.exit(red ? 1 : 0)
