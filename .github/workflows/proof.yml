@@ -1,0 +1,94 @@
+name: Antigravity with a local Gemini gateway
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 34d24622f359fbc9756ef9c8a2d8ca012ffa6397
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: lint }
+          - { test: rust }
+          - { test: antigravity, version: "1.6.7" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Rust
+        if: matrix.test == 'lint' || matrix.test == 'rust'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Build the real agent test and check the Antigravity archive
+        if: matrix.test == 'antigravity'
+        working-directory: acp-client
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-features --test real_agents --no-run --message-format=json-render-diagnostics |
+            jq -r 'select(.reason=="compiler-artifact" and .target.name=="real_agents" and .executable!=null) | .executable' > "$RUNNER_TEMP/test-path"
+          test "$(wc -l < "$RUNNER_TEMP/test-path")" = 1
+          install -m755 "$(cat "$RUNNER_TEMP/test-path")" "$RUNNER_TEMP/real-agents"
+          curl -fsSL --retry 3 https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.7-6098544143237120/linux-x64/cli_linux_x64.tar.gz -o "$RUNNER_TEMP/cli.tgz"
+          echo "2de21550d8eebf98b21e7c5bbb430dadece3dc66a1ae021cab3feeab2fe42b76fc5729f446f4d7158f645225034b78465dcbdbcda4b7cab20500744de58fba6b  $RUNNER_TEMP/cli.tgz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/agy"
+          tar xzf "$RUNNER_TEMP/cli.tgz" -C "$RUNNER_TEMP/agy"
+          chmod -R a+rX "$RUNNER_TEMP/agy"
+          docker pull node:24-trixie
+      - name: Check the gateway with and without the side model
+        if: matrix.test == 'antigravity'
+        run: |
+          set -euo pipefail
+          status=0
+          for side in listed missing; do
+            echo "::group::Side model $side"
+            docker run --rm --network none --user node --workdir /home/node \
+              -e III_URL -e III_ENGINE_WS_URL -e III_ENGINE_URL -e III_TELEMETRY_ENABLED \
+              -e REAL_AGENT=antigravity -e ACP_TEST_PATIENCE_S=120 -e TOLD_GATEWAY_KEY=test-gateway-only \
+              -e SIDE="$side" -v "$RUNNER_TEMP/agy:/opt/agy:ro" -v "$RUNNER_TEMP/real-agents:/opt/real-agents:ro" \
+              node:24-trixie bash -euo pipefail -c '
+                binary=$(find /opt/agy -type f -name antigravity -print -quit)
+                test -x "$binary"
+                mkdir -p "$HOME/bin"
+                ln -s "$binary" "$HOME/bin/agy"
+                export PATH="$HOME/bin:$PATH"
+                if [[ "$SIDE" == missing ]]; then export TOLD_NO_SIDE=1; fi
+                timeout 600s /opt/real-agents --ignored --exact --nocapture gateway::antigravity::gemini_without_an_account | tee "$HOME/result"
+                grep -Fq "1 passed" "$HOME/result"
+              ' || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
