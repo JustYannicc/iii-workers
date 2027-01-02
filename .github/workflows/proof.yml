@@ -1,0 +1,42 @@
+name: Parakeet Ultra dictionary measurement
+on:
+  push:
+    branches: ["proof/**"]
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: d95339e8fb0dab66e6c51402ed7212d6bcddcb1b
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the worker at the pinned commit
+        run: |
+          git init -q .
+          git fetch --depth 1 https://github.com/JustYannicc/iii-workers.git "$COMMIT"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the pinned speech packages
+        working-directory: workers/provider-sherpa
+        run: python -m pip install --require-hashes --only-binary=:all: -r python/requirements.txt
+      - name: Measure greedy decoding and two dictionary sizes
+        working-directory: workers/provider-sherpa
+        run: |
+          python eval/terms/test_score.py
+          python eval/terms/measure.py "$RUNNER_TEMP/results"
+          cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parakeet-terms
+          path: ${{ runner.temp }}/results
+          if-no-files-found: error
+          retention-days: 7
+      - name: Print the quality verdict
+        run: tail -n 1 "$RUNNER_TEMP/results/summary.md"
