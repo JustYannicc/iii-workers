@@ -137,7 +137,15 @@ export const Profile = Schema.Struct({
   ),
   experience: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ company: Shown, dates: Shown, id: Id, title: Shown })
+      Schema.Struct({
+        company: Shown.annotate({
+          description:
+            "Null when LinkedIn says it once above several roles of the same company",
+        }),
+        dates: Shown,
+        id: Id,
+        title: Shown,
+      })
     )
   ),
   featured: Schema.optionalKey(

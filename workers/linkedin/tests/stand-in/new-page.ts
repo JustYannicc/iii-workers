@@ -8,8 +8,10 @@ type Profile = StandIn["profile"];
 /** What the new page shows besides the profile itself. */
 export interface NewPage {
   readonly pronouns?: string;
-  /** The About card is not drawn: it lies below what the window shows. */
-  readonly aboutLater?: boolean;
+  /** How the About card is: beside its edit link, marked as a card, or not drawn yet. */
+  readonly about?: "marked" | "later";
+  /** The roles say no dates, only where. */
+  readonly undated?: boolean;
   /** A company that holds several roles, each a line of its own in one item. */
   readonly grouped?: readonly { readonly id: number; readonly title: string }[];
 }
@@ -17,23 +19,32 @@ export interface NewPage {
 const longText = (text: string) =>
   `<p class="_a1"><span data-testid="expandable-text-box">${text}<button data-testid="expandable-text-button">…<span>more</span></button></span></p>`;
 
+const aboutCard = (base: string, profile: Profile, as: NewPage["about"]) => {
+  if (as === "later") {
+    return "";
+  }
+  return as === "marked"
+    ? `<div data-view-name="profile-card-about"><section><h2>About</h2>${longText(profile.about)}</section></div>`
+    : `<div><div><div><h2>About</h2><div><a href="${base}/edit/forms/summary/new/"></a></div></div><div>${longText(profile.about)}</div></div></div>`;
+};
+
 export const newTop = (base: string, profile: Profile, shown: NewPage) =>
-  `<div class="_0c1"><h2>3 new notices</h2><p>See all</p></div><div class="_9d2"><section aria-label="Primary content">
+  `<div class="_0c1"><h2>3 new notices</h2><p>See all</p></div><main class="_9d2"><section aria-label="Primary content">
 <div><section componentkey="5f0c"><a href="${base}/" componentkey="topcard-logo-image-referencekey"><figure></figure></a>
 <div><div><div><div><div><div><h2 class="_77e">${profile.name}</h2></div></div>${shown.pronouns === undefined ? "" : `<p>${shown.pronouns}</p>`}<div><a href="/trust/verification/"><div><p>Verify in 2 minutes</p></div></a></div></div>
 <p>${profile.headline}</p><p>Acme · Example University</p><div><p>Exampleville</p><p>·</p><p><a href="${base}/overlay/contact-info/">Contact info</a></p></div></div></div></div></section></div>
-<div><div><div><h2>Activity</h2></div><div>${longText("A post of somebody else.")}</div></div></div>${
-    shown.aboutLater === true
-      ? ""
-      : `<div><div><div><h2>About</h2><div><a href="${base}/edit/forms/summary/new/"></a></div></div><div>${longText(profile.about)}</div></div></div>`
-  }</section></div>`;
+<div><div><div><h2>Activity</h2></div><div>${longText("A post of somebody else.")}</div></div></div>${aboutCard(
+    base,
+    profile,
+    shown.about
+  )}</section></main>`;
 
 const role = (
   base: string,
   key: string,
   r: readonly [string, string, string]
 ) =>
-  `<div componentkey="entity-collection-item-${key}"><a href="https://www.linkedin.com/company/1/"><figure></figure></a><a href="${base}/details/experience/edit/forms/position/${key}/"><div><div><div><p>${r[0]}</p><p>${r[1]}</p></div></div><p>${r[2]}</p><p>Exampleville · Hybrid</p></div></a><p>A note of LinkedIn's</p></div>`;
+  `<div componentkey="entity-collection-item-${key}"><a href="https://www.linkedin.com/company/1/"><figure></figure></a><a href="${base}/details/experience/edit/forms/position/${key}/"><div><div><div><p>${r[0]}</p><p>${r[1]}</p></div></div>${r[2] === undefined ? "" : `<p>${r[2]}</p>`}<p>Exampleville · Hybrid</p></div></a><p>A note of LinkedIn's</p></div>`;
 
 const LISTS = {
   education: (base: string, { schools }: Profile) =>
@@ -45,13 +56,17 @@ const LISTS = {
           `<div><a href="${base}/details/education/edit/forms/${key}/"><div><div><p>${s.school}</p><p>${s.degree}</p></div><p>${s.start} – ${s.end}</p></div></a></div>`
       )
       .join("")}</div>`,
-  experience: (base: string, { roles }: Profile, { grouped }: NewPage) =>
+  experience: (
+    base: string,
+    { roles }: Profile,
+    { grouped, undated }: NewPage
+  ) =>
     [...roles]
       .map(([key, r]) =>
         role(base, key, [
           r.title,
           `${r.company} · ${r.employment}`,
-          `${r.start} - ${r.end ?? "Present"}`,
+          undated === true ? undefined : `${r.start} - ${r.end ?? "Present"}`,
         ])
       )
       .join("<hr>") +

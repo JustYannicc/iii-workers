@@ -290,7 +290,8 @@ test("reads the stand-in's profile, its lists and their ids, through LinkedIn's 
   assert.equal(profile.name, "Example Person");
   assert.equal(profile.headline, "Engineer at Acme");
   assert.equal(profile.about, "I build things.");
-  assert.equal(profile.open_to_work?.open, false);
+  // No card says so: that the person is not open to work is nothing the page says.
+  assert.deepEqual(profile.not_read, ["open_to_work"]);
   assert.deepEqual(profile.experience, [
     {
       company: "Acme · Full-time",
@@ -340,24 +341,24 @@ test("reads the new page LinkedIn serves some accounts, and says what it could n
   ]);
 });
 
-test("an About that is not drawn yet is not read, and a role among several of a company keeps its title alone", async () => {
-  const profile = await onNewPage({
-    aboutLater: true,
+test("on the new page an About that is not drawn is not read, a place is never given as dates, and grouped roles keep what is theirs", async () => {
+  const later = await onNewPage({
+    about: "later",
     grouped: [
       { id: 31, title: "Lead" },
       { id: 32, title: "Intern" },
     ],
+    undated: true,
   });
-  assert.ok(!("about" in profile));
-  assert.deepEqual(profile.not_read, ["about", "open_to_work", "featured"]);
-  assert.deepEqual(
-    profile.experience?.map(({ company, id, title }) => [id, title, company]),
-    [
-      ["12", "Engineer", "Acme · Full-time"],
-      ["31", "Lead", null],
-      ["32", "Intern", null],
-    ]
-  );
+  assert.ok(!("about" in later));
+  assert.deepEqual(later.not_read, ["about", "open_to_work", "featured"]);
+  assert.deepEqual(later.experience, [
+    { company: "Acme · Full-time", dates: null, id: "12", title: "Engineer" },
+    { company: null, dates: "2017 - 2019", id: "31", title: "Lead" },
+    { company: null, dates: "2017 - 2019", id: "32", title: "Intern" },
+  ]);
+  const marked = await onNewPage({ about: "marked" });
+  assert.equal(marked.about, "I build things.");
 });
 
 test("sets the headline and the about section on the stand-in's forms, holding Save to the text typed", async () => {

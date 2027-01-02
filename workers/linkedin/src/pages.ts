@@ -49,7 +49,7 @@ export const PROFILE = {
    * The top card's "Contact info" link, which names the profile's own address whatever address
    * was asked for. Not the page's canonical `<link>`: web-sessions withholds every `link` element.
    */
-  link: 'main a[href*="/overlay/contact-info/"]',
+  link: 'a[href*="/overlay/contact-info/"]',
   name: "main h1",
   openToWork: {
     card: 'section[data-view-name="profile-card-open-to-work"]',
@@ -66,11 +66,16 @@ export const PROFILE = {
  */
 const CONTACT_LINE = '~ div > p > a[href*="/overlay/contact-info/"]';
 const LONG_TEXT = '[data-testid="expandable-text-box"]';
-const ABOUT_CARD = `div:has(> h2):has(a[href*="/edit/forms/summary/"]) ~ div ${LONG_TEXT}`;
+/** The About card: marked as one, or the one whose heading stands beside the link that edits it. */
+const ABOUT_TEXT = [
+  `[data-view-name="profile-card-about"] ${LONG_TEXT}`,
+  `div:has(> h2):has(a[href*="/edit/forms/summary/"]) ~ div ${LONG_TEXT}`,
+];
 export const NEW_PROFILE = {
-  about: ABOUT_CARD,
+  about: ABOUT_TEXT.join(", "),
   /** The button that opens the rest of a long text, whose words are in the text read. */
-  aboutMore: `${ABOUT_CARD} button`,
+  aboutMore: ABOUT_TEXT.map((text) => `${text} button`).join(", "),
+  /** LinkedIn lets nobody be without a headline, so the first line under the name is it. */
   headline: `div:has(h2) ~ p:has(${CONTACT_LINE})`,
   name: `div:has(~ p):has(${CONTACT_LINE}) h2`,
 } as const;
@@ -97,7 +102,7 @@ const ROLE = '[componentkey^="entity-collection-item"]';
  * what a featured item looks like there, so none is read.
  */
 export const NEW_ENTRY = {
-  /** A role under a company that holds several: its title is its own, its company is not in it. */
+  /** A role under a company that holds several: the company is said once, above them all. */
   grouped: `${ROLE} li:has(${editLink("experience")})`,
   item: {
     education: `[data-testid^="profile_EducationDetailsSection"] div:has(> ${editLink("education")})`,
@@ -108,8 +113,11 @@ export const NEW_ENTRY = {
   lines: {
     first: "p",
     second: `${ENTRY.edit} p + p`,
+    /** The dates, or what stands in their place when there are none: a role's location. */
     third: `${ENTRY.edit} div + p`,
   },
+  /** A grouped role's lines: its title, then its kind and its dates, or its dates alone. */
+  rest: [`${ENTRY.edit} p + p`, `${ENTRY.edit} p + p + p`],
 } as const;
 
 export const EXPERIENCE = {

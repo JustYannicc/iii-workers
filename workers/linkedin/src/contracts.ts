@@ -107,7 +107,7 @@ export const getProfile = defineFunction({
     sections: Schema.optionalKey(
       Schema.Array(Section).annotate({
         description:
-          "Only these lists, each a page of its own at the person's pace; all when left out. The top of the profile (name, headline, about, open to work) is always read",
+          "Only these lists, each a page of its own at the person's pace; all when left out. The top of the profile (name, headline, about, open to work) is always looked at",
       })
     ),
   }),
