@@ -17,20 +17,27 @@ export const area: Area = {
       capability:
         "`SqlClient` (template tag, `sql.insert`, `sql.in`, `.values`, `.raw`, `.unprepared`) and `SqlError`",
       onIii:
-        "Each statement is one call to the engine's `database` worker, and the worker's errors become Effect's reasons (`UniqueViolation`, `LockTimeoutError`).",
+        "Each statement is one call to the engine's `database` worker, and the worker's errors become Effect's reasons (`UniqueViolation`, `LockTimeoutError`). SQLite unless `dialect` names PostgreSQL.",
       backedBy: "`database::query`, `database::execute`",
       adapter:
-        "`iii-effect-adapters/sql-client` `layer({ connection, maxRows, statementTimeout, transactionTimeout, nested })`",
+        "`iii-effect-adapters/sql-client` `layer({ connection, dialect, maxRows, statementTimeout, transactionTimeout, nested })`",
       status: "adapter",
       evidence: {
-        engine: ["packages/iii-effect-adapters/live/sql-client.ts"],
-        test: ["packages/iii-effect-adapters/tests/sql-client.test.ts"],
+        engine: [
+          "packages/iii-effect-adapters/live/sql-client.ts",
+          "packages/iii-effect-adapters/live/postgres.ts",
+        ],
+        test: [
+          "packages/iii-effect-adapters/tests/sql-client.test.ts",
+          "packages/iii-effect-adapters/tests/sql-postgres.test.ts",
+        ],
         source: [
           "packages/iii-effect-adapters/src/sql-client.ts",
           "packages/iii-effect-adapters/src/sql-connection.ts",
+          "packages/iii-effect-adapters/src/sql-postgres.ts",
           "packages/iii-effect-adapters/src/database.ts",
         ],
-        note: SCRATCH,
+        note: BOTH,
       },
     },
     {
@@ -215,10 +222,10 @@ export const area: Area = {
       },
     },
     {
-      id: "postgres-or-mysql-through-the-database",
-      capability: "Postgres or MySQL through the `database` worker",
+      id: "mysql-through-the-database",
+      capability: "MySQL through the `database` worker",
       onIii:
-        "The worker speaks both, and `database::listDatabases` names each connection's `driver`. The client needs Postgres's `$1` placeholders and each dialect's error codes (SQLSTATE for Postgres, the server's error number for MySQL) in place of rusqlite's names.",
+        "The worker speaks it, and `database::listDatabases` names each connection's `driver`. The client has SQLite and PostgreSQL; it would need MySQL's statements and the server's error numbers.",
       backedBy:
         "`database::listDatabases`, `database::query`, `database::execute`",
       adapter: "`iii-effect-adapters/sql-client`",
@@ -231,8 +238,8 @@ export const area: Area = {
           "effect/src/sql/SqlError.ts",
         ],
         unverified:
-          "No Postgres or MySQL connection was configured or run; the dialects, placeholders and error codes are read from the worker's source on its current main. The engine run shows only `listDatabases` naming a SQLite `driver`.",
-        note: "Effect's core has `Statement.makeCompilerSqlite` and `SqlError.classifySqliteError` only; a Postgres or MySQL compiler and classifier live in `@effect/sql-pg` and `@effect/sql-mysql2`.",
+          "No MySQL connection was configured or run; its error codes are read from the worker's source. The engine run shows only `listDatabases` naming a SQLite `driver`.",
+        note: "Effect's core has no MySQL compiler or classifier; they live in `@effect/sql-mysql2`.",
       },
     },
     {
