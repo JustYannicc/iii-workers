@@ -54,7 +54,11 @@ def wait(probe, reason, timeout=30):
 
 
 def run(*args, timeout=60):
-    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout).stdout
+    done = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if done.returncode:
+        print("Said:", (done.stdout + done.stderr).strip()[-500:], flush=True)
+    done.check_returncode()
+    return done.stdout
 
 
 def hex_cmd(*args, timeout=60):
@@ -151,10 +155,16 @@ def history():
     return rows
 
 
+def begin():
+    # "discarded" and "cancelled" are logged before Hex is ready for the next one.
+    wait(idle, "Hex is not ready for the next dictation")
+    hex_cmd("dictation", "start")
+
+
 def dictate(index, lose_target=False):
     clear()
     clip = speech(index)
-    hex_cmd("dictation", "start")
+    begin()
     time.sleep(0.4)
     run("afplay", clip)
     if lose_target:
@@ -225,12 +235,12 @@ def event_log():
     require(copied in {"copied", "pasted"}, "bad copy-only phase")
     print("Observed Mac copy-only phase", copied)
     hex_cmd("labs", "off", "copy-only")
-    hex_cmd("dictation", "start")
+    begin()
     time.sleep(1)
     stop = subprocess.run([HEX, "dictation", "stop"], capture_output=True, timeout=30)
     require(stop.returncode in (0, 1), "unexpected silent stop status")
     wait(lambda: phases()[-1:] == ["discarded"], "silence was not discarded")
-    hex_cmd("dictation", "start")
+    begin()
     time.sleep(1)
     hex_cmd("dictation", "cancel")
     wait(lambda: phases()[-1:] == ["cancelled"], "no cancellation")
