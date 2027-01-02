@@ -52,8 +52,8 @@ const readPage = (account: string, startHistoryId: string) =>
     })
     .pipe(
       service.as(Page),
-      Effect.catchTag("ServiceRefused", (error) =>
-        error.status === NOT_FOUND ? Effect.undefined : Effect.fail(error)
+      Effect.catchTag("ServiceRefused", (refusal) =>
+        refusal.status === NOT_FOUND ? Effect.undefined : Effect.fail(refusal)
       )
     );
 
@@ -92,78 +92,97 @@ const readThread = (account: string, id: string) =>
     })
     .pipe(service.as(Conversation));
 
+/** What one page of the history says of the conversation. */
+const changesIn = (page: typeof Page.Type | undefined, thread_id: string) => {
+  const records = page?.history ?? [];
+  const here = ({ message }: { message: { threadId: string } }) =>
+    message.threadId === thread_id;
+  return {
+    added: records.flatMap(({ messagesAdded = [] }) =>
+      messagesAdded.filter(here)
+    ),
+    deleted: records.some(({ messagesDeleted = [] }) =>
+      messagesDeleted.some(here)
+    ),
+    // A partial page is enough to advance to its last record, never to the
+    // mailbox head. A page without a usable boundary needs a fresh baseline.
+    next:
+      page?.nextPageToken === undefined ? page?.historyId : records.at(-1)?.id,
+  };
+};
+
+/** The last message that is new, and that somebody else wrote. */
+const replyIn = (
+  { messages }: typeof Conversation.Type,
+  before: Snapshot,
+  added: ReturnType<typeof changesIn>["added"]
+) => {
+  const known = new Set(before.message_ids);
+  const ignored = new Set(
+    added
+      .filter(({ message }) => hidden(message.labelIds ?? []))
+      .map(({ message }) => message.id)
+  );
+  return messages.findLast(
+    ({ id, labelIds }) =>
+      !known.has(id) && !ignored.has(id) && !hidden(labelIds ?? [])
+  )?.id;
+};
+
 export const lookAtThread = (
   { account, thread_id }: Thread,
   before: Seen<Snapshot> | undefined
 ) =>
   Effect.gen(function* look() {
-    const named = account ?? before?.snapshot.account ?? "";
-    const page =
-      before === undefined ? undefined : yield* pageFor(named, before.version);
-    const records = page?.history ?? [];
-    // A partial page is enough to advance to its last record, never to the
-    // mailbox head. A page without a usable boundary needs a fresh baseline.
-    const next =
-      page?.nextPageToken === undefined ? page?.historyId : records.at(-1)?.id;
-    const added = records.flatMap((row) =>
-      (row.messagesAdded ?? []).filter(
-        ({ message }) => message.threadId === thread_id
-      )
-    );
-    const deleted = records.some((row) =>
-      row.messagesDeleted?.some(({ message }) => message.threadId === thread_id)
-    );
-    if (
-      before !== undefined &&
-      next !== undefined &&
-      !deleted &&
-      added.length === 0
-    ) {
+    if (before === undefined) {
+      const named = account ?? "";
+      // Read the position first. Mail arriving between the two reads is already
+      // in message_ids when history presents it on the following pass.
+      const { historyId } = yield* position(named);
+      const { messages } = yield* readThread(named, thread_id);
+      return {
+        snapshot: {
+          account: named,
+          answer_id: null,
+          gone_at: null,
+          message_ids: messages.map(({ id }) => id),
+          thread_id,
+        },
+        version: historyId,
+      };
+    }
+    const named = account ?? before.snapshot.account;
+    const page = yield* pageFor(named, before.version);
+    const { added, deleted, next } = changesIn(page, thread_id);
+    if (next !== undefined && !deleted && added.length === 0) {
       return { snapshot: before.snapshot, version: next };
     }
-    // Read the position first. Mail arriving between the two reads is already
-    // in message_ids when history presents it on the following pass.
     const version = next ?? (yield* position(named)).historyId;
     const thread = yield* readThread(named, thread_id).pipe(
-      Effect.catchTag("ServiceRefused", (error) =>
-        before !== undefined && error.status === NOT_FOUND
-          ? Effect.undefined
-          : Effect.fail(error)
+      Effect.catchTag("ServiceRefused", (refusal) =>
+        refusal.status === NOT_FOUND ? Effect.undefined : Effect.fail(refusal)
       )
     );
     if (thread === undefined) {
       const now = yield* Clock.currentTimeMillis;
       return {
         snapshot: {
+          ...before.snapshot,
           account: named,
-          answer_id: before?.snapshot.answer_id ?? null,
           gone_at: new Date(now).toISOString(),
           message_ids: [],
-          thread_id,
         },
         version,
       };
     }
-    const known = new Set(before?.snapshot.message_ids);
-    const ignored = new Set(
-      added
-        .filter(({ message }) => hidden(message.labelIds ?? []))
-        .map(({ message }) => message.id)
-    );
-    const reply =
-      before === undefined
-        ? undefined
-        : thread.messages.findLast(
-            ({ id, labelIds }) =>
-              !known.has(id) && !ignored.has(id) && !hidden(labelIds ?? [])
-          );
     return {
       snapshot: {
+        ...before.snapshot,
         account: named,
-        answer_id: reply?.id ?? before?.snapshot.answer_id ?? null,
+        answer_id:
+          replyIn(thread, before.snapshot, added) ?? before.snapshot.answer_id,
         gone_at: null,
         message_ids: thread.messages.map(({ id }) => id),
-        thread_id,
       },
       version,
     };
@@ -177,7 +196,9 @@ export const threadWatching = watching({
   ),
   look: lookAtThread,
   news: (told, now) =>
-    now.gone_at === null && told.answer_id !== now.answer_id ? ["answered"] : [],
+    now.gone_at === null && told.answer_id !== now.answer_id
+      ? ["answered"]
+      : [],
   quota: quotaPerAccount(),
   withAccount: (thing) =>
     service.find(thing.account).pipe(

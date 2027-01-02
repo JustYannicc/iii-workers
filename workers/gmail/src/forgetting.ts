@@ -25,9 +25,9 @@ import { raiseNotSent } from "./scheduled-tell.ts";
 import * as scheduled from "./scheduled.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { threadWatching } from "./thread-watch.ts";
 import type { Snoozed } from "./snooze-contracts.ts";
 import * as snoozed from "./snooze.ts";
+import { threadWatching } from "./thread-watch.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

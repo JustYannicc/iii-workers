@@ -106,7 +106,10 @@ test("restart keeps the baseline and reports only the new reply", async () => {
     return ok({ messages: [original, { id: "m2", snippet: "private" }] });
   }, state);
   const answer = await next.run(begin());
-  assert.deepEqual(answer.untold.map(({ kind }) => kind), ["answered"]);
+  assert.deepEqual(
+    answer.untold.map(({ kind }) => kind),
+    ["answered"]
+  );
   assert.equal(answer.snapshot.answer_id, "m2");
   assert.equal(JSON.stringify(answer).includes("private"), false);
 });
@@ -143,10 +146,13 @@ test("a failed look and a lost history cursor do not mean gone", async () => {
   assert.equal(result._tag, "Failure");
   const reset = mailbox(
     (input) =>
-      input.path.endsWith("/history") ? refused(404, "expired") : initial(input),
+      input.path.endsWith("/history")
+        ? refused(404, "expired")
+        : initial(input),
     state
   );
-  assert.equal((await reset.run(begin())).status, "active");
+  const goesOn = await reset.run(begin());
+  assert.equal(goesOn.status, "active");
   const removed = mailbox(
     ({ path }) =>
       path.endsWith("/history")
@@ -156,7 +162,10 @@ test("a failed look and a lost history cursor do not mean gone", async () => {
   );
   const end = await removed.run(begin());
   assert.equal(end.status, "completed");
-  assert.deepEqual(end.untold.map(({ kind }) => kind), ["gone"]);
+  assert.deepEqual(
+    end.untold.map(({ kind }) => kind),
+    ["gone"]
+  );
 });
 
 test("one history read per account and pass, only the matching thread answers", async () => {
@@ -184,9 +193,10 @@ test("one history read per account and pass, only the matching thread answers", 
   );
   const reads = worker.sent.filter(({ path }) => path.endsWith("/history"));
   assert.deepEqual(
-    reads.map(({ account: name }) => name).toSorted(),
-    ["home", "work"]
+    new Set(reads.map(({ account: name }) => name)),
+    new Set(["home", "work"])
   );
+  assert.equal(reads.length, 2);
   assert.deepEqual(
     worker.told.map(({ watch_id, items }) => [
       watch_id,
@@ -194,4 +204,34 @@ test("one history read per account and pass, only the matching thread answers", 
     ]),
     [["w1", ["answered"]]]
   );
+});
+
+test("a long history is read on from where the page ended", async () => {
+  const state = memoryState();
+  await mailbox(initial, state).run(begin());
+  const first = mailbox(
+    () =>
+      ok({
+        history: [
+          {
+            id: "11",
+            messagesAdded: [{ message: { id: "x1", threadId: "t2" } }],
+          },
+        ],
+        historyId: "99",
+        nextPageToken: "more",
+      }),
+    state
+  );
+  const quiet = await first.run(begin());
+  assert.deepEqual(quiet.untold, []);
+  const next = mailbox(({ path, query }) => {
+    if (path.endsWith("/history")) {
+      assert.equal(query?.startHistoryId, "11");
+      return change("messagesAdded", "m2");
+    }
+    return ok({ messages: [original, { id: "m2", labelIds: ["INBOX"] }] });
+  }, state);
+  const answer = await next.run(begin());
+  assert.equal(answer.snapshot.answer_id, "m2");
 });
