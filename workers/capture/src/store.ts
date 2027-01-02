@@ -8,6 +8,8 @@ import { Context, Effect, Option, Schema, Semaphore } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 
+import { warnFull, warnNearlyFull } from "./capacity-notice.ts";
+import { nearlyFull } from "./capacity.ts";
 import { RECENT_LIMIT } from "./contracts.ts";
 import type { Detail, Item, Preview } from "./contracts.ts";
 import {
@@ -95,18 +97,34 @@ const sizeOf = (record: CaptureRecord) =>
   (record.quote?.bytes ?? 0) +
   (record.wav?.bytes ?? 0);
 
+const usedBytes = listRefs.pipe(
+  Effect.map((records) =>
+    records.reduce((sum, record) => sum + sizeOf(record), 0)
+  )
+);
+
+const knownPolicy = Effect.flatten(savePolicy).pipe(
+  Effect.filterOrFail(
+    (policy) => policy !== undefined,
+    () => unavailable
+  )
+);
+
+export const storageUsage = Effect.gen(function* measureOriginals() {
+  const { maxBytes } = yield* knownPolicy;
+  return { maxBytes, usedBytes: yield* usedBytes };
+}).pipe(Effect.catchTag("CallFailed", fromCall));
+
 const checkCapacity = (bytes: number) =>
   Effect.gen(function* checkStoredTotal() {
-    const policy = yield* yield* savePolicy;
-    if (!policy || bytes > policy.maxBytes) {
+    const policy = yield* knownPolicy;
+    // An original larger than the entire allowance still needs no index read.
+    const total = bytes > policy.maxBytes ? bytes : (yield* usedBytes) + bytes;
+    if (total > policy.maxBytes) {
+      yield* warnFull;
       return yield* unavailable;
     }
-    const stored = yield* listRefs;
-    const total = stored.reduce((sum, record) => sum + sizeOf(record), 0);
-    if (total + bytes > policy.maxBytes) {
-      return yield* unavailable;
-    }
-    return policy;
+    return { ...policy, warn: nearlyFull(total, policy.maxBytes) };
   });
 
 // A retry still needs its body checked against the original, even at capacity.
@@ -205,7 +223,7 @@ export const save = (
       }
       return yield* conflict;
     }
-    const { titleEnabledAtSave, transcribeNewRecordings } =
+    const { titleEnabledAtSave, transcribeNewRecordings, warn } =
       yield* checkCapacity(sizeOf(original));
     const indexedOriginal: CaptureRecord =
       seconds === undefined
@@ -230,6 +248,9 @@ export const save = (
     const indexed = sample ? { ...mine, sample } : mine;
     const written = yield* createRef(item.id, indexed);
     if (written.swapped) {
+      if (warn) {
+        yield* warnNearlyFull;
+      }
       return { created: true, id: item.id };
     }
     if (

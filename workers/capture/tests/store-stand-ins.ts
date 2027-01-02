@@ -7,7 +7,9 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
+import { queueNotice } from "iii-effect-adapters/device-notice";
 import { deleteObject, presignUrl } from "iii-effect-adapters/storage";
+import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
 import { claimNamespace, privateAccessors } from "iii-effect/private-state";
 
 import { transcriptionMoved } from "../src/contracts.ts";
@@ -175,12 +177,17 @@ export const storeWorld = (
       Effect.sync(() => ({ deleted: objects.delete(key) }))
     )
   );
-  const layer = standIns.pipe(
+  const { layer: notices, queue } = deviceQueue();
+  const delivery = { beforeSend: Effect.void };
+  const layer = Layer.merge(standIns, notices).pipe(
     Layer.provideMerge(
       testLayer({
         caller: { worker: "capture" },
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
+          if (functionId === queueNotice.id) {
+            return Effect.andThen(delivery.beforeSend, proceed);
+          }
           if (
             functionId === privateState.swap.id &&
             transcriptWrite.timeout !== "none" &&
@@ -278,9 +285,11 @@ export const storeWorld = (
   );
   return {
     claims,
+    delivery,
     disk,
     failures,
     layer,
+    queue,
     records,
     refusals,
     sent,
