@@ -21,6 +21,8 @@ export interface Listed {
   /** Whether the person gave it its name. */
   readonly isGiven?: boolean | undefined;
   readonly fromEmail?: boolean | undefined;
+  /** An older MCP account goes back to its typed label when its title comes off. */
+  readonly originalLabel?: boolean;
   /** Where nothing names it: what stands in on a console of one's own, its service's name. */
   readonly service?: string | undefined;
   /** Its site, which tells it from another one of the same email. */
@@ -28,7 +30,12 @@ export interface Listed {
 }
 
 /** What an account goes by while nobody gave it a name: `name` is whatever its service calls it. */
-export type OwnName = "email" | "name" | "phone number" | "service";
+export type OwnName =
+  | "original"
+  | "email"
+  | "name"
+  | "phone number"
+  | "service";
 
 export interface Called {
   /** What stands readable for it, and tells it from the others of its service. */
@@ -121,8 +128,13 @@ const kindOf = (own: string | undefined): OwnName =>
 
 /** What it would go by without the name the person gave it, where it has one that shows. */
 const givenOf = (listed: Listed, isShown: boolean): Pick<Called, "given"> =>
-  listed.isGiven === true && isShown
-    ? { given: kindOf(ownNameOf(listed)) }
+  listed.isGiven === true && (isShown || listed.originalLabel === true)
+    ? {
+        given:
+          listed.originalLabel === true
+            ? "original"
+            : kindOf(ownNameOf(listed)),
+      }
     : {};
 
 /** On a stream or a shared screen. One whose name is covered is numbered past those of the others. */

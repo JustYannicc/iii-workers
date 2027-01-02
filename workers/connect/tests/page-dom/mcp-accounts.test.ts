@@ -1565,3 +1565,20 @@ test.each([
     );
   }
 );
+
+test("a titled MCP account can go back to its original typed label", async () => {
+  const page = draw(
+    { ...ROW, accounts: [{ ...own("connected", "work"), title: "Office" }] },
+    () => ({ renamed: true })
+  );
+  await choose(page.container, "Office", "Rename");
+  await pressIn(dialog(), "Use the original name again");
+  await settled(() => {
+    assert.deepEqual(page.calls, [
+      {
+        functionId: "connect::mcp-accounts::rename",
+        payload: { label: "work", service: "cloudflare" },
+      },
+    ]);
+  });
+});

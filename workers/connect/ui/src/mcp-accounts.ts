@@ -91,8 +91,8 @@ export const mcpCalled = (
       .map((each) => ({
         id: each.label,
         name: titleOf(name, accounts, each.label),
-        // A label typed before Rename was there stays its name: no other is under it.
-        isGiven: each.title !== undefined && isOwnLabel(each.label),
+        isGiven: each.title !== undefined,
+        originalLabel: !isOwnLabel(each.label),
       })),
     live
   ).get(label) ?? openly(titleOf(name, accounts, label));

@@ -56,6 +56,9 @@ export interface ShownRow extends Shown {
 
 /** The words on the button that takes the person's name off: what the account goes by then. */
 const wayBack = (own: OwnName, from: string): string => {
+  if (own === "original") {
+    return "Use the original name again";
+  }
   if (own === "name") {
     return `Use the name from ${from} again`;
   }
