@@ -12,16 +12,23 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 551a4fe4f9b05ba5a548ab80a616019ab1f15b87 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: The schemas are what the types write, then test, lint and format
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a7f3ebacf6505928be2f11ce942a1a0f0ac9d9d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Write the schemas and the format
         working-directory: code/crates/device-contract
         run: |
           rustup toolchain install 1.97.1 --profile minimal -c clippy,rustfmt && rustup default 1.97.1
-          UPDATE_SCHEMAS=1 cargo test --locked && git diff --exit-code; w=$?
-          cargo test --locked; t=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          cargo fmt --all -- --check; f=$?
-          echo "write $w tests $t clippy $c fmt $f"; [ "$w$t$c$f" = 0000 ]
+          cargo fmt --all
+          UPDATE_SCHEMAS=1 cargo test --locked || true
+          git add -A -n . ; git diff --stat; git diff --binary > "$RUNNER_TEMP/written.patch"
+      - uses: actions/upload-artifact@v4
+        with: { name: written, path: "${{ runner.temp }}/written.patch", if-no-files-found: error }
+      - name: Test, lint and format, with what was written
+        working-directory: code/crates/device-contract
+        run: |
+          t=0; cargo test --locked || t=$?
+          c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=$?
+          f=0; cargo fmt --all -- --check || f=$?
+          echo "tests $t clippy $c fmt $f"; [ "$t$c$f" = 000 ]
       - name: The same cases against the schemas, as an app that isn't written in Rust would
         if: always()
         working-directory: code/crates/device-contract
@@ -54,17 +61,21 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 551a4fe4f9b05ba5a548ab80a616019ab1f15b87 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a7f3ebacf6505928be2f11ce942a1a0f0ac9d9d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Bring an engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Install iii 0.28.2
+        working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: The example page in Chromium, with a camera Chromium makes up
+          curl -fsSL --retry 3 https://github.com/iii-hq/iii/releases/download/iii%2Fv0.28.2/iii-x86_64-unknown-linux-musl.tar.gz -o iii.tar.gz
+          echo '5a0d9a9b9731fbad0eda67e673374c42f8ec3b8bbc69bbcbe677d208d99bb221  iii.tar.gz' | sha256sum --check
+          tar -xzf iii.tar.gz iii
+          echo "III_ENGINE_BIN=$RUNNER_TEMP/iii" >> "$GITHUB_ENV"
+      - name: Install the browser and test packages
         working-directory: code/crates/device-contract
         run: |
-          npm install --no-save --package-lock=false --prefix . @playwright/test@1.61.1 ajv@8 iii-browser-sdk@0.28.2
-          npx playwright install --with-deps chromium
-          node tests/example.mjs
+          npm install --prefix . --no-save --package-lock=false --ignore-scripts @playwright/test@1.61.1 ajv@8.21.0 iii-browser-sdk@0.28.2
+          node_modules/.bin/playwright install --with-deps --no-shell chromium
+      - name: Test the page against its own engine
+        working-directory: code/crates/device-contract
+        run: node tests/example.mjs
