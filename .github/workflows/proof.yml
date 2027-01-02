@@ -16,8 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "why the page restyles in a switch: main of 2 January", at: 6a441a6cddc667daf8b6cb126323a80af848d63b, folder: ".", run: "bash \"$RUNNER_TEMP/switch/job.sh\" \"$RUNNER_TEMP/switch\" --why" }
-          - { name: "why the page restyles in a switch: all our open pull requests together", at: 3b10da3d52dd0823dabfa6192b4dfad4e2b1eff5, folder: ".", run: "bash \"$RUNNER_TEMP/switch/job.sh\" \"$RUNNER_TEMP/switch\" --why" }
+          - { name: "a chat switch before and after the edge rules: all our open pull requests together", at: 3b10da3d52dd0823dabfa6192b4dfad4e2b1eff5, folder: ".", run: "bash \"$RUNNER_TEMP/switch/job.sh\" \"$RUNNER_TEMP/switch\" --edge" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -49,7 +48,7 @@ jobs:
       - name: Get the measuring script of this run
         run: |
           mkdir -p "$RUNNER_TEMP/switch" && cd "$RUNNER_TEMP/switch"
-          for f in job.sh switch-profile.mjs switch-profile.test.mjs; do curl -fsSL --retry 6 --retry-all-errors -O "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/switch/$f"; done
+          for f in job.sh switch-profile.mjs switch-profile.test.mjs edge.mjs edge.py; do curl -fsSL --retry 6 --retry-all-errors -O "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/switch/$f"; done
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
@@ -58,4 +57,4 @@ jobs:
       - name: Keep the result
         if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "switch-${{ strategy.job-index }}", path: "switch-profile.*", if-no-files-found: ignore, retention-days: 7 }
+        with: { name: "switch-${{ strategy.job-index }}", path: "results", if-no-files-found: ignore, retention-days: 7 }

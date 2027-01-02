@@ -24,4 +24,15 @@ toolchain() { rustup show active-toolchain || rustup toolchain install; }
 export COLD_START_ADE_BIN="$CARGO_TARGET_DIR/debug/ade"
 export COLD_START_SESSION_MANAGER_BIN="$CARGO_TARGET_DIR/debug/session-manager"
 node --test "$scripts/switch-profile.test.mjs"
-node "$scripts/switch-profile.mjs" "${2:---route-websocket}"
+if [ "${2:-}" = --edge ]; then
+  node "$scripts/edge.mjs"
+  mkdir -p results
+  for state in before after; do
+    if [ $state = after ]; then python3 "$scripts/edge.py"; git diff --stat; (cd ade/web && pnpm exec vite build --sourcemap hidden >/dev/null); touch ade/build.rs; (cd ade && SKIP_WEB_BUILD=1 cargo build --locked --bin ade); fi
+    node "$scripts/switch-profile.mjs"
+    mv switch-profile.json "results/$state.json"; mv switch-profile.txt "results/$state.txt"
+    node "$scripts/switch-profile.mjs" --why; mv switch-profile.json "results/$state-why.json"; rm switch-profile.txt
+  done
+else
+  node "$scripts/switch-profile.mjs" "${2:---route-websocket}"
+fi
