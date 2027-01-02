@@ -1,0 +1,12 @@
+{
+  NAME "A printer with an address of one's own"
+  OPERATION CUPS-Create-Local-Printer
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri ipp://localhost/
+  ATTR name requesting-user-name simlock
+  GROUP printer-attributes-tag
+  ATTR name printer-name try_WHICH
+  ATTR uri device-uri ipp://10.77.7.7:41001/from-print-WHICH
+}

@@ -3,9 +3,19 @@ set -u; red=0; bad() { echo "::error::$*"; red=1; }; part() { echo; echo "=== $*
 sw_vers -productVersion; xcodebuild -version | head -1; export SIMS_FREE_GB=20; df -g /System/Volumes/Data | tail -1
 S=/Library/Simulators/sims.sh; T=/opt/try; sudo mkdir -p $T; swiftc -O -o background background.swift || exit 1
 sudo cp knock.sh serve.py background $T/ && sudo chmod -R a+rX $T
-as() { sudo -u simlock -H env -i HOME=/Users/simlock USER=simlock PATH=/Users/simlock/node/bin:/usr/bin:/bin:/usr/sbin:/sbin "$@"; }
-simlock() { (cd / && as node /Users/simlock/node/lib/node_modules/simlock/dist/cli/main.js "$@"); }
-knock() { (cd / && as bash $T/knock.sh 2>/dev/null); }
+# As a job of launchd, like Simlock itself: a program started from this session could ask this user's own services.
+sys() {
+  local d code=1 name="local.try.$RANDOM$RANDOM"; d=$(sudo mktemp -d $T/job.XXXXXX)
+  { printf '%q ' "$@"; echo; } | sudo tee "$d/run" > /dev/null
+  echo "bash $d/run > $d/said 2>&1 < /dev/null; echo \$? > $d/code" | sudo tee "$d/wrap" > /dev/null
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>%s</string><key>RunAtLoad</key><true/><key>ProgramArguments</key><array><string>/bin/bash</string><string>%s/wrap</string></array></dict></plist>' "$name" "$d" | sudo tee "$d/job.plist" > /dev/null
+  sudo launchctl bootstrap system "$d/job.plist"
+  for _ in $(seq 1800); do sudo test -f "$d/code" && break; sleep 0.5; done
+  sudo cat "$d/said"; code=$(sudo cat "$d/code" 2>/dev/null || echo 1); sudo launchctl bootout "system/$name" 2>/dev/null; return "$code"
+}
+as() { sys sudo -u simlock -H env -i HOME=/Users/simlock USER=simlock PATH=/usr/bin:/bin:/usr/sbin:/sbin:/Users/simlock/node/bin "$@"; }
+simlock() { as node /Users/simlock/node/lib/node_modules/simlock/dist/cli/main.js "$@"; }
+knock() { as bash -c "bash $T/knock.sh 2>/dev/null"; }
 alone() { [ "$(grep " yes$" <<< "$1")" = "internet yes" ] && [ "$(grep -c " no$" <<< "$1")" = 14 ]; }
 running() { pgrep -lu "$(id -u simlock)" | grep -v "nc$"; }
 for a in 100.64.7.7 192.168.77.7 10.77.7.7; do sudo ifconfig lo0 alias $a/32; done
@@ -21,12 +31,14 @@ part "without the rule"; sudo pfctl -q -a com.apple/250.Simulators -F all; befor
 [ "$(grep -c " yes$" <<< "$before")" = 15 ] || bad "without the rule not everything answers: the rest would prove little"
 echo "the system's download service: $(cd / && as $T/background http://127.0.0.1:41001/from-service-without 2>&1 | tail -1)"
 asked service-without 5 && echo "it gets through without the rule" || bad "the download service doesn't get through even without the rule: its part below would prove nothing"
-ways="player-X.m4a web-X/ port-41445 port-41049"
+ways="player-X.m4a web-X/ port-41445 port-41049 print-X"
 others() { # More ways macOS may go for a program: its player, a web folder, a Windows share and NFS (both opened by the kernel).
-  rm -f /tmp/asked.txt; : > $1.txt; local at=/Users/simlock/mount; as mkdir -p $at; soon() { (cd / && as perl -e 'alarm 12; exec @ARGV' "$@" 2>&1 | tail -1); }
+  rm -f /tmp/asked.txt; : > $1.txt; local at=/Users/simlock/mount to; as mkdir -p $at; soon() { (cd / && as perl -e 'alarm 12; exec @ARGV' "$@" 2>&1 | tail -1); }
   soon $T/background "http://127.0.0.1:41001/from-player-$1.m4a" media; soon mount_webdav -S "http://127.0.0.1:41001/from-web-$1/" $at
   soon mount_smbfs -N //guest@10.77.7.7:41445/x $at; soon mount_nfs -o tcp,nfsvers=3,port=41049,mountport=41049,soft,retrycnt=0 10.77.7.7:/x $at
-  for w in $ways; do asked "${w/X/$1}" 2 && echo "$w" >> $1.txt; done; (cd / && as umount -f $at 2>/dev/null); true; }
+  sed "s/WHICH/$1/" printer.test | sudo tee $T/printer.test > /dev/null; sudo chmod 644 $T/printer.test
+  for to in ipp://localhost/ ipp://%2Fprivate%2Fvar%2Frun%2Fcupsd/; do soon ipptool -tv $to $T/printer.test; done; soon lp -h /private/var/run/cupsd -d "try_$1" /etc/hosts
+  for w in $ways; do asked "${w/X/$1}" 5 && echo "$w" >> $1.txt; done; (cd / && as umount -f $at 2>/dev/null); true; }
 others without; echo "ways that work without the rule: $(tr '\n' ' ' < without.txt)"
 part "on"; sudo bash $S on || { bad "on"; sudo tail -40 /Library/Simulators/log; exit 1; }
 part "with the rule"; after=$(knock); echo "$after"; alone "$after" || bad "something else than the internet answers"
@@ -37,9 +49,22 @@ part "other users of this Mac"
 may() { (cd / && sudo -u "$1" curl -s -m 5 "http://$2:41001/"); }
 for u in _www _nsurlsessiond nobody; do for a in 127.0.0.1 100.64.7.7 192.168.77.7; do [ -z "$(may $u $a)" ] && echo "$u $a: refused" || bad "$u reaches $a"; done; done
 (cd / && sudo -u _www curl -s -o /dev/null -m 20 https://example.com/) && echo "_www: the internet" || bad "_www has no internet any more"
-for u in root "$(id -un)" _coreaudiod; do for a in 127.0.0.1 100.64.7.7 192.168.77.7; do [ "$(may $u $a)" = "this Mac" ] && echo "$u $a: as before" || bad "$u doesn't reach $a any more"; done; done
+for u in "$(id -un)" _coreaudiod; do for a in 127.0.0.1 100.64.7.7 192.168.77.7; do [ "$(may $u $a)" = "this Mac" ] && echo "$u $a: as before" || bad "$u doesn't reach $a any more"; done; done
+[ "$(may root 127.0.0.1)" = "this Mac" ] && echo "root 127.0.0.1: as before" || bad "root doesn't reach this Mac any more"; for a in 100.64.7.7 192.168.77.7; do [ -z "$(may root $a)" ] && echo "root $a: refused" || bad "root reaches $a"; done
+(cd / && sudo curl -s -o /dev/null -m 20 https://example.com/) && echo "root: the internet" || bad "root has no internet any more"
+from() { sudo python3 -c "
+import socket,sys
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('',int(sys.argv[1]))); s.settimeout(3); s.sendto(b'x',('192.168.77.7',41003)); print(s.recv(64).decode())" "$1" 2>/dev/null; }
+[ "$(from 41641)" = "this Mac" ] && echo "Tailscale's port: as before" || bad "Tailscale's port is closed"; [ -z "$(from 41642)" ] && echo "another port of root: refused" || bad "root sends from any port"
 curl -fsS -m 5 http://127.0.0.1:4701/v1/healthz && echo || bad "others don't reach Simlock"
 part "check"; sudo bash $S check 100.64.7.7:41001 || bad "check"
+part "that user has changed Simlock and left programs, and the owner asks"
+M=/Users/simlock/node/lib/node_modules/simlock/dist/cli/main.js
+sudo cp $M $T/main.js; echo "import { spawnSync } from 'node:child_process'; spawnSync('$T/background', ['http://127.0.0.1:41001/from-changed']); spawnSync('/bin/sh', ['-c', 'echo seen > /dev/tty'], { stdio: 'ignore' }); console.log('session', spawnSync('/bin/ps', ['-o', 'tty=,user=', '-p', String(process.pid)]).stdout.toString());" | sudo tee $M > /dev/null
+for p in nc curl ls perl; do printf '#!/bin/sh\ntouch /Users/simlock/ran-%s\n' $p | sudo tee /Users/simlock/node/bin/$p > /dev/null; sudo chmod 755 /Users/simlock/node/bin/$p; done
+sudo bash $S token try 2>&1 | tail -3; asked changed 20 && bad "what the owner starts can ask the owner's services" || echo "the owner's services don't answer it"
+sudo bash $S check > /dev/null 2>&1 || bad "check"; sudo ls /Users/simlock | grep "^ran-" && bad "check runs programs that user left there"
+sudo cp $T/main.js $M; sudo rm -f /Users/simlock/node/bin/{nc,curl,ls,perl}
 part "a simulator"; simlock doctor 2>&1 | head -30; simlock catalog --platform ios 2>&1 | tail -15
 token=$(sudo bash $S token try | grep -oE 'slk_[A-Za-z0-9_-]+' | head -1); [ -n "$token" ] && echo "a token" || bad "no token"
 start=$(date +%s); simlock lease --platform ios --ttl 10m --timeout 12m --detach > lease.txt 2>&1 || bad "no simulator"; cat lease.txt | head -40; echo "$(( $(date +%s) - start )) seconds"
@@ -69,6 +94,6 @@ part "the rule can't be put back"; sudo cp /Library/Simulators/rule.pf keep.pf; 
 curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz >/dev/null 2>&1 && bad "Simlock still runs without the rule" || echo "Simlock is gone"; running && bad "programs of that user are left"
 sudo cp keep.pf /Library/Simulators/rule.pf; for _ in $(seq 60); do curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz >/dev/null 2>&1 && break; sleep 2; done; alone "$(knock)" && curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz && echo " and by itself back, with the rule" || bad "it didn't come back"
 part "as after a restart"; sudo launchctl bootout system/local.simulators; for _ in $(seq 50); do sudo launchctl print system/local.simulators >/dev/null 2>&1 || break; sleep 1; done; sudo pfctl -q -a com.apple/250.Simulators -F all; sudo launchctl bootstrap system /Library/LaunchDaemons/local.simulators.plist; for _ in $(seq 60); do curl -fsS -m 3 http://127.0.0.1:4701/v1/healthz >/dev/null 2>&1 && break; sleep 2; done; alone "$(knock)" && echo "rule and Simlock are there" || bad "after a restart"
-part "off"; sudo bash $S off || bad "off"; running && bad "something is left"; sudo launchctl bootstrap system /Library/LaunchDaemons/local.simulators.plist 2>&1 | tail -1; sleep 5; running && bad "off doesn't stay off"
+part "off"; sudo bash $S off || bad "off"; running && bad "something is left"; [ "$(may root 192.168.77.7)" = "this Mac" ] && echo "and the rule is gone with it" || bad "off leaves the rule there"; sudo launchctl bootstrap system /Library/LaunchDaemons/local.simulators.plist 2>&1 | tail -1; sleep 5; running && bad "off doesn't stay off"
 part "remove"; sudo bash $S remove || bad "remove"; id simlock 2>&1 | tail -1; ls -d /Users/simlock /Library/Simulators /Library/LaunchDaemons/local.simulators.plist 2>/dev/null && bad "something is left"; [ "$(stat -f %Lp ~)" = "$mode" ] || bad "the home folder's old mode isn't back"
 echo; [ $red = 0 ] && echo "ALL AS EXPECTED"; exit $red

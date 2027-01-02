@@ -6,7 +6,7 @@ class Q(h.BaseHTTPRequestHandler):
             who = subprocess.run(["sudo", "lsof", "-nP", "-iTCP:%d" % self.client_address[1]], capture_output=True, text=True).stdout.splitlines()[1:]
             print("   asked:", self.path, "by", sorted({" ".join(l.split()[:3:2]) for l in who if ":%d->" % self.client_address[1] in l}), flush=True)
         self.send_response(200); self.end_headers(); self.wfile.write(b"this Mac")
-    do_HEAD = do_OPTIONS = do_PROPFIND = do_GET
+    do_HEAD = do_OPTIONS = do_PROPFIND = do_POST = do_GET
     def log_message(self, *a): pass
 class V6(h.ThreadingHTTPServer): address_family = socket.AF_INET6
 def udp(at, family):

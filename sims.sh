@@ -16,13 +16,34 @@ stop() { echo "sims: STOP: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || stop "start it with sudo"
 ME=$(cd "$(dirname "$0")" && pwd)/$(basename "$0"); cd /
 exists() { id "$WHO" >/dev/null 2>&1; }
-as() { sudo -u "$WHO" -H env -i HOME=$HOME_OF USER=$WHO LOGNAME=$WHO PATH=$HOME_OF/node/bin:/usr/bin:/bin:/usr/sbin:/sbin "$@"; }
+as() { sudo -u "$WHO" -H env -i HOME=$HOME_OF USER=$WHO LOGNAME=$WHO PATH=/usr/bin:/bin:/usr/sbin:/sbin:$HOME_OF/node/bin "$@"; }
 simlock() { as node $MAIN/cli/main.js "$@"; }
 
+# A program started from the owner's Terminal can ask the owner's own services, whoever it runs as: their download
+# service then goes to private networks for it, in their name. It also has their terminal. So whatever starts a
+# program of $WHO runs as a job of launchd instead, as Simlock does, and only its words come back.
+apart() {
+  local job=$NAME.once out code i=0 word
+  mkdir -p $AT; chown root:wheel $AT; chmod 755 $AT; [ "$ME" = $AT/sims.sh ] || cp "$ME" $AT/sims.sh; chown root:wheel $AT/sims.sh; chmod 755 $AT/sims.sh
+  out=$(mktemp -d $AT/once.XXXXXX); plutil -create xml1 "$out/job.plist"
+  plutil -insert Label -string $job "$out/job.plist"; plutil -insert RunAtLoad -bool true "$out/job.plist"
+  plutil -insert EnvironmentVariables -json '{}' "$out/job.plist"; plutil -insert ProgramArguments -json '[]' "$out/job.plist"
+  for word in "SUDO_USER=${SUDO_USER:-}" "SIMS_FREE_GB=${SIMS_FREE_GB:-50}"; do plutil -insert "EnvironmentVariables.${word%%=*}" -string "${word#*=}" "$out/job.plist"; done
+  for word in /bin/bash $AT/sims.sh once "$out" "$@"; do plutil -insert ProgramArguments.$i -string "$word" "$out/job.plist"; i=$((i + 1)); done
+  launchctl bootout system/$job 2>/dev/null || true
+  launchctl bootstrap system "$out/job.plist"
+  for _ in $(seq 900); do [ -f "$out/code" ] && break; sleep 1; done
+  cat "$out/said" 2>/dev/null || true; code=$(cat "$out/code" 2>/dev/null || echo 1)
+  launchctl bootout system/$job 2>/dev/null || true; rm -rf "$out"; exit "$code"
+}
+
 rules() { pfctl -a $ANCHOR -s rules 2>/dev/null; }
-load() { pfctl -q -a $ANCHOR -f $AT/rule.pf 2>/dev/null || return 1; pf_on || pfctl -q -E 2>/dev/null; WANTED=$(rules); [ "$(grep -c '^block' <<< "$WANTED")" -ge 3 ]; }
+load() { pfctl -q -a $ANCHOR -f $AT/rule.pf 2>/dev/null || return 1; pf_on || pfctl -q -E 2>/dev/null; WANTED=$(rules); [ "$(grep -c '^block' <<< "$WANTED")" -ge 2 ] && print_shut; }
 pf_on() { pfctl -s info 2>/dev/null | grep -q '^Status: Enabled' && pfctl -s rules 2>/dev/null | grep -q 'anchor "com.apple/\*"'; }
-holds() { pf_on && [ "$(rules)" = "$WANTED" ]; }
+# The printing service runs as root and goes to whatever address a new printer has: that user doesn't get to ask it.
+PRINT=/private/var/run/cupsd
+print_shut() { [ ! -S $PRINT ] || ls -le $PRINT | grep -q "user:$WHO deny" || chmod +a "user:$WHO deny read,write" $PRINT; }
+holds() { pf_on && [ "$(rules)" = "$WANTED" ] && print_shut; }
 # Not what the rule says, but what it does: a port of this Mac that root reaches and that user doesn't.
 works() {
   local port=$((20000 + RANDOM % 10000)) pid ok=1
@@ -39,7 +60,14 @@ end_all() {
   launchctl bootout "user/$id" 2>/dev/null || true
   for _ in 1 2 3 4 5; do pkill -KILL -u "$id" 2>/dev/null || break; sleep 1; done
 }
+unload() { pfctl -q -a $ANCHOR -F all 2>/dev/null || true; }
 loaded() { launchctl print system/$NAME >/dev/null 2>&1; }
+
+case "${1:-}" in
+setup | check | token) [ "${SIMS_APART:-}" = 1 ] || apart "$@" ;;
+once) # only launchd calls this: once FOLDER WORDS...
+  out=$2; shift 2; code=0; SIMS_APART=1 bash $AT/sims.sh "$@" > "$out/said" 2>&1 < /dev/null || code=$?; echo "$code" > "$out/code"; exit 0 ;;
+esac
 
 case "${1:-}" in
 setup)
@@ -61,19 +89,28 @@ setup)
   ! dseditgroup -o checkmember -m "$WHO" admin >/dev/null 2>&1 || stop "$WHO is an administrator"
   # Some services of macOS fetch for any program that asks, under a user of their own: a rule for $WHO alone
   # leaves that way round open. So to this Mac itself and to private networks only these may go: root, the
-  # Mac's owner, names (_mdnsresponder) and sound (_coreaudiod, for AirPlay). Everybody else keeps the internet.
+  # Mac's owner, names (_mdnsresponder) and sound (_coreaudiod, for AirPlay). Everybody else keeps the internet over
+  # IPv4; IPv6 is closed for them altogether, because devices at home have public addresses there.
   # pf has no "all but these four", only ranges: between them, and above the last one.
   owner=$(id -u "${SUDO_USER:?start it with sudo as the owner of this Mac}"); last=0; rest=""
   for uid in $({ id -u _mdnsresponder; id -u _coreaudiod; echo "$owner"; } | sort -nu); do
     [ $((uid - last)) -le 1 ] || rest="$rest $last >< $uid,"; last=$uid
   done
   [ "$owner" -gt 500 ] && [ "$(id -u "$WHO")" -gt "$owner" ] || stop "$WHO has to come after the owner of this Mac"
+  # A shared folder (SMB, NFS) is opened by macOS's kernel, as root, whoever asked. So while simulators are on, root
+  # opens nothing into private networks either: network drives and backups to them pause. What stays for root is this
+  # Mac itself but for its own shares, names, the clock, and Tailscale's own port.
+  near="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15"
+  asks="{ 1:52, 54:66, 68:122, 124:5349, 5354:65535 }"   # all but names, an address, the clock, and finding each other
   cat > $AT/rule.pf <<R
 pass in quick proto tcp to any port $PORT user $WHO keep state
-block return out quick inet6 proto { tcp, udp } all user $WHO
-block return out quick inet6 proto { tcp, udp } all user _nsurlsessiond
-block return out quick inet proto { tcp, udp } to { self, 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } user { $rest > $last }
-block return out quick inet6 proto { tcp, udp } to { self, ::1, fc00::/7, fe80::/10, ff00::/8, ::ffff:0:0/96 } user { $rest > $last }
+block return out quick inet6 proto { tcp, udp } all user { $rest > $last }
+block return out quick inet proto { tcp, udp } to { self, 127.0.0.0/8, 224.0.0.0/3, $near } user { $rest > $last }
+block return out quick inet proto tcp to { $near } user root
+block return out quick inet proto udp from any port != 41641 to { $near } port $asks user root
+block return out quick inet6 proto tcp to { fc00::/7, fe80::/10 } user root
+block return out quick inet6 proto udp from any port != 41641 to { fc00::/7, fe80::/10 } port $asks user root
+block return out quick proto { tcp, udp } to { self, 127.0.0.0/8, ::1 } port { 111, 139, 445, 2049 } user root
 R
   [ "$ME" = $AT/sims.sh ] || cp "$ME" $AT/sims.sh; chown root:wheel $AT/*; chmod 644 $AT/rule.pf; chmod 755 $AT/sims.sh
   load && works || stop "the rule doesn't hold; nothing was installed"
@@ -97,11 +134,11 @@ C
 </dict></plist>
 P
   chown root:wheel $PLIST; chmod 644 $PLIST; loaded || launchctl disable system/$NAME
-  end_all
+  end_all; unload
   say "ready, and off. Next: sudo bash $AT/sims.sh on" ;;
 run)
   # launchd starts this, also after a restart. No rule, no Simlock.
-  trap 'end_all' EXIT; trap 'exit 0' TERM INT
+  trap 'end_all; unload' EXIT; trap 'exit 0' TERM INT
   end_all
   load && works || stop "the rule doesn't hold, so nothing starts"
   say "$(date '+%F %T') the rule holds, Simlock starts"
@@ -117,7 +154,7 @@ on)
   tail -5 $AT/log >&2; stop "Simlock doesn't answer" ;;
 off)
   launchctl disable system/$NAME 2>/dev/null || true; launchctl bootout system/$NAME 2>/dev/null || true
-  for _ in $(seq 45); do loaded || break; sleep 1; done; end_all
+  for _ in $(seq 45); do loaded || break; sleep 1; done; end_all; unload
   if exists && pgrep -lu "$(id -u "$WHO")"; then stop "these still run"; fi; say off ;;
 token) simlock token create --role agent --label "${2:?a label}" --expires-in 90d ;;
 check)
@@ -133,8 +170,8 @@ check)
   [ $red = 0 ] && say "ALL AS IT SHOULD BE" || stop "not all as it should be" ;;
 remove)
   bash "$ME" off || true
-  rm -f $PLIST; exists && { sysadminctl -deleteUser "$WHO" >/dev/null 2>&1 || true; }; exists && stop "the user is still there"
-  rm -rf "$HOME_OF"; pfctl -q -a $ANCHOR -F all 2>/dev/null || true
+  rm -f $PLIST; while ls -le $PRINT 2>/dev/null | grep -q "user:$WHO deny"; do chmod -a# 0 $PRINT || break; done; for _ in 1 2 3 4 5; do exists || break; sysadminctl -deleteUser "$WHO" >/dev/null 2>&1 || true; sleep 2; done; exists && stop "the user is still there"
+  rm -rf "$HOME_OF"; unload
   [ -f $AT/home ] && read -r mode h < $AT/home && chmod "$mode" "$h"
   rm -rf $AT; say "all of it is gone" ;;
 *) sed -n '2,9p' "$ME"; exit 2 ;;
