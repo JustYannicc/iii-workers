@@ -1,11 +1,11 @@
-name: Related chats with the newest main
+name: Who sent a message, with the newest main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  AT: "fcc8091646c2857e24643782eba0d9bcad532957"
+  AT: "ad720282726e4f63c5b8fa314061f02baac27318"
   BASE: "e247fb683070fe294c381576dd2a72a7829e059a"
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -58,6 +58,11 @@ jobs:
           pnpm --filter chat-app typecheck
           pnpm --filter chat-app typecheck:e2e
           pnpm --filter chat-app lint:design
+      - name: The harness's own page
+        if: matrix.checks
+        run: |
+          pnpm --filter '@iii-workers/harness-ui...' install --frozen-lockfile
+          cd harness/ui && pnpm exec tsc --noEmit && pnpm exec vitest run
       - name: Check the changed page files
         if: matrix.checks
         working-directory: ade/web
@@ -147,7 +152,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fcc8091646c2857e24643782eba0d9bcad532957 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ad720282726e4f63c5b8fa314061f02baac27318 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
