@@ -72,6 +72,8 @@ jobs:
       matrix:
         include:
           - { agent: grok }
+          - { agent: droid, format: acp-daemon }
+          - { agent: droid, format: acp }
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
