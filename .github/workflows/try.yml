@@ -19,7 +19,7 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1
           mkdir w && cd w && git init -q .
-          for v in "before 144017bc415f7a3feaebc0b6a676d404e71cf5a2" "after NEWHASH"; do set -- $v
+          for v in "before 144017bc415f7a3feaebc0b6a676d404e71cf5a2" "after 73f38a9fd675b33c96813e7d72447fce9ea913e1"; do set -- $v
             git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $2 && git checkout -qf FETCH_HEAD
             cp ../try/hold-build.spec.ts ../try/keys-try-fixture-page.ts ../try/keys-try.fixture.tsx ade/web/e2e/
             pnpm install --frozen-lockfile --ignore-scripts > /dev/null
@@ -43,3 +43,23 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pics, path: "${{ runner.temp }}/pics", if-no-files-found: ignore }
+  code:
+    name: The terminal's tests, types and style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          npm install -g pnpm@11.13.1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 73f38a9fd675b33c96813e7d72447fce9ea913e1 && git checkout -qf FETCH_HEAD
+          pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - working-directory: ade/web
+        run: |
+          F="src/components/ui/terminal/src/surface.ts src/components/ui/terminal/src/surface.test.ts"; red=0
+          pnpm exec vitest run src/components/ui/terminal || red=1
+          pnpm exec biome check $F || red=1
+          pnpm exec eslint $F || red=1
+          pnpm exec tsc -p tsconfig.app.json --noEmit || red=1
+          exit $red
