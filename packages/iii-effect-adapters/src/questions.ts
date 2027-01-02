@@ -141,7 +141,8 @@ export const named = <E, R, A, E2, R2>(
           place.known = name;
           return yield* ask(second(name));
         }),
-      // What it named may be gone. Find out anew before asking there again.
+      // What it named may be gone, and a statement that asks there fails the packet.
+      // That one transaction is refused, and the next one finds out anew.
       failed: () => {
         place.known = undefined;
         one.failed?.();

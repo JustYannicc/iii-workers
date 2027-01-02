@@ -19,6 +19,9 @@ import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
 // COMMIT. Access's check of the key adds five, in access/tests/key-check-trips.
 const most = { admission: 5, "last check": 4, settlement: 5 } as const;
 const mostInATurn = 20 - 5;
+// Before the questions travelled together one request asked as many. Fewer round
+// trips must never be bought with more questions.
+const mostQuestions = 40;
 
 const routeLock = /FROM gateway_route_state\s+WHERE pool = \$1 FOR UPDATE/u;
 const kindOf = (
@@ -101,6 +104,10 @@ test("one request waits for the database only a few times in its turn", async ()
         );
       }
       assert.ok(inTurn <= mostInATurn);
+      assert.ok(
+        all <= mostQuestions,
+        `${all} questions, at most ${mostQuestions}`
+      );
       yield* Fiber.interrupt(active.service);
     }).pipe(
       Effect.scoped,

@@ -17,10 +17,18 @@ import {
   within,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
-import { both, question, statement } from "iii-effect-adapters/questions";
+import {
+  both,
+  named,
+  nothing,
+  question,
+  statement,
+} from "iii-effect-adapters/questions";
 import { test } from "vitest";
 
 import { onRouteRetry, transactionWith } from "../src/routing/transaction.ts";
+import type { Hook } from "../src/routing/types.ts";
+import { openOutbox } from "../src/team/outbox.ts";
 import { packetReader } from "./postgres-packets.ts";
 import { postgresWithFaults } from "./team-postgres.ts";
 
@@ -63,6 +71,12 @@ const values = SqlClient.SqlClient.use((sql) =>
 const write = (value: string) =>
   SqlClient.SqlClient.use((sql) => sql`INSERT INTO written VALUES (${value})`);
 const one = statement((sql) => sql`SELECT 1 AS one`);
+const ticket = () => ({
+  id: randomUUID(),
+  provider: "lab",
+  model: "tiny",
+  peakStreams: 1,
+});
 const noWork = () => Effect.succeed({ value: undefined });
 const isLost = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) &&
@@ -127,6 +141,134 @@ test("a lost lease is told even if a statement beside its check fails", async ()
         Exit.isFailure(yield* Effect.exit(fencedWith(guarded, broken, noWork)))
       );
       assert.equal(seen.faults, 1);
+    })
+  );
+});
+
+test("a lost lease is told once if the last packet fails beside its check", async () => {
+  await run(() =>
+    Effect.gen(function* tellAtTheEnd() {
+      const { sql, token } = yield* setup;
+      const { guarded, seen } = confirmed(token);
+      yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp() + interval '1 second'`;
+      const exit = yield* Effect.exit(
+        fencedWith(guarded, one, () =>
+          Effect.gen(function* outliveLease() {
+            yield* sql`INSERT INTO written VALUES ('before')`;
+            // By the clock, which the rollback cannot turn back.
+            yield* sql`SELECT pg_sleep(extract(epoch FROM
+              expires_at - clock_timestamp()) + 0.01) FROM pool_leases`;
+            return {
+              value: undefined,
+              last: statement(() => sql`SELECT 1 / (SELECT 0)`),
+            };
+          })
+        )
+      );
+      assert.ok(Exit.isFailure(exit) && !isLost(exit));
+      assert.equal(seen.faults, 1);
+      assert.deepEqual(yield* values, []);
+    })
+  );
+});
+
+test("work that fails without a savepoint is never saved, even if somebody catches it", async () => {
+  await run(() =>
+    Effect.gen(function* caught() {
+      const { token } = yield* setup;
+      const half = Effect.andThen(write("half"), Effect.fail("no more"));
+      const exit = yield* Effect.exit(
+        fenced(token, Effect.ignore(within(token, half)))
+      );
+      assert.ok(Exit.isFailure(exit));
+      assert.deepEqual(yield* values, []);
+      // In a transaction of its own it has a savepoint, which takes the half back.
+      const { withTransaction } = yield* SqlClient.SqlClient;
+      yield* withTransaction(
+        Effect.andThen(Effect.ignore(within(token, half)), write("other"))
+      );
+      assert.deepEqual(yield* values, ["other"]);
+    })
+  );
+});
+
+test("a remembered place that is gone costs one transaction, and the next finds the new one", async () => {
+  await run(() =>
+    Effect.gen(function* moved() {
+      const { sql, token } = yield* setup;
+      yield* sql`CREATE SCHEMA first`;
+      yield* sql`CREATE TABLE first.place AS SELECT 'here' AS value`;
+      const look = named(
+        question(
+          (client) => client`SELECT quote_ident(nspname) AS name
+            FROM pg_namespace WHERE nspname IN ('first', 'second')`,
+          Schema.Struct({ name: Schema.String }),
+          ([row]) => Effect.succeed(row?.name ?? "")
+        ),
+        (schema) =>
+          question(
+            (client) =>
+              client`SELECT value FROM ${client.literal(schema)}.place`,
+            Schema.Struct({ value: Schema.String }),
+            ([row]) => Effect.succeed(row?.value)
+          )
+      );
+      const ask = fencedWith(token, look, (answer) =>
+        answer.pipe(Effect.map((value) => ({ value })))
+      );
+      assert.equal(yield* ask, "here");
+      assert.equal(yield* ask, "here");
+      yield* sql`ALTER SCHEMA first RENAME TO second`;
+      assert.ok(Exit.isFailure(yield* Effect.exit(ask)));
+      assert.equal(yield* ask, "here");
+    })
+  );
+});
+
+test("a second choice saves the first delivery and then its own, together", async () => {
+  await run((trips) =>
+    Effect.gen(function* secondChoice() {
+      const { sql, token } = yield* setup;
+      const outbox = yield* openOutbox(token);
+      const book = (work: Hook) =>
+        transactionWith(
+          { ...token, check: check(token), lease: token },
+          nothing,
+          () => work.pipe(Effect.map((value) => ({ value })))
+        );
+      const [first, second] = [ticket(), ticket()];
+      yield* book(outbox.begin(first, "blue", "caller", 0));
+      yield* book(
+        outbox.finish(first.id, "throttled", undefined, "reselecting")
+      );
+      const from = trips.length;
+      yield* book(
+        Effect.andThen(
+          outbox.finish(first.id, "throttled", undefined, "retried"),
+          outbox.begin(second, "blue", "caller", 0)
+        )
+      );
+      const last = trips
+        .slice(from)
+        .find((trip) =>
+          trip.some((text) => text.includes("UPDATE gateway_outbox"))
+        );
+      const at = (words: string) =>
+        last?.findIndex((text) => text.includes(words)) ?? -1;
+      assert.ok(at("UPDATE gateway_outbox") >= 0);
+      assert.ok(at("UPDATE gateway_outbox") < at("INSERT INTO gateway_outbox"));
+      assert.ok(at("INSERT INTO gateway_outbox") < at("FROM pool_leases"));
+      const rows = yield* sql<{
+        delivery: string;
+        ready: boolean;
+      }>`SELECT delivery, ready FROM gateway_outbox`;
+      assert.deepEqual(
+        new Map(rows.map(({ delivery, ready }) => [delivery, ready])),
+        new Map([
+          [first.id, true],
+          [second.id, false],
+        ])
+      );
     })
   );
 });
