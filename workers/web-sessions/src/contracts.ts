@@ -135,7 +135,7 @@ export const run = defineFunction({
 });
 
 export const json = defineFunction({
-  title: "Read data from a website",
+  title: "Read or change data on a website",
   callerBound: true,
   description:
     "Calls one of a website's own JSON endpoints as a signed-in account, without opening a page. For service workers, not agents.",
