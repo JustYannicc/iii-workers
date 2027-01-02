@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 23a35f4a938ca272cff74c1dad7d57f6a399b8ca && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git afda029365e75ba84c9628b6441c3d10afef38ab && git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: python3 -m pip install -q pytest pytest-xdist pyyaml && python3 -m pytest -q kits/base/tests
