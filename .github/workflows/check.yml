@@ -1,0 +1,21 @@
+name: Where the console is cut
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+jobs:
+  cuts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { name: [main, map-before, map-after, find-before, find-after] } }
+    name: ${{ matrix.name }}
+    steps:
+      - run: |
+          git init -q . && git config user.email a@b.c && git config user.name proof
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git ${{ github.sha }}
+          git show FETCH_HEAD:patches/${{ matrix.name }}.patch > /tmp/p.patch; [ ! -s /tmp/p.patch ] || git apply --index /tmp/p.patch
+          git show FETCH_HEAD:patches/cuts.mjs > ade/web/cuts.mjs
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && node cuts.mjs
