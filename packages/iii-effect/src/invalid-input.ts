@@ -5,7 +5,7 @@ import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-import type { AnySpec, FunctionSpec } from "./contract.ts";
+import type { AnySpec, FunctionSpec, WireSchema } from "./contract.ts";
 import { places } from "./error-places.ts";
 
 const NEUTRAL = "Expected a value that meets the contract";
@@ -198,6 +198,10 @@ const diagnostic = (
     return NEUTRAL;
   }
 };
+
+/** Why a stored value does not fit, said as of a call's input. */
+export const unfit = <A>(schema: WireSchema<A>, stored: RejectedInput) =>
+  diagnostic({ input: schema }, stored);
 
 export const invalidInput = <I>(
   spec: FunctionSpec<I, unknown, unknown>,

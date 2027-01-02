@@ -5,6 +5,7 @@ import { Config, Effect, Schedule, Schema, SchemaAST } from "effect";
 
 import { defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
+import { unfit } from "./invalid-input.ts";
 import { jsonFormat } from "./json-format.ts";
 
 /** A stored value the worker refused: it did not decode, or the configuration worker refused to read it. */
@@ -189,7 +190,11 @@ export const decodeSettings = <A>(
 ): Effect.Effect<A, SettingsRejected> =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(schema))(stored ?? {}).pipe(
     Effect.mapError(
-      (issue) => new SettingsRejected({ entry, reason: issue.message })
+      (issue) =>
+        new SettingsRejected({
+          entry,
+          reason: unfit(schema, { issue, value: stored }),
+        })
     )
   );
 
