@@ -13,6 +13,7 @@ import { CloakHQ } from "./cloakhq.ts";
 import { buildVersion } from "./contracts.ts";
 import { TAGS, isVersion } from "./manifest.ts";
 import { settings } from "./settings.ts";
+import { renewFor } from "./starts.ts";
 
 /** How many versions are remembered: the oldest go first. */
 const REMEMBERED = 30;
@@ -121,8 +122,15 @@ export const look = schedule(
       const log = yield* EvlogLogger;
       for (const tag of TAGS) {
         // Nothing was ever handed for it: no browser of that platform runs here.
-        if ((yield* readKept(tag)).current !== undefined) {
+        const kept = yield* readKept(tag);
+        if (kept.current !== undefined) {
           log.set({ look: { [tag]: yield* lookFor(tag) } });
+          const { pinned } = yield* CloakHQ;
+          const noted = Option.getOrUndefined(yield* readOffered(tag));
+          if (noted?.offered !== undefined && noted.pinned === pinned) {
+            const went = yield* renewFor(tag, noted.offered, pinned);
+            log.set({ renew: { [tag]: went } });
+          }
         }
       }
     }).pipe(Effect.orDie)

@@ -80,9 +80,15 @@ The browser downloads the archive from CloakHQ with the key as a bearer token, k
 
 CloakBrowser checks the key with CloakHQ at every launch, and exits with a status when it won't run: 77 when the key is invalid, expired or missing, 76 when the plan's sessions are all in use, 78 when it can't reach CloakHQ, 79 for a `--license-route` that isn't valid or a `~/.cloakbrowser` it can't write to. Only 77 is about the key. The browser then launches its own Chromium and reports `launch_failed` with that exit status under `provider` in `browser::chromium::status`.
 
+## A build that does not start
+
+The browser takes each new build by itself, so the worker also finds the way back by itself. After handing out a build it asks the browser every two minutes how that launch went (`browser::chromium::status`), until it knows. A build that started is the one to go back to. One that did not start is held back for a day: the next launch gets the last build that did, and then the new one is tried once more. Another build from CloakHQ is tried at once. `cloakbrowser::status` names the one held back as `held_back`.
+
+Exit statuses 76 to 79 say nothing of the build and hold nothing back, and neither does a download that is still running. A version set in `CLOAKBROWSER_VERSION` is never swapped for another. A build that starts and then fails on a page is not noticed: set `CLOAKBROWSER_VERSION` to go back from one.
+
 ## A browser that stays open
 
-The browser takes a new build only as it starts: at the first tab after its last one went to sleep, or after a restart. So one whose tabs stay in use goes on with an old build. Once an hour, or at most once per `check_every_minutes` where that is longer, this worker looks which build CloakHQ offers for the platforms the browser has started on (a job of iii's `cron` worker), and keeps in its `state` scope when it first saw each version. The **CloakBrowser** row on Connections then says which version the browser last started, and which one is out once a newer one than that has been out for more than a day. A further release does not begin that day again. A rebuild under the same version number is taken at the next start too, but not said there.
+The browser takes a new build only as it starts: at the first tab after its last one went to sleep, or after a restart. So one whose tabs stay in use goes on with an old build. While a newer one is out, the hourly look asks the browser to start anew (`browser::chromium::renew`), which it does only while nobody uses it. A browser without that function goes on until its last tab sleeps. Once an hour, or at most once per `check_every_minutes` where that is longer, this worker looks which build CloakHQ offers for the platforms the browser has started on (a job of iii's `cron` worker), and keeps in its `state` scope when it first saw each version. The **CloakBrowser** row on Connections then says which version the browser last started, and which one is out once a newer one than that has been out for more than a day. A further release does not begin that day again. A rebuild under the same version number is taken at the next start too, but not said there.
 
 ## The device seed
 

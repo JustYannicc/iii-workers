@@ -17,6 +17,7 @@ import { look, versionLive } from "./offered.ts";
 import { machineSeedLayer } from "./seed.ts";
 import { cloakbrowser } from "./service.ts";
 import { settings } from "./settings.ts";
+import { started } from "./starts.ts";
 import { statusLive } from "./status.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
@@ -30,7 +31,11 @@ const worker = layer({
 
 runMain(
   Layer.mergeAll(
-    Layer.mergeAll(serve(launchLive, statusLive, versionLive), look.layer).pipe(
+    Layer.mergeAll(
+      serve(launchLive, statusLive, versionLive),
+      look.layer,
+      started.layer
+    ).pipe(
       Layer.provide(
         Layer.mergeAll(
           settings.layer,

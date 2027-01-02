@@ -18,6 +18,7 @@ import { look, versionLive } from "../src/offered.ts";
 import { MachineSeed } from "../src/seed.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { started } from "../src/starts.ts";
 import { statusLive } from "../src/status.ts";
 
 export const KEY = "cb_test-key-NEVER-logged-0123456789";
@@ -120,6 +121,19 @@ export interface Run {
   readonly recognised?: Recognition;
   /** state::* fails. */
   readonly stateDown?: boolean;
+  /** What the browser says of its provider's part in the latest launch; no answer unless given. */
+  readonly launched?: () => {
+    readonly build: string;
+    readonly code?: string;
+    readonly exit_code?: number;
+    readonly state: string;
+    readonly timestamp: number;
+  };
+  /** The browser's answer when it is asked to start anew. */
+  readonly renews?: () => {
+    readonly reason?: string;
+    readonly renewed: boolean;
+  };
   /** state::* never answers. */
   readonly stateHangs?: boolean;
 }
@@ -140,7 +154,8 @@ export const run = async <A, E>(
   const key = options.key ?? { value: KEY };
   const worker = Layer.mergeAll(
     serve(launchLive, statusLive, versionLive),
-    look.layer
+    look.layer,
+    started.layer
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -168,6 +183,16 @@ export const run = async <A, E>(
             return Effect.fail(
               new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
             );
+          }
+          if (functionId === "browser::chromium::renew" && options.renews) {
+            return Effect.succeed(options.renews());
+          }
+          if (functionId === "browser::chromium::status") {
+            return options.launched === undefined
+              ? Effect.fail(
+                  new CallFailed({ code: "TIMEOUT", functionId, message: "x" })
+                )
+              : Effect.succeed({ provider: options.launched() });
           }
           if (functionId !== "secrets::resolve") {
             return proceed;

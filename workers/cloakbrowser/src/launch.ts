@@ -11,6 +11,7 @@ import { LastPlatform, readLicence } from "./key.ts";
 import { platformTag } from "./manifest.ts";
 import { deviceSeed } from "./seed.ts";
 import { settings } from "./settings.ts";
+import { inPlaceOf, noteHanded } from "./starts.ts";
 
 const refuse = (
   code: "not_configured" | "unsupported_platform" | "unavailable" | "refused",
@@ -95,7 +96,18 @@ const answer = (input: typeof launch.input.Type) =>
           deadline_ms: deadline - MARGIN_MS,
           persist: true,
         });
-        return { outcome, seed };
+        if (outcome.build === undefined) {
+          return { outcome, seed };
+        }
+        const { pinned } = yield* CloakHQ;
+        const earlier = yield* inPlaceOf(
+          tag,
+          outcome.build,
+          outcome.kept,
+          pinned
+        );
+        yield* noteHanded(tag, earlier ?? outcome.build);
+        return { earlier, outcome, seed };
       })
     );
     if (found._tag === "Failure") {
@@ -112,7 +124,7 @@ const answer = (input: typeof launch.input.Type) =>
         "the worker's record of checked builds and its device seed could not be read from state"
       );
     }
-    const { outcome, seed } = found.success;
+    const { earlier, outcome, seed } = found.success;
     if (outcome.build === undefined) {
       log.set({
         launch: { outcome: outcome.problem ?? "no_build", platform: tag },
@@ -123,10 +135,11 @@ const answer = (input: typeof launch.input.Type) =>
       );
     }
     const { origin } = yield* CloakHQ;
-    const { version, sha256 } = outcome.build;
+    const { version, sha256 } = earlier ?? outcome.build;
     log.set({
       launch: {
         check_problem: outcome.problem ?? "none",
+        held_back: earlier === undefined ? "none" : outcome.build.version,
         outcome: "build",
         platform: tag,
         version,
