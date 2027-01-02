@@ -106,7 +106,8 @@ test("automations and runs stored by the first version are still there and watch
       assert.equal(automations[0]?.lastRun?.why, FIRST_END.why);
       const [shown] = Option.getOrThrow(yield* ownAutomations);
       assert.ok(shown !== undefined);
-      assert.equal(summaryOf(shown).lastRun?.why, FIRST_END.why);
+      // Asked by nobody the worker knows: of such an old run it cannot tell whose words these are.
+      assert.match(summaryOf(shown).lastRun?.why ?? "", /on the Apps page/u);
       const { automation, runs } = yield* call(getAutomation, { id: FIRST.id });
       assert.deepEqual(automation, FIRST);
       assert.equal(runs.length, 1);

@@ -31,6 +31,9 @@ export class AppNotFound extends Schema.TaggedError<AppNotFound>()(
 }
 
 export const list = defineFunction({
+  callerBound: {
+    no: "Only the page is shown what was written into the person's automations; everyone else gets the same list, with their names alone.",
+  },
   description:
     "Every app on the engine, automations included: what each does in one sentence, whether it is part of iii, and how many tools, events, schedules, web addresses and reactions it has.",
   // The engine's own lists could not be read.
@@ -50,6 +53,9 @@ export const list = defineFunction({
 });
 
 export const get = defineFunction({
+  callerBound: {
+    no: "Only the page is shown what was written into an automation; everyone else gets the same answer without it.",
+  },
   description:
     "Everything about one app: what it can do, what starts it (schedules, web addresses, other apps' events, queues), what it announces and who reacts, an automation's steps, its instructions for agents, and diagrams of it as nodes and edges.",
   error: Schema.Union([AppNotFound, CallFailed]),

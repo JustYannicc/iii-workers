@@ -20,6 +20,7 @@ export {
   NoSuchAutomation,
   NotAllowedHere,
   NotStarted,
+  OnlyItsChat,
   runAutomation,
   RunRow,
   StoredAutomation,
@@ -144,13 +145,13 @@ const Misfit = Schema.Struct({
   on: Schema.Boolean.annotate({
     description: "Whether the automation starts by itself.",
   }),
-  run: Schema.optionalKey(
-    Schema.String.annotate({
+  step: Schema.String.annotate({ description: "The step's id." }),
+  underWay: Schema.optionalKey(
+    Schema.Literal(true).annotate({
       description:
-        "The run under way that has this step: it goes on with the steps it started with, whatever was corrected since. Absent for the automation as it is saved.",
+        "A run under way has this step: it goes on with the steps it started with, whatever was corrected since. Absent for the automation as it is saved.",
     })
   ),
-  step: Schema.String.annotate({ description: "The step's id." }),
 });
 
 export const checkAutomations = defineFunction({
@@ -298,6 +299,37 @@ export const holdChat = defineFunction({
     decision: Schema.Literals(["continue", "deny"]),
     reason: Schema.optionalKey(Schema.String),
   }),
+  readOnly: true,
+});
+
+/**
+ * For agent-guard, which refuses what reads a person's services in a turn no person began. A run has no
+ * model: the person confirmed which functions it calls when it was saved. The harness's hook names the
+ * call; whether it is a run's own is told from this worker's record alone.
+ */
+export const openStep = defineFunction({
+  callerBound: true,
+  description:
+    "Whether a call is the open step of a running automation that reads mail, tickets or a calendar and then only tells the person, for agent-guard alone. Yes once for each call; everybody else, and every doubt, gets no.",
+  id: "apps::automations::open-step",
+  input: Schema.Struct({
+    arguments: Schema.Json,
+    function_call_id: Schema.String,
+    function_id: Schema.String,
+    namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    session_id: Schema.String,
+    turn_id: Schema.String,
+  }),
+  internal: true,
+  output: Schema.Union([
+    Schema.Struct({ open: Schema.Literal(false) }),
+    Schema.Struct({
+      automation: Schema.String,
+      only_reads: Schema.Boolean,
+      open: Schema.Literal(true),
+      revision: Schema.Int,
+    }),
+  ]),
   readOnly: true,
 });
 

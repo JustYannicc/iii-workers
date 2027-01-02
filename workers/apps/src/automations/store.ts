@@ -10,6 +10,8 @@ import { CallFailed } from "iii-effect/contract";
 import { StoredAutomation } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { DefinitionSchema } from "./definition.ts";
+import { BegunBy } from "./harness.ts";
+import { readsPrivately } from "./private-reads.ts";
 
 const WORKER = "apps";
 const AUTOMATIONS = "apps.automations";
@@ -45,6 +47,19 @@ const run = {
 export const StoredRun = Schema.Struct({
   ...run,
   event: Schema.Json,
+  /** The accounts it may read, as the automation had them then. */
+  accounts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** The calls agent-guard got its yes for, each one once. */
+  allowed: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Somebody started it and gave it its event: that is nobody's but the caller's word. */
+  byHand: Schema.optionalKey(Schema.Boolean),
+  /** The automation's revision its steps are from. */
+  revision: Schema.optionalKey(Schema.Int),
+  /** The chat that made or last changed the automation, as the harness said. */
+  savedIn: Schema.optionalKey(Schema.String),
+  begunBy: Schema.optionalKey(BegunBy),
+  /** What starts the automation, as it was then. */
+  trigger: Schema.optionalKey(DefinitionSchema.fields.trigger),
   /** How often the harness was asked to go on with it since it last did, and when. */
   retried: Schema.optionalKey(
     Schema.Struct({ at: Schema.Finite, times: Schema.Int })
@@ -65,6 +80,10 @@ export type Run = typeof StoredRun.Type;
 export const StoredEnd = Schema.Struct({
   ...run,
   endedAt: Schema.Finite,
+  /** Why, as an agent hears it: with nothing another worker said, which can hold what was read. */
+  forAgents: Schema.optionalKey(Schema.String),
+  /** Its chat holds mail and the like, so it goes too (`old-runs.ts`). */
+  readPrivately: Schema.optionalKey(Schema.Boolean),
   state: Schema.Literals(["done", "failed"]),
   why: Schema.optionalKey(Schema.String),
 });
@@ -161,13 +180,20 @@ export class Store extends Context.Service<
     readonly markStopping: (key: Key, why: string) => Kept<Option.Option<Run>>;
     /** Keeps how often it was tried again; false when it ended or changed meanwhile. */
     readonly keepRetried: (run: Run, retried: Run["retried"]) => Kept<boolean>;
+    /** Keeps that a call got its yes; false when it had one, or the run is over or changed meanwhile. */
+    readonly allow: (key: Key, called: string) => Kept<boolean>;
     /** Keeps what it waits for with nothing to answer; false when it ended or changed meanwhile. */
     readonly keepWaiting: (
       run: Run,
       waits: Run["waitsForNothing"]
     ) => Kept<boolean>;
     /** Writes how a run ended; a second end changes nothing. */
-    readonly end: (run: Run, at: number, why?: string) => Kept<void>;
+    readonly end: (
+      run: Run,
+      at: number,
+      why?: string,
+      forAgents?: string
+    ) => Kept<void>;
     readonly forget: (run: Ended) => Kept<void>;
     /** Counts a start and answers none, or how many the last hour had once that is `most`. */
     readonly countStart: (
@@ -301,20 +327,40 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           .pipe(Effect.map(Option.isNone)),
       end: (
         {
+          accounts: _accounts,
+          allowed: _allowed,
+          begunBy: _begunBy,
+          byHand: _byHand,
           event: _event,
           retried: _retried,
-          steps: _steps,
+          revision: _revision,
+          savedIn: _savedIn,
+          steps,
           stopping: _stopping,
+          trigger: _trigger,
           waitsForNothing: _waits,
           ...ended
         },
         at,
-        why
+        why,
+        forAgents = why
       ) =>
         Effect.gen(function* endRun() {
-          const done: Ended = { ...ended, endedAt: at, state: "done" };
+          const done: Ended = {
+            ...ended,
+            endedAt: at,
+            state: "done",
+            ...(readsPrivately(steps) && { readPrivately: true }),
+          };
           const how: Ended =
-            why === undefined ? done : { ...done, state: "failed", why };
+            why === undefined
+              ? done
+              : {
+                  ...done,
+                  state: "failed",
+                  why,
+                  ...(forAgents !== undefined && { forAgents }),
+                };
           const was = yield* journal.create(over, overSlot(ended), how);
           // Also for an end kept before: a stop between the two writes would leave an older one shown.
           yield* keepLast(Option.getOrElse(was, () => how));
@@ -340,6 +386,21 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           retried === undefined ? rest : { ...rest, retried }
         );
       },
+      allow: (key, called) =>
+        Effect.gen(function* allowOnce() {
+          const found = yield* journal.get(live, liveSlot(key));
+          if (Option.isNone(found)) {
+            return false;
+          }
+          const was = found.value;
+          const { allowed = [] } = was;
+          return allowed.includes(called)
+            ? false
+            : yield* journal.swap(live, liveSlot(key), was, {
+                ...was,
+                allowed: [...allowed, called],
+              });
+        }),
       keepWaiting: (started, waits) => {
         const { waitsForNothing: _was, ...rest } = started;
         return journal.swap(

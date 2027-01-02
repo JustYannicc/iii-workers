@@ -55,6 +55,8 @@ export interface TestLayerOptions {
      * namespace, unless the test says otherwise.
      */
     readonly recognised?: Recognition;
+    /** What the call carries along, as `Invocation.carried`. */
+    readonly carried?: Readonly<Record<string, string>> | undefined;
   };
   /** Called with every wide event, after the same preparation the engine's copy gets. */
   readonly onEvent?: (event: WideEvent) => void;
@@ -210,6 +212,7 @@ const inMemory = (options: TestLayerOptions) =>
                     invocation: caller.invocationId,
                     worker: name,
                   },
+            carried: options.caller?.carried,
             connection: connectionFor(request, sender),
             functionId: request.functionId,
             invocationId: `test-${invocations}`,

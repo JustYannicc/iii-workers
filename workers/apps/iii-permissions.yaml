@@ -21,6 +21,8 @@ rules:
   - "!apps::on-access"
   # The harness asks before each turn and call of a run's chat and of one a run started.
   - "!apps::hold-chat"
+  # agent-guard asks whether a call is a running automation's own.
+  - "!apps::automations::open-step"
   # llm-router's own calls: the worker as the model of its runs.
   - "!provider::apps::*"
   - apps::list

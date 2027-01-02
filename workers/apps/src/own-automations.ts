@@ -7,7 +7,7 @@ import type { IIIWorker } from "iii-effect";
 import type { Automation as Saved } from "./automations/contracts.ts";
 import { cronOf } from "./automations/cron.ts";
 import { diagramOf } from "./automations/diagram.ts";
-import { lastRunShown } from "./automations/runs.ts";
+import { isOnPage, lastRunShown, WHOLE_BY_GET } from "./automations/runs.ts";
 import { Store } from "./automations/store.ts";
 import type { App, Starts } from "./shapes.ts";
 import { nextOf, whenOf } from "./when.ts";
@@ -67,7 +67,12 @@ const appOf = (automation: Saved, now: number): App => ({
 
 const shown = (automation: Saved) =>
   Effect.gen(function* showOne() {
-    const app = appOf(automation, yield* Clock.currentTimeMillis);
+    const whole = appOf(automation, yield* Clock.currentTimeMillis);
+    // Its words and steps are for the page: an agent reads them with the automations' own `get`, where
+    // whoever runs the engine can say in which turns.
+    const app = (yield* isOnPage)
+      ? whole
+      : { ...whole, description: WHOLE_BY_GET, diagrams: [] };
     return Option.match(yield* lastRunShown(automation.id), {
       onNone: () => app,
       onSome: (lastRun) => ({ ...app, lastRun }),

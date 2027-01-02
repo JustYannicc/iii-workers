@@ -14,7 +14,7 @@ import { Store } from "./store.ts";
 type Answer = typeof checkAutomations.output.Type;
 type Misfit = Answer["steps"][number];
 /** Steps as they are saved, or as a run under way keeps them. */
-interface Kept extends Pick<Misfit, "automation" | "on" | "run"> {
+interface Kept extends Pick<Misfit, "automation" | "on" | "underWay"> {
   readonly steps: Automation["steps"];
 }
 
@@ -65,8 +65,8 @@ export const checkLive = implement(checkAutomations, () =>
             live.map((run) => ({
               automation: id,
               on,
-              run: run.id,
               steps: run.steps,
+              underWay: true as const,
             }))
           )
         ),

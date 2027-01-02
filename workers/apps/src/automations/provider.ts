@@ -16,10 +16,10 @@ import type { CallFailed } from "iii-effect/contract";
 
 import { MODEL, PROVIDER } from "./harness.ts";
 import { madeAs, nextOf } from "./next.ts";
-import { judgeCall } from "./only-reads.ts";
+import { judgeRun } from "./private-run.ts";
 import { onRouterReady, stream } from "./provider-contracts.ts";
 import type { Frame } from "./provider-contracts.ts";
-import { finish, messagesOf, runOfChat, wasStopped } from "./runs.ts";
+import { finish, messagesOf, runOfChat, wasStopped, WITHHELD } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
@@ -124,7 +124,7 @@ const stepOf = (run: Run, chat: string) =>
     }
     const next = nextOf(run.steps, run.event, results);
     const verdict =
-      next.kind === "call" ? yield* judgeCall(run.steps, next) : undefined;
+      next.kind === "call" ? yield* judgeRun(run, next) : undefined;
     if (verdict?.kind === "unknown") {
       return {
         again: true,
@@ -153,7 +153,11 @@ const stepOf = (run: Run, chat: string) =>
       yield* finish(run);
       return { kind: "end", text: "Done." } satisfies Said;
     }
-    yield* finish(run, `${next.title}: ${next.why}`);
+    yield* finish(
+      run,
+      `${next.title}: ${next.why}`,
+      next.quotes === true ? `${next.title}: ${WITHHELD}` : undefined
+    );
     // Why is kept with the run and shown on the page: here it would reach the harness's traces.
     return {
       again: false,

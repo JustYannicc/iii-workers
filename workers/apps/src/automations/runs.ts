@@ -4,12 +4,13 @@
 // restart of anything. This file keeps the record beside it: what started it, and how it ended.
 import { createHash, randomUUID } from "node:crypto";
 
-import { Clock, Effect, Option, Predicate, Schedule } from "effect";
-import type { Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Schedule, Schema } from "effect";
 import {
   call,
+  CONSOLE_PREFIX,
   EvlogLogger,
   isObserved,
+  knownCaller,
   saidOnce,
   sayingChanges,
 } from "iii-effect";
@@ -24,7 +25,6 @@ import {
   approvalsPending,
   getSession,
   GO_ON,
-  harnessRetry,
   harnessSend,
   harnessStatus,
   harnessStop,
@@ -32,6 +32,7 @@ import {
   PROVIDER,
   sessionMessages,
 } from "./harness.ts";
+import type { Beginning } from "./harness.ts";
 import type { Message } from "./message.ts";
 import { calledBy, madeAs } from "./next.ts";
 import { awayNow } from "./only-reads.ts";
@@ -43,7 +44,12 @@ export const PREFIX = "automation";
 /** The most calls one run makes. */
 const MOST_CALLS = 2000;
 
-/** The conversation of a run. Both ids are of `[a-z0-9-]`, so it reads back. */
+/**
+ * The id is no secret, and nothing may ever count on it being one: whoever knows an event can work it out.
+ * What keeps others out of these conversations is the harness.
+ *
+ * The conversation of a run. Both ids are of `[a-z0-9-]`, so it reads back.
+ */
 export const chatOf = (run: { automation: string; id: string }): string =>
   `${PREFIX}_${run.automation}_${run.id}`;
 
@@ -90,11 +96,36 @@ const runIdOf = (
         .slice(0, 32);
 };
 
+const MOVED =
+  "Its chat runs with another agent now, so the run could not go on. Nothing was sent there.";
+
+const readRefusal = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ code: Schema.String, harness: Schema.String })
+  )
+);
+
+/**
+ * Whether the harness refused a message because the chat is another one's by now. It says whose: where that
+ * is still iii's own, somebody only picked another one, and the run goes on.
+ */
+const isMoved = ({ message }: CallFailed): boolean => {
+  const refused = Option.getOrUndefined(
+    readRefusal(message.slice(message.indexOf("{")))
+  );
+  return refused?.code === "harness_mismatch" && refused.harness !== "iii";
+};
+
+/**
+ * Every message of a run, its first one and each that goes on with it. It names iii's own harness, so a
+ * chat that was moved to another one gets none: the run is over then, and the answer is false.
+ */
 const send = (run: Run, message: string, key: string) => {
   const chat = chatOf(run);
   return call(
     harnessSend,
     {
+      harness: "iii",
       idempotency_key: key,
       message,
       model: MODEL,
@@ -102,6 +133,8 @@ const send = (run: Run, message: string, key: string) => {
         // What its steps name, and nothing else on the engine.
         functions: { allow: calledBy(run.steps).map(madeAs), deny: [] },
         max_turns: MOST_CALLS,
+        // Who began the run, the same in each of its messages.
+        ...(run.begunBy !== undefined && { run_begun_by: run.begunBy }),
         system_prompt: "A saved automation runs here. No model reads this.",
         system_prompt_strategy: "override",
       },
@@ -119,6 +152,13 @@ const send = (run: Run, message: string, key: string) => {
       session_id: chat,
     },
     { timeout: "20 seconds" }
+  ).pipe(
+    Effect.as(true),
+    Effect.catchTag("CallFailed", (failed) =>
+      isMoved(failed)
+        ? finish(run, MOVED).pipe(Effect.as(false))
+        : Effect.fail(failed)
+    )
   );
 };
 
@@ -150,13 +190,15 @@ export const handOver = (run: Run) =>
       ),
       sayingChanges("looking up a run to start")
     );
-    if (isDue) {
-      yield* send(run, `Run ${run.name}`, chatOf(run)).pipe(
+    const isTaken =
+      isDue &&
+      (yield* send(run, `Run ${run.name}`, chatOf(run)).pipe(
         // Around this alone, and each run by itself: that one was taken says nothing of another.
         sayingChanges(
           `handing run ${run.id} of ${run.automation} to the harness`
         )
-      );
+      ));
+    if (isTaken) {
       yield* store
         .taken(run)
         .pipe(sayingChanges("noting that a run was started"));
@@ -176,13 +218,20 @@ export const handOver = (run: Run) =>
   );
 
 /** A run as it is saved before anything else, since the engine delivers an event once. */
-export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
+export const newRun = (
+  automation: Automation,
+  event: Schema.Json,
+  by: By,
+  beginning: Beginning
+) =>
   Effect.gen(function* makeRun() {
     const run: Run = {
       automation: automation.id,
+      byHand: by === "hand",
       event,
       id: runIdOf(by, automation, event),
       name: automation.name,
+      revision: automation.revision,
       // Started by hand after it was switched off, however soon after.
       startedAt: Math.max(
         yield* Clock.currentTimeMillis,
@@ -190,6 +239,12 @@ export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
       ),
       state: "starting",
       steps: automation.steps,
+      trigger: automation.trigger,
+      ...(automation.accounts !== undefined && {
+        accounts: automation.accounts,
+      }),
+      ...(automation.savedIn !== undefined && { savedIn: automation.savedIn }),
+      ...beginning,
     };
     (yield* EvlogLogger).set({
       automation: { id: automation.id, run: run.id },
@@ -240,15 +295,15 @@ const STOPPED = "It was stopped.";
 const isFailure = (why: string | undefined): boolean =>
   why !== undefined && why !== SWITCHED_OFF && why !== STOPPED;
 
-/** Writes how a run ended. */
-export const finish = (run: Run, why?: string) =>
+/** Writes how a run ended; `forAgents` where why is in another worker's words. */
+export const finish = (run: Run, why?: string, forAgents = why) =>
   Effect.gen(function* finishRun() {
     const at = yield* Clock.currentTimeMillis;
     if (isFailure(why)) {
       // Before its end is written: a stop between the two tells of it twice at worst, never not at all.
       yield* (yield* ChatCounts).leaveOut(run.automation, at, run.id);
     }
-    yield* (yield* Store).end(run, at, why);
+    yield* (yield* Store).end(run, at, why, forAgents);
     yield* announce;
   });
 
@@ -322,12 +377,9 @@ const tryAgain = (
     const store = yield* Store;
     // Counted before anything that may fail: a record nobody can read ends the run too, in the end.
     if (yield* store.keepRetried(run, { at: now, times: times + 1 })) {
-      // The turn is over, so a call it left without an answer gets none any more, and a retry would
-      // not say so: told to go on, the run takes that call for lost.
-      const { isCalling } = readRun(yield* messagesOf(chatOf(run)));
-      yield* isCalling
-        ? goOn(run, turn_id ?? "")
-        : call(harnessRetry, { session_id: chatOf(run) });
+      // By a message of its own and not by `harness::retry`, which goes wherever the chat is by now. The
+      // turn is over, so a call it left without an answer gets none: the run takes it for lost.
+      yield* goOn(run, turn_id ?? "");
     }
   });
 
@@ -425,12 +477,32 @@ export const lookAfter = (run: Run) =>
 
 type Row = typeof RunRow.Type;
 
-export const rowOfEnded = (run: Ended): Row => {
+/** The page shows a person all of it. An agent can ask for any run, whoever made the automation. */
+export const isOnPage = knownCaller.pipe(
+  Effect.map(
+    ({ name, recognition }) =>
+      recognition === "console" ||
+      (recognition === "recognised" &&
+        name?.startsWith(CONSOLE_PREFIX) === true)
+  )
+);
+/** In place of another worker's words. */
+export const WITHHELD =
+  "The function it called failed. What that said stands on the Apps page, for the person.";
+
+/** What an agent hears of an automation in a list, in place of what was written into it. */
+export const WHOLE_BY_GET =
+  "An automation of the person's. The whole of it is for the page and the chat that made or last changed it.";
+
+/** What opens a run: for the page, never for an agent. */
+export const idsOf = (run: Run | Ended, onPage: boolean) =>
+  onPage ? { chat: chatOf(run), run: run.id } : {};
+
+export const rowOfEnded = (run: Ended, onPage: boolean): Row => {
   const row = {
+    ...idsOf(run, onPage),
     automation: run.automation,
-    chat: chatOf(run),
     endedAt: run.endedAt,
-    run: run.id,
     startedAt: run.startedAt,
     state: run.state,
   };
@@ -438,17 +510,21 @@ export const rowOfEnded = (run: Ended): Row => {
     // The person's own doing, not a failure.
     return { ...row, state: "stopped", why: run.why };
   }
-  return run.why === undefined ? row : { ...row, why: run.why };
+  if (run.why === undefined) {
+    return row;
+  }
+  return {
+    ...row,
+    why: onPage ? run.why : (run.forAgents ?? WITHHELD),
+  };
 };
 
 /** A run under way as a person sees it: the harness is asked, since only it knows of a wait. */
 export const rowOf = (run: Run) =>
   Effect.gen(function* describeRun() {
-    const chat = chatOf(run);
     const row: Row = {
+      ...idsOf(run, yield* isOnPage),
       automation: run.automation,
-      chat,
-      run: run.id,
       startedAt: run.startedAt,
       state: run.state,
     };
@@ -462,7 +538,7 @@ export const rowOf = (run: Run) =>
     }
     const status = yield* call(
       harnessStatus,
-      { session_id: chat },
+      { session_id: chatOf(run) },
       { timeout: "2 seconds" }
     ).pipe(Effect.orElseSucceed(() => null));
     if (status === null) {
@@ -488,7 +564,8 @@ export const lastRunOf = (automation: string) =>
     ) {
       return Option.some(yield* rowOf(newest));
     }
-    return last.pipe(Option.map((ended) => rowOfEnded(ended)));
+    const onPage = yield* isOnPage;
+    return last.pipe(Option.map((ended) => rowOfEnded(ended, onPage)));
   });
 
 /** The same for a list: one that cannot be read in time is left out, and the list stands. */

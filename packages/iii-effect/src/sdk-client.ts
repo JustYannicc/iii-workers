@@ -2,7 +2,7 @@
 // registrations and observers.
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { context as otelContext, trace } from "@opentelemetry/api";
+import { context as otelContext, propagation, trace } from "@opentelemetry/api";
 import { Cause, Clock, Duration, Effect, Queue, Stream } from "effect";
 import { CallAction, ObserveRejection } from "iii-sdk";
 
@@ -115,6 +115,13 @@ export interface SdkClient {
   readonly shutdown: () => Promise<void>;
 }
 
+const carriedAlong = (): Readonly<Record<string, string>> | undefined => {
+  const entries = propagation.getBaggage(otelContext.active())?.getAllEntries();
+  return entries === undefined
+    ? undefined
+    : Object.fromEntries(entries.map(([key, { value }]) => [key, value]));
+};
+
 /** The invocation the SDK is running, with a way back into its async context. */
 const invocationOf = (
   client: SdkClient,
@@ -140,6 +147,7 @@ const invocationOf = (
             invocation: caller.invocation_id,
             worker: caller.worker_name,
           },
+    carried: carriedAlong(),
     connection: caller?.worker_id,
     functionId: current.function_id,
     invocationId: current.invocation_id,

@@ -11,6 +11,7 @@ import { everyStep, MOST_STEPS, startsChats } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
 import { LINK } from "./links.ts";
 import { calledBy } from "./next.ts";
+import { readsInWords, readsPrivately } from "./private-reads.ts";
 import { isList, isObject } from "./values.ts";
 import { saysWhere } from "./where.ts";
 
@@ -347,19 +348,22 @@ const withReach = (
   return `${start}${to.line}${called.line}${changed.line}${rest}`;
 };
 
-/** That it starts chats with an agent, in as many words as there is room for beside `start`. */
+/** That it reads mail and the like, and that it starts chats with an agent, in as many words as there is room for beside `start`. */
 const withChats = (
   start: string,
-  steps: readonly Step[],
+  { steps, trigger }: Pick<Definition, "steps" | "trigger">,
   isChange = false
 ): string => {
+  const isPrivate = readsPrivately(steps);
+  const thinks = isPrivate && everyStep(steps).some((s) => s.kind === "think");
+  const reads = `${start}${isPrivate ? ` Reads ${readsInWords({ steps, trigger })}, tells only you.` : ""}${thinks ? " The text goes to your model's company." : ""}`;
   if (!startsChats(steps)) {
-    return start;
+    return reads;
   }
   const room =
-    SHOWN - LEFT_OUT - (isChange ? `, ${UNREAD}`.length : 0) - start.length;
+    SHOWN - LEFT_OUT - (isChange ? `, ${UNREAD}`.length : 0) - reads.length;
   const said = " Starts chats with an agent that calls nothing.";
-  return `${start}${said.length <= room ? said : " Starts chats."}`;
+  return `${reads}${said.length <= room ? said : " Starts chats."}`;
 };
 
 const nameAs = (name: string) => `"${cutEnd(name, NAME_SHOWN)}"`;
@@ -390,7 +394,7 @@ export const describeSwitching = (
     : withReach(
         withChats(
           `Switch on automation ${named}, runs ${startsOn(was)}.${was.removed === true ? RETURNS : ""}${was.stoppedBecause === undefined ? "" : " It was paused for starting too often."}`,
-          was.steps
+          was
         ),
         everyStep(was.steps).map(textsOf),
         calledBy(was.steps)
@@ -407,10 +411,7 @@ export const describeRunning = (
   return was === undefined
     ? `Start automation ${idAs(id, NAME_SHOWN)} now${given}. Not shown: what it does.`
     : withReach(
-        withChats(
-          `Start automation ${nameAs(was.name)} now${given}.`,
-          was.steps
-        ),
+        withChats(`Start automation ${nameAs(was.name)} now${given}.`, was),
         [
           ...(event === undefined ? [] : [event]),
           ...everyStep(was.steps).map(textsOf),
@@ -418,6 +419,18 @@ export const describeRunning = (
         calledBy(was.steps)
       );
 };
+
+/** Whether the line about it has room for all it reads, also as the longest one: the gate cuts the rest. */
+export const hasRoomForReads = (
+  definition: Pick<Definition, "name" | "steps" | "trigger">
+): boolean =>
+  !readsPrivately(definition.steps) ||
+  withChats(
+    `Change automation ${"x".repeat(ID_SHOWN)} to ${nameAs(definition.name)} and switch it off, runs ${startsOn(definition)}.`,
+    definition,
+    true
+  ).length <=
+    SHOWN - LEFT_OUT;
 
 export const describeSaving = (
   {
@@ -449,7 +462,7 @@ export const describeSaving = (
   return withReach(
     withChats(
       `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`,
-      steps,
+      { steps, trigger },
       changes.length > 0
     ),
     all.map(textsOf),

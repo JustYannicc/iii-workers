@@ -105,6 +105,7 @@ test("something missing ends the run and says which step and what", () => {
 test("a failed call ends the run, unless the step says to go on", () => {
   assert.deepEqual(play(mail, refuse).end, {
     kind: "failed",
+    quotes: true,
     step: "mail",
     title: "Read the mail",
     why: "The person said no.",

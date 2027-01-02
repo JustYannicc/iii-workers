@@ -18,6 +18,7 @@ import {
   NoSuchAutomation,
   NotAllowedHere,
   NotStarted,
+  OnlyItsChat,
   runAutomation,
   saveAutomation,
   switchAutomation,
@@ -30,9 +31,18 @@ import { diagramOf } from "./diagram.ts";
 import { holdChatLive } from "./hold.ts";
 import { withoutLinks } from "./links.ts";
 import { thinkingModel } from "./model.ts";
-import { THINK } from "./next.ts";
+import { calledBy, THINK } from "./next.ts";
 import { refusedNow } from "./only-reads.ts";
-import { chatOf, lastRunShown, rowOf, rowOfEnded } from "./runs.ts";
+import { openStepLive } from "./open-step.ts";
+import {
+  chatOf,
+  idsOf,
+  isOnPage,
+  lastRunShown,
+  rowOf,
+  rowOfEnded,
+  WHOLE_BY_GET,
+} from "./runs.ts";
 import {
   describeRunLive,
   describeSaveLive,
@@ -40,6 +50,7 @@ import {
   saveLive,
 } from "./save.ts";
 import { checkLive } from "./saved-check.ts";
+import { isFromChat } from "./session.ts";
 import { Store } from "./store.ts";
 import { tellLive } from "./tell.ts";
 import { startRun } from "./triggers.ts";
@@ -49,12 +60,13 @@ const rowFor = (automation: Automation) =>
   Effect.gen(function* describeOne() {
     const { description, id, name, on, removed, stoppedBecause } = automation;
     const row = {
-      description,
+      description: (yield* isOnPage) ? description : WHOLE_BY_GET,
       id,
       name,
       needsEvent: needsEvent(automation),
       on,
       removed,
+      calls: calledBy(automation.steps),
       startedBy: startedBy(automation),
     };
     // A count that cannot be read leaves the list as it is.
@@ -103,6 +115,10 @@ const SHOWN = 20;
 const getLive = implement(getAutomation, ({ id }) =>
   Effect.gen(function* get() {
     const automation = yield* existing(id);
+    const onPage = yield* isOnPage;
+    if (!onPage && !(yield* isFromChat(automation))) {
+      return yield* new OnlyItsChat({ id });
+    }
     const store = yield* Store;
     const live = yield* store.live(id);
     const all = [...live, ...(yield* store.over(id))];
@@ -116,18 +132,28 @@ const getLive = implement(getAutomation, ({ id }) =>
       runs: yield* Effect.forEach(
         latest,
         (run) =>
-          "endedAt" in run ? Effect.succeed(rowOfEnded(run)) : rowOf(run),
+          "endedAt" in run
+            ? Effect.succeed(rowOfEnded(run, onPage))
+            : rowOf(run),
         { concurrency: 10 }
       ),
     };
   })
 );
 
-const allowed = (id: string, steps: Automation["steps"]) =>
+/** Somebody else's agent learns only that it may not: the problems name its steps by their titles. */
+const allowed = (automation: Automation) =>
   Effect.gen(function* checkAllowed() {
+    const { id, steps } = automation;
     const problems = yield* refusedNow(steps);
     if (problems.length > 0) {
-      return yield* new NotAllowedHere({ id, problems });
+      const mayRead = (yield* isOnPage) || (yield* isFromChat(automation));
+      return yield* new NotAllowedHere({
+        id,
+        problems: mayRead
+          ? problems
+          : ["A step of it does more than automations may here."],
+      });
     }
   });
 
@@ -136,7 +162,7 @@ const switchLive = implement(switchAutomation, ({ id, to }) =>
     (yield* EvlogLogger).set({ automation: { id, to } });
     const was = yield* existing(id);
     if (to === "on") {
-      yield* allowed(id, was.steps);
+      yield* allowed(was);
     }
     // Whoever switches it has seen why it was stopped.
     const { stoppedBecause: _seen, ...kept } = was;
@@ -168,7 +194,12 @@ const runLive = implement(runAutomation, ({ event = null, id }) =>
     if (automation.removed) {
       return yield* new NoSuchAutomation({ id });
     }
-    yield* allowed(id, automation.steps);
+    yield* allowed(automation);
+    // Its words can become what a step looks for, with the accounts of whoever made it.
+    const onPage = yield* isOnPage;
+    if (event !== null && !onPage && !(yield* isFromChat(automation))) {
+      return yield* new NotStarted({ id, reason: "notItsChat" });
+    }
     // What a scheduled one reads is the time it runs, and that is now.
     const read =
       event === null && automation.trigger.kind === "schedule"
@@ -177,9 +208,14 @@ const runLive = implement(runAutomation, ({ event = null, id }) =>
             automation.trigger.timezone
           )
         : event;
-    const started = yield* startRun(automation, read, "hand");
+    const started = yield* startRun(
+      automation,
+      read,
+      "hand",
+      onPage ? { begunBy: "person" } : {}
+    );
     return started.kind === "started"
-      ? { chat: chatOf(started.run), run: started.run.id }
+      ? idsOf(started.run, onPage)
       : yield* new NotStarted({ id, reason: started.kind });
   })
 );
@@ -260,5 +296,5 @@ export const automationFunctions = Layer.mergeAll(
   serve(saveLive, describeSaveLive, listLive, getLive, checkLive),
   serve(describeSwitchLive, describeRunLive),
   serve(switchLive, runLive, thinkLive, tellLive),
-  serve(startChatLive, onAccessLive, holdChatLive)
+  serve(startChatLive, onAccessLive, holdChatLive, openStepLive)
 );

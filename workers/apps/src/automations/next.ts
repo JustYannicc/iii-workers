@@ -44,6 +44,8 @@ export type Next =
   | { readonly kind: "done" }
   | {
       readonly kind: "failed";
+      /** Why is in another worker's words, which can hold what the run read. */
+      readonly quotes?: true;
       readonly step: string;
       readonly title: string;
       readonly why: string;
@@ -154,7 +156,13 @@ const request = (
   if (result !== undefined) {
     const goesOn = step.kind === "call" && step.ifItFails === "goOn";
     return result.failed && !goesOn
-      ? failed(step, result.message ?? "It failed without saying why.")
+      ? ended({
+          kind: "failed",
+          quotes: true,
+          step: step.id,
+          title: step.title,
+          why: result.message ?? "It failed without saying why.",
+        })
       : { kind: "through", known: withKnown(known, step.id, result.value) };
   }
   const filled = fill(argumentsOf(step), known);
