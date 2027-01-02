@@ -121,6 +121,14 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
       const swept = await run(call(sweepFunction("gmail"), {}));
       assert.ok(swept._tag === "Success");
     },
+    /** A row like that one without its run, as a worker stopped between the two leaves it. */
+    cutOff: (scope: string, id: string, change: Parameters<typeof edit>[2]) => {
+      const row = asRow(state("state::get", { key: id, scope })?.value);
+      const key = "00000000000000ff";
+      const value = { ...row, id: key, ...change };
+      state("state::set", { key, scope, value });
+      return key;
+    },
     /** Takes one field off a row, as a version without it wrote it. */
     drop: (scope: string, id: string, field: string) => {
       const slot = { key: id, scope };
@@ -262,6 +270,67 @@ test("how far a removed account's mail was read goes too, for both events, and t
       `${event}/home#due`,
     ])
   );
+  await w.dispose();
+});
+
+test("a mail whose run never began, as after a crash, goes out at its time, once however often it is looked at", async () => {
+  const w = world();
+  const planned = await w.schedule("work", HOUR);
+  const id = w.cutOff("gmail.scheduled", planned, { send_at: at(1500) });
+  await Promise.all(
+    [1, 2].map(async () => await w.run(call(onAccountRemoved, {})))
+  );
+  await Effect.runPromise(waitFor("the send", () => w.sends() === 1));
+  await Effect.runPromise(
+    waitFor(
+      "the send to be recorded",
+      Effect.promise(async () => {
+        const rows = await w.scheduled();
+        return rows.some((row) => row.id === id && row.status === "sent");
+      })
+    )
+  );
+  await w.run(call(onAccountRemoved, {}));
+  assert.equal(w.sends(), 1);
+  const after = await w.scheduled();
+  assert.equal(after.find((row) => row.id === planned)?.status, "waiting");
+  await w.dispose();
+});
+
+test("a mail whose run never began and whose time is long over is not sent: it is listed as failed, and the person is told once", async () => {
+  const w = world();
+  const planned = await w.schedule("work", HOUR);
+  const id = w.cutOff("gmail.scheduled", planned, { send_at: at(-HOUR) });
+  // Its own run is there, so it is left to it, whatever the time.
+  w.edit("gmail.scheduled", planned, { send_at: at(-HOUR) });
+  await w.run(call(onAccountRemoved, {}));
+  await w.run(call(onAccountRemoved, {}));
+  const rows = await w.scheduled();
+  assert.equal(rows.find((row) => row.id === planned)?.status, "waiting");
+  const late = rows.find((row) => row.id === id);
+  assert.equal(late?.status, "failed");
+  assert.equal(late?.failure, "NotBegun");
+  assert.equal(w.sends(), 0);
+  assert.equal(w.notices().length, 1);
+  assert.match(w.notices()[0] ?? "", /found it only after its time/u);
+  await w.dispose();
+});
+
+test("a snooze whose run never began comes back, however late", async () => {
+  const w = world();
+  const planned = await w.snooze("work", HOUR);
+  const id = w.cutOff("gmail.snoozed", planned, { until: at(-DAY) });
+  await w.run(call(onAccountRemoved, {}));
+  await Effect.runPromise(
+    waitFor(
+      "the conversation to be back",
+      Effect.promise(async () => {
+        const rows = await w.snoozed();
+        return rows.some((row) => row.id === id && row.status === "back");
+      })
+    )
+  );
+  assert.equal(w.putBacks(), 1);
   await w.dispose();
 });
 

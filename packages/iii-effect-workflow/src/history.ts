@@ -43,6 +43,13 @@ export class History extends Context.Service<
     readonly isRunning: (
       executionId: string
     ) => Effect.Effect<boolean, CallFailed>;
+    /**
+     * Whether its first run began, or a sweep will start it. False for one never asked for, and for
+     * one whose `execute` was cut off before it asked for the run: executing it again begins it.
+     */
+    readonly hasBegun: (
+      executionId: string
+    ) => Effect.Effect<boolean, CallFailed>;
   }
 >()("iii-effect-workflow/History") {}
 
@@ -118,6 +125,21 @@ export const makeHistory = (options: {
         // The execution's own record last: until it is gone, asking again finds the rest.
         yield* journal.remove(slots.execution(id));
         return "gone" as const;
+      }),
+    hasBegun: (id) =>
+      Effect.gen(function* readBegun() {
+        if (inflight.runs.has(id)) {
+          return true;
+        }
+        // The run row first: a run that parks saves its result before its row goes.
+        if (Option.isSome(yield* journal.get(tables.runs, slots.run(id)))) {
+          return true;
+        }
+        const stored = yield* journal.get(
+          tables.executions,
+          slots.execution(id)
+        );
+        return Option.exists(stored, ({ result }) => result !== undefined);
       }),
     isRunning: (id) =>
       inflight.runs.has(id)

@@ -124,6 +124,9 @@ const whyNot = (row: Scheduled, kept: Kept, again: string) => {
   if (row.failure === "OutcomeUnknown") {
     return `it was cut short before Gmail was asked. ${again}`;
   }
+  if (row.failure === "NotBegun") {
+    return `iii was stopped just as the mail was scheduled, and found it only after its time. ${again}`;
+  }
   const by = row.failure === "QuestionOpen" ? "question" : row.refused_by;
   if (by !== undefined) {
     return `${REFUSED[by]} ${again}`;

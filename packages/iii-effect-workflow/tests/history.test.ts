@@ -55,6 +55,7 @@ const heldUntil = (over: Effect.Effect<void>) =>
     })
   );
 const running = (id: string) => History.use((history) => history.isRunning(id));
+const begun = (id: string) => History.use((history) => history.hasBegun(id));
 
 test("an execution runs until it has settled, a process that died in between included", async () => {
   ran.clear();
@@ -71,6 +72,36 @@ test("an execution runs until it has settled, a process that died in between inc
   await until("it to finish", () => keysIn(state, attention).length === 0);
   assert.equal(await second.run(running(id)), false);
   await second.close();
+});
+
+test("an execution has begun once its run was asked for, and stays so; one cut off before that begins when executed again", async () => {
+  ran.clear();
+  const state = memoryState();
+  const worker = await boot(SleeperLive, { state });
+  const nap = { id: "b1", nap: 3_600_000 };
+  const id = await worker.run(Sleeper.executionId(nap));
+  assert.equal(await worker.run(begun(id)), false);
+  // What a crash leaves that comes after the `exec` record and before the run row.
+  const slot = { key: "exec", scope: execution(id) };
+  state("state::set", {
+    ...slot,
+    value: { id, payload: nap, workflow: Sleeper._tag },
+  });
+  await worker.sweep();
+  assert.equal(await worker.run(begun(id)), false);
+
+  await worker.run(Sleeper.execute(nap, { discard: true }));
+  assert.equal(await worker.run(begun(id)), true);
+  await until(
+    "the sleep to begin",
+    () =>
+      keysIn(state, attention).some((key) => key.startsWith("clock/")) &&
+      !keysIn(state, attention).some(isRun)
+  );
+  // Nothing of it is in flight now, and it waits all the same.
+  assert.equal(await worker.run(running(id)), false);
+  assert.equal(await worker.run(begun(id)), true);
+  await worker.close();
 });
 
 test("a finished execution leaves nothing; one still waiting is left whole", async () => {

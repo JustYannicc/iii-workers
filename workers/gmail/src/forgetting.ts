@@ -17,6 +17,7 @@ import { forgetsRemoved } from "removed-accounts";
 import type { Kept } from "removed-accounts";
 
 import { beforeAccountRemovalLive } from "./before-removal.ts";
+import { beginSend, beginSnooze, STARTING_MS } from "./beginning.ts";
 import { accountRemovalCosts, onAccountRemoved } from "./contracts.ts";
 import { watchesKept } from "./events.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
@@ -29,9 +30,6 @@ import type { Snoozed } from "./snooze-contracts.ts";
 import * as snoozed from "./snooze.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** A row this young may still be getting its run (`create` writes the row first). */
-const STARTING_MS = 60 * 1000;
 
 const olderThan = (iso: string, ms: number) =>
   Date.now() - Date.parse(iso) > ms;
@@ -157,12 +155,15 @@ const settleSending = (found: Scheduled) =>
   });
 
 /**
- * Sees to the sends the person has to hear of: ends one that was cut short, and gives the notice
- * nobody else gives. None is deleted before that, unless its account is removed.
+ * Sees to the sends: begins one whose run never began, ends one that was cut short, and gives the
+ * notice nobody else gives. None is deleted before that, unless its account is removed.
  */
 const seeToSends = Effect.gen(function* seeToAll() {
   const isToTell = yield* scheduled.toTell;
   for (const { row } of yield* scheduled.rows.entries) {
+    if (row.status === "waiting") {
+      yield* byItself("beginning scheduled send", row.id, beginSend(row));
+    }
     if (isCutShort(row)) {
       yield* byItself("settling scheduled send", row.id, settleSending(row));
     }
@@ -264,7 +265,8 @@ const keptIn = <A extends { readonly id: string }, E, R1, R2>(
 });
 
 /**
- * Settles the snoozes stuck while they were put back, sees to the sends the person has to hear of,
+ * Begins the snoozes whose run never began, settles the ones stuck while they were put back, sees
+ * to the sends the person has to hear of,
  * then deletes what ended more than
  * keepFinishedDays ago, once that setting has been read: until then it is the default, which may be
  * shorter than what the person chose. A failed snooze stays: its row is the only sign that a
@@ -275,6 +277,9 @@ const expire = Effect.gen(function* expireFinished() {
   for (const { row } of snoozes) {
     if (row.status === "returning") {
       yield* byItself("settling snooze", row.id, settleReturning(row));
+    }
+    if (row.status === "waiting") {
+      yield* byItself("beginning snooze", row.id, beginSnooze(row));
     }
   }
   yield* seeToSends;
