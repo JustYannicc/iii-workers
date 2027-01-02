@@ -17,7 +17,7 @@ DEFAULTS = {
 }
 DEF = DEFAULTS
 DEF['ade'] = {'http_host': '127.0.0.1', 'http_port': WEB, 'http_port_up_to': WEB}
-t = f'namespace: page-try\nstartup_timeout: 2m\nstop_timeout: 10s\nengine:\n  url: {URL}\ncontainers:\n'
+t = f'namespace: default\nstartup_timeout: 2m\nstop_timeout: 10s\nengine:\n  url: {URL}\ncontainers:\n'
 for w, f in (('state', B / 'state'), ('kanban', B / 'kanban'), ('ade', ADE)):
     d = RUN / 'project/workers' / w; d.mkdir(); shutil.copy2(f, d / w); (d / w).chmod(0o700)
     t += f'  {w}:\n    worker: path://./workers/{w}\n    working_dir: .\n    scripts:\n      run: workers/{w}/{w}\n    config_override: {json.dumps(DEF[w])}\n'
