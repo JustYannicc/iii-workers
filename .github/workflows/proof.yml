@@ -2,7 +2,7 @@ name: proof
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
 env:
-  COMMIT: 369b95225cd7ea801e3a4ca9a012fb5d6a27c03b
+  COMMIT: 6f422658be600c9892e0e58415f0afdbabde8c22
   BASE: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
 jobs:
   worker:
