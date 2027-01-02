@@ -13,12 +13,12 @@ jobs:
       matrix:
         include:
           - { name: "format and clippy", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "tests of the list", run: "cargo test --locked --all-features --lib -- needs_you ask_store inflight ext_turn && cargo test --locked --all-features --test schemas" }
+          - { name: "tests of the list", run: "cargo test --locked --all-features --lib -- needs_you ask_store inflight ext_turn && cargo test --locked --all-features --test schemas && for i in $(seq 100); do cargo test -q --locked --all-features --lib -- steady_changes_signal > again.txt 2>&1 || { cat again.txt; exit 1; }; done && echo 100 times green" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5ef39908b75c336f1663fe3675421689bdaeae97 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 31db68108c3fda65fa520159cc6b6686e33feedf && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
