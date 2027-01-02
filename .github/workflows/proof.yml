@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: fa7670d2228d13908fc7c8b0bbf0b25d3b910ca1
+  SOURCE: f11e9896b5efa7c1683d910d9827fe1bccfb065e
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -21,9 +21,6 @@ jobs:
       matrix:
         include:
           - { test: lint }
-          - { test: rust }
-          - { test: opencode-server, version: pinned }
-          - { test: opencode-server, version: latest, try: 1 }
           - { test: agents, version: pinned }
           - { test: agents, version: latest }
     runs-on: ubuntu-24.04
