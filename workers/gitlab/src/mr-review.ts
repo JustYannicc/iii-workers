@@ -175,3 +175,6 @@ export const reviewMrAnyLive = implement(reviewMrAny, (input) =>
     return yield* reviewing(input);
   })
 );
+
+/** What it does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = { review: reviewing };

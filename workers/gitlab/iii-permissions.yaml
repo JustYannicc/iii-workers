@@ -32,6 +32,9 @@ rules:
   - "!gitlab::on-pipeline-finished::poll"
   # What tells pages of a change: it runs on the worker's own clock and after its own changes.
   - "!gitlab::items::look"
+  # A person's own click on a page of the console, which asks for no approval. It refuses every other
+  # caller itself; an agent calls the function that asks.
+  - "!gitlab::items::change"
   # No approval of one call bounds these (onBehalf "administers"), so no agent reaches them, whatever
   # a person allowed: any command inside a running job, with the job's rights and secrets, and how the
   # person's own account is signed in to. They refuse every call.

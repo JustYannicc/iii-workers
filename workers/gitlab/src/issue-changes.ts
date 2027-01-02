@@ -193,3 +193,6 @@ export const commentIssueAnyLive = implement(commentIssueAny, (input) =>
     return yield* commenting(input);
   })
 );
+
+/** What each does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = { close: closing, comment: commenting, edit: editing };

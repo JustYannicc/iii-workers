@@ -36,6 +36,14 @@ import * as repos from "./repos.ts";
 import * as search from "./search.ts";
 import * as variableChanges from "./variable-changes.ts";
 
+// What a click on a page runs of these (`acts`, items/change.ts) is no function of its own.
+const { acts: _ofComments, ...commentFunctions } = comments;
+const { acts: _ofIssues, ...issueFunctions } = issueChanges;
+const { acts: _ofMrs, ...mrFunctions } = mrChanges;
+const { acts: _ofPipelines, ...ciFunctions } = ciChanges;
+const { acts: _ofReviews, ...reviewFunctions } = mrReview;
+const { acts: _ofWork, ...workFunctions } = mrWork;
+
 export const functions = serve(
   ...Object.values(relay),
   ...Object.values(repos),
@@ -51,12 +59,12 @@ export const functions = serve(
   ...Object.values(inbox),
   ...Object.values(planned),
   ...Object.values(api),
-  ...Object.values(issueChanges),
-  ...Object.values(mrChanges),
-  ...Object.values(mrReview),
-  ...Object.values(mrWork),
-  ...Object.values(comments),
-  ...Object.values(ciChanges),
+  ...Object.values(issueFunctions),
+  ...Object.values(mrFunctions),
+  ...Object.values(reviewFunctions),
+  ...Object.values(workFunctions),
+  ...Object.values(commentFunctions),
+  ...Object.values(ciFunctions),
   ...Object.values(repoChanges),
   ...Object.values(variableChanges),
   ...Object.values(members),

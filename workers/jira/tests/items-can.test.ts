@@ -326,14 +326,20 @@ const commented = async (projectTypeKey: string) => {
   return found[0]?.choices?.[1];
 };
 
-test("a comment that goes with a move says that the customer reads it, or that nobody can say who does", async () => {
+test("a move that demands a comment can't be made here on a request, or where nobody can say who reads it", async () => {
   const desk = await commented("service_desk");
-  assert.equal(desk?.needs?.[0]?.name, "Comment, which the customer reads");
+  assert.match(
+    desk?.blocked?.why ?? "",
+    /^Jira asks for a comment with it\. On a service desk's request the customer would read it/u
+  );
+  assert.equal(desk?.needs, undefined);
+  assert.ok(!JSON.stringify(desk?.input).includes("seenBy"));
   const strange = await commented("customer_service");
   assert.equal(
     strange?.blocked?.why,
     "Jira asks for a comment with it. Jira does not say who reads it. Move it in Jira."
   );
+  assert.equal(strange?.needs, undefined);
 });
 
 test("when no move can be made here, moving itself is blocked and says why", async () => {

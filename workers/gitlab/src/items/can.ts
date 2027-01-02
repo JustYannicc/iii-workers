@@ -7,6 +7,21 @@ import type { Action, Item, Need } from "item-pages/format";
 import { isDraft, newTitle } from "../follows.ts";
 import { nodesOf } from "../linked.ts";
 import { commandIn, need, onIssue, onMr, watching } from "./actions.ts";
+import {
+  CLOSES,
+  LABELS_ALSO,
+  LEAVES_TRAIN,
+  PEOPLE_ALSO,
+  readies,
+  readsIssue,
+  rebaseStarts,
+  REBASES,
+  REOPENS,
+  reruns,
+  reviewSetsOff,
+  setsOff,
+} from "./also.ts";
+import type { Auto } from "./also.ts";
 import type { Free, FreeIssue } from "./free.ts";
 import { ownId } from "./graph.ts";
 import type { IssueDetail, MrDetail } from "./item-query.ts";
@@ -54,6 +69,16 @@ const inputOf = ({ account }: Who, { key, scope }: Item, title: string) => ({
   title_now: title,
 });
 
+/** Whether GitLab merges it by itself. One that does not say it counts as if it might. */
+const autoOf = (item: Item, detail: IssueDetail | MrDetail): Auto => {
+  const isSet =
+    "autoMergeEnabled" in detail ? detail.autoMergeEnabled : undefined;
+  if (item.kind === "issue" || isSet === false) {
+    return "not_set";
+  }
+  return isSet === true ? "set" : "unknown";
+};
+
 /** What the conversation is shown with. Without its place nothing is offered. */
 export const roomOf = (
   who: Who,
@@ -70,9 +95,9 @@ export const roomOf = (
     "updateMergeRequest" in userPermissions &&
     userPermissions.updateMergeRequest === true;
   return {
+    auto: autoOf(item, detail),
     free,
     input: inputOf(who, item, detail.title),
-    isAuto: item.merge?.auto !== undefined,
     isTextRead,
     item,
     links: linksOf(item, place?.default_branch),
@@ -108,9 +133,12 @@ const commentOn = (
 const editing = (
   on: typeof onIssue | typeof onMr,
   { description, title }: IssueDetail | MrDetail,
-  { free, input, isTextRead }: Room
+  { auto, free, input, isTextRead }: Room
 ) => [
+  // GitLab looks again whether a set merge may go when its title or its text changes.
   on("edit", free.title, input, {
+    also: setsOff(auto),
+    asks: auto !== "not_set",
     needs: [need("title", "Title", { required: true, value: title })],
   }),
   ...(isTextRead
@@ -120,6 +148,8 @@ const editing = (
           free.text,
           { ...input, was: description ?? "" },
           {
+            also: setsOff(auto),
+            asks: auto !== "not_set",
             blocked: commandIn(description ?? ""),
             needs: [
               need("description", "Description", { value: description ?? "" }),
@@ -146,19 +176,26 @@ const approvable = (who: Who, mr: MrDetail) =>
 
 /** Approving, and taking it back. GitLab takes an approval only of the commit it is given. */
 const approving = (who: Who, mr: MrDetail, room: Room): Action[] => {
-  const { free, input, isAuto } = room;
+  const { auto, free, input } = room;
   if (nodesOf(mr.approvedBy).some((one) => one?.username === who.me)) {
     return [onMr("unapprove", free.plain, { ...input, revoke: true })];
   }
   const sha = approvable(who, mr);
   return sha === undefined
     ? []
-    : [onMr("approve", free.plain, { ...input, sha }, { asks: isAuto })];
+    : [
+        onMr(
+          "approve",
+          free.plain,
+          { ...input, sha },
+          { also: setsOff(auto), asks: auto !== "not_set" }
+        ),
+      ];
 };
 
 /** Comments on lines and a text sent as one, with the approval or without it. */
 const reviewing = (who: Who, mr: MrDetail, room: Room): Action[] => {
-  const { free, input, isAuto, writes } = room;
+  const { auto, free, input, writes } = room;
   if (writes === "no") {
     return [];
   }
@@ -168,7 +205,8 @@ const reviewing = (who: Who, mr: MrDetail, room: Room): Action[] => {
   const needs = [need("body", "Review")];
   return [
     onMr("review", free.comment, input, {
-      asks: isAuto && isApproval,
+      also: isApproval ? reviewSetsOff(auto) : [],
+      asks: auto !== "not_set" && isApproval,
       blocked: lockedIn(room),
       choices: [
         // Nothing more is sent for it than what is filled in.
@@ -199,7 +237,7 @@ const noRebase = (mr: MrDetail, { merge }: Item) => {
 };
 
 /** Its commits put onto the target branch as that is now, while there is something new in it. */
-const updating = (mr: MrDetail, free: Free, { input, isAuto, item }: Room) => {
+const updating = (mr: MrDetail, free: Free, { auto, input, item }: Room) => {
   const sha = mr.diffHeadSha ?? undefined;
   if (
     mr.divergedFromTargetBranch !== true ||
@@ -215,10 +253,12 @@ const updating = (mr: MrDetail, free: Free, { input, isAuto, item }: Room) => {
       { ...input, sha },
       {
         also: [
-          "Rebases it, so its commits are new ones and whoever works on its branch has to fetch it again",
-          ...(free.rebase ? [] : ["Can start a pipeline, which may deploy"]),
+          ...REBASES,
+          ...(free.rebase
+            ? []
+            : rebaseStarts(mr.sourceProject?.fullPath !== item.scope)),
         ],
-        asks: isAuto,
+        asks: auto !== "not_set",
         blocked: noRebase(mr, item),
       }
     ),
@@ -227,24 +267,45 @@ const updating = (mr: MrDetail, free: Free, { input, isAuto, item }: Room) => {
 
 /** Taken back from merging by itself, by whoever may merge it or opened it. */
 const stopping = (who: Who, mr: MrDetail, free: Free, room: Room) =>
-  room.isAuto &&
+  room.auto === "set" &&
   (mr.userPermissions?.canMerge === true || room.item.author?.id === who.me)
-    ? [onMr("stop_auto_merge", free.stop, room.input)]
+    ? [
+        onMr("stop_auto_merge", free.stop, room.input, {
+          also: free.stop ? [] : LEAVES_TRAIN,
+        }),
+      ]
     : [];
 
 /** Changes of the merge request itself. */
 const changing = (mr: MrDetail, room: Room, free: Free, isOpen: boolean) => {
-  const { input, isAuto } = room;
+  const { auto, input } = room;
   const rest = [
     ...editing(onMr, mr, room),
-    onMr("labels", free.plain, input, { needs: LABELS }),
-    onMr("assignees", free.plain, input, { needs: ASSIGNEES }),
-    onMr("reviewers", free.plain, input, { needs: REVIEWERS }),
+    onMr("labels", free.plain, input, {
+      also: free.plain ? [] : LABELS_ALSO,
+      needs: LABELS,
+    }),
+    onMr("assignees", free.plain, input, {
+      also: free.plain ? [] : PEOPLE_ALSO,
+      needs: ASSIGNEES,
+    }),
+    onMr("reviewers", free.plain, input, {
+      also: free.plain ? [] : PEOPLE_ALSO,
+      needs: REVIEWERS,
+    }),
     onMr("milestone", free.plain, input, { needs: milestoneIn(mr) }),
   ];
   if (!isOpen) {
     return mr.state === "closed"
-      ? [onMr("reopen", free.reopen, { ...input, state: "reopen" }), ...rest]
+      ? [
+          onMr(
+            "reopen",
+            free.reopen,
+            { ...input, state: "reopen" },
+            { also: free.reopen ? [] : REOPENS }
+          ),
+          ...rest,
+        ]
       : rest;
   }
   const isNow = isDraft(mr.title);
@@ -259,11 +320,16 @@ const changing = (mr: MrDetail, room: Room, free: Free, isOpen: boolean) => {
             isNow ? "ready" : "draft",
             free.draft,
             { ...input, draft: !isNow },
-            { asks: isAuto && isNow }
+            isNow
+              ? {
+                  also: free.draft ? [] : readies(auto),
+                  asks: auto !== "not_set",
+                }
+              : {}
           ),
         ]),
     ...rest,
-    onMr("close", false, { ...input, state: "close" }),
+    onMr("close", false, { ...input, state: "close" }, { also: CLOSES }),
   ];
 };
 
@@ -284,7 +350,7 @@ const rerunning = (mr: MrDetail, { input }: Room): Action[] => {
           "rerun",
           false,
           { account, pipeline_id: Number(ownId(id)), project, ref },
-          { asks: true }
+          { also: reruns(ref), asks: true }
         ),
       ]
     : [];
@@ -334,8 +400,16 @@ export const canIssue = (
   const isOpen = issue.state !== "closed";
   const change = [
     ...editing(onIssue, issue, room),
-    onIssue("labels", free.plain, input, { needs: LABELS }),
-    onIssue("assignees", free.plain, input, { needs: ASSIGNEES }),
+    onIssue("labels", free.plain, input, {
+      also: free.plain ? [] : LABELS_ALSO,
+      needs: LABELS,
+    }),
+    onIssue("assignees", free.plain, input, {
+      also: free.plain
+        ? []
+        : [...readsIssue(issue.confidential), ...PEOPLE_ALSO],
+      needs: ASSIGNEES,
+    }),
     onIssue("milestone", free.plain, input, { needs: milestoneIn(issue) }),
     isOpen
       ? onIssue("close", free.plain, input, {

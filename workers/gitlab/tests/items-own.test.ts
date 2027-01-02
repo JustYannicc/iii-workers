@@ -2,210 +2,24 @@
 // What a page is offered as pressable is pressed here, at the GitLab it was read from: none may refuse.
 import assert from "node:assert/strict";
 
-import type { Answer, Sent } from "connect/testing";
-import { Schema } from "effect";
-import { call } from "iii-effect";
-import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
 
-import { readItem } from "../src/contracts.ts";
 import type { Action } from "../src/contracts/items-read.ts";
-import { headOf, issue, note, ok, user, versionOf } from "./fixtures.ts";
-import { data, issueNode, mrNode, questionOf, world } from "./items-world.ts";
-import type { Fields } from "./items-world.ts";
+import { issue, ok, user } from "./fixtures.ts";
 import {
-  answering,
-  asksFolders,
-  HEAD,
-  mine,
-  NAMED,
-  P,
-  refusal,
-  somebody,
-  there,
-} from "./own-world.ts";
+  detail,
+  ISSUE,
+  issueAs,
+  litIn,
+  press,
+  pressAll,
+  readAs,
+  theirs,
+  thread,
+} from "./items-theirs.ts";
+import type { Fields } from "./items-world.ts";
+import { HEAD, mine, NAMED, P, refusal, somebody, there } from "./own-world.ts";
 import type { Answers } from "./own-world.ts";
-import { fileOf, TWENTY } from "./work-world.ts";
-
-const PLACE = { fullPath: "ada/engine", visibility: "private" };
-const URL_OF = "https://gitlab.com/ada/engine/-";
-const MAY = {
-  canApprove: true,
-  canMerge: true,
-  createNote: true,
-  pushToSourceBranch: true,
-  updateMergeRequest: true,
-};
-const detail = (over: Fields = {}) =>
-  mrNode(12, {
-    availableAutoMergeStrategies: [],
-    description: there.description,
-    diffHeadSha: HEAD,
-    project: PLACE,
-    sourceBranch: there.source_branch,
-    sourceProject: PLACE,
-    squashOnMerge: false,
-    title: there.title,
-    userPermissions: MAY,
-    webUrl: `${URL_OF}/merge_requests/12`,
-    ...over,
-  });
-
-const thread = {
-  id: "gid://gitlab/Discussion/6a9c",
-  notes: {
-    nodes: [
-      {
-        author: { name: "Ada", username: "ada" },
-        body: "Why this?",
-        createdAt: "2026-12-02T10:00:00Z",
-        id: "gid://gitlab/Note/1127",
-        system: false,
-      },
-    ],
-  },
-  resolvable: true,
-  resolved: false,
-  userPermissions: { resolveNote: true },
-};
-
-/** Their GitLab, with the item as GraphQL has it; a write gets what makes its function content. */
-const theirs = (
-  item: Fields,
-  answers: Answers = {},
-  said: Schema.Json = thread
-) => {
-  const has = {
-    [`${P}/merge_requests/12/notes/1127`]: ok({ ...note, body: "Why this?" }),
-    [`${P}/issues/3`]: ok({
-      ...issue,
-      assignees: [user],
-      author: user,
-      description: "It stops.",
-    }),
-    [`${P}/issues/3/notes/1127`]: ok({ ...note, body: "Why this?" }),
-    [`${P}/merge_requests/12/versions`]: ok([versionOf(2)]),
-    [`${P}/merge_requests/12/versions/2`]: ok({ diffs: [fileOf(TWENTY)] }),
-  };
-  // Of a draft, what follows needs no more than its number.
-  const rest = answering({ ...has, ...answers }, { ...there, ...note });
-  let isRebased = false;
-  let isStopped = false;
-  return world((sent: Sent): Answer => {
-    isStopped ||= sent.path.endsWith("/cancel_merge_when_pipeline_succeeds");
-    isRebased ||= sent.path.endsWith("/rebase");
-    if (sent.path === "/api/graphql" && !asksFolders(sent.body)) {
-      const isTalk = questionOf(sent).query.includes("discussions(");
-      return data({
-        project: isTalk
-          ? { item: { discussions: { nodes: [said], pageInfo: {} } } }
-          : { issue: item, mergeRequest: item },
-      });
-    }
-    if (sent.path.endsWith("/approvals")) {
-      return ok({ approved_by: [] });
-    }
-    if (sent.method === "POST" && sent.path.endsWith("/discussions")) {
-      return ok({ id: "6a9c", individual_note: true, notes: [note] });
-    }
-    if (sent.method === "PUT" && sent.path.includes("/discussions/")) {
-      return ok({ id: "6a9c", individual_note: false, notes: [note] });
-    }
-    if (sent.method === "PUT" && sent.path.endsWith("/issues/3")) {
-      return ok(issue);
-    }
-    if (isRebased && sent.path.endsWith("/merge_requests/12")) {
-      return ok({ ...there, sha: headOf(3) });
-    }
-    if (isStopped && sent.path.endsWith("/merge_requests/12")) {
-      return ok({ ...there, merge_when_pipeline_succeeds: false });
-    }
-    // By its path or by its number, it is one project.
-    const path =
-      sent.path === NAMED ? NAMED : sent.path.replace(`${NAMED}/`, `${P}/`);
-    return rest({ ...sent, path });
-  });
-};
-type There = ReturnType<typeof theirs>;
-
-const MR = "pull_request:gitlab.com/ada/engine#12";
-const readAs = async (gitlab: There, id = MR) => {
-  const result = await gitlab.run(call(readItem, { id }));
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  const { can, talk } = result.success;
-  return {
-    all: [...can, ...talk.flatMap((entry) => entry.can ?? [])],
-    whole: result.success,
-  };
-};
-const isLit = ({ action, blocked }: Action) =>
-  blocked === undefined && action !== "watch";
-const litIn = (all: readonly Action[]) =>
-  all.flatMap((one) => (isLit(one) ? [one.action] : []));
-
-const ON = { head_sha: headOf(2), new_line: 3, path: "src/a.ts", version: "2" };
-const TYPED = new Map<string, Schema.Json>([
-  ["add_assignees", ["ada"]],
-  ["add_labels", ["bug"]],
-  ["add_reviewers", ["ada"]],
-  ["body", "Done."],
-  ["comment", "Done."],
-  ["comments", [{ body: "Here.", on: ON }]],
-  ["description", "In other words."],
-  ["milestone", null],
-  ["on", ON],
-  ["title", "Fix the thing well"],
-]);
-type Choice = NonNullable<Action["choices"]>[number];
-/** Presses it as a page does: the fixed input, what is chosen, and what is typed in. */
-const press = async (gitlab: There, action: Action, choice?: Choice) => {
-  const needs = [...(action.needs ?? []), ...(choice?.needs ?? [])];
-  const typed = needs.flatMap(({ field }) => {
-    const value = TYPED.get(field);
-    return value === undefined ? [] : [[field, value] as const];
-  });
-  const pressed = defineFunction({
-    description: "Whatever the page names.",
-    id: action.function_id,
-    input: Schema.Record(Schema.String, Schema.Json),
-    output: Schema.Json,
-    readOnly: true,
-  });
-  const input = {
-    ...action.input,
-    ...choice?.input,
-    ...Object.fromEntries(typed),
-  };
-  const result = await gitlab.run(call(pressed, input));
-  assert.equal(
-    result._tag,
-    "Success",
-    `${action.action} ${choice?.id ?? ""} of ${action.function_id}: ${JSON.stringify(result)}`
-  );
-};
-/** Every choice of it, or it alone. */
-const pressEach = async (
-  gitlab: There,
-  action: Action,
-  choices: readonly (Choice | undefined)[] = action.choices ?? [undefined]
-): Promise<void> => {
-  const [first, ...rest] = choices;
-  await press(gitlab, action, first);
-  if (rest.length > 0) {
-    await pressEach(gitlab, action, rest);
-  }
-};
-/** One after another, as somebody would. */
-const pressAll = async (
-  gitlab: There,
-  all: readonly Action[]
-): Promise<void> => {
-  const [first, ...rest] = all.filter(isLit);
-  if (first !== undefined) {
-    await pressEach(gitlab, first);
-    await pressAll(gitlab, rest);
-  }
-};
 
 test("where nothing can start, all but closing it is lit, and every one of them runs", async () => {
   const gitlab = theirs(detail());
@@ -283,7 +97,10 @@ test("with a pipeline that can start, what could start one is not lit, and its t
     ]
   );
   const merge = all.find(({ action }) => action === "merge");
-  assert.deepEqual(merge?.also, ["Can start a pipeline, which may deploy"]);
+  assert.match(
+    merge?.also?.[0] ?? "",
+    /^Can start a pipeline, which may deploy/u
+  );
   assert.deepEqual(
     merge?.needs?.map(({ field }) => field),
     ["remove_source_branch"]
@@ -479,16 +296,6 @@ test("a look at the project that fails lights nothing, and the item is there", a
   assert.deepEqual(litIn(all), []);
   assert.equal(whole.item.key, "12");
 });
-
-const ISSUE = "issue:gitlab.com/ada/engine#3";
-const issueAs = (over: Fields = {}) =>
-  issueNode(3, {
-    description: "It stops.",
-    title: issue.title,
-    userPermissions: { createNote: true, updateIssue: true },
-    webUrl: `${URL_OF}/issues/3`,
-    ...over,
-  });
 
 test("an issue they opened can be worked on, one of somebody else's tells them, so it asks", async () => {
   const own = theirs(issueAs());

@@ -2,6 +2,7 @@
 // goes into the call word for word, so that what is merged is what the person saw, or nothing is.
 import { given } from "connect/service";
 import { Effect } from "effect";
+import { isBoolean } from "effect/Predicate";
 import { call } from "iii-effect";
 import type { Who } from "item-pages";
 import type { Action, Item } from "item-pages/format";
@@ -14,6 +15,7 @@ import { standsInTheWay } from "../refusals.ts";
 import { need, onMr } from "./actions.ts";
 import type { Input } from "./actions.ts";
 import type { Address } from "./address.ts";
+import { merges } from "./also.ts";
 import { holds } from "./free.ts";
 import type { MrDetail } from "./item-query.ts";
 import type { Place } from "./place.ts";
@@ -92,23 +94,26 @@ export const mergingOf = (
     return { fixed, isFree } satisfies Merging;
   });
 
-/** What a merge does besides, in the order that matters. */
-const alsoOf = ({ fixed, isFree }: Merging) => {
-  const [first, ...rest] = fixed?.deploys_to ?? [];
-  // A pipeline can deploy to an environment that is not up, or that GitLab did not name.
-  const isQuiet = isFree || fixed === undefined || fixed.ci_off === true;
-  const mayStart = isQuiet ? [] : ["Can start a pipeline, which may deploy"];
-  return [
-    ...(first === undefined
-      ? mayStart
-      : [
-          `Can deploy to ${first}${rest.length === 0 ? "" : ` and ${rest.length} more`}`,
-        ]),
-    ...(fixed?.may_rebase === true
-      ? ["GitLab may rebase its commits onto the target first"]
-      : []),
-  ];
-};
+/** What a merge does besides. The plain function runs only where none of it can happen. */
+const alsoOf = (
+  mr: MrDetail,
+  place: Place,
+  { fixed, isFree }: Merging,
+  is_later = false
+) =>
+  isFree || fixed === undefined
+    ? []
+    : merges(
+        { ...fixed, is_later },
+        {
+          mayRebase: fixed.may_rebase === true,
+          // Then its plain way goes without a word about it, which the function refuses to promise.
+          maySquash:
+            !isBoolean(mr.squashOnMerge) &&
+            place.squash_option !== "always" &&
+            place.squash_option !== "never",
+        }
+      );
 
 const whyBlocked = ({ merge }: Item, { fixed }: Merging) => {
   if (fixed === undefined) {
@@ -166,7 +171,7 @@ export const mergeActions = (
       {
         ...how,
         ...(!isFree && branch),
-        also: alsoOf(merging),
+        also: alsoOf(mr, place, merging),
         blocked: whyBlocked(item, merging),
       }
     ),
@@ -176,7 +181,11 @@ export const mergeActions = (
             "auto_merge",
             false,
             { ...input, when_pipeline_succeeds: true },
-            { ...how, ...branch, also: alsoOf({ fixed, isFree: false }) }
+            {
+              ...how,
+              ...branch,
+              also: alsoOf(mr, place, { fixed, isFree: false }, true),
+            }
           ),
         ]
       : []),

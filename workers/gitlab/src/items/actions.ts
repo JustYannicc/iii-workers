@@ -3,6 +3,7 @@
 // of exactly that call. A page cannot ask for that yet, so what needs it is shown, and says so.
 import type { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { asClick } from "item-pages";
 import type { Action, Need } from "item-pages/format";
 
 import {
@@ -35,7 +36,10 @@ import {
   watchIssue,
   watchMr,
 } from "../contracts.ts";
+import { changeItem, DOES, SHOWN_AUTO } from "../contracts/items-click.ts";
+import type { Do } from "../contracts/items-click.ts";
 import { quickActionIn } from "../texts.ts";
+import type { Auto } from "./also.ts";
 
 type Named = Pick<FunctionSpec<never, unknown, unknown>, "id">;
 interface Pair {
@@ -151,6 +155,57 @@ export const onIssue = (
   input: Input,
   more: More = {}
 ) => actionOf(name, FUNCTIONS.issue[name], isFree, input, more);
+
+/** What cannot be undone, or sets off at once what colleagues get: a page asks once more. */
+const ASKS_ONCE_MORE: ReadonlySet<Do> = new Set<Do>([
+  "delete_comment",
+  "issue_close",
+  "mr_auto_merge",
+  "mr_close",
+  "mr_merge",
+  "mr_ready",
+  "mr_reopen",
+  "mr_rerun",
+  "mr_stop_auto_merge",
+  "mr_update_branch",
+]);
+/** What is asked, or warned of, by whether it is set to merge by itself: that is looked at again. */
+const BY_AUTO: ReadonlySet<Do> = new Set<Do>([
+  "mr_approve",
+  "mr_edit",
+  "mr_ready",
+  "mr_resolve",
+  "mr_review",
+]);
+
+const isDo = (name: string): name is Do => DOES.some((one) => one === name);
+/** Which change a click on it is, by the function that asks and what the page calls it. */
+const CLICKS = new Map(
+  Object.entries(FUNCTIONS).flatMap(([kind, all]) =>
+    Object.entries<Pair>(all).flatMap(([name, { any, called = name }]) => {
+      const does =
+        name in OF_COMMENT
+          ? name
+          : `${kind === "issue" ? "issue" : "mr"}_${name}`;
+      return isDo(does) ? [[`${any.id} ${called}`, does] as const] : [];
+    })
+  )
+);
+
+/** The same action once the person lets their clicks change things: what needed an approval is a click. */
+export const throughClick =
+  ({ auto }: { readonly auto: Auto }) =>
+  (action: Action): Action => {
+    const does = CLICKS.get(`${action.function_id} ${action.action}`);
+    return does === undefined
+      ? action
+      : asClick(action, {
+          asks: ASKS_ONCE_MORE.has(does),
+          do: does,
+          functionId: changeItem.id,
+          ...(BY_AUTO.has(does) && { shown: { [SHOWN_AUTO]: auto } }),
+        });
+  };
 
 /** A chat can follow it until it is done. It changes nothing for anybody. */
 export const watching = (

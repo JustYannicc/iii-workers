@@ -2,7 +2,7 @@ import { ServiceRefused, given } from "connect/service";
 import { Clock, Effect, Schema } from "effect";
 import type { Result } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { keeping, problemOf, refreshAfter, stamp } from "item-pages";
+import { keeping, offered, problemOf, refreshAfter, stamp } from "item-pages";
 import type { Asked as Asking, Got } from "item-pages";
 // One issue whole. The issue itself comes first, under whatever key it has now, then what comes beside it,
 // side by side: only the issue has to come, and any other part that fails is named. The comments are kept
@@ -13,10 +13,12 @@ import { ItemsFailed } from "item-pages/format";
 import { readItem } from "../contracts/items-read.ts";
 import { CUSTOMER_READS } from "../names/issues.ts";
 import { service } from "../service.ts";
+import { settings } from "../settings.ts";
 import { API } from "../site.ts";
 import type { siteOf } from "../site.ts";
 import { asked, at } from "./accounts.ts";
 import type { Source } from "./accounts.ts";
+import { throughClick } from "./actions.ts";
 import { addressIn, idOf, notAnId } from "./address.ts";
 import type { Address } from "./address.ts";
 import { canDo, mayIn, PERMISSIONS } from "./can.ts";
@@ -376,7 +378,7 @@ export const readItemLive = implement(
             const isDoneNow =
               late === undefined && whole.item.state.category === "closed";
             const wait = isDoneNow ? DONE : REFRESH;
-            return {
+            const answer = {
               ...whole,
               ...talk,
               ...given({ late }),
@@ -384,6 +386,8 @@ export const readItemLive = implement(
               refresh_after_ms: yield* refreshAfter([who], wait, isList),
               unread: missing,
             };
+            const { console_changes: isOn } = yield* settings.get;
+            return isOn ? offered(answer, throughClick) : answer;
           })
         );
       // An earlier part of the comments is not what a page has open.

@@ -272,9 +272,8 @@ const fieldsBefore = (
       Effect.map(({ fields }) => fields)
     );
 
-export const updateIssueLive = implement(updateIssue, (input) =>
+const updating = (input: typeof updateIssue.input.Type) =>
   Effect.gen(function* updateIssueHandler() {
-    yield* requirePersonApproval(updateIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
     const {
@@ -332,6 +331,12 @@ export const updateIssueLive = implement(updateIssue, (input) =>
       ...at.issue(input.key),
     });
     return { before, key: input.key, ...gone };
+  });
+
+export const updateIssueLive = implement(updateIssue, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(updateIssue);
+    return yield* updating(input);
   })
 );
 
@@ -356,9 +361,8 @@ export const listTransitionsLive = implement(listTransitions, (input) =>
   })
 );
 
-export const transitionIssueLive = implement(transitionIssue, (input) =>
+const moving = (input: typeof transitionIssue.input.Type) =>
   Effect.gen(function* transitionIssueHandler() {
-    yield* requirePersonApproval(transitionIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
     const offered = yield* readable(
@@ -398,5 +402,14 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
       ...below(at.issue(input.key), "/transitions"),
     });
     return { before, key: input.key, transition };
+  });
+
+export const transitionIssueLive = implement(transitionIssue, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(transitionIssue);
+    return yield* moving(input);
   })
 );
+
+/** What each does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = { move: moving, update: updating };

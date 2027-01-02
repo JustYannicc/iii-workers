@@ -5,7 +5,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import type { Result } from "effect";
 import { implement } from "iii-effect";
-import { keeping, problemOf, refreshAfter, stamp } from "item-pages";
+import { keeping, offered, problemOf, refreshAfter, stamp } from "item-pages";
 import type { Asked, Got } from "item-pages";
 import type { Item, ItemsFailed, Person } from "item-pages/format";
 
@@ -15,7 +15,9 @@ import { draftsAt } from "../item-places.ts";
 import { nodesOf } from "../linked.ts";
 import { get } from "../requests.ts";
 import { note } from "../service.ts";
+import { settings } from "../settings.ts";
 import type { Account } from "./accounts.ts";
+import { throughClick } from "./actions.ts";
 import { idOf } from "./address.ts";
 import type { Address } from "./address.ts";
 import { asked } from "./asked.ts";
@@ -389,7 +391,7 @@ export const readItemLive = implement(
           });
           // An older answer is asked for again once the service may answer, whatever it is about.
           const wait = late === undefined ? waitOf(whole) : REFRESH;
-          return {
+          const answer = {
             ...whole,
             ...talk,
             ...given({ late }),
@@ -397,6 +399,8 @@ export const readItemLive = implement(
             refresh_after_ms: yield* refreshAfter([who], wait, isList),
             unread: missing,
           };
+          const { console_changes: isOn } = yield* settings.get;
+          return isOn ? offered(answer, throughClick(value.room)) : answer;
         })
       );
     // An earlier part of the conversation is not what a page has open.

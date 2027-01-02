@@ -182,6 +182,9 @@ const editing = (input: typeof editMr.input.Type) =>
     });
   });
 
+const editingAlone = (input: typeof editMr.input.Type) =>
+  editing(input).pipe(alone(input));
+
 export const editMrLive = implement(editMr, (input) =>
   inOwn(editMrAny, input, ...editsAlone(input)).pipe(
     Effect.flatMap(editing),
@@ -191,7 +194,7 @@ export const editMrLive = implement(editMr, (input) =>
 export const editMrAnyLive = implement(editMrAny, (input) =>
   Effect.gen(function* any() {
     yield* requirePersonApproval(editMrAny);
-    return yield* editing(input).pipe(alone(input));
+    return yield* editingAlone(input);
   })
 );
 
@@ -318,6 +321,9 @@ const merging = ({
     };
   });
 
+const mergingAlone = (input: typeof mergeMr.input.Type) =>
+  merging(input).pipe(asOneMerge(input));
+
 export const mergeMrLive = implement(mergeMr, (input) =>
   inOwn(mergeMrAny, input, ...mergesAlone(input)).pipe(
     Effect.flatMap(merging),
@@ -327,7 +333,7 @@ export const mergeMrLive = implement(mergeMr, (input) =>
 export const mergeMrAnyLive = implement(mergeMrAny, (input) =>
   Effect.gen(function* any() {
     yield* requirePersonApproval(mergeMrAny);
-    return yield* merging(input).pipe(asOneMerge(input));
+    return yield* mergingAlone(input);
   })
 );
 
@@ -502,3 +508,12 @@ export const replyMrAnyLive = implement(replyMrAny, (input) =>
     return yield* replying(input);
   })
 );
+
+/** What each does after its approval, for the person's own click on a page (items/change.ts). */
+export const acts = {
+  approve: approving,
+  comment: commenting,
+  edit: editingAlone,
+  merge: mergingAlone,
+  reply: replying,
+};

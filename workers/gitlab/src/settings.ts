@@ -36,6 +36,15 @@ const withDefault = <
   );
 
 const Fields = Schema.Struct({
+  console_changes: withDefault(
+    "console_changes",
+    Schema.Boolean.annotate({
+      description:
+        "Let your own click on the pull requests and issues pages of the iii console change things on GitLab right away, without asking you for an approval first.",
+      title: "Changes from the console",
+    }),
+    false
+  ),
   pollSeconds: withDefault(
     "pollSeconds",
     Schema.Int.check(Schema.isBetween({ maximum: 3600, minimum: 30 })).annotate(
@@ -111,7 +120,7 @@ const Fields = Schema.Struct({
 
 export const settings = defineSettings({
   description:
-    "How many items a list returns and how much of a job's log is shown when a call does not say, which accounts report changes and how often, and how often a watched item is checked.",
+    "How many items a list returns and how much of a job's log is shown when a call does not say, which accounts report changes and how often, how often a watched item is checked, and whether a click in the console changes things.",
   // The same for a value that holds no settings at all.
   schema: Fields.pipe(
     Schema.catchDecoding(() =>

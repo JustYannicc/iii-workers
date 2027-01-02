@@ -302,10 +302,11 @@ const saysAlso = async (builds_access_level: string) => {
 };
 
 test("a merge says that it can start a pipeline, unless CI/CD is off", async () => {
-  assert.deepEqual(await saysAlso("enabled"), [
-    "Can start a pipeline, which may deploy",
-  ]);
-  assert.equal(await saysAlso("disabled"), undefined);
+  const [runs] = (await saysAlso("enabled")) ?? [];
+  assert.match(runs ?? "", /^Can start a pipeline, which may deploy/u);
+  // Whatever else listens to the project may still deploy it.
+  const [quiet] = (await saysAlso("disabled")) ?? [];
+  assert.equal(quiet, "Another service may deploy what is merged");
 });
 
 test("an issue of another tracker is passed over, and GitLab's own are there", async () => {
