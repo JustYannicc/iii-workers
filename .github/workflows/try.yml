@@ -6,58 +6,27 @@ permissions:
   contents: read
   actions: read
 jobs:
-  web:
-    name: "Console: types, lint and tests, ${{ matrix.what }}"
-    strategy: { fail-fast: false, matrix: { include: [{ what: words, commit: 63e84569006071eb1e34abb7cb1a6919b1268c8e, base: 204d6902724eb262671fcb0d7d2686f81ed5eedf }] } }
+  rust:
+    name: "ADE worker: format, tests, Clippy, and the program"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 60
+    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1 && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.base }}
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web exec vitest run src/components/workspace src/App src/lib/lent-tabs src/lib/pane- src/hooks/use-workspace-tabs
-      - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d ${{ matrix.base }} HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
-  try:
-    name: try ${{ matrix.part }} ${{ matrix.time }}
-    strategy: { fail-fast: false, matrix: { part: [rowphone], time: [1], commit: [63e84569006071eb1e34abb7cb1a6919b1268c8e] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit and the script
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52897734800, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: new-browser, run-id: 53137359199, github-token: "${{ github.token }}", path: new }
-      - run: cp new/* bin/ && chmod +x bin/*
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
-      # They are only fetched when the browser doesn't start without them.
-      - name: The browser
-        timeout-minutes: 20
-        working-directory: ade/web
-        run: |
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      # A debug build of the console reads its pages from this folder, they aren't in the binary.
-      - name: The console's pages
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-      - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 --grep "^.*${{ matrix.part }}:"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 343e71cea1390fe102fdb66813b48997878c7102 && git checkout -q 343e71cea1390fe102fdb66813b48997878c7102 && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "pics-${{ matrix.part }}-${{ matrix.time }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: ade, path: ade/target/debug/ade, retention-days: 3 }
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - env: { III_E2E_REQUIRE: "1" }
+        run: cargo test --locked --manifest-path ade/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo fmt --manifest-path ade/Cargo.toml -- --check
