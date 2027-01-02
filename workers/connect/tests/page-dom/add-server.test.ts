@@ -46,6 +46,22 @@ test("an address starts no tab until Sign in, then the waiting step can open it 
   assert.equal(page.callsFor(ADD).length, 1);
 });
 
+test("the dialog names a typed server's host once it is added, not its address", async () => {
+  const answer = Promise.withResolvers<unknown>();
+  const page = await draw({ write: async () => await answer.promise });
+  await page.enter();
+  assert.ok(!dialog().textContent.includes(host));
+  await act(async () => {
+    answer.resolve({ next: "none", server });
+    await answer.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /Added\. It needs no sign-in\./u);
+  });
+  assert.ok(dialog().textContent.includes(host));
+  assert.ok(!dialog().textContent.includes(address));
+});
+
 test.each([
   ["javascript", "void(0)"].join(":"),
   "http://mcp.example.com/authorize",

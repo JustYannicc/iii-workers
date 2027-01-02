@@ -13,7 +13,7 @@ import {
   serverReply,
 } from "./mcp-server-state.ts";
 import type { ServerAdded, ServerProblem } from "./mcp-server-state.ts";
-import { NEEDS_KEY, NO_SIGN_IN } from "./mcp-server-words.ts";
+import { NEEDS_KEY, NO_SIGN_IN, signInSite } from "./mcp-server-words.ts";
 import type { Reach } from "./needs-you.tsx";
 import { ServerSignIn } from "./one-flow/server-sign-in.tsx";
 import { Address } from "./server-address.tsx";
@@ -54,6 +54,7 @@ export const useAddServer = (consoleAddress: () => string) => {
   const [open, setOpen] = useState<{
     key: string;
     reply: ReturnType<typeof serverReply>;
+    host?: string;
   }>();
   const [closed, setClosed] = useState<typeof open>();
   const send = useAtomSet(changeServer);
@@ -94,14 +95,16 @@ export const useAddServer = (consoleAddress: () => string) => {
       setOpen(undefined);
     },
     handleBegin,
-    connect: (proposal: string) => {
+    connect: (proposal: string, host: string) => {
       opener.current = document.activeElement;
       const reply = serverReply();
       send({ action: "add", proposal, console: consoleAddress(), reply });
-      setOpen({ key: proposal, reply });
+      setOpen({ key: proposal, reply, host });
     },
     submit: (address: string) => {
       if (open !== undefined) {
+        const host = signInSite(address)?.host;
+        setOpen({ ...open, ...(host !== undefined && { host }) });
         send({
           action: "add",
           address: pastedOnce(address),
@@ -202,7 +205,9 @@ const useDialog = (add: AddProps["add"], locked: boolean) => {
   const busy = change?.busy !== undefined && change.finished === undefined;
   const close = busy ? add.leave : add.close;
   const off = locked || change?.busy !== undefined;
-  return { open, key, form, added, problem, busy, off, close, formId };
+  // A typed address still stands in its field until the server is added.
+  const host = form && added === undefined ? undefined : open?.host;
+  return { open, key, form, added, problem, busy, off, close, formId, host };
 };
 
 const ServerDialog = ({
@@ -216,7 +221,7 @@ const ServerDialog = ({
   proposed,
   show,
 }: AddProps) => {
-  const { open, key, form, added, problem, busy, off, close, formId } =
+  const { open, key, form, added, problem, busy, off, close, formId, host } =
     useDialog(add, locked || !canAdd);
   const leave = added === undefined ? "Cancel" : "Done";
   if (open === undefined) {
@@ -235,6 +240,7 @@ const ServerDialog = ({
   }
   return (
     <Dialog
+      {...(host !== undefined && { description: host })}
       finalFocus={add.finalFocus}
       footer={
         <>
