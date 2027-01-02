@@ -14,6 +14,8 @@ Takes a list of lines (`clips: [{id, text}]`) and a voice (a preset of iii's voi
 - Any set of speech files that must be in one voice and have known lengths.
 - Following a long batch: call again with its `job`, or observe `narration::on-job`.
 
+Set `limit` for a page of clips and pass `next_offset` as `offset` with only the `job` and page options to continue. Use `include_words: false` to hide word times (`words_omitted`) without changing the render or billing. Changing `words` with `clips` requests a different job. Check `used_default_language` before using a voice when the requested language had no matching preset.
+
 ## Boundaries
 
 - It does not play audio or read text aloud on a device; that is `voice::speak` and the devices' `audio::play`.

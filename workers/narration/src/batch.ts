@@ -1,12 +1,14 @@
 // narration::batch: checks the clips, resolves the voice, names the job and joins or starts it.
 import { Duration, Effect, Option } from "effect";
+import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { jobOf } from "./answers.ts";
+import { jobOf, pageOf } from "./answers.ts";
 import type { Ended } from "./answers.ts";
 import { Batches, joinable } from "./batches.ts";
 import type { Running } from "./batches.ts";
 import { batch, NarrationRefused } from "./contracts.ts";
+import type { WorkingSchema } from "./contracts.ts";
 import { bucketReady, filesThere, remembered } from "./kept.ts";
 import { settings } from "./settings.ts";
 import { resolve } from "./voices.ts";
@@ -87,21 +89,21 @@ export const batchLive = implement(batch, (input) =>
 
     const answer = (running: Running, joined: boolean) =>
       batches.await(running, wait).pipe(
-        Effect.map(
-          (
-            ended
-          ):
-            | Ended
-            | { status: "working"; job: string; done: number; total: number } =>
-            Option.isSome(ended)
-              ? ended.value
-              : {
-                  done: running.tally.done,
-                  job: running.job,
-                  status: "working",
-                  total: running.total,
-                }
-        ),
+        Effect.map((ended): Ended | typeof WorkingSchema.Type => {
+          if (Option.isSome(ended)) {
+            return ended.value;
+          }
+          const working: Types.Mutable<typeof WorkingSchema.Type> = {
+            done: running.tally.done,
+            job: running.job,
+            status: "working",
+            total: running.total,
+          };
+          if (running.usedDefaultLanguage) {
+            working.used_default_language = true;
+          }
+          return working;
+        }),
         Effect.tap((told) =>
           Effect.sync(() => {
             log.set({
@@ -184,5 +186,5 @@ export const batchLive = implement(batch, (input) =>
       input.fresh === true
     );
     return yield* answer(started, false);
-  })
+  }).pipe(Effect.map((answer) => pageOf(answer, input)))
 );

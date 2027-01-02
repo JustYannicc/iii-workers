@@ -46,6 +46,7 @@ const SettingsSchema = Schema.Struct({
 
 /** What a batch renders with: the voices to try in order, and whether to try past the first. */
 export interface Resolution {
+  readonly usedDefaultLanguage?: boolean;
   readonly preset: string | null;
   readonly chain: readonly Entry[];
   readonly fallback: "chain" | "fail";
@@ -123,8 +124,9 @@ const presetOfLanguage = (language: string) =>
     const speaking = Object.keys(languages).filter(
       (key) => (languages[key]?.speak ?? "") !== ""
     );
+    const match = matchLanguage(speaking, language);
     const key =
-      matchLanguage(speaking, language) ??
+      match ??
       // The default only as the voice worker takes it: exactly a language with a preset.
       speaking.find((given) => given === settings?.default_language);
     const chosen = key === undefined ? undefined : languages[key]?.speak;
@@ -134,7 +136,7 @@ const presetOfLanguage = (language: string) =>
         `the voice worker's settings name no preset for ${language}; give preset or voice`
       );
     }
-    return chosen;
+    return { chosen, usedDefaultLanguage: match === undefined };
   });
 
 /** The chain a request renders with. */
@@ -167,7 +169,13 @@ export const resolve = (request: {
     return presetNamed(request.preset);
   }
   if (request.language !== undefined) {
-    return presetOfLanguage(request.language).pipe(Effect.flatMap(presetNamed));
+    return presetOfLanguage(request.language).pipe(
+      Effect.flatMap(({ chosen, usedDefaultLanguage }) =>
+        presetNamed(chosen).pipe(
+          Effect.map((preset) => ({ ...preset, usedDefaultLanguage }))
+        )
+      )
+    );
   }
   return Effect.fail(
     refused("no_voice", "give preset, voice (with model), or language")

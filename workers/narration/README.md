@@ -29,6 +29,8 @@ iii call narration::batch --json '{
 
 A batch that takes longer than `wait_seconds` answers `{ "status": "working", "job", "done", "total" }`. Call again with `{ "job": "…" }`, or the same input, to join it: nothing is rendered twice. `narration::on-job` says when it ends.
 
+Set `limit` for a page of clips and pass `next_offset` as `offset` with only the `job` and page options to continue. Use `include_words: false` to hide word times (`words_omitted`) without changing the render or billing. Changing `words` with `clips` requests a different job. Check `used_default_language` before using a voice when the requested language had no matching preset.
+
 ## Configuration
 
 Entry `default-narration` in the default Compose namespace (`narration` when started directly); the next call uses a change, without a restart.

@@ -33,6 +33,7 @@ export interface Running {
   /** Names this render of the job on narration::on-job. */
   readonly render: string;
   readonly total: number;
+  readonly usedDefaultLanguage: boolean;
   readonly tally: Tally;
   /** Whether this process told the answer; state decides across processes, this when it cannot. */
   told: boolean;
@@ -359,6 +360,8 @@ export const batchesLive = Layer.effect(
             tally: newTally(),
             told: false,
             total: request.clips.length,
+            usedDefaultLanguage:
+              request.resolution.usedDefaultLanguage === true,
           };
           known.set(request.job, running);
           return Effect.forkIn(run(request, running, limit), scope).pipe(
