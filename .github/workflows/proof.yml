@@ -1,0 +1,32 @@
+name: "ide page: a file git ignores is not replaced without a word"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: "${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "with the fix: types, build, style, all tests", commit: "fe7806d0acb0e7e8a7d4c0efd748ed6267475a93", main: "no" }
+    steps:
+      - name: Get the commit
+        run: mkdir w && cd w && git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        working-directory: w
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: Style of the changed files
+        if: matrix.main == 'no'
+        working-directory: w/ide/ui
+        run: npx --yes @biomejs/biome@2.4.10 check --write src/page/ignored-files.ts src/page/branch-actions.ts src/page/HistoryView.tsx src/page/__tests__/branch-menu.test.ts src/page/__tests__/history-view.test.tsx test/ignored-files.test.ts && git diff --exit-code
+      - name: Types, build and all tests
+        if: always() && matrix.main == 'no'
+        working-directory: w/ide/ui
+        run: git --version; pnpm run build && pnpm exec vitest run
