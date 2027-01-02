@@ -1,32 +1,171 @@
-name: A chat is found by the branch of a linked pull request
+name: Related chats with the newest main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
+env:
+  AT: "fcc8091646c2857e24643782eba0d9bcad532957"
+  BASE: "e247fb683070fe294c381576dd2a72a7829e059a"
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
 jobs:
-  scenarios:
+  console:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Page tests 1/4", shard: 1 }
+          - { name: "Page tests 2/4", shard: 2 }
+          - { name: "Page tests 3/4", shard: 3 }
+          - { name: "Page tests 4/4", shard: 4 }
+          - { name: "Types, design and Biome", checks: true }
+          - { name: "First visit", cold: true }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.AT }}
+          persist-credentials: false
+          show-progress: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the page dependencies
+        if: matrix.shard || matrix.checks
+        run: |
+          npm install -g pnpm@11.13.1
+          pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Run the shard
+        if: matrix.shard
+        working-directory: ade/web
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+      - name: Check types and design
+        if: matrix.checks
+        run: |
+          pnpm --filter chat-app typecheck
+          pnpm --filter chat-app typecheck:e2e
+          pnpm --filter chat-app lint:design
+      - name: Check the changed page files
+        if: matrix.checks
+        working-directory: ade/web
+        run: |
+          git fetch -q --no-tags --depth=1 https://github.com/iii-hq/workers.git "$BASE"
+          git diff --relative --name-only --diff-filter=ACMRT -z "$BASE" "$AT" -- . > "$RUNNER_TEMP/changed"
+          xargs -0 -r pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched < "$RUNNER_TEMP/changed"
+      - name: Install the engine
+        if: matrix.cold || matrix.browser
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir engine
+          cd engine
+          url=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz "$url.tar.gz"
+          curl -fsSL --retry 6 --retry-all-errors -o checksum "$url.sha256"
+          echo "$(cut -d' ' -f1 checksum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz
+          bin=$(find "$PWD" -type f -name iii -print -quit)
+          chmod +x "$bin"
+          "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+          dirname "$bin" >> "$GITHUB_PATH"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bin-build" >> "$GITHUB_ENV"
+      - name: Build worker pages and install Chromium
+        if: matrix.cold || matrix.browser
+        run: |
+          workers=(ade session-manager)
+          if [[ "${{ matrix.browser }}" == true ]]; then
+            workers+=(approval-gate harness llm-router acp-client)
+          fi
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" "${workers[@]}"
+          test -s ade/web/dist/index.html
+          (cd ade/web && pnpm exec playwright install --with-deps chromium)
+      - name: Build the console and sessions
+        if: matrix.cold || matrix.browser
+        env:
+          SKIP_UI_BUILD: "1"
+          SKIP_WEB_BUILD: "1"
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path ade/Cargo.toml --bin ade
+          cargo build --locked --manifest-path session-manager/Cargo.toml --bin session-manager
+          echo "COLD_START_ADE_BIN=$CARGO_TARGET_DIR/debug/ade" >> "$GITHUB_ENV"
+          echo "COLD_START_SESSION_MANAGER_BIN=$CARGO_TARGET_DIR/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Check the first and repeat visits
+        if: matrix.cold
+        working-directory: ade/web
+        run: |
+          pnpm test:cold-start
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always() && matrix.cold
+        with:
+          name: first-visit
+          path: target/console-stress/cold-start.json
+          retention-days: 3
+      - name: Build the chat workers and scripted agent
+        if: matrix.browser
+        env:
+          SKIP_UI_BUILD: "1"
+        run: |
+          for worker in approval-gate llm-router harness acp-client; do
+            cargo build --locked --manifest-path "$worker/Cargo.toml" --bin "$worker"
+          done
+          cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bin fake-acp-agent
+      - name: Try both handovers
+        if: matrix.browser
+        working-directory: ade/web
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o handover.mjs "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/handover.mjs"
+          timeout 8m node handover.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always() && matrix.browser
+        with:
+          name: handover-chromium
+          path: ${{ runner.temp }}/pictures/*.png
+          if-no-files-found: error
+          retention-days: 3
+  rust:
+    name: ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix: { worker: [harness] }
+    runs-on: ubuntu-24.04
+    env: { SKIP_UI_BUILD: "1", CARGO_TERM_COLOR: never }
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e1aa508f0b785ebb5e2bb9e8e02a8332433b0e90 && git checkout -q FETCH_HEAD
-      - name: Engine
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fcc8091646c2857e24643782eba0d9bcad532957 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: An engine for the tests
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Format and Clippy
         run: |
           rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" approval-gate ide
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database approval-gate ide harness harness-integration
-      - name: Scenarios
-        run: |
-          for s in INT-069; do
-            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
-          done
-          [ -z "${bad:-}" ]
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: unset III_ENGINE_WS_URL III_URL III_ENGINE_URL III_CONSOLE_URL; cd ${{ matrix.worker }} && cargo test --locked --all-features --no-fail-fast
+      - name: The scenario runner
+        if: ${{ !cancelled() && matrix.worker == 'harness' }}
+        run: unset III_ENGINE_WS_URL III_URL III_ENGINE_URL III_CONSOLE_URL; cd harness && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
