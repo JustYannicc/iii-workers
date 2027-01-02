@@ -38,34 +38,40 @@ const RunRow = ({
 }: {
   readonly openChat: OpenChat;
   readonly run: Run;
-}) => (
-  <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2.5 text-sm">
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="flex flex-wrap items-center gap-2">
-        <Badge variant={toneOf(run.state)}>{RUN_STATES[run.state]}</Badge>
-        <time dateTime={new Date(run.startedAt).toISOString()}>
-          {timeOf(run.startedAt)}
-        </time>
-      </span>
-      {run.why === undefined ? null : (
-        <span className="text-muted-foreground break-words">{run.why}</span>
+}) => {
+  const { chat } = run;
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2.5 text-sm">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge variant={toneOf(run.state)}>{RUN_STATES[run.state]}</Badge>
+          <time dateTime={new Date(run.startedAt).toISOString()}>
+            {timeOf(run.startedAt)}
+          </time>
+        </span>
+        {run.why === undefined ? null : (
+          <span className="text-muted-foreground break-words">{run.why}</span>
+        )}
+      </div>
+      {openChat === undefined || chat === undefined ? null : (
+        <Button
+          onClick={() => {
+            openChat(chat);
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          <MessageSquare aria-hidden data-icon="inline-start" />
+          Open chat
+          <span className="sr-only">
+            {" "}
+            of the run of {timeOf(run.startedAt)}
+          </span>
+        </Button>
       )}
-    </div>
-    {openChat === undefined ? null : (
-      <Button
-        onClick={() => {
-          openChat(run.chat);
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        <MessageSquare aria-hidden data-icon="inline-start" />
-        Open chat
-        <span className="sr-only"> of the run of {timeOf(run.startedAt)}</span>
-      </Button>
-    )}
-  </li>
-);
+    </li>
+  );
+};
 
 export const RunsPart = ({
   id,
@@ -118,7 +124,11 @@ export const RunsPart = ({
         ) : (
           <ul className="-my-2.5 flex flex-col divide-y">
             {runs.map((run) => (
-              <RunRow key={run.run} openChat={openChat} run={run} />
+              <RunRow
+                key={run.run ?? run.startedAt}
+                openChat={openChat}
+                run={run}
+              />
             ))}
           </ul>
         )}

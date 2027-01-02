@@ -39,7 +39,13 @@ import {
 } from "../src/automations/describe-save.ts";
 import type { Message } from "../src/automations/message.ts";
 import { settings } from "../src/settings.ts";
-import { makeWorld, nextMessage, onWorld, SETTINGS } from "./engine.ts";
+import {
+  makeWorld,
+  nextMessage,
+  onWorld,
+  runByHand,
+  SETTINGS,
+} from "./engine.ts";
 import type { World } from "./engine.ts";
 
 const TALK: ChatStep = {
@@ -129,7 +135,7 @@ const nextCall = (world: World, chat: string) =>
 /** Goes through one run of `daily` on these mails as the harness would, and answers each chat step's result. */
 const through = (world: World, id: string, mails: readonly Schema.Json[]) =>
   Effect.gen(function* walkThrough() {
-    const { chat } = yield* call(runAutomation, { id });
+    const { chat } = yield* runByHand({ id });
     const kept: Message[] = [
       made("found", "mail::list"),
       answered("found", "mail::list", { mails }),
@@ -171,10 +177,14 @@ test("every day at 9 each mail that is wanted gets a chat of its own, and the ot
       assert.equal(runs[0]?.state, "done");
     })
   );
-  assert.deepEqual(
-    world.chats.map(({ session }) => session.title),
-    ['"Mail 1" · Morning mail', '"Mail 3" · Morning mail']
-  );
+  // Of the automation and its time alone: a title is in every list of chats, and the subject is a stranger's.
+  assert.equal(world.chats.length, 2);
+  for (const { session } of world.chats) {
+    assert.match(
+      session.title,
+      /^Morning mail · \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u
+    );
+  }
   const [first, second] = world.chats;
   assert.notEqual(first?.session_id, second?.session_id);
   assert.match(first?.message ?? "", /^Say in two sentences/u);
@@ -393,7 +403,7 @@ test("only the open chat step of a run starts one", async () => {
     world,
     Effect.gen(function* refusing() {
       const { id } = yield* call(saveAutomation, daily());
-      const { chat } = yield* call(runAutomation, { id });
+      const { chat } = yield* runByHand({ id });
       const listed = [
         made("found", "mail::list"),
         answered("found", "mail::list", { mails: [mailOf(1)] }),

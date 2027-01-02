@@ -32,7 +32,13 @@ const filed: Definition = {
       when: { is: "inbox", value: "{{event.place}}" },
       kind: "if",
       title: "In the inbox",
-      yes: [reading({ folder: "a private word", id: "{{event.message_id}}" })],
+      yes: [
+        reading({
+          account: "work",
+          folder: "a private word",
+          id: "{{event.message_id}}",
+        }),
+      ],
     },
   ],
   trigger: { event: "mail::on-received", kind: "event" },
@@ -68,9 +74,9 @@ test("a step is named once its function does not list an argument, or needs one 
       });
       // Names alone: what a step fills in can be the person's.
       assert.ok(!JSON.stringify(open).includes("a private word"));
-      world.changed.set("mail::read", mailRead(true, ["account", "id"]));
+      world.changed.set("mail::read", mailRead(true, ["box", "id"]));
       const { steps } = yield* call(checkAutomations, {});
-      assert.deepEqual(steps, [{ ...misfit, missing: ["account"] }]);
+      assert.deepEqual(steps, [{ ...misfit, missing: ["box"] }]);
     })
   );
 });
@@ -82,7 +88,7 @@ test("a run under way is looked at with the steps it started with, also once the
     world,
     Effect.gen(function* running() {
       const { id } = yield* call(saveAutomation, filed);
-      const { run } = yield* call(runAutomation, {
+      yield* call(runAutomation, {
         event: { event_id: "e1", message_id: "m1", place: "inbox" },
         id,
       });
@@ -91,13 +97,13 @@ test("a run under way is looked at with the steps it started with, also once the
         ...filed,
         id,
         revision: automation.revision,
-        steps: [reading({ id: "{{event.message_id}}" })],
+        steps: [reading({ account: "work", id: "{{event.message_id}}" })],
       });
       const { runs, steps } = yield* call(checkAutomations, {});
       assert.equal(runs, 1);
       assert.deepEqual(
-        steps.map((step) => [step.run, step.notListed]),
-        [[run, ["folder"]]]
+        steps.map((step) => [step.underWay, step.notListed]),
+        [[true, ["folder"]]]
       );
     })
   );

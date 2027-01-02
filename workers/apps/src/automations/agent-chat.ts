@@ -45,6 +45,12 @@ const MOST_TURNS = 20;
 const hashOf = (...parts: readonly string[]) =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 
+/** The id of the chat one call of a run starts, worked out of the run and the call alone. */
+export const chatStartedBy = (
+  run: { readonly automation: string; readonly id: string },
+  callId: string
+): string => `${PREFIX}${hashOf(run.automation, run.id, callId)}`;
+
 /**
  * What iii reads out of a message by itself (a file, a skill, an item of a worker) is written so that
  * it reads nothing: a stranger's text names none.
@@ -81,15 +87,13 @@ export const openingOf = (
   ].join("\n\n");
 };
 
-/** The subject first, since a list of chats shows little more; in quotes, so it passes for no word of iii's. */
-const titleOf = (run: Run, about: Schema.Json): string => {
-  const subject = isObject(about) ? (about.subject ?? about.title) : undefined;
-  // Joined first, then broken up: a character that shows nothing may stand inside one of iii's signs.
-  const said = Predicate.isString(subject) ? inert(seen(subject)) : "";
-  const name = seen(run.name).slice(0, 60);
-  return said === ""
-    ? name
-    : `"${said.replaceAll('"', "'").slice(0, 80)}" · ${name}`;
+/**
+ * The automation and when it ran. Nothing of what the chat is about: lists and searches of chats show
+ * titles to agents, and a mail's sender would write into them.
+ */
+const titleOf = ({ name, startedAt }: Run): string => {
+  const when = new Date(startedAt).toLocaleString("sv-SE").slice(0, 16);
+  return `${seen(name).slice(0, 60)} · ${when}`;
 };
 
 const Given = Schema.Struct({ about: Schema.Json });
@@ -144,7 +148,7 @@ const begin = (
     }
     const { chatTokens, mostChatsOfAll, mostChatsPerDay, mostChatsPerRun } =
       yield* settings.get;
-    const chat = `${PREFIX}${hashOf(run.automation, run.id, next.callId)}`;
+    const chat = chatStartedBy(run, next.callId);
     const mayStart = yield* (yield* ChatCounts).begin(
       {
         automation: run.automation,
@@ -186,7 +190,7 @@ const begin = (
             memory_bank: NO_MEMORY,
             started_by: { id: run.automation, name: run.name },
           },
-          title: titleOf(run, about),
+          title: titleOf(run),
         },
         session_id: chat,
       },

@@ -33,12 +33,15 @@ import { notify } from "notify/contracts";
 
 import { settings } from "../settings.ts";
 import { tellLeftOut } from "./agent-chat.ts";
+import type { ChatCounts } from "./chat-counts.ts";
 import { onAccess, onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { cronOf, scheduledAt } from "./cron.ts";
 import type { Trigger } from "./definition.ts";
+import type { Beginning } from "./harness.ts";
 import { holdingChats } from "./hold.ts";
 import { isClosed } from "./iiis-own.ts";
+import { tidy } from "./old-runs.ts";
 import {
   chatOf,
   finish,
@@ -51,10 +54,10 @@ import {
 } from "./runs.ts";
 import type { By } from "./runs.ts";
 import { isToSayAgain } from "./say-again.ts";
+import { beginningOfEvent } from "./session.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 
-const DAY = 24 * 60 * 60 * 1000;
 const observerId = (automation: Automation) =>
   `${onTrigger.id}@${automation.id}.${automation.watchedAs ?? automation.revision}`;
 /** Which automation, and which revision of its trigger, an observer of ours is for. */
@@ -155,7 +158,9 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
   const watched = yield* FiberMap.make<string>();
   const runWatch = yield* FiberMap.runtime(watched)<IIIWorker>();
   const handing = yield* FiberMap.make<string>();
-  const runHandOver = yield* FiberMap.runtime(handing)<IIIWorker | Store>();
+  const runHandOver = yield* FiberMap.runtime(handing)<
+    ChatCounts | IIIWorker | Store
+  >();
   const store = yield* Store;
   /** One change of what is watched at a time, per automation. */
   const turns = new Map<string, Semaphore.Semaphore>();
@@ -310,10 +315,15 @@ export type Started =
   | { readonly kind: "tooMany" };
 
 /** The one door to a run, whoever asks, so an automation that starts itself is stopped too. */
-export const startRun = (automation: Automation, event: Schema.Json, by: By) =>
+export const startRun = (
+  automation: Automation,
+  event: Schema.Json,
+  by: By,
+  beginning: Beginning
+) =>
   Effect.gen(function* startOne() {
     const store = yield* Store;
-    const run = yield* newRun(automation, event, by);
+    const run = yield* newRun(automation, event, by, beginning);
     if (yield* store.has(run)) {
       return { kind: "already" } satisfies Started;
     }
@@ -369,7 +379,14 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
       log.set({ automation: { skipped: "from before it watched" } });
       return { started: false };
     }
-    const { kind } = yield* startRun(automation, event, "event");
+    const { kind } = yield* startRun(
+      automation,
+      event,
+      "event",
+      automation.trigger.kind === "schedule"
+        ? { begunBy: "schedule" }
+        : yield* beginningOfEvent
+    );
     log.set({ automation: { start: kind } });
     return { started: kind === "started" };
   })
@@ -409,27 +426,11 @@ export const catchUp = (automation: Automation) =>
     const ran = [...live, ...Option.toArray(last)];
     if (ran.every(({ startedAt }) => startedAt < at.getTime())) {
       // No call is under way here, so the start is a unit of its own in the log.
-      yield* startRun(
-        automation,
-        scheduledAt(at, trigger.timezone),
-        "event"
-      ).pipe(withLogger("apps::automations#missed"));
+      yield* startRun(automation, scheduledAt(at, trigger.timezone), "event", {
+        begunBy: "schedule",
+      }).pipe(withLogger("apps::automations#missed"));
     }
   });
-
-/** Runs that ended long ago go. */
-const tidy = Effect.gen(function* tidyRuns() {
-  const store = yield* Store;
-  const { keepDays } = yield* settings.get;
-  const before = (yield* Clock.currentTimeMillis) - keepDays * DAY;
-  for (const automation of yield* store.automations) {
-    for (const run of yield* store.over(automation.id)) {
-      if (run.endedAt < before) {
-        yield* store.forget(run);
-      }
-    }
-  }
-});
 
 /** Runs the harness stopped before their end, for whatever reason, go on or are over; a missed time starts. */
 const lookAfterAll = Effect.gen(function* lookAfterRuns() {

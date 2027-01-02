@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, memoryState } from "iii-effect";
+import { call, memoryState, waitFor } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -24,7 +24,13 @@ import { harnessSend, harnessStart } from "../src/automations/harness.ts";
 import { leadsToAgents } from "../src/automations/iiis-own.ts";
 import { judgeCall } from "../src/automations/only-reads.ts";
 import { settings } from "../src/settings.ts";
-import { makeWorld, nextMessage, onWorld, SETTINGS } from "./engine.ts";
+import {
+  makeWorld,
+  nextMessage,
+  onWorld,
+  runByHand,
+  SETTINGS,
+} from "./engine.ts";
 
 const calling = (id: string, given: Schema.JsonObject = {}) =>
   ({
@@ -211,6 +217,38 @@ test("the chat a step starts runs in iii's own harness and can be asked for in n
   }
 });
 
+test("a run goes to iii's own harness by name, and no other one can be named", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* startingRun() {
+      const { id } = yield* call(saveAutomation, {
+        description: "Tells.",
+        name: "Own harness",
+        steps: [
+          {
+            function: "notify::send",
+            id: "tell",
+            kind: "call",
+            title: "Tell me",
+            with: { body: "Hello", title: "Hello" },
+          },
+        ],
+        trigger: { kind: "byHand" },
+      });
+      yield* call(runAutomation, { id });
+      yield* waitFor("the run", () => world.sent.length === 1);
+      const [sent] = world.sent;
+      assert.equal(sent?.harness, "iii");
+      const read = Schema.decodeUnknownOption(harnessSend.input);
+      assert.ok(Option.isSome(read(sent)));
+      for (const harness of ["claude-code", "acp-codex", "", undefined]) {
+        assert.ok(Option.isNone(read({ ...sent, harness })), String(harness));
+      }
+    })
+  );
+});
+
 // Whoever hands an agent the text of another chat can go by this mark. It counts only if it is there
 // before the first word is: so both chats of an automation are asked for with it, in the call that makes them.
 test("a chat that holds somebody else's text is marked by the call that makes it, or not made", async () => {
@@ -259,7 +297,7 @@ test("while the setting is off, as it is at first, no chat step is saved and non
     world,
     Effect.gen(function* switchingOff() {
       const { id } = yield* call(saveAutomation, talk);
-      const { chat } = yield* call(runAutomation, {
+      const { chat } = yield* runByHand({
         event: { message_id: "m" },
         id,
       });
@@ -293,7 +331,7 @@ test("while the setting is off, as it is at first, no chat step is saved and non
       assert.ok(saved !== undefined);
       const { runs } = yield* call(getAutomation, { id: saved.id });
       const [run] = runs;
-      assert.ok(run !== undefined);
+      assert.ok(run?.chat !== undefined);
       world.caller = "harness";
       const outcome = yield* call(
         startChat,

@@ -14,10 +14,19 @@ export const MODEL = "automation";
  */
 export const GO_ON = "(This run goes on.)";
 
+/** Who began a run. Nobody says so for an agent, another automation, or where it cannot be told. */
+export const BegunBy = Schema.Literals(["person", "schedule", "event"]);
+/** How a run began, kept with it. */
+export interface Beginning {
+  readonly begunBy?: typeof BegunBy.Type;
+}
+
 export const harnessSend = defineFunction({
   description: "Starts a turn of a conversation; the same key starts it once.",
   id: "harness::send",
   input: Schema.Struct({
+    /** Named each time: no default, no profile and no account sends a run to another one. */
+    harness: Schema.Literal("iii"),
     idempotency_key: Schema.String,
     message: Schema.String,
     model: Schema.Literal(MODEL),
@@ -27,6 +36,7 @@ export const harnessSend = defineFunction({
         deny: Schema.Array(Schema.String),
       }),
       max_turns: Schema.Int,
+      run_begun_by: Schema.optionalKey(BegunBy),
       system_prompt: Schema.String,
       system_prompt_strategy: Schema.Literal("override"),
     }),
@@ -139,6 +149,16 @@ export const harnessStop = defineFunction({
   output: Schema.Struct({ stopping: Schema.Boolean }),
 });
 
+export const harnessDelete = defineFunction({
+  description:
+    "Deletes a conversation with what belongs to it, for good. Asked again, it goes on or says that it is done.",
+  id: "harness::delete-session-tree",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({
+    status: Schema.Literals(["deleting", "completed", "failed"]),
+  }),
+});
+
 export const approvalsPending = defineFunction({
   description: "The calls of a conversation that wait for the person's yes.",
   id: "approval::list-pending",
@@ -148,11 +168,17 @@ export const approvalsPending = defineFunction({
   }),
 });
 
-export const harnessRetry = defineFunction({
-  description: "Runs a conversation's failed last turn again.",
-  id: "harness::retry",
-  input: Schema.Struct({ session_id: Schema.String }),
-  output: Schema.Struct({ turn_id: Schema.String }),
+/** Side chats included, unless it is told not to. */
+export const sessionList = defineFunction({
+  description: "The conversations whose record holds exactly this.",
+  id: "session::list",
+  input: Schema.Struct({
+    limit: Schema.Int,
+    metadata: Schema.Struct({ side_chat_of: Schema.String }),
+  }),
+  output: Schema.Struct({
+    sessions: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+  }),
 });
 
 /** Null for a conversation that does not exist. */
@@ -163,9 +189,20 @@ export const getSession = defineFunction({
   output: Schema.NullOr(
     Schema.Struct({
       // Which harness runs it. Absent on one that was made without saying so.
-      meta: Schema.Struct({ harness: Schema.optionalKey(Schema.String) }),
+      meta: Schema.Struct({
+        created_at: Schema.optionalKey(Schema.Finite),
+        harness: Schema.optionalKey(Schema.String),
+      }),
     })
   ),
+});
+
+/** Asked for nothing but its word on whose chat one is: a helper's and a side chat's is the one above. */
+export const harnessLinks = defineFunction({
+  description: "What is linked to a chat, by the chat that holds the links.",
+  id: "harness::links",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({ session_id: Schema.String }),
 });
 
 export const sessionMessages = defineFunction({

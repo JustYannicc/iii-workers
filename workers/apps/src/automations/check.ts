@@ -51,7 +51,10 @@ export interface FunctionFacts {
 
 export type Facts = ReadonlyMap<string, FunctionFacts>;
 
-const conditionTexts = (condition: Condition): readonly Schema.Json[] => [
+/** Every text of a condition, those inside it too. */
+export const conditionTexts = (
+  condition: Condition
+): readonly Schema.Json[] => [
   condition.value ?? null,
   condition.is ?? null,
   condition.isNot ?? null,

@@ -19,6 +19,7 @@ import {
   namedFunctions,
   problemsOf,
 } from "./check.ts";
+import { sumOf } from "./confirmed.ts";
 import {
   ChangedMeanwhile,
   describeRun,
@@ -32,6 +33,7 @@ import { cronOf } from "./cron.ts";
 import { everyStep, startsChats } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import {
+  hasRoomForReads,
   describeRunning,
   describeSaving,
   describeSwitching,
@@ -39,9 +41,12 @@ import {
 import { differences } from "./differences.ts";
 import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
+import { accountProblems } from "./named-account.ts";
 import { calledBy, madeAs } from "./next.ts";
 import { notAllowed } from "./only-reads.ts";
-import { callersChat } from "./session.ts";
+import { findAccounts } from "./private-accounts.ts";
+import { privateProblems } from "./private-reads.ts";
+import { savedByCaller } from "./session.ts";
 import { Store } from "./store.ts";
 
 /** What the engine's rules for agents say of each function a run would call. */
@@ -110,10 +115,13 @@ const HOUR = 60 * 60 * 1000;
 
 const NOT_ITS_OWN = new Set([
   "_caller_worker_id",
+  "accounts",
   "changedAt",
+  "confirmed",
   "createdAt",
   "removed",
   "savedIn",
+  "savedInMade",
   "since",
   "stoppedAt",
   "stoppedBecause",
@@ -149,7 +157,7 @@ const inspect = (definition: Definition) =>
   Effect.gen(function* inspectOne() {
     const tooLong = lengthProblems(definition);
     if (tooLong.length > 0) {
-      return { asks: [], older: false, problems: tooLong };
+      return { accounts: {}, asks: [], older: false, problems: tooLong };
     }
     const facts = yield* readFacts(namedFunctions(definition));
     const gate = yield* askGate(definition);
@@ -159,6 +167,13 @@ const inspect = (definition: Definition) =>
       ...problemsOf(definition, facts),
       ...gate.refused,
       ...(yield* notAllowed(definition.steps, facts)),
+      ...privateProblems(definition),
+      ...accountProblems(definition.steps, facts),
+      ...(hasRoomForReads(definition)
+        ? []
+        : [
+            "What it reads does not fit on the card the person confirms: give it a shorter name, or make two automations with fewer accounts or calendars each.",
+          ]),
       ...(yield* tooOften(
         definition,
         definition.mostRunsPerHour ?? (yield* settings.get).mostRunsPerHour
@@ -184,7 +199,14 @@ const inspect = (definition: Definition) =>
         );
       }
     }
-    return { asks: gate.asks, older: mayBeOlder(definition, facts), problems };
+    const accounts = yield* findAccounts(definition);
+    problems.push(...accounts.problems);
+    return {
+      accounts: accounts.ids,
+      asks: gate.asks,
+      older: mayBeOlder(definition, facts),
+      problems,
+    };
   });
 
 /** Another trigger, or on again, watches from now; any other change goes on from where it was. */
@@ -199,13 +221,17 @@ const keptWatch = (was: Automation, now: Definition, on: boolean) => {
     : { since: was.since, watchedAs };
 };
 
+/** A definition with what its checksum is made over beside it. */
+type Confirmed = Definition & Pick<Automation, "accounts">;
+
 const firstOf = (
-  definition: Definition,
+  definition: Confirmed,
   on: boolean,
   now: number
 ): Automation => ({
   ...definition,
   changedAt: now,
+  confirmed: sumOf(definition),
   createdAt: now,
   id: slug(definition.name),
   on,
@@ -217,7 +243,7 @@ const firstOf = (
 
 const changedOf = (
   was: Automation,
-  definition: Definition,
+  definition: Confirmed,
   wanted: boolean | undefined,
   now: number
 ): Automation => {
@@ -226,6 +252,7 @@ const changedOf = (
   const next: Automation = {
     ...definition,
     changedAt: now,
+    confirmed: sumOf(definition),
     createdAt: was.createdAt,
     id: was.id,
     on,
@@ -265,20 +292,23 @@ export const saveLive = implement(
       if (was !== undefined && revision === undefined) {
         return yield* new NotSaved({ problems: [READ_FIRST] });
       }
-      const { asks, older, problems } = yield* inspect(definition);
+      const { accounts, asks, older, problems } = yield* inspect(definition);
       if (problems.length > 0) {
         log.set({ automation: { problems: problems.length } });
         return yield* new NotSaved({ problems });
       }
       const now = yield* Clock.currentTimeMillis;
       const on = wanted ?? was?.on ?? true;
+      const confirmed =
+        Object.keys(accounts).length === 0
+          ? definition
+          : { ...definition, accounts };
       const next =
         was === undefined
-          ? firstOf(definition, on, now)
-          : changedOf(was, definition, wanted, now);
+          ? firstOf(confirmed, on, now)
+          : changedOf(was, confirmed, wanted, now);
       log.set({ automation: { id: next.id, revision: next.revision } });
-      const chat = yield* callersChat;
-      const kept = chat === undefined ? next : { ...next, savedIn: chat };
+      const kept: Automation = { ...next, ...(yield* savedByCaller) };
       if (was === undefined && !(yield* (yield* Store).create(kept))) {
         return yield* new ChangedMeanwhile({ id: next.id });
       }

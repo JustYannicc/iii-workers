@@ -1,4 +1,5 @@
-// The step of a run that is being served, for the two functions only a run's own step may use. Nothing
+// The step of a run that is being served, for the functions only a run's own step may use and for the
+// guard, which asks before a call is made. Nothing
 // is taken from the call but which conversation it is about: the run has to be under way here, iii's
 // own harness has to run its conversation, and that has to hold this very call, unanswered. What the
 // step then says or asks is worked out from the run again, never read from the call.
@@ -40,12 +41,11 @@ const namedBy = (
   return Option.getOrUndefined(readWrapped(made?.arguments))?.function;
 };
 
-/** The run's step that `named` is being called for; none when there is no such call of a run. */
-export const stepUnderWay = (named: string) =>
+/** The step whose call is open in the run's conversation `chat`; none where it is no run's or has none. */
+export const openStepOf = (chat: string) =>
   Effect.gen(function* findStep() {
-    const chat = yield* callersChat;
-    const key = chat === undefined ? undefined : runOfChat(chat);
-    if (chat === undefined || key === undefined) {
+    const key = runOfChat(chat);
+    if (key === undefined) {
       return Option.none<UnderWay>();
     }
     const run = yield* (yield* Store).run(key);
@@ -75,9 +75,17 @@ export const stepUnderWay = (named: string) =>
     const done = new Map([...results].filter(([callId]) => !open.has(callId)));
     const next = nextOf(run.value.steps, run.value.event, done);
     return next.kind !== "call" ||
-      next.function !== named ||
       !open.has(next.callId) ||
-      namedBy(messages, next.callId) !== madeAs(named)
+      namedBy(messages, next.callId) !== madeAs(next.function)
       ? Option.none<UnderWay>()
       : Option.some<UnderWay>({ done, next, run: run.value });
+  });
+
+/** The run's step that `named` is being called for; none when there is no such call of a run. */
+export const stepUnderWay = (named: string) =>
+  Effect.gen(function* findCallersStep() {
+    const chat = yield* callersChat;
+    const found =
+      chat === undefined ? Option.none<UnderWay>() : yield* openStepOf(chat);
+    return found.pipe(Option.filter(({ next }) => next.function === named));
   });

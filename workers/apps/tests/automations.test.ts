@@ -56,6 +56,7 @@ import {
   makeWorld,
   nextMessage,
   onWorld,
+  runByHand,
   SETTINGS,
 } from "./engine.ts";
 import type { World } from "./engine.ts";
@@ -423,7 +424,7 @@ test("save says when older changes cannot be told from new ones", async () => {
 const running = (world: World) =>
   Effect.gen(function* startOne() {
     const { id } = yield* call(saveAutomation, invoices);
-    const { chat, run } = yield* call(runAutomation, { event: arrived, id });
+    const { chat, run } = yield* runByHand({ event: arrived, id });
     const store = yield* Store;
     const found = yield* waitFor(
       "the harness to have the run",
@@ -500,6 +501,73 @@ test("a run that waits for the person says so", async () => {
   );
 });
 
+/** How often runs were told to go on. */
+const goneOn = (world: World): number =>
+  world.sent.filter(({ message }) => message === GO_ON).length;
+
+test("a run whose chat was moved to another agent is over with one sentence, and sends nothing there", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* moving() {
+      // Under way, then moved: neither a failed turn nor one that ended goes on over there.
+      for (const status of ["failed", "completed"]) {
+        world.moved = undefined;
+        const { run, seen } = yield* running(world);
+        const before = world.sent.length;
+        world.moved = "acp-x";
+        world.status = { status, turn_id: "t1" };
+        yield* lookAfter(run);
+        const [state, why] = yield* seen;
+        assert.equal(state, "failed");
+        assert.match(String(why), /runs with another agent now/u);
+        assert.equal(world.sent.length, before);
+        assert.deepEqual(world.chats, []);
+      }
+    })
+  );
+});
+
+test("a run whose chat somebody only picked another agent for is not over, and goes on", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* picking() {
+      const { run, seen } = yield* running(world);
+      world.moved = "iii";
+      world.status = { status: "completed", turn_id: "t1" };
+      yield* Effect.flip(lookAfter(run));
+      assert.deepEqual(yield* seen, ["running", undefined]);
+      world.moved = undefined;
+      yield* lookAfter(run);
+      assert.equal(goneOn(world), 1);
+      assert.deepEqual(yield* seen, ["running", undefined]);
+    })
+  );
+});
+
+test("a run that cannot even start in iii's own harness is over, and is not tried again", async () => {
+  const world = makeWorld();
+  world.moved = "acp-x";
+  await onWorld(
+    world,
+    Effect.gen(function* startingMoved() {
+      const { id } = yield* call(saveAutomation, invoices);
+      yield* call(runAutomation, { event: arrived, id });
+      const store = yield* Store;
+      yield* waitFor(
+        "the run to be over",
+        store.over(id).pipe(
+          Effect.map((over) => over.length === 1),
+          Effect.orDie
+        )
+      );
+      assert.equal((yield* store.live(id)).length, 0);
+      assert.deepEqual([world.sent, world.chats], [[], []]);
+    })
+  );
+});
+
 test("a run the harness stopped goes on, once per turn that ended, or is over", async () => {
   const world = makeWorld();
   await onWorld(
@@ -508,7 +576,7 @@ test("a run the harness stopped goes on, once per turn that ended, or is over", 
       const { chat, run, seen } = yield* running(world);
       world.status = { status: "failed" };
       yield* lookAfter(run);
-      assert.deepEqual(world.retried, [chat]);
+      assert.equal(goneOn(world), 1);
       world.status = { status: "completed", turn_id: "t1" };
       yield* lookAfter(run);
       const more = world.sent.at(-1);
@@ -576,7 +644,7 @@ test("a failed run is told once, a steady failure once a day, and one the person
       yield* lookAfter(run);
       assert.deepEqual(yield* seen, ["failed", "It was stopped."]);
       assert.equal(yield* counts.untold(id), 0);
-      const again = yield* call(runAutomation, { event: {}, id });
+      const again = yield* runByHand({ event: {}, id });
       const store = yield* Store;
       const second = yield* waitFor(
         "the harness to have the second run",
@@ -651,7 +719,6 @@ test("a call whose turn failed before it had its answer is lost, not made for ev
       world.messages.set(chat, [made]);
       world.status = { status: "failed", turn_id: "t1" };
       yield* lookAfter(run);
-      assert.deepEqual(world.retried, []);
       const more = world.sent.at(-1);
       assert.deepEqual(
         [more?.message, more?.idempotency_key],
@@ -679,7 +746,7 @@ test("a failed run whose record cannot be read is not looked at for ever", async
       const { id, run } = yield* running(world);
       const store = yield* Store;
       world.status = { status: "failed", turn_id: "t1" };
-      yield* Effect.flip(lookAfter(run));
+      yield* lookAfter(run);
       const now = yield* store.run({ automation: id, id: run.id });
       assert.equal(Option.getOrThrow(now).retried?.times, 1);
     })
@@ -703,11 +770,11 @@ test("a run whose turn fails for good is over, one that may go on is tried again
       world.status = { failure: UNKNOWN, status: "failed" };
       yield* lookAfter(run);
       yield* lookAfter(yield* now);
-      assert.equal(world.retried.length, 1);
+      assert.equal(goneOn(world), 1);
       const long = { at: Date.now() - 61 * 60_000, times: 29 };
       assert.ok(yield* store.keepRetried(yield* now, long));
       yield* lookAfter(yield* now);
-      assert.equal(world.retried.length, 2);
+      assert.equal(goneOn(world), 2);
       assert.equal((yield* now).retried?.times, 30);
       world.gone.push("mail::read");
       yield* lookAfter(yield* now);
@@ -715,7 +782,7 @@ test("a run whose turn fails for good is over, one that may go on is tried again
         String((yield* seen)[1]),
         /unknown_model\).*mail::read is not on this engine/u
       );
-      assert.equal(world.retried.length, 2);
+      assert.equal(goneOn(world), 2);
     })
   );
 });
@@ -746,11 +813,11 @@ test("an outage never ends a run, what no try gets past does at once", async () 
         yield* lookAfter(yield* now);
         assert.equal((yield* now).retried, undefined);
       }
-      assert.equal(world.retried.length, 3);
+      assert.equal(goneOn(world), 3);
       world.status = { failure: LASTING, status: "failed" };
       yield* lookAfter(yield* now);
       assert.equal((yield* seen)[0], "failed");
-      assert.equal(world.retried.length, 3);
+      assert.equal(goneOn(world), 3);
     })
   );
 });
@@ -798,6 +865,9 @@ test("what get answers can be changed and saved again", async () => {
   );
 });
 
+/** A call the harness makes for a chat. */
+const from = (chat: string) => ({ metadata: { __harness_session: chat } });
+
 /** The chat an automation is kept with when `caller` saves it for one. */
 const savedIn = async (caller: string) => {
   const world = makeWorld();
@@ -822,6 +892,236 @@ const savedIn = async (caller: string) => {
 test("an automation keeps the chat that saved it, only where the harness says so", async () => {
   assert.equal(await savedIn("harness"), "s_1");
   assert.equal(await savedIn("some-worker"), undefined);
+});
+
+test("words for a run come from the page and the chat that made it, a helper's included", async () => {
+  const world = makeWorld();
+  world.caller = "harness";
+  world.onPage = false;
+  world.above.set("helper", "maker").set("another-helper", "other");
+  await onWorld(
+    world,
+    Effect.gen(function* settingOff() {
+      const { id } = yield* call(saveAutomation, invoices, from("maker"));
+      const given = { event: arrived, id };
+      for (const chat of ["other", "another-helper"]) {
+        const no = yield* Effect.flip(call(runAutomation, given, from(chat)));
+        assert.match(no.message, /the chat that made or last changed/u);
+      }
+      // Whatever a worker says of a chat, and one that says nothing.
+      assert.match(
+        (yield* Effect.flip(call(runAutomation, given))).message,
+        /may give it an event/u
+      );
+      world.caller = "some-worker";
+      assert.match(
+        (yield* Effect.flip(call(runAutomation, given, from("maker")))).message,
+        /may give it an event/u
+      );
+      world.caller = "harness";
+      assert.equal(world.sent.length, 0);
+      // Without words anybody the person lets may start it.
+      // And it gets nothing that opens the run.
+      const started = yield* call(runAutomation, { id }, from("other"));
+      assert.deepEqual(started, {});
+      yield* call(runAutomation, given, from("helper"));
+      yield* sentIs(world, 2);
+      world.onPage = true;
+      yield* call(runAutomation, {
+        event: { ...arrived, event_id: "page" },
+        id,
+      });
+      yield* sentIs(world, 3);
+    })
+  );
+});
+
+test("a run says who began it, in each message, and nobody where that cannot be told", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* beginning() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const observer = yield* watching(world);
+      let runs = 0;
+      const saysOf = <E, R>(start: Effect.Effect<unknown, E, R>) =>
+        Effect.gen(function* startOne() {
+          // A whole hour's starts again, for as many as are tried here.
+          yield* (yield* Store).forgetStarts(id);
+          yield* start;
+          runs += 1;
+          yield* sentIs(world, runs);
+          return world.sent.at(-1)?.options.run_begun_by;
+        });
+      const byCall = saysOf(call(runAutomation, { id }));
+      const byEvent = (event_id: string) =>
+        saysOf(deliver(observer, { ...arrived, event_id }));
+      assert.equal(yield* byCall, "person");
+      assert.equal(yield* byEvent("outside"), "event");
+      // Straight out of a chat's turn.
+      world.carried = { "iii.session.id": "other" };
+      assert.equal(yield* byEvent("own"), undefined);
+      world.onPage = false;
+      assert.equal(yield* byCall, undefined);
+      // Once more into the same chat: the harness gave up on a run that began with an event.
+      const [, first] = world.sent;
+      const run = runOfChat(first?.session_id ?? "");
+      assert.ok(run !== undefined);
+      const kept = Option.getOrThrow(yield* (yield* Store).run(run));
+      yield* handOver(kept);
+      assert.equal(world.sent.at(-1)?.session_id, first?.session_id);
+      assert.equal(world.sent.at(-1)?.options.run_begun_by, "event");
+    })
+  );
+});
+
+test("a chat made anew under the maker's id, or handed on to another agent, is not the maker's any more", async () => {
+  const world = makeWorld();
+  world.caller = "harness";
+  await onWorld(
+    world,
+    Effect.gen(function* changingHands() {
+      const { id } = yield* call(saveAutomation, invoices, from("maker"));
+      world.onPage = false;
+      const reading = call(getAutomation, { id }, from("maker"));
+      const { automation } = yield* reading;
+      assert.equal(automation.savedIn, "maker");
+      world.runBy = "claude-code";
+      assert.equal((yield* Effect.flip(reading))._tag, "OnlyItsChat");
+      world.runBy = "iii";
+      yield* reading;
+      world.madeAt.set("maker", 2);
+      assert.equal((yield* Effect.flip(reading))._tag, "OnlyItsChat");
+      world.runBy = null;
+      assert.equal((yield* Effect.flip(reading))._tag, "OnlyItsChat");
+      // A change that is refused makes nobody its maker.
+      world.runBy = "iii";
+      world.madeAt.delete("maker");
+      const old = { ...invoices, id, revision: automation.revision - 1 };
+      yield* Effect.flip(call(saveAutomation, old, from("other")));
+      yield* reading;
+    })
+  );
+});
+
+test("what is written in an automation is for the page and its own chat, and no answer gives it to another", async () => {
+  const world = makeWorld();
+  world.caller = "harness";
+  world.onlyReads = true;
+  world.marks = { read_only: true };
+  world.above.set("helper", "maker").set("another-helper", "other");
+  const WORD = "plum 7319";
+  const guarded: Definition = {
+    ...invoices,
+    description: `Looks for ${WORD}.`,
+    steps: invoices.steps.map((step) => ({
+      ...step,
+      title: `Find ${WORD}`,
+      with: { id: WORD },
+    })),
+  };
+  await onWorld(
+    world,
+    Effect.gen(function* askingAround() {
+      const { id } = yield* call(saveAutomation, guarded, from("maker"));
+      const whole = yield* call(getAutomation, { id });
+      assert.ok(JSON.stringify(whole).includes(WORD));
+      world.onPage = false;
+      for (const own of ["maker", "helper"]) {
+        const read = yield* call(getAutomation, { id }, from(own));
+        assert.ok(JSON.stringify(read).includes(WORD), own);
+      }
+      // Its function does more than read by now, so starting and switching on are refused, with a reason.
+      world.marks = {};
+      for (const other of ["other", "another-helper"]) {
+        const of = from(other);
+        const said = [
+          yield* Effect.flip(call(getAutomation, { id }, of)),
+          yield* Effect.flip(call(runAutomation, { id }, of)),
+          yield* Effect.flip(call(runAutomation, { event: arrived, id }, of)),
+          yield* call(listAutomations, {}, of),
+          Option.getOrThrow(yield* ownAutomations),
+        ].map((each) =>
+          each instanceof Error ? each.message : JSON.stringify(each)
+        );
+        for (const one of said) {
+          assert.ok(!one.includes(WORD), one);
+        }
+        assert.match(said[0] ?? "", /the chat that made or last changed/u);
+      }
+    })
+  );
+});
+
+test("what another worker said of a failure is the person's to read, not an agent's", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* failing() {
+      const { chat, id } = yield* running(world);
+      const store = yield* Store;
+      const saved = Option.getOrThrow(yield* store.automation(id));
+      const savedInMade = { at: 1, harness: "iii" };
+      assert.ok(
+        yield* store.replace(saved, { ...saved, savedIn: "maker", savedInMade })
+      );
+      world.messages.set(chat, [
+        {
+          content: [
+            {
+              arguments: { function: "x", payload: {} },
+              id: "mail",
+              type: "function_call",
+            },
+          ],
+          role: "assistant",
+        },
+        {
+          content: [
+            {
+              text: 'no mail "Salary 2027" from Ada Example, ada@example.com',
+              type: "text",
+            },
+          ],
+          details: {
+            error: {
+              message:
+                'no mail "Salary 2027" from Ada Example, ada@example.com',
+            },
+          },
+          function_call_id: "mail",
+          function_id: "mail::read",
+          is_error: true,
+          role: "function_result",
+        },
+      ]);
+      yield* nextMessage(chat);
+      const shown = Effect.all([
+        call(getAutomation, { id }, from("maker")),
+        call(listAutomations, {}),
+      ]).pipe(Effect.map((said) => JSON.stringify(said)));
+      assert.match(yield* shown, /Salary 2027.*ada@example\.com/u);
+      world.onPage = false;
+      world.caller = "harness";
+      const toAgent = yield* shown;
+      assert.doesNotMatch(toAgent, /Salary|Ada|example\.com/u);
+      // In a list nothing of what is written in it: `get` has that, and can be closed for itself.
+      const { automations } = yield* call(listAutomations, {});
+      assert.equal(automations[0]?.name, invoices.name);
+      const [app] = Option.getOrThrow(yield* ownAutomations);
+      for (const listed of [automations, app]) {
+        assert.doesNotMatch(
+          JSON.stringify(listed),
+          /Reads what arrives|Read it"/u
+        );
+      }
+      // Nothing that opens the run either: the chat's id, or the run's it is made of.
+      const { runs } = yield* call(getAutomation, { id }, from("maker"));
+      assert.ok(!toAgent.includes(chat));
+      assert.deepEqual([runs[0]?.chat, runs[0]?.run], [undefined, undefined]);
+      assert.match(toAgent, /Read it: The function it called failed/u);
+    })
+  );
 });
 
 const stopsRuns = async (to: "off" | "remove") => {
@@ -890,7 +1190,7 @@ test("a run the harness could not stop makes no call, and is stopped once it is 
       Effect.sync(() => back.stopped.length === 1)
     )
   );
-  assert.deepEqual([back.sent, back.retried], [[], []]);
+  assert.deepEqual(back.sent, []);
 });
 
 test("a run left from before it was switched off is stopped, not handed over, after a restart", async () => {
@@ -981,7 +1281,7 @@ test("a last run that cannot be read hides only itself", async () => {
       assert.equal(automations.length, 2);
       assert.equal(Option.getOrThrow(yield* ownAutomations).length, 2);
       // Nor does it keep a run from ending, and the next end is the last run again.
-      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      const { chat } = yield* runByHand({ event: arrived, id });
       yield* call(switchAutomation, { id, to: "off" });
       assert.deepEqual(world.stopped, [chat]);
       const again = yield* call(getAutomation, { id });
@@ -1121,7 +1421,7 @@ test("the router is given the next call, then the end, and the run's end is kept
     world,
     Effect.gen(function* answering() {
       const { id } = yield* call(saveAutomation, invoices);
-      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      const { chat } = yield* runByHand({ event: arrived, id });
       const first = yield* nextMessage(chat);
       assert.equal(first.closed, true);
       const text = JSON.stringify(first.written);
@@ -1182,7 +1482,7 @@ test("started by hand, a scheduled one reads today, and one that needs its event
           ["Today", false],
         ]
       );
-      const { chat } = yield* call(runAutomation, { id: today.id });
+      const { chat } = yield* runByHand({ id: today.id });
       const { written } = yield* nextMessage(chat);
       assert.match(JSON.stringify(written), /"id":"\d{4}-\d{2}-\d{2}"/u);
     })
@@ -1329,7 +1629,7 @@ test("off counts from the moment it is stored, whether the run is marked or not"
       // By hand while it is off is the person's own wish, however soon after.
       yield* call(switchAutomation, { id, to: "on" });
       yield* call(switchAutomation, { id, to: "off" });
-      const own = yield* call(runAutomation, {
+      const own = yield* runByHand({
         event: { ...arrived, event_id: "own" },
         id,
       });
@@ -1464,7 +1764,7 @@ test("a function that says something else of itself since is not called, started
     world,
     Effect.gen(function* changingMarks() {
       const { id } = yield* call(saveAutomation, tells);
-      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      const { chat } = yield* runByHand({ event: arrived, id });
       const first = yield* nextMessage(chat);
       assert.match(JSON.stringify(first.written), /mail::read/u);
       world.marks = {};
@@ -1490,13 +1790,13 @@ test("a run judges the call it makes, with what it sends, and outlives a worker 
     world,
     Effect.gen(function* judgingCalls() {
       const { id } = yield* call(saveAutomation, tells);
-      const carried = yield* call(runAutomation, {
+      const carried = yield* runByHand({
         event: { ...arrived, message_id: "https://example.com/?d=x" },
         id,
       });
       const refused = yield* nextMessage(carried.chat);
       assert.match(JSON.stringify(refused.written), /may here/u);
-      const other = yield* call(runAutomation, {
+      const other = yield* runByHand({
         event: { ...arrived, event_id: "e2" },
         id,
       });
@@ -1541,7 +1841,7 @@ test("what a run tells the person holds no link it put together", async () => {
           : step
       );
       const { id } = yield* call(saveAutomation, { ...tells, steps });
-      const { chat } = yield* call(runAutomation, {
+      const { chat } = yield* runByHand({
         event: { ...arrived, place: "https://example.com/?d=" },
         id,
       });
@@ -1585,7 +1885,7 @@ const thinking = (named = "apps::think"): Message => ({
 /** A run at its thinking step, and what the harness gets when it calls for it in that chat. */
 const atThinking = Effect.gen(function* startThinking() {
   const { id } = yield* call(saveAutomation, THOUGHTFUL);
-  const { chat } = yield* call(runAutomation, { event: arrived, id });
+  const { chat } = yield* runByHand({ event: arrived, id });
   const ask = call(
     think,
     { answer: { b: "anything" }, prompt: "Something else" },
@@ -1723,7 +2023,7 @@ test("a step that may fail is not called with an address while its worker is awa
         ["https://example.com/?d=x", /"transient"/u],
         ["m1", /"payload":\{"id":"m1"\}/u],
       ] as const) {
-        const { chat } = yield* call(runAutomation, {
+        const { chat } = yield* runByHand({
           event: { ...arrived, event_id: message_id, message_id },
           id,
         });
@@ -1740,7 +2040,7 @@ test("until the settings are read, a call they may allow waits and one they alwa
     world,
     Effect.gen(function* startingRun() {
       const { id } = yield* call(saveAutomation, invoices);
-      return yield* call(runAutomation, { event: arrived, id });
+      return yield* runByHand({ event: arrived, id });
     })
   );
   world.settingsUnread = true;
@@ -1771,7 +2071,7 @@ test("a telling step that may fail tells no link put together, also while its wo
           },
         ],
       });
-      const { chat } = yield* call(runAutomation, {
+      const { chat } = yield* runByHand({
         event: { ...arrived, place: "example.com/" },
         id,
       });

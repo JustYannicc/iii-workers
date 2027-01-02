@@ -14,7 +14,6 @@ import {
 import { test } from "vitest";
 
 import {
-  runAutomation,
   saveAutomation,
   switchAutomation,
   tell,
@@ -23,7 +22,7 @@ import type { Definition, Step } from "../src/automations/definition.ts";
 import type { Message } from "../src/automations/message.ts";
 import { readable, seen } from "../src/automations/names.ts";
 import { untilThere } from "../src/automations/tell.ts";
-import { makeWorld, nextMessage, onWorld } from "./engine.ts";
+import { makeWorld, nextMessage, onWorld, runByHand } from "./engine.ts";
 import type { World } from "./engine.ts";
 
 const READ: Step = {
@@ -76,7 +75,7 @@ const tellIn = (chat: string, input: typeof tell.input.Type = {}) =>
 const started = (steps: readonly Step[]) =>
   Effect.gen(function* start() {
     const { id } = yield* call(saveAutomation, letters(steps));
-    const { chat } = yield* call(runAutomation, { event: arrived, id });
+    const { chat } = yield* runByHand({ event: arrived, id });
     return { chat, id };
   });
 const fromHarness = (): World => {
@@ -325,7 +324,7 @@ test("an automation sends ten a day over all its runs, then one word that there 
         mostRunsPerHour: 100,
       });
       for (let run = 0; run < 7; run += 1) {
-        const { chat } = yield* call(runAutomation, {
+        const { chat } = yield* runByHand({
           event: { ...arrived, event_id: `e${run}` },
           id,
         });
@@ -531,7 +530,7 @@ const titleOf = async (name: string, title: string) => {
         ...letters([READ, { ...TELL, with: { body: "x", title } }]),
         name,
       });
-      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      const { chat } = yield* runByHand({ event: arrived, id });
       world.messages.set(chat, [...read, asked("say")]);
       yield* tellIn(chat);
     })

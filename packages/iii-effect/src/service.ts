@@ -47,6 +47,12 @@ export interface Invocation {
   readonly unnamed?: Effect.Effect<Caller> | undefined;
   /** The observer whose activation this invocation is (a cron tick, a queue or HTTP delivery). */
   readonly observer?: string | undefined;
+  /**
+   * What the call carries along from whoever began the chain it is in (OpenTelemetry's baggage), such as
+   * `iii.session.id` of the chat whose turn it comes from. Anybody on the way can write it: it may
+   * only ever refuse something, never allow it. Absent says nothing.
+   */
+  readonly carried?: Readonly<Record<string, string>> | undefined;
   /** The per-call metadata the caller attached beside the payload (any JSON), as sent. */
   readonly metadata?: unknown;
   /**
