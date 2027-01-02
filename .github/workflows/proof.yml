@@ -1,39 +1,187 @@
-name: Proof of a public commit
+name: Browser console pictures
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+
 jobs:
-  test:
+  pictures:
+    name: ${{ matrix.scene }} in Chrome
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scene: takes-over
+            commit: db61f4f94e9182285757b35927604bf1400a7b3a
+          - scene: answers
+            commit: db61f4f94e9182285757b35927604bf1400a7b3a
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 2c2a5a5814747ec360e77ce8880cd205f179d1b5
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
       III_TELEMETRY_ENABLED: "false"
+      III_ENGINE_WS_URL: ws://127.0.0.1:27630
+      III_ENGINE_URL: ws://127.0.0.1:27630
+      III_URL: ws://127.0.0.1:27630
+      III_CONSOLE_URL: http://127.0.0.1:27631
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      SKIP_UI_BUILD: "1"
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q "$COMMIT"
-          git log --oneline -1
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ matrix.commit }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Install the browser page dependencies
+      - name: Build the browser pages and embed them in the worker
+        working-directory: source
         run: |
-          npm install --global pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/browser-ui --filter @iii-workers/icons --filter @iii-dev/console-ui
-      - name: Test the browser page
-        run: pnpm --dir browser/ui test
-      - name: Check types, build the page and check design rules
-        run: pnpm --dir browser/ui build
-      - name: Check terminology
-        if: "!cancelled()"
+          test "$(git rev-parse HEAD)" = "${{ matrix.commit }}"
+          # Snapshot of the shared pages.sh so this job needs only the two supplied revisions.
+          cat > "$RUNNER_TEMP/pages.sh" <<'PAGES'
+          #!/bin/bash
+          # pages.sh WORKER...: builds the pages a Rust worker compiles in, for itself and for every worker it depends on by path (dev-dependencies too).
+          # Without them `SKIP_UI_BUILD=1 cargo ...` stops in crates/console-ui/src/ui_build.rs. Run it in a checkout of iii-hq/workers, before cargo.
+          set -euo pipefail
+          cd "$(git rev-parse --show-toplevel)"
+          command -v pnpm > /dev/null || npm install -g pnpm@11.13.1 > /dev/null
+          [ -d node_modules ] || pnpm install --frozen-lockfile --ignore-scripts > /tmp/pages-install.log 2>&1 || { tail -20 /tmp/pages-install.log; exit 1; }
+          seen=" "
+          need() { # a worker, then what its Cargo.toml files name as ../OTHER
+            case "$seen" in *" $1 "*) return 0 ;; esac
+            [ -f "$1/Cargo.toml" ] || return 0
+            seen="$seen$1 "
+            local d
+            for d in $(git ls-files "$1/Cargo.toml" "$1/**/Cargo.toml" | xargs cat | grep -oE 'path *= *"(\.\./)+[a-z][a-z0-9-]*"' | sed -E 's/.*\///; s/"//'); do need "$d"; done
+          }
+          for w in "$@"; do need "$w"; done
+          n=0
+          for w in $seen; do for p in ui native-ui web cursor; do
+            [ -f "$w/$p/package.json" ] && grep -q '"build"' "$w/$p/package.json" || continue
+            pnpm --dir "$w/$p" build > /tmp/pages-build.log 2>&1 || { echo "pages.sh: $w/$p does not build"; tail -30 /tmp/pages-build.log; exit 1; }
+            [ -n "$(ls -A "$w/$p/dist" 2> /dev/null)" ] || { echo "pages.sh: $w/$p/dist is empty after its build"; exit 1; }
+            n=$((n + 1))
+          done; done
+          echo "pages.sh: $n pages built for:$seen"
+          PAGES
+          bash "$RUNNER_TEMP/pages.sh" browser
+          test -s browser/ui/dist/page.js
+          test -s browser/ui/dist/styles.css
+          test -s browser/native-ui/dist/native.js
+          (cd browser && cargo build --locked --bin browser)
+          cp ../look.mjs ade/web/look.mjs
+          cd ade/web
+          node scripts/generate-vendor-shims.mjs
+          # The dev-only annotation toolbar covers part of the page.
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx
+          grep -q '^const DevAgentation = false$' src/main.tsx
+          google-chrome --version
+      - name: Prepare the scratch engine and released workers
         run: |
-          sudo apt-get update -qq && sudo apt-get install -yq --no-install-recommends ripgrep
-          scripts/check-terminology.sh browser/README.md browser/ui/styles.css \
-            browser/ui/src/lib/{browser,events,events.test}.ts \
-            browser/ui/src/page/{SessionView.tsx,Viewport.tsx,TypingField.tsx,stream-input.ts,typing.ts,typing.test.ts}
+          mkdir -p "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/engine"
+          cd "$RUNNER_TEMP/engine"
+          url=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz "$url.tar.gz"
+          curl -fsSL --retry 6 --retry-all-errors -o sum "$url.sha256"
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz
+          bin=$(find "$PWD" -type f -name iii -print -quit)
+          chmod +x "$bin"
+          "$bin" --version
+          echo "III=$bin" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/stack"
+          cat > worker-compose.yaml <<'STACK'
+          namespace: default
+          startup_timeout: 180s
+          stop_timeout: 10s
+          engine: { url: "ws://127.0.0.1:27630" }
+          containers:
+            state: { worker: "package://state", version: "0.23.5" }
+            queue: { worker: "package://queue", version: "0.22.6" }
+            cron: { worker: "package://cron", version: "0.22.4" }
+            iii-directory:
+              worker: package://iii-directory
+              version: "1.5.2"
+              config_override: { skills_folder: data/skills, agents_folder: agents, claude_skills_folder: "", registry_search: false, auto_download: false }
+            ade:
+              worker: package://ade
+              version: "1.18.1"
+              start_after: [state, queue, cron, iii-directory]
+              config_override: { http_host: 127.0.0.1, http_port: 27631, http_port_up_to: 27631 }
+              environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }
+            fp: { worker: "package://fp", version: "0.4.6" }
+            ide: { worker: "package://ide", version: "0.13.15" }
+            document: { worker: "package://document", version: "0.2.3" }
+            judge: { worker: "package://judge", version: "0.3.9" }
+            session-manager: { worker: "package://session-manager", version: "1.7.4" }
+            llm-router:
+              worker: package://llm-router
+              version: "1.7.4"
+              start_after: [state]
+              config_override: { providers: { openai: { api_key: not-a-key, api_url: "http://127.0.0.1:9/v1/chat/completions" } } }
+            context-manager: { worker: "package://context-manager", version: "1.4.2", start_after: [llm-router] }
+            provider-openai: { worker: "package://provider-openai", version: "1.3.15", start_after: [llm-router, state] }
+            harness:
+              worker: package://harness
+              version: "1.27.1"
+              start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, provider-openai, queue, session-manager, state]
+          STACK
+          # Chrome sends shop.example to the fixture. It never forwards a request.
+          cat > shop-chrome <<'CHROME'
+          #!/bin/sh
+          exec google-chrome --proxy-server=http://127.0.0.1:27634 "$@"
+          CHROME
+          chmod +x shop-chrome
+          cat > browser.yaml <<CONFIG
+          browser:
+            executable: "$PWD/shop-chrome"
+            live_video: false
+            frame_density: 2
+            live_view_quality: 92
+          CONFIG
+      - name: Check the live console and capture six pictures
+        env:
+          SCENE: ${{ matrix.scene }}
+        run: |
+          stack="$RUNNER_TEMP/stack"
+          cd "$stack"
+          pids=()
+          cleanup() {
+            for pid in "${pids[@]}"; do
+              if ps -o pid,ppid,args -p "$pid" >/dev/null && [ "$(ps -o ppid= -p "$pid" | tr -d ' ')" = "$$" ]; then
+                kill -TERM "$pid" || true
+              fi
+            done
+          }
+          trap cleanup EXIT
+          ready() {
+            echo "Waiting for $*"
+            for attempt in {1..120}; do
+              if "$@" >/dev/null 2>&1; then return 0; fi
+              sleep 2
+            done
+            echo "::error::Timed out waiting for $1"
+            return 1
+          }
+          "$III" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          pids+=("$!")
+          ready "$III" call --engine "$III_URL" --timeout-ms 5000 harness::chat-settings::get --json '{}'
+          III_COMPOSE_DIR="$stack" "$GITHUB_WORKSPACE/source/browser/target/debug/browser" --url "$III_URL" --config browser.yaml > browser.log 2>&1 &
+          pids=("$!" "${pids[@]}")
+          ready "$III" call --engine "$III_URL" --timeout-ms 5000 browser::sessions::list --json '{}'
+          cd "$GITHUB_WORKSPACE/source/ade/web"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$stack/vite.log" 2>&1 &
+          pids=("$!" "${pids[@]}")
+          ready curl -fsS --max-time 5 http://127.0.0.1:27633/
+          timeout 600 node look.mjs "$SCENE" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: browser-${{ matrix.scene }}
+          path: ${{ runner.temp }}/pictures/*.png
+          if-no-files-found: error
+          retention-days: 3
