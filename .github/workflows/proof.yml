@@ -2,7 +2,7 @@ name: proof
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
 env:
-  COMMIT: 4b08c0cbba13c7288d3d1f8712af5649b7af2ea7
+  COMMIT: ed109cd9ff26e7de69ee22e6a7d01866081e6f84
   BASE: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
 jobs:
   worker:
@@ -45,7 +45,7 @@ jobs:
           for i in $(seq 10); do
             L="$RUNNER_TEMP/$i.log"; cargo test --locked --all-features --lib put_back > "$L" 2>&1 || red=$((red+1))
             [ "$(grep -cE 'prompt_(drawn_late|that_stays_away).* \.\.\. ' "$L")" = 4 ] || { echo "not all four ran"; exit 1; }
-            grep -hE "\.\.\. FAILED|^  left:|^ right:" "$L" | cut -c1-300 | sed "s/^/$i: /" || true
+            grep -hE "\.\.\. FAILED|^ +left:|^ +right:" "$L" | cut -c1-300 | sed "s/^/$i: /" || true
           done
           echo "RESULT with the repair: $red red of 10" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$red" = 0 ]
       - name: The four tests are red without it
@@ -53,6 +53,6 @@ jobs:
         env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
         run: |
           cd provider-claude-code; L="$RUNNER_TEMP/w.log"; cargo test --locked --all-features --lib --no-fail-fast prompt > "$L" 2>&1 || true
-          grep -hE "prompt_(drawn_late|that_stays_away).* \.\.\. |^  left:|^ right:" "$L" | cut -c1-400
+          grep -hE "prompt_(drawn_late|that_stays_away).* \.\.\. |^ +left:|^ +right:" "$L" | cut -c1-400
           n=$(grep -cE "prompt_(drawn_late|that_stays_away).* \.\.\. FAILED" "$L" || true)
           echo "RESULT without the repair: $n of 4 red" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$n" = 4 ]
