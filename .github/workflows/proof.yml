@@ -1,0 +1,101 @@
+name: The gateway's models in thirteen agents, with iii's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 308e47b4680654d0f4a26e856539ba43a05d12b9
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: ${{ matrix.test }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: lint }
+          - { test: rust }
+          - { test: others }
+          - { test: codex, version: 0.180.0 }
+          - { test: opencode-server, version: pinned }
+          - { test: agents, version: pinned }
+          - { test: agents, version: latest }
+          - { test: cline, version: pinned, what: ask-and-models }
+          - { test: qwen, version: pinned, what: ask-and-models }
+          - { test: qwen, version: latest, what: ask-and-models }
+          - { test: vibe, version: pinned, what: ask-and-models }
+          - { test: kimi, version: pinned, what: models }
+          - { test: gemini, version: pinned, what: models }
+          - { test: copilot, version: pinned, what: models }
+          - { test: omp, version: pinned, what: models }
+          - { test: fast-agent, version: pinned, what: models }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, package-manager-cache: false }
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.test == 'omp'
+        with: { bun-version: latest }
+      - uses: actions/setup-python@v6
+        if: matrix.test == 'fast-agent'
+        with: { python-version: '3.13' }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client ${{ matrix.test == 'others' && 'harness llm-router provider-claude-code' || '' }}
+      - name: Rust
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: The other workers of the branch compile
+        if: matrix.test == 'others'
+        run: |
+          result=0
+          for worker in harness llm-router provider-claude-code; do
+            echo "::group::$worker"
+            (cd "$worker" && cargo check --locked --all-targets) || { echo "$worker FAILED"; result=1; }
+            echo "::endgroup::"
+          done
+          exit "$result"
+      - name: A chat through the real Codex with a local model
+        if: matrix.test == 'codex'
+        working-directory: acp-client
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex" "@openai/codex@${{ matrix.version }}"
+          REAL_CODEX="$RUNNER_TEMP/codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored
+      - name: Real OpenCode on its own server
+        if: matrix.test == 'opencode-server'
+        working-directory: acp-client
+        run: bash tests/real-opencode-server.sh ${{ matrix.version }}
+      - name: The earlier agents with a local model
+        if: matrix.test == 'agents'
+        working-directory: acp-client
+        run: bash tests/real-agents.sh ${{ matrix.version }}
+      - name: The agent with a local gateway
+        if: matrix.what != ''
+        working-directory: acp-client
+        run: bash tests/real-profiles.sh ${{ matrix.version }} ${{ matrix.test }} ${{ matrix.what }}
