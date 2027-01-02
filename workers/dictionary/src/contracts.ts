@@ -113,6 +113,7 @@ const ListedEntrySchema = Schema.Struct({
 export type ListedEntry = typeof ListedEntrySchema.Type;
 
 export const list = defineFunction({
+  title: "List your words",
   description:
     "The person's dictionary: every entry with its spelling, what it replaces, how to say it, its status and how often it was used, and the list's version. When uses_unavailable is true, active entries have null uses because counts could not be read. Give since_version to get nothing back when the list has not changed since.",
   error: DictionaryRefused,
@@ -146,6 +147,7 @@ const CorrectionSchema = Schema.Struct({
 });
 
 export const lookup = defineFunction({
+  title: "Check a text against your words",
   description:
     "Checks text, or a list of words, against the person's active words: which of them it holds (known, after replacements) and what to replace, as dictation does it: whole words, any case, the longest phrase first. Pure: it changes nothing. Applying it on a device follows the rule in the README.",
   error: DictionaryRefused,
@@ -183,6 +185,7 @@ const Changed = Schema.Struct({
 });
 
 export const add = defineFunction({
+  title: "Add a word",
   callerBound: {
     no: "The entry keeps who added it, so the gate's name stands in its source (agent:approval-gate). That does no harm: source is only shown, and a word from anyone but the person is a suggestion until the person approves it.",
   },
@@ -210,6 +213,7 @@ export const add = defineFunction({
 });
 
 export const approve = defineFunction({
+  title: "Accept a suggested word",
   callerBound: true,
   description:
     "Makes a suggested entry active, merged into the active entry of the same word if there is one. The person does this on the console page. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
@@ -221,6 +225,7 @@ export const approve = defineFunction({
 });
 
 export const remove = defineFunction({
+  title: "Remove a word",
   callerBound: true,
   description:
     "Removes a word (its active and suggested entries, or only the one status given), or one replacement phrase from every entry that has it. Give word or replace. What it takes comes back whole in entries; adding it again gives it a new date and starts its count of uses anew. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
@@ -253,6 +258,7 @@ export const remove = defineFunction({
 });
 
 export const used = defineFunction({
+  title: "Count words as used",
   description:
     "Counts that a device applied these words (as a replacement or a hint), so the most used come first when hints are capped. It does not change the list's version.",
   error: DictionaryRefused,
@@ -277,6 +283,7 @@ const ImportedSchema = Schema.Struct({
 });
 
 export const importEntries = defineFunction({
+  title: "Import a list of words",
   callerBound: true,
   description:
     "Seeds the dictionary from a list the person reviewed (an export of another app's dictionary), each merged as dictionary::add merges, active unless an entry says suggested. Run it once from iii's command line. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",

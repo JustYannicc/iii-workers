@@ -69,6 +69,7 @@ export const continuing = asked(
 );
 
 export const continueConversation = defineFunction({
+  title: "Continue a conversation (not offered)",
   approvalDescribe: describeId({ id: "chat-history::continue" }),
   description: `Sends the person's next message in a conversation, ${NOT_YET}`,
   error: asks,
@@ -86,6 +87,7 @@ export const describeContinue = describeContract({
 });
 
 export const rename = defineFunction({
+  title: "Rename a conversation (not offered)",
   description: `Renames a conversation ${NOT_YET}`,
   error: NeedsAnotherRoute,
   guard: write,
@@ -113,6 +115,7 @@ export const moving = asked(
 );
 
 export const move = defineFunction({
+  title: "Move a conversation (not offered)",
   approvalDescribe: describeId({ id: "chat-history::move" }),
   description: `Moves a conversation into a project ${NOT_YET}`,
   error: asks,
@@ -130,6 +133,7 @@ export const describeMove = describeContract({
 });
 
 export const archive = defineFunction({
+  title: "Archive a conversation (not offered)",
   description: `Archives a conversation ${NOT_YET}`,
   error: NeedsAnotherRoute,
   guard: write,
@@ -141,6 +145,7 @@ export const archive = defineFunction({
 });
 
 export const unarchive = defineFunction({
+  title: "Unarchive a conversation (not offered)",
   description: `Takes a conversation out of the archive ${NOT_YET}`,
   error: NeedsAnotherRoute,
   guard: write,
@@ -155,6 +160,7 @@ export const unarchive = defineFunction({
 export const deleting = asked(Schema.Struct(NamedTarget), deleteLine);
 
 export const remove = defineFunction({
+  title: "Delete a conversation (not offered)",
   approvalDescribe: describeId({ id: "chat-history::delete" }),
   description: `Deletes a conversation ${NOT_YET} To remove it from this index only, use chat-history::forget.`,
   error: asks,
@@ -175,6 +181,7 @@ export const describeDelete = describeContract({
 export const sharing = asked(Schema.Struct(NamedTarget), shareLine);
 
 export const share = defineFunction({
+  title: "Share a conversation (not offered)",
   approvalDescribe: describeId({ id: "chat-history::share" }),
   description: `Makes a share link for a conversation, which anyone holding the link can open, ${NOT_YET}`,
   error: asks,
@@ -194,6 +201,7 @@ export const describeShare = describeContract({
 export const unsharing = asked(Schema.Struct(NamedTarget), unshareLine);
 
 export const unshare = defineFunction({
+  title: "Unshare a conversation (not offered)",
   approvalDescribe: describeId({ id: "chat-history::unshare" }),
   description: `Removes a conversation's share link ${NOT_YET}`,
   error: asks,
@@ -211,6 +219,7 @@ export const describeUnshare = describeContract({
 });
 
 export const sharedLinks = defineFunction({
+  title: "List shared links (not offered)",
   description:
     "Lists every shared link of the account, with its conversation. Not possible yet: every source reads the assistant's data export, which does not hold them. It fails with NeedsAnotherRoute, naming the route that could.",
   error: NeedsAnotherRoute,
@@ -221,6 +230,7 @@ export const sharedLinks = defineFunction({
 });
 
 export const archiveAll = defineFunction({
+  title: "Archive every conversation (not offered)",
   description: `Archives every conversation of the account ${NOT_YET}`,
   error: NeedsAnotherRoute,
   guard: write,
@@ -233,6 +243,7 @@ export const archiveAll = defineFunction({
 export const deletingAll = asked(Schema.Struct(OnAccount), deleteAllLine);
 
 export const deleteAll = defineFunction({
+  title: "Delete every conversation (not offered)",
   approvalDescribe: describeId({ id: "chat-history::delete-all" }),
   description: `Deletes every conversation of the account ${NOT_YET} To empty this index only, use chat-history::forget-all.`,
   error: asks,

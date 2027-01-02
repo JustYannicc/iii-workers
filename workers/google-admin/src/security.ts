@@ -56,6 +56,7 @@ const ClientId = Segment.annotate({
 });
 
 export const listTokens = defineFunction({
+  title: "List apps a user lets in",
   ...reads,
   description:
     "Lists the apps a user has let into their account, with the scopes each holds.",
@@ -66,6 +67,7 @@ export const listTokens = defineFunction({
 });
 
 export const getToken = defineFunction({
+  title: "Show an app a user lets in",
   ...reads,
   description: "Reads one app's access to a user's account.",
   error: Failure,
@@ -75,6 +77,7 @@ export const getToken = defineFunction({
 });
 
 export const deleteToken = defineFunction({
+  title: "Take away an app's access",
   ...asks(
     "google-admin::tokens::delete",
     "Revokes one app's access to a user's account, until they allow it again."
@@ -90,6 +93,7 @@ export const deleteToken = defineFunction({
 export const describeDeleteToken = describeContract(deleteToken);
 
 export const listAsps = defineFunction({
+  title: "List a user's app passwords",
   ...reads,
   description:
     "Lists a user's app-specific passwords (not the passwords themselves).",
@@ -100,6 +104,7 @@ export const listAsps = defineFunction({
 });
 
 export const getAsp = defineFunction({
+  title: "Show a user's app password",
   ...reads,
   description: "Reads one of a user's app-specific passwords.",
   error: Failure,
@@ -109,6 +114,7 @@ export const getAsp = defineFunction({
 });
 
 export const deleteAsp = defineFunction({
+  title: "Revoke a user's app password",
   ...asks(
     "google-admin::asps::delete",
     "Revokes one of a user's app-specific passwords: what signs in with it stops working."
@@ -126,6 +132,7 @@ export const deleteAsp = defineFunction({
 export const describeDeleteAsp = describeContract(deleteAsp);
 
 export const listVerificationCodes = defineFunction({
+  title: "List a user's backup codes",
   ...reads,
   description:
     "Lists a user's unused backup verification codes: each signs them in once in place of a second step. The codes are credentials: this is for an administrator handing them to a user who is locked out, never for an agent, and agent-guard denies it to agents.",
@@ -138,6 +145,7 @@ export const listVerificationCodes = defineFunction({
 });
 
 export const generateVerificationCodes = defineFunction({
+  title: "Make new backup codes for a user",
   ...administers("google-admin::verification-codes::generate", {
     capability: "new codes that sign in as somebody else",
     does: "Makes a new set of backup verification codes for a user; the old ones stop working.",
@@ -151,6 +159,7 @@ export const describeGenerateVerificationCodes = describeContract(
 );
 
 export const invalidateVerificationCodes = defineFunction({
+  title: "Cancel a user's backup codes",
   ...asks(
     "google-admin::verification-codes::invalidate",
     "Makes every backup verification code of a user stop working for good, such as when somebody else may have seen them. The user can no longer sign in with one either, and needs new ones."
@@ -165,6 +174,7 @@ export const describeInvalidateVerificationCodes = describeContract(
 );
 
 export const turnOffTwoStep = defineFunction({
+  title: "Turn off a user's two-step verification",
   ...administers("google-admin::two-step-verification::turn-off", {
     capability: "making somebody else's account easier to open",
     does: "Turns off two-step verification for a user, such as one who lost their phone.",

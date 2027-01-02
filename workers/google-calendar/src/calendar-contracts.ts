@@ -40,6 +40,7 @@ const Removed = Schema.Struct({ calendar_id: Schema.String });
 
 const Color = Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u));
 export const getCalendar = defineFunction({
+  title: "Show a calendar's details",
   ...reads,
   description:
     "Reads a calendar itself: its name, description, place, time zone and, for a secondary calendar, who owns it.",
@@ -50,6 +51,7 @@ export const getCalendar = defineFunction({
 });
 
 export const createCalendar = defineFunction({
+  title: "Create a calendar",
   ...writes,
   description:
     "Makes a new secondary calendar owned by the account, and adds it to its list.",
@@ -124,6 +126,7 @@ const changeable = {
 };
 
 export const updateCalendar = defineFunction({
+  title: "Change a calendar",
   ...writes,
   description: `Changes a calendar for everyone who has it: its name, description, place, time zone or event labels. Only the fields given change. ${HANDS_BACK} Leaving out a label, or any labels when Google does not say which it has, working hours, somebody else's primary calendar, and one everyone on the internet can see fail with AsksFirst, changing nothing: google-calendar::calendars::update-any does those, once the person approved it.`,
   error: RunFailure,
@@ -204,6 +207,7 @@ const UpdateInput = Schema.Struct({
 });
 const update = asked(UpdateInput, updateCalendarLine);
 export const updateAnyCalendar = defineFunction({
+  title: "Change a calendar others use",
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
@@ -239,6 +243,7 @@ const DeleteInput = Schema.Struct({
 });
 const remove = asked(DeleteInput, deleteCalendarLine);
 export const deleteCalendar = defineFunction({
+  title: "Delete a calendar",
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
@@ -260,6 +265,7 @@ const ClearInput = Schema.Struct({
 });
 const clear = asked(ClearInput, clearLine);
 export const clearCalendar = defineFunction({
+  title: "Delete every event in the main calendar",
   ...writes,
   ...CLEAR,
   approvalDescribe: describeId(CLEAR),
@@ -284,6 +290,7 @@ const TransferInput = Schema.Struct({
 });
 const transfer = asked(TransferInput, transferLine);
 export const transferCalendar = defineFunction({
+  title: "Give a calendar to someone else",
   ...writes,
   ...TRANSFER,
   approvalDescribe: describeId(TRANSFER),

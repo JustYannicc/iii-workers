@@ -82,6 +82,7 @@ const NameNow = now(
 const There = Schema.Struct({ id: ServerId, name_now: NameNow });
 
 export const listPrintServers = defineFunction({
+  title: "List print servers",
   ...reads,
   description:
     "Lists the Workspace's print servers, optionally of one org unit or matching a filter.",
@@ -102,6 +103,7 @@ export const listPrintServers = defineFunction({
 });
 
 export const getPrintServer = defineFunction({
+  title: "Show a print server",
   ...reads,
   description: "Reads one print server's configuration.",
   error: Failure,
@@ -122,6 +124,7 @@ const createLine = lineOf(
   ) => printServerLines.create([print_server], most)
 );
 export const createPrintServer = defineFunction({
+  title: "Add a print server",
   ...asks(
     "google-admin::print-servers::create",
     "Adds a print server for ChromeOS devices and users: their documents go to its address."
@@ -149,6 +152,7 @@ const changeLine = lineOf(
   ) => printServerLines.change(id, name_now, changes, most)
 );
 export const updatePrintServer = defineFunction({
+  title: "Change a print server",
   ...asks(
     "google-admin::print-servers::update",
     `Changes a print server's name, description or address, for everyone who prints to it. Fields left out stay as they are. ${HANDS_BACK}`
@@ -177,6 +181,7 @@ const deleteLine = lineOf(
   }) => printServerLines.delete([{ id, name_now }])
 );
 export const deletePrintServer = defineFunction({
+  title: "Delete a print server",
   ...asks(
     "google-admin::print-servers::delete",
     "Removes a print server for good, for everyone who prints to it."
@@ -202,6 +207,7 @@ const createManyLine = lineOf(
   ) => printServerLines.create(print_servers, most)
 );
 export const createPrintServers = defineFunction({
+  title: "Add several print servers",
   ...asks(
     "google-admin::print-servers::create-many",
     "Adds several print servers at once; each that fails is listed with why. The person reads all of each, so as many go in one call as fit in their line."
@@ -226,6 +232,7 @@ const deleteManyLine = lineOf(
   }) => printServerLines.delete(print_servers)
 );
 export const deletePrintServers = defineFunction({
+  title: "Delete several print servers",
   ...asks(
     "google-admin::print-servers::delete-many",
     "Removes several print servers at once, for good; each that fails is listed with why. The person reads the name of each, so as many go in one call as fit in their line."

@@ -33,6 +33,7 @@ const commentId = PatreonId.annotate({
 });
 
 export const createComment = defineFunction({
+  title: "Write a comment (not offered)",
   ...inTheirName("sends", "patreon::comments::create"),
   refuses: REFUSALS.comment.reason,
   description: refusing(
@@ -54,6 +55,7 @@ export const createComment = defineFunction({
 });
 
 export const updateComment = defineFunction({
+  title: "Change your comment (not offered)",
   ...inTheirName("sends", "patreon::comments::update"),
   refuses: REFUSALS.commentChange.reason,
   description: refusing(
@@ -71,6 +73,7 @@ export const updateComment = defineFunction({
 });
 
 export const deleteComment = defineFunction({
+  title: "Delete your comment (not offered)",
   ...inTheirName("sends", "patreon::comments::delete"),
   refuses: REFUSALS.commentChange.reason,
   description: refusing(
@@ -82,6 +85,7 @@ export const deleteComment = defineFunction({
 });
 
 export const setLike = defineFunction({
+  title: "Like or unlike something (not offered)",
   ...inTheirName("sends", "patreon::likes::set"),
   refuses: REFUSALS.like.reason,
   description: refusing(
@@ -102,6 +106,7 @@ export const setLike = defineFunction({
 });
 
 export const sendMessage = defineFunction({
+  title: "Message a creator (not offered)",
   ...inTheirName("sends", "patreon::messages::send"),
   refuses: REFUSALS.message.reason,
   description: refusing(
@@ -119,6 +124,7 @@ export const sendMessage = defineFunction({
 });
 
 export const sendChat = defineFunction({
+  title: "Post in a community chat (not offered)",
   ...inTheirName("sends", "patreon::chats::send"),
   refuses: REFUSALS.chat.reason,
   description: refusing(
@@ -146,6 +152,7 @@ export const Blocked = Schema.Struct({
 export type Blocked = typeof Blocked.Type;
 
 export const listBlocks = defineFunction({
+  title: "List whom you blocked (not offered)",
   description: refusing("Whom the person blocked on Patreon.", REFUSALS.blocks),
   error: Refusal,
   id: "patreon::blocks::list",
@@ -162,6 +169,7 @@ const userId = PatreonId.annotate({
 });
 
 export const block = defineFunction({
+  title: "Block someone (not offered)",
   ...inTheirName("sends", "patreon::blocks::create"),
   refuses: REFUSALS.block.reason,
   description: refusing(
@@ -173,6 +181,7 @@ export const block = defineFunction({
 });
 
 export const unblock = defineFunction({
+  title: "Unblock someone (not offered)",
   ...inTheirName("sends", "patreon::blocks::delete"),
   refuses: REFUSALS.block.reason,
   description: refusing("Unblocks someone the person blocked.", REFUSALS.block),

@@ -74,6 +74,7 @@ export const PlexServer = Schema.Struct({
 });
 
 export const listServers = defineFunction({
+  title: "List servers",
   description:
     "The Plex servers the account reaches, its own and those shared with it, as plex.tv lists them, and which one the worker uses. No server's token is in the answer: connect keeps them.",
   error: Failure,
@@ -126,6 +127,7 @@ export const Session = Schema.Struct({
 export type Session = typeof Session.Type;
 
 export const listSessions = defineFunction({
+  title: "Show what's playing now",
   description:
     "What plays on the person's Plex server right now: who, on which device, how far in, playing or paused.",
   error: Failure,
@@ -144,6 +146,7 @@ export const Library = Schema.Struct({
 });
 
 export const listLibraries = defineFunction({
+  title: "List libraries",
   description:
     "The libraries on the person's Plex server, such as Movies and TV Shows.",
   error: Failure,
@@ -159,6 +162,7 @@ const Paged = Schema.Struct({
 });
 
 export const listLibraryItems = defineFunction({
+  title: "List what a library holds",
   description:
     "What one library holds, a page at a time, optionally only what the person has not watched.",
   error: Failure,
@@ -183,6 +187,7 @@ export const listLibraryItems = defineFunction({
 });
 
 export const getItem = defineFunction({
+  title: "Show a film or show",
   description:
     "One item on the server, with its children for a show or season (seasons, episodes) and where the person stands in it.",
   error: Failure,
@@ -211,6 +216,7 @@ export const getItem = defineFunction({
 });
 
 export const searchItems = defineFunction({
+  title: "Search the server",
   description:
     "Finds films, shows, seasons and episodes on the person's Plex server by title.",
   error: Failure,
@@ -246,6 +252,7 @@ export const PlayEvent = Schema.Struct({
 export type PlayEvent = typeof PlayEvent.Type;
 
 export const checkPlays = defineFunction({
+  title: "Check what was played",
   description:
     "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. On a server shared with the account it reads the account's own watch history at plex.tv instead (finished plays only, no plex::on-play), which needs Sync My Watch State and Ratings on in Plex. It runs by itself every poll_seconds while a Plex account is connected.",
   error: Failure,

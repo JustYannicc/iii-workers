@@ -56,6 +56,7 @@ export const Leave = Schema.Struct({
 export type Leave = typeof Leave.Type;
 
 export const listLeave = defineFunction({
+  title: "List leave requests",
   ...reads,
   description:
     "Leave requests in Zoho People that touch a range of days: the person's own unless whose says otherwise, with each day's share.",
@@ -94,6 +95,7 @@ export const Balance = Schema.Struct({
 export type Balance = typeof Balance.Type;
 
 export const leaveBalance = defineFunction({
+  title: "Show leave left",
   ...reads,
   description:
     "How much of each leave type a person has left and has taken this leave year in Zoho People. Each type's id is what zoho-people::leave::create takes.",
@@ -134,6 +136,7 @@ export const Holiday = Schema.Struct({
 export type Holiday = typeof Holiday.Type;
 
 export const listHolidays = defineFunction({
+  title: "List public holidays",
   ...reads,
   description:
     "The organisation's holidays in Zoho People over a range of days.",
@@ -164,6 +167,7 @@ export const Employee = Schema.Struct({
 export type Employee = typeof Employee.Type;
 
 export const getEmployee = defineFunction({
+  title: "Show an employee",
   ...reads,
   description:
     "An employee's record in Zoho People: the person the account signed in as unless another is named by email.",

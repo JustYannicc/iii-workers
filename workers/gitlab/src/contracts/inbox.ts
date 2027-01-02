@@ -62,6 +62,7 @@ export const Variable = Schema.Struct({
 });
 
 export const listTodos = defineFunction({
+  title: "List your to-dos",
   description:
     "Reads the account's GitLab to-do list: what asks for it, such as a review request, a mention, an assignment or a failed pipeline. Pending ones unless asked.",
   error: Failure,
@@ -82,6 +83,7 @@ export const listTodos = defineFunction({
 });
 
 export const doneTodo = defineFunction({
+  title: "Mark a to-do as done",
   description:
     "Marks one of the account's GitLab to-dos done. GitLab's page has an Undo for it; to mark several, call it for each.",
   error: Failure,
@@ -97,6 +99,7 @@ export const doneTodo = defineFunction({
 });
 
 export const listEvents = defineFunction({
+  title: "List recent activity",
   description:
     "Reads GitLab activity, newest first: the account's own, or a project's. after narrows it to recent days.",
   error: Failure,
@@ -121,6 +124,7 @@ export const listEvents = defineFunction({
 });
 
 export const listVariables = defineFunction({
+  title: "List CI/CD variables",
   description:
     "Lists a GitLab project's CI/CD variables: names, scopes and whether masked or protected. Values never come back.",
   error: Failure,

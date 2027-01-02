@@ -70,6 +70,7 @@ const NUTRIENTS = [
 ] as const;
 
 export const logFood = defineFunction({
+  title: "Log food (not offered)",
   ...writes,
   description: refusingLog(
     "Something eaten, as a person logs food by hand in the Google Health app: its name, the meal, and the energy and nutrients they know.",
@@ -119,6 +120,7 @@ export const logFood = defineFunction({
 });
 
 export const logWater = defineFunction({
+  title: "Log water (not offered)",
   ...writes,
   description: refusingLog(
     "Something drunk, as a person logs water in the Google Health app.",
@@ -141,6 +143,7 @@ export const logWater = defineFunction({
 });
 
 export const logPeriod = defineFunction({
+  title: "Log a period (not offered)",
   ...writes,
   description: refusingLog(
     "A period in Google Health's cycle tracking, from its first day to its last.",
@@ -166,6 +169,7 @@ export const logPeriod = defineFunction({
 });
 
 export const logOvulationTest = defineFunction({
+  title: "Log an ovulation test (not offered)",
   ...writes,
   description: refusingLog(
     "An ovulation test's result in Google Health's cycle tracking.",
@@ -199,6 +203,7 @@ export const logOvulationTest = defineFunction({
 const Names = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{1,40}$/u));
 
 export const logMood = defineFunction({
+  title: "Log a mood (not offered)",
   ...writes,
   description: refusingLog(
     "How a person feels, as they log a mood in the Google Health app.",
@@ -228,6 +233,7 @@ export const logMood = defineFunction({
 });
 
 export const logSymptoms = defineFunction({
+  title: "Log symptoms (not offered)",
   ...writes,
   description: refusingLog(
     "Symptoms, as a person logs them in the Google Health app.",
@@ -253,6 +259,7 @@ export const logSymptoms = defineFunction({
 });
 
 export const logMindfulness = defineFunction({
+  title: "Log a meditation (not offered)",
   ...writes,
   description: refusingLog(
     "A mindfulness session, such as a meditation, which Google has only in the API's v4beta.",

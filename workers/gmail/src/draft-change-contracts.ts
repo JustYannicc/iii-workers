@@ -179,6 +179,7 @@ const anyChange = asked(AnyChange, changeLine, (input) => {
 });
 
 export const updateAnyDraft = defineFunction({
+  title: "Change a draft others see",
   ...writes,
   ...ANY,
   approvalDescribe: describeId(ANY),

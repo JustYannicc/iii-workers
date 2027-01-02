@@ -97,6 +97,7 @@ export type {
 } from "./shapes.ts";
 
 export const getProfile = defineFunction({
+  title: "Read your profile",
   description:
     "Reads the person's own LinkedIn profile: headline, about, open to work, experience, education, skills and featured, with the ids edits take.",
   error: Errors,

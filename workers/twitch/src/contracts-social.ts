@@ -100,6 +100,7 @@ export const chatMessage = asked(
  * deployment's `always_ask`.
  */
 export const sendChat = defineFunction({
+  title: "Write in a channel's chat",
   approvalDescribe: describeId({ id: "twitch::chat::send" }),
   description:
     "Writes a message in a Twitch channel's chat as the person, or replies to one message there, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing is sent. Twitch may drop it (slow mode, followers-only, a ban); dropped says why.",
@@ -136,6 +137,7 @@ export const Clip = Schema.Struct({
 export type Clip = typeof Clip.Type;
 
 export const listClips = defineFunction({
+  title: "List a channel's clips",
   description:
     "A Twitch channel's clips, most viewed first, optionally only those made in a time window or only featured ones.",
   error: Failure,
@@ -197,6 +199,7 @@ export const newClip = asked(
 
 /** Publishes a clip under the person's name (`onBehalf: "sends"`), on their approval of exactly it. */
 export const createClip = defineFunction({
+  title: "Clip a live stream",
   approvalDescribe: describeId({ id: "twitch::clips::create" }),
   description:
     "Clips the last seconds of a live Twitch channel as the person, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing is made. Twitch makes it in the background; edit_url trims and titles it within a day.",

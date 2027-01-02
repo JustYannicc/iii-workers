@@ -143,6 +143,7 @@ const asks = (id: string) => ({
 });
 
 export const addToAlbum = defineFunction({
+  title: "Add photos to an album",
   ...asks("photos::albums::add"),
   description: `Puts photos into an album. ${ASKS}`,
   input: addition.input,
@@ -153,6 +154,7 @@ export const describeAddToAlbum = describeContract({
 });
 
 export const removeFromAlbum = defineFunction({
+  title: "Take photos out of an album",
   ...asks("photos::albums::remove"),
   description: `Takes photos out of an album; they stay in the library. ${ASKS}`,
   input: removal.input,

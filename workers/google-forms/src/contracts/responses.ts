@@ -49,6 +49,7 @@ export const FormResponse = Schema.Struct({
 export type FormResponse = typeof FormResponse.Type;
 
 export const listResponses = defineFunction({
+  title: "List a form's answers",
   ...reads,
   description:
     "Lists the answers people sent to a Google Form, with every question's answer, in no order Google promises. submitted_after returns only those submitted later: to check for new ones, pass the latest submitted_at seen.",
@@ -84,6 +85,7 @@ export const listResponses = defineFunction({
 });
 
 export const getResponse = defineFunction({
+  title: "Read one person's answers",
   ...reads,
   description:
     "Reads one person's answers to a Google Form by the response's id.",

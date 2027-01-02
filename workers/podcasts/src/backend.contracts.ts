@@ -38,6 +38,7 @@ export const removeFromList = {
 };
 
 export const episodeItem = defineFunction({
+  title: "Get an episode ready to save",
   description:
     "One podcast episode as the watching layer has it: the item watching::later::save and watching::history::record take. Its feed need not be followed.",
   error: Schema.Union([NoSuchEpisode, StoreUnavailable]),

@@ -38,6 +38,7 @@ const Reading = Schema.Union([
 ]);
 
 export const search = defineFunction({
+  title: "Search for podcasts",
   description:
     "Finds podcasts by name or maker in Apple's public directory. The words go to Apple, so an address is refused. Follow one with podcasts::feeds::follow { address, public: true }.",
   error: DirectoryUnavailable,
@@ -79,6 +80,7 @@ const anyway = optional(
 );
 
 export const follow = defineFunction({
+  title: "Follow a podcast",
   description:
     "Follows a podcast feed: reads it now, keeps its episodes, and reads it again on a schedule. Its old episodes are not reported as new. An address that plainly holds the person's own key (a paid show's) is refused with PrivateAddress, and so is one nobody said is public: ask the person to add it on the Podcasts page, never to paste it into a chat.",
   error: Schema.Union([
@@ -225,6 +227,7 @@ export const importFeeds = defineFunction({
 });
 
 export const listFeeds = defineFunction({
+  title: "List podcasts you follow",
   description:
     "The podcast feeds followed, the one with the newest episode first, with why one could not be read lately.",
   error: StoreUnavailable,
@@ -240,6 +243,7 @@ export const listFeeds = defineFunction({
 });
 
 export const refresh = defineFunction({
+  title: "Check a podcast for new episodes",
   description:
     "Reads one followed feed now instead of at its next turn. A feed read less than a minute ago is not asked again.",
   error: Schema.Union([FeedRefused, NoSuchFeed, StoreUnavailable]),
@@ -256,6 +260,7 @@ export const refresh = defineFunction({
 });
 
 export const unfollow = defineFunction({
+  title: "Stop following a podcast",
   description:
     "Stops reading a feed. Its episodes and address are kept, so podcasts::feeds::resume takes it up again.",
   error: Kept,
@@ -266,6 +271,7 @@ export const unfollow = defineFunction({
 });
 
 export const resume = defineFunction({
+  title: "Follow a podcast again",
   description:
     "Follows a feed again that was unfollowed, also one that looks like a show followed from another address. What came out meanwhile is kept and not reported as new.",
   error: Kept,
@@ -298,6 +304,7 @@ export const remove = defineFunction({
 });
 
 export const listEpisodes = defineFunction({
+  title: "List episodes",
   description:
     "Podcast episodes, newest first: of one feed or of all, since a time, or with words in their title, show or description.",
   error: StoreUnavailable,

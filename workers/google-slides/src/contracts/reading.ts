@@ -23,6 +23,7 @@ const nextSlide = Schema.NullOr(Schema.Int).annotate({
 });
 
 export const getPresentation = defineFunction({
+  title: "Show what a presentation holds",
   ...reads,
   description:
     "Describes a Google Slides presentation: its title, page size, layouts, and each slide's elements with their kind, position, size and the start of their text. Use the object ids it gives to change the deck. A long presentation comes in parts: pass next_slide back as from_slide.",
@@ -60,6 +61,7 @@ export const getPresentation = defineFunction({
 });
 
 export const readPresentation = defineFunction({
+  title: "Read a presentation",
   ...reads,
   description:
     "Reads the text of a Google Slides presentation, slide by slide in order: the text of each shape and table cell with its object id, and each slide's speaker notes. A long presentation comes in parts: pass next_slide back as from_slide.",
@@ -98,6 +100,7 @@ export const readPresentation = defineFunction({
 });
 
 export const getPage = defineFunction({
+  title: "Show what a slide holds",
   ...reads,
   description:
     "Describes one page of a Google Slides presentation, a slide, layout or master, by its object id: its elements with their kind, position, size and the start of their text.",
@@ -112,6 +115,7 @@ export const getPage = defineFunction({
 });
 
 export const getThumbnail = defineFunction({
+  title: "Get a picture of a slide",
   ...reads,
   description:
     "Renders a slide as a PNG and answers the image itself, base64-encoded: at most 8 MB of PNG, or it fails with UnexpectedAnswer (a large one is about 1600 pixels wide and well under that). Each one counts as an expensive read against Google's quota.",

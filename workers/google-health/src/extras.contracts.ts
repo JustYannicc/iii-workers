@@ -27,6 +27,7 @@ const paging = {
 };
 
 export const listEcg = defineFunction({
+  title: "List ECGs",
   ...reads,
   description:
     "ECG readings taken on a Fitbit or Pixel Watch, newest first: the result Google classified (NORMAL_SINUS_RHYTHM, ATRIAL_FIBRILLATION, INCONCLUSIVE…), the average heart rate and the waveform. Needs google-health-heart-rhythm turned on for the account. Pages with page_token.",
@@ -49,6 +50,7 @@ export const listEcg = defineFunction({
 });
 
 export const listRhythmNotifications = defineFunction({
+  title: "List irregular rhythm alerts",
   ...reads,
   description:
     "Irregular-rhythm notifications, the watch's alerts of a possible sign of atrial fibrillation, newest first, with the windows of heart rhythm they were found in. Needs google-health-heart-rhythm turned on for the account. Pages with page_token.",
@@ -62,6 +64,7 @@ export const listRhythmNotifications = defineFunction({
 });
 
 export const rhythmStatus = defineFunction({
+  title: "Check irregular rhythm alerts",
   ...reads,
   description:
     "Whether the person set up irregular-rhythm notifications and has their heart rhythm checked, and when data that can be checked last arrived. Needs google-health-heart-rhythm turned on for the account.",
@@ -82,6 +85,7 @@ export const rhythmStatus = defineFunction({
 });
 
 export const exerciseRoute = defineFunction({
+  title: "Get a workout's route",
   ...writes,
   description:
     "A workout's route as Google's TCX export, the GPS track point by point, put into iii's storage worker: the answer says where (bucket and key, read with storage::getObject or a link from storage::presignUrl) and how many trackpoints it holds, never the positions. It writes a new object into the bucket the worker's environment names (GOOGLE_HEALTH_ROUTE_BUCKET, google-health unless set) at a random key; it stays there until someone deletes it, and whoever can read the bucket can read it. A route over 10 MiB fails with RouteTooLarge and nothing is kept. Needs google-health-location turned on for the account. Unverified against Google's live service: that the export answers JSON holding the document in tcxData, as the discovery document describes it.",
@@ -123,6 +127,7 @@ const Unit = Text.annotate({
 });
 
 export const getSettings = defineFunction({
+  title: "Show your settings",
   ...reads,
   description:
     "The account's Google Health settings: the units it shows, its time zone and language, and how stride length is set.",
@@ -151,6 +156,7 @@ export const getSettings = defineFunction({
 const Mm = Schema.NullOr(Schema.Int).annotate({ description: "Millimetres." });
 
 export const getProfile = defineFunction({
+  title: "Show your profile",
   ...reads,
   description:
     "The account's Google Health profile: age, the day it joined, and the stride lengths distance is counted with, set by the person and worked out by Google. Needs google-health-profile turned on for the account.",

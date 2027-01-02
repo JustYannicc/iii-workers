@@ -41,6 +41,7 @@ export const Page = Schema.Struct({
 export type Page = typeof Page.Type;
 
 export const readPage = defineFunction({
+  title: "Read a page of Zoho People",
   ...reads,
   description:
     "Reads a page of Zoho People's web app as the person sees it, for what the API does not give: audit history, reports, team views, the approvals inbox, settings pages. The page is named by its address after zp#, such as attendance/entry/summary-mode:list or home/dashboard.",
@@ -59,6 +60,7 @@ export const readPage = defineFunction({
 });
 
 export const signIn = defineFunction({
+  title: "Sign in to the Zoho People website",
   description:
     "Opens Zoho People in iii's browser worker and waits for the person to sign in there, once: the browser keeps the sign-in for zoho-people::pages::read and for what the API refuses. It never sees or types a password; the person does, in the browser tab the console shows.",
   error: WebFailure,

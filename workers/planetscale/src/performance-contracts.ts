@@ -22,6 +22,7 @@ import {
 } from "./schemas.ts";
 
 export const getMetrics = defineFunction({
+  title: "Show metrics over time",
   description:
     "Time series of a PlanetScale branch's metrics: queries, latency, CPU, memory, connections, storage, replication lag and more.",
   error: Failure,
@@ -48,6 +49,7 @@ export const getMetrics = defineFunction({
 });
 
 export const getInstantMetrics = defineFunction({
+  title: "Show metrics right now",
   description:
     "The current values of a PlanetScale branch's metrics, such as disk use and connections, per pod.",
   error: Failure,
@@ -63,6 +65,7 @@ export const getInstantMetrics = defineFunction({
 });
 
 export const getQueryMetrics = defineFunction({
+  title: "Show how queries do over time",
   description:
     "Time series for a PlanetScale branch's query patterns: one fingerprint's, or the top patterns' by sort.",
   error: Failure,
@@ -90,6 +93,7 @@ export const getQueryMetrics = defineFunction({
 });
 
 export const listQueries = defineFunction({
+  title: "List what queries cost",
   description:
     "Query Insights for a PlanetScale branch: its query patterns with counts, rows read and latency, worst first by sort. When more is true, other patterns may exist. Narrow the period or use q.",
   error: Failure,
@@ -123,6 +127,7 @@ export const listQueries = defineFunction({
 });
 
 export const listQueryErrors = defineFunction({
+  title: "List query errors",
   description:
     "The query errors Query Insights saw on a PlanetScale branch. When more is true, other errors may exist. Narrow the period or use q.",
   error: Failure,

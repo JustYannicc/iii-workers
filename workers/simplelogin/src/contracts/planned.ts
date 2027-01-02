@@ -61,6 +61,7 @@ export const createDomain = planned(
   },
   (parts) =>
     defineFunction({
+      title: "Add a domain (not offered)",
       ...parts,
       id: "simplelogin::domains::create",
       input: takesOnly(
@@ -85,6 +86,7 @@ export const createDirectory = planned(
   { capability: "Directories", reason: WEB_ONLY, route: BROWSER },
   (parts) =>
     defineFunction({
+      title: "Create a directory (not offered)",
       ...parts,
       id: "simplelogin::directories::create",
       input: takesOnly(
@@ -106,6 +108,7 @@ export const setMailboxPgp = planned(
   { capability: "A mailbox's PGP key", reason: WEB_ONLY, route: BROWSER },
   (parts) =>
     defineFunction({
+      title: "Set a mailbox's PGP key (not offered)",
       ...parts,
       id: "simplelogin::mailboxes::set-pgp",
       input: takesOnly(
@@ -126,6 +129,7 @@ export const importAliases = planned(
   { capability: "Importing aliases", reason: WEB_ONLY, route: BROWSER },
   (parts) =>
     defineFunction({
+      title: "Import aliases (not offered)",
       ...parts,
       id: "simplelogin::aliases::import",
       input: takesOnly(

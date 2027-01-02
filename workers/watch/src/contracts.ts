@@ -99,6 +99,7 @@ const minute = Schema.Struct({
 });
 
 export const runway = defineFunction({
+  title: "Work out when a limit is reached",
   description:
     "Replay anonymous minute readings for one provider. Times are UTC milliseconds. This simulation cannot change an account or raise an alert.",
   error: Schema.Never,

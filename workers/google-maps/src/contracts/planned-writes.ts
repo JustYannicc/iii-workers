@@ -47,6 +47,7 @@ const optional = Schema.optionalKey;
 const Text = Schema.NonEmptyString;
 
 export const addSaved = defineFunction({
+  title: "Save a place (not offered)",
   ...runsLater({
     capability: "saving a place to a list",
     does: "Saves a place to one of the person's lists, with a note if given. Whoever sees a shared list sees it there; it can be taken off again.",
@@ -70,6 +71,7 @@ export const addSaved = defineFunction({
 });
 
 export const removeSaved = defineFunction({
+  title: "Remove a saved place (not offered)",
   ...runsLater({
     capability: "removing a saved place",
     does: "Takes a place off one of the person's lists, and hands back the place and its note, to save it again.",
@@ -89,6 +91,7 @@ export const removeSaved = defineFunction({
 });
 
 export const createList = defineFunction({
+  title: "Create a list of places (not offered)",
   ...runsLater({
     capability: "making a list of places",
     does: "Makes a new list of places for the person, which nobody else sees until it is shared.",
@@ -104,6 +107,7 @@ export const createList = defineFunction({
 });
 
 export const setLabel = defineFunction({
+  title: "Label a place (not offered)",
   ...runsLater({
     capability: "setting Home, Work or a label",
     does: "Sets the person's Home or Work address, or labels a place, and hands back what had the label before.",
@@ -120,6 +124,7 @@ export const setLabel = defineFunction({
 });
 
 export const shareList = defineFunction({
+  title: "Share a list of places (not offered)",
   ...asksLater({
     capability: "sharing a list of places",
     does: "Turns on a list's share link and returns it: whoever has it sees the list's places and notes.",
@@ -131,6 +136,7 @@ export const shareList = defineFunction({
 });
 
 export const writeReview = defineFunction({
+  title: "Write a review (not offered)",
   ...asksLater({
     capability: "writing a review",
     does: `Rates and reviews a place as the person, or replaces their review: everyone sees it under their name. ${PLACE}`,
@@ -147,6 +153,7 @@ export const writeReview = defineFunction({
 });
 
 export const uploadPhoto = defineFunction({
+  title: "Add a photo of a place (not offered)",
   ...asksLater({
     capability: "adding a photo to a place",
     does: `Adds a photo to a place as the person: everyone sees it under their name, and where it was taken. ${PLACE}`,
@@ -162,6 +169,7 @@ export const uploadPhoto = defineFunction({
 });
 
 export const suggestEdit = defineFunction({
+  title: "Suggest a correction (not offered)",
   ...asksLater({
     capability: "suggesting an edit to a place",
     does: `Suggests a change to a place, such as new hours or that it closed, or adds a missing place: everyone sees it once Google accepts it. ${PLACE}`,
@@ -179,6 +187,7 @@ export const suggestEdit = defineFunction({
 });
 
 export const bookPlace = defineFunction({
+  title: "Book a table or visit (not offered)",
   ...asksLater({
     capability: "booking through a place's page",
     does: `Books a table or an appointment where the place's Maps page offers it, as the person: the business gets their name. One that wants a card, a deposit or a prepayment is refused. ${PLACE}`,

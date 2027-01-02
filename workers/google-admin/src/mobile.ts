@@ -58,6 +58,7 @@ const onDevice = {
 };
 
 export const listMobile = defineFunction({
+  title: "List phones and tablets",
   ...reads,
   description:
     "Lists the mobile devices syncing with the Workspace, optionally matching a device search.",
@@ -93,6 +94,7 @@ export const listMobile = defineFunction({
 });
 
 export const getMobile = defineFunction({
+  title: "Show a phone or tablet",
   ...reads,
   description: "Reads one mobile device.",
   error: Failure,
@@ -102,6 +104,7 @@ export const getMobile = defineFunction({
 });
 
 export const actOnMobile = defineFunction({
+  title: "Allow or block a phone or tablet",
   ...asks(
     "google-admin::mobile-devices::act",
     "Lets a mobile device use the Workspace's data, blocks it, or stops a wipe that has not happened yet. Wiping is google-admin::mobile-devices::wipe."
@@ -121,6 +124,7 @@ export const actOnMobile = defineFunction({
 export const describeActOnMobile = describeContract(actOnMobile);
 
 export const wipeMobile = defineFunction({
+  title: "Erase a phone or tablet",
   ...asks(
     "google-admin::mobile-devices::wipe",
     "Erases a mobile device, such as a lost one, when it next connects: everything on it, what is personal too. With what as work_account it takes only the work account off, but a company's own device, or one set up for work only, is erased whole by that too. Until the device got the wipe, google-admin::mobile-devices::act stops it; nothing brings back what was erased."
@@ -138,6 +142,7 @@ export const wipeMobile = defineFunction({
 export const describeWipeMobile = describeContract(wipeMobile);
 
 export const deleteMobile = defineFunction({
+  title: "Take a phone or tablet off the list",
   ...asks(
     "google-admin::mobile-devices::delete",
     "Removes a mobile device from the Workspace's list. The work data on it stays; in most cases it gets no more until its user signs in again; Android under advanced management has to be enrolled again. On iPhones under advanced management the work account, its data and apps are deleted. Google says to delete a company's own iPhone in Apple Business Manager or Apple School Manager, not here."

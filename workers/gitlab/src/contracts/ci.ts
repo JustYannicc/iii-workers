@@ -83,6 +83,7 @@ const job = {
 };
 
 export const listPipelines = defineFunction({
+  title: "List pipelines",
   description:
     "Lists a GitLab project's pipelines, or one merge request's, newest first.",
   error: Failure,
@@ -114,6 +115,7 @@ export const listPipelines = defineFunction({
 });
 
 export const viewPipeline = defineFunction({
+  title: "Show a pipeline",
   description:
     "Reads one GitLab pipeline with its jobs, so a failed job and its id for gitlab::job::log are one call away.",
   error: Failure,
@@ -130,6 +132,7 @@ export const viewPipeline = defineFunction({
 });
 
 export const viewJob = defineFunction({
+  title: "Show a job",
   description:
     "Reads one GitLab job: its status, why it failed and its artifacts.",
   error: Failure,
@@ -140,6 +143,7 @@ export const viewJob = defineFunction({
 });
 
 export const jobLog = defineFunction({
+  title: "Read a job's log",
   description:
     "Reads the end of a GitLab job's log, as plain text without colours. Use lines for more or less of it.",
   error: Refusal,
@@ -162,6 +166,7 @@ export const jobLog = defineFunction({
 });
 
 export const jobArtifact = defineFunction({
+  title: "Read a file a job made",
   description:
     "Reads one file from a GitLab job's artifacts. Text comes back as text; anything else as base64.",
   error: Refusal,

@@ -86,6 +86,7 @@ export type NewsResult = typeof NewsResult.Type;
 export const Since = Schema.Literals(["hour", "day", "week", "month", "year"]);
 
 export const search = defineFunction({
+  title: "Search the web",
   description:
     "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. A full result set may have more matches, indicated separately by more.web and more.news. For a link already known, read it with web::fetch (format markdown, offset 0), or reader::read as the reader's skill says.",
   error: Costly,
@@ -142,6 +143,7 @@ const JsonSchema = Schema.Record(Schema.String, Schema.Json).annotate({
 });
 
 export const extract = defineFunction({
+  title: "Pull facts out of a page",
   description:
     "Reads one page and has Firecrawl's model pull structured data out of it, following a prompt, a JSON Schema, or both.",
   error: Failure,
@@ -185,6 +187,7 @@ export type SiteLink = typeof SiteLink.Type;
 export const Sitemap = Schema.Literals(["include", "skip", "only"]);
 
 export const map = defineFunction({
+  title: "List a site's pages",
   description:
     "Lists the addresses of a site, from its sitemap and its links, without reading the pages. When more is true, the site may have further links. Fast and cheap; use it to choose what to read or crawl.",
   error: Costly,
@@ -271,6 +274,7 @@ export const crawling = asked(
 );
 
 export const startCrawl = defineFunction({
+  title: "Read a whole site",
   approvalDescribe: describeId({ id: "firecrawl::crawl" }),
   description:
     "Starts reading a whole site, or a part of it, as Markdown, page by page, at Firecrawl, and returns at once with its crawl_id; read the pages with firecrawl::crawl::items. Every page costs a credit, and a PDF one more for each of its pages, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), with the most pages it may take. For a small crawl run on the engine's own machine, browser::crawl.",
@@ -302,6 +306,7 @@ export const CrawledPage = Schema.Struct({
 export type CrawledPage = typeof CrawledPage.Type;
 
 export const getCrawl = defineFunction({
+  title: "Read the pages of a crawl",
   description:
     "How a crawl is doing, and the pages it has read so far in crawl order, a few at a time (the crawl_read_pages setting): call again with `after` set to `next_after` for the next ones.",
   error: Failure,
@@ -338,6 +343,7 @@ export const getCrawl = defineFunction({
 });
 
 export const cancelCrawl = defineFunction({
+  title: "Stop a crawl",
   description:
     "Stops a crawl. Pages already read stay readable until the crawl expires.",
   error: Failure,
@@ -350,6 +356,7 @@ export const cancelCrawl = defineFunction({
 // --- Credits --------------------------------------------------------------------------------
 
 export const getCredits = defineFunction({
+  title: "Show the credits left",
   description:
     "The credits the Firecrawl account has left in this billing period.",
   error: Failure,

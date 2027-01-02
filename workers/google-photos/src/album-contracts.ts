@@ -94,6 +94,7 @@ export const Enrichment = Schema.Union([
 export type Enrichment = typeof Enrichment.Type;
 
 export const createAlbum = defineFunction({
+  title: "Create an album",
   ...writes,
   description:
     "Makes an album in a person's Google Photos, owned by this app, for items it uploads and for enrichments.",
@@ -110,6 +111,7 @@ export const createAlbum = defineFunction({
 });
 
 export const getAlbum = defineFunction({
+  title: "Show an album",
   ...reads,
   description: "Reads one album this app made: its title, size and cover.",
   error: Failure,
@@ -119,6 +121,7 @@ export const getAlbum = defineFunction({
 });
 
 export const listAlbums = defineFunction({
+  title: "List albums made here",
   ...reads,
   description:
     "Lists the albums this app made in a person's Google Photos. Albums the person made are out of reach since Google's 2025 change.",
@@ -152,6 +155,7 @@ export const albumChange = asked(
 );
 
 export const updateAlbum = defineFunction({
+  title: "Change an album",
   ...asks("google-photos::albums::update"),
   description: `Renames an album this app made, or sets its cover to one of its items. Only what is given changes. ${ASKS}`,
   input: albumChange.input.check(
@@ -188,6 +192,7 @@ export const newEnrichment = asked(
 );
 
 export const addEnrichment = defineFunction({
+  title: "Add a text or place to an album",
   ...asks("google-photos::albums::add-enrichment"),
   description: `Adds a line of text, a place or a map of a journey to an album this app made, at the start, the end, or after an item or enrichment. This worker cannot take it out again. ${ASKS}`,
   input: newEnrichment.input.check(
@@ -217,6 +222,7 @@ export const addition = asked(
 );
 
 export const addAlbumItems = defineFunction({
+  title: "Add photos to an album",
   ...asks("google-photos::albums::add-items"),
   description: `Adds media items this app uploaded to an album this app made. A person's own photos cannot be added: Google allows only the app's own. ${ASKS}`,
   input: addition.input,
@@ -230,6 +236,7 @@ export const removal = asked(
 );
 
 export const removeAlbumItems = defineFunction({
+  title: "Take photos out of an album",
   ...asks("google-photos::albums::remove-items"),
   description: `Takes media items out of an album this app made. The items stay in the person's library. ${ASKS}`,
   input: removal.input,

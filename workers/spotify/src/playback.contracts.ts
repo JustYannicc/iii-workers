@@ -62,6 +62,7 @@ export const Playback = Schema.Struct({
 export type Playback = typeof Playback.Type;
 
 export const listDevices = defineFunction({
+  title: "List devices",
   description:
     "Lists the Spotify Connect devices of a Spotify account that Spotify can reach now: phones, computers, speakers, TVs. Some device models are never listed.",
   error: Failure,
@@ -72,6 +73,7 @@ export const listDevices = defineFunction({
 });
 
 export const getPlayback = defineFunction({
+  title: "Show what's playing",
   description:
     "Reads what a Spotify account plays now, on which device, and whether shuffle and repeat are on. playback is null when nothing is playing or paused on any device.",
   error: Failure,
@@ -82,6 +84,7 @@ export const getPlayback = defineFunction({
 });
 
 export const play = defineFunction({
+  title: "Play something",
   description:
     "Starts playback of an album, playlist or artist (context_uri) or of a list of tracks (uris), or resumes what was paused when neither is given. With device_id it plays there and that device becomes the active one.",
   error: Failure,
@@ -127,6 +130,7 @@ export const play = defineFunction({
 });
 
 export const pause = defineFunction({
+  title: "Pause",
   description: "Pauses playback.",
   error: Failure,
   id: "spotify::playback::pause",
@@ -136,6 +140,7 @@ export const pause = defineFunction({
 });
 
 export const next = defineFunction({
+  title: "Skip to the next track",
   description: "Skips to the next item in the queue.",
   error: Failure,
   id: "spotify::playback::next",
@@ -145,6 +150,7 @@ export const next = defineFunction({
 });
 
 export const previous = defineFunction({
+  title: "Go back a track",
   description: "Goes back to the previous item.",
   error: Failure,
   id: "spotify::playback::previous",
@@ -154,6 +160,7 @@ export const previous = defineFunction({
 });
 
 export const seek = defineFunction({
+  title: "Jump to a place in the track",
   description:
     "Jumps to a place in the track or episode that plays. Past its end, Spotify goes on to the next one.",
   error: Failure,
@@ -173,6 +180,7 @@ export const seek = defineFunction({
 });
 
 export const shuffle = defineFunction({
+  title: "Turn shuffle on or off",
   description: "Turns shuffle on or off.",
   error: Failure,
   id: "spotify::playback::shuffle",
@@ -188,6 +196,7 @@ export const shuffle = defineFunction({
 });
 
 export const repeat = defineFunction({
+  title: "Set repeat",
   description:
     "Sets repeat: off, the track playing, or the whole album or playlist.",
   error: Failure,
@@ -200,6 +209,7 @@ export const repeat = defineFunction({
 });
 
 export const volume = defineFunction({
+  title: "Set the volume",
   description:
     "Sets a device's volume. Some devices do not allow it (supports_volume is false in spotify::devices::list).",
   error: Failure,
@@ -218,6 +228,7 @@ export const volume = defineFunction({
 });
 
 export const transfer = defineFunction({
+  title: "Play on another device",
   description:
     "Moves playback to another device. It keeps playing or stays paused as it was, unless play says otherwise.",
   error: Failure,
@@ -239,6 +250,7 @@ export const transfer = defineFunction({
 });
 
 export const getQueue = defineFunction({
+  title: "Show the queue",
   description:
     "Reads a Spotify account's queue: what plays now and what comes next.",
   error: Failure,
@@ -262,6 +274,7 @@ export const getQueue = defineFunction({
 });
 
 export const addToQueue = defineFunction({
+  title: "Add to the queue",
   description:
     "Adds a track or an episode to the queue, to play after what is already queued and before the album or playlist goes on.",
   error: Failure,

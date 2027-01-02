@@ -34,6 +34,7 @@ export type Address = typeof Address.Type;
 const Addresses = Schema.Struct({ results: Schema.Array(Address) });
 
 export const geocode = defineFunction({
+  title: "Find where an address is",
   description: `Finds where an address or place name is: its coordinates, its address as Google writes it, and its place id. No results is an empty list, not a failure. ${costs("about $0.005")}`,
   error: Failure,
   id: "google-maps::addresses::geocode",
@@ -57,6 +58,7 @@ export const geocode = defineFunction({
 });
 
 export const reverseGeocode = defineFunction({
+  title: "Find the address at a point",
   description: `Says what is at a point, as dropping a pin in Maps does: the addresses there, most exact first, with their place ids. ${costs("about $0.005")}`,
   error: Failure,
   id: "google-maps::addresses::reverse",

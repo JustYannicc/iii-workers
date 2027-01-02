@@ -132,6 +132,7 @@ const RATE = "plex::items::rate";
  * other "Pilot"s; the handler checks every part against the item before rating.
  */
 export const rateItem = defineFunction({
+  title: "Rate something",
   approvalDescribe: describeId({ id: RATE }),
   description:
     "Rates a film, show or episode on the person's server from 0 to 10 stars-times-two, as Plex's apps do; null clears the rating. A rating is shown to others in the person's name, so it runs only after the person approves exactly this call.",
@@ -149,6 +150,7 @@ export const describeRating = describeContract({
 });
 
 export const createPlaylist = defineFunction({
+  title: "Create a playlist",
   description:
     "Makes a video playlist on the person's server with these items, in this order.",
   error: Failure,
@@ -169,6 +171,7 @@ export const createPlaylist = defineFunction({
 });
 
 export const renamePlaylist = defineFunction({
+  title: "Rename a playlist",
   description: "Gives one of the person's playlists another title.",
   error: Failure,
   id: "plex::playlists::rename",
@@ -201,6 +204,7 @@ export const playlistDeletion = asked(
 // Plex names no way to bring a playlist back, and one can be shared with others, whom the deletion
 // takes it from: a send.
 export const deletePlaylist = defineFunction({
+  title: "Delete a playlist",
   approvalDescribe: describeId({ id: DELETE_PLAYLIST }),
   description:
     "Deletes one of the person's playlists for good, also for anyone it is shared with; the items in it stay in the library. Runs only after the person approves exactly this call, which names the playlist.",
@@ -224,6 +228,7 @@ export const Collection = Schema.Struct({
 });
 
 export const listCollections = defineFunction({
+  title: "List collections",
   description: "The collections in one library of the person's server.",
   error: Failure,
   id: "plex::collections::list",
@@ -243,6 +248,7 @@ export const ContainerCursor = Schema.String.check(
 );
 
 export const listCollectionItems = defineFunction({
+  title: "List what a collection holds",
   description: "What one collection holds.",
   error: Failure,
   id: "plex::collection-items::list",
@@ -273,6 +279,7 @@ const collectionChange = Schema.Struct({
 });
 
 export const addToCollection = defineFunction({
+  title: "Add to a collection",
   description: "Puts an item of the same library into a collection.",
   error: Failure,
   id: "plex::collection-items::add",
@@ -282,6 +289,7 @@ export const addToCollection = defineFunction({
 });
 
 export const removeFromCollection = defineFunction({
+  title: "Remove from a collection",
   description: "Takes an item out of a collection; it stays in the library.",
   error: Failure,
   id: "plex::collection-items::remove",

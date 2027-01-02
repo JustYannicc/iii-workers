@@ -93,6 +93,7 @@ const Arguments = Schema.Record(Schema.String, Schema.Json).annotate({
 });
 
 export const listAccounts = defineFunction({
+  title: "List AWS accounts",
   ...reads,
   description:
     "Lists the AWS accounts a sign-in may use, with the roles assigned in each, which are marked as production, and the default. Read from what was saved; the first call reads AWS.",
@@ -104,6 +105,7 @@ export const listAccounts = defineFunction({
 
 // It writes the saved listing and raises aws::on-accounts-changed, though it changes nothing in AWS.
 export const refreshAccounts = defineFunction({
+  title: "Refresh the list of accounts",
   ...writes,
   description:
     "Reads the AWS accounts and roles assigned to a sign-in again from AWS, for when access changed. Production marks and the default are kept, unless another sign-in has taken the name since.",
@@ -116,6 +118,7 @@ export const refreshAccounts = defineFunction({
 });
 
 export const setDefault = defineFunction({
+  title: "Choose the default account",
   ...writes,
   description:
     "Saves an AWS account and role as the default for calls that name none, or clears it when both are left out. Only reads use it.",
@@ -128,6 +131,7 @@ export const setDefault = defineFunction({
 });
 
 export const setProduction = defineFunction({
+  title: "Mark an account as production",
   ...writes,
   description:
     "Marks an AWS account as production or not, by its id, so a rename keeps the mark. Every approval shows the mark.",
@@ -144,6 +148,7 @@ export const setProduction = defineFunction({
 });
 
 export const checkAccess = defineFunction({
+  title: "Check access to an account",
   ...reads,
   description:
     "Opens a session with AWS's managed MCP server as exactly this AWS account and role, never the default, and lists its tools: whether AWS accepts the role. Runs nothing.",
@@ -158,6 +163,7 @@ export const checkAccess = defineFunction({
 });
 
 export const getTasks = defineFunction({
+  title: "Check a running task",
   ...reads,
   description:
     "AWS's aws___get_tasks on its managed MCP server: the status of a long-running script started through aws___run_script, as the AWS account and role that script ran as (or the saved default). `arguments` are the tool's, such as the task id the script's answer gave. Reads only.",
@@ -173,6 +179,7 @@ export const getTasks = defineFunction({
 });
 
 export const signIn = defineFunction({
+  title: "Get a sign-in link",
   ...reads,
   description:
     "The link a person opens to sign in to AWS through their IAM Identity Center access portal, or to sign in again; connect keeps the sign-in. method oauth (AWS's own OAuth sign-in to its MCP server) always fails with NotPossible, saying why.",

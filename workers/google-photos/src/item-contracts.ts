@@ -68,6 +68,7 @@ const Categories = Schema.optionalKey(
 );
 
 export const getLibraryItem = defineFunction({
+  title: "Show a photo added here",
   ...reads,
   description:
     "Reads one media item this app uploaded: type, file name, when taken, size and description; not the bytes nor where they are.",
@@ -78,6 +79,7 @@ export const getLibraryItem = defineFunction({
 });
 
 export const batchGetLibraryItems = defineFunction({
+  title: "Show several photos added here",
   ...reads,
   description:
     "Reads up to 50 media items this app uploaded at once; each answers its item, or why it could not be read.",
@@ -101,6 +103,7 @@ export const batchGetLibraryItems = defineFunction({
 });
 
 export const listLibraryItems = defineFunction({
+  title: "List photos added here",
   ...reads,
   description:
     "Lists the media items this app uploaded to a person's Google Photos.",
@@ -119,6 +122,7 @@ export const listLibraryItems = defineFunction({
 });
 
 export const searchLibraryItems = defineFunction({
+  title: "Search photos added here",
   ...reads,
   description:
     "Finds media items this app uploaded: those in one of its albums, or by type, days taken and content such as FOOD or RECEIPTS. An album cannot be combined with the other filters.",
@@ -193,6 +197,7 @@ export const newDescription = asked(
 );
 
 export const updateLibraryItem = defineFunction({
+  title: "Describe a photo added here",
   ...writes,
   approvalDescribe: describeId({ id: "google-photos::library-items::update" }),
   description:

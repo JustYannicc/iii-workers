@@ -88,6 +88,7 @@ export const Approval = Schema.Struct({
 });
 
 export const listSites = defineFunction({
+  title: "List sites",
   description:
     "Lists the sites with Jira Service Management an Atlassian account reaches, with the name, address and cloud id a call can pass as site.",
   error: Failure,
@@ -98,6 +99,7 @@ export const listSites = defineFunction({
 });
 
 export const listServiceDesks = defineFunction({
+  title: "List service desks",
   description: "Lists the service desks the account can raise requests in.",
   error: Failure,
   id: "jira-service-management::service-desks::list",
@@ -110,6 +112,7 @@ export const listServiceDesks = defineFunction({
 });
 
 export const listRequestTypes = defineFunction({
+  title: "List kinds of requests",
   description:
     "Lists the request types of a service desk, optionally those matching query, for jira-service-management::requests::create.",
   error: Failure,
@@ -130,6 +133,7 @@ export const listRequestTypes = defineFunction({
 });
 
 export const listRequestFields = defineFunction({
+  title: "List what a request asks for",
   description:
     "Lists the fields a request type asks for when raising a request: which are required and the values each allows.",
   error: Failure,
@@ -145,6 +149,7 @@ export const listRequestFields = defineFunction({
 });
 
 export const listRequests = defineFunction({
+  title: "List requests",
   description:
     "Lists customer requests the account can see: its own, those it takes part in, or those of its organisations; optionally open or closed only, in one service desk, or matching words.",
   error: Failure,
@@ -191,6 +196,7 @@ export const listRequests = defineFunction({
 });
 
 export const getRequest = defineFunction({
+  title: "Read a request",
   description:
     "Reads one customer request: its type, status, reporter and what was asked.",
   error: Failure,
@@ -201,6 +207,7 @@ export const getRequest = defineFunction({
 });
 
 export const listComments = defineFunction({
+  title: "Read a request's comments",
   description:
     "Lists the comments on a customer request, oldest first: public replies and, for agents, internal notes.",
   error: Failure,
@@ -223,6 +230,7 @@ export const listComments = defineFunction({
 });
 
 export const listTransitions = defineFunction({
+  title: "List the next steps for a request",
   description:
     "Lists the transitions a customer may take on a request now, such as resolving it.",
   error: Failure,
@@ -238,6 +246,7 @@ export const listTransitions = defineFunction({
 });
 
 export const listApprovals = defineFunction({
+  title: "List a request's approvals",
   description:
     "Lists the approvals of a customer request, with whether the account may answer each.",
   error: Failure,

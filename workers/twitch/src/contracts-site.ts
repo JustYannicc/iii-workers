@@ -37,6 +37,7 @@ export const sendReport = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Report someone (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::reports::send" }),
@@ -77,6 +78,7 @@ export const setNotifications = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Change notifications (not offered)",
       ...parts,
       guard: asWrite,
       id: "twitch::notifications::set",
@@ -106,6 +108,7 @@ export const followCategory = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Follow a category (not offered)",
       ...parts,
       guard: asWrite,
       id: "twitch::categories::follow",
@@ -135,6 +138,7 @@ export const getHypeTrain = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Show a Hype Train (not offered)",
       ...parts,
       id: "twitch::hype-train::get",
       input: Schema.Struct({ account, channel_id: TwitchId }),
@@ -163,6 +167,7 @@ export const playVideo = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Play a video (not offered)",
       ...parts,
       id: "twitch::videos::play",
       input: Schema.Struct({
@@ -189,6 +194,7 @@ export const moderate = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Moderate a chat (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::moderation::act" }),
@@ -233,6 +239,7 @@ export const updateChannel = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Change your channel (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::channel::update" }),
@@ -263,6 +270,7 @@ export const useExtension = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Use an extension (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::extensions::use" }),
@@ -294,6 +302,7 @@ export const changeAccountSettings = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Change account settings (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::account-settings::change" }),

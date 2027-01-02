@@ -95,6 +95,7 @@ export { SealSchema as Seal };
 export type Seal = typeof SealSchema.Type;
 
 export const status = defineFunction({
+  title: "Check whether ledger upkeep runs",
   id: "ledger::status",
   description:
     "Check whether ledger maintenance is running without returning usage or enrollment.",

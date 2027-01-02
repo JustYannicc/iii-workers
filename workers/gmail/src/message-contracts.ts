@@ -83,6 +83,7 @@ export const ReadMessage = Schema.Struct({
 export type ReadMessage = typeof ReadMessage.Type;
 
 export const listMessages = defineFunction({
+  title: "List messages",
   ...reads,
   description:
     "Lists messages of a Gmail account, newest first, optionally matching a Gmail search such as from:ada is:unread. Answers ids; read each with gmail::messages::get.",
@@ -110,6 +111,7 @@ export const listMessages = defineFunction({
 });
 
 export const getMessage = defineFunction({
+  title: "Show a message's details",
   ...reads,
   description:
     "Reads one message of a Gmail account: sender, recipients, subject, date, labels and its first words. For the whole text and the attachments, gmail::messages::read.",
@@ -133,6 +135,7 @@ export const LeftOutReason = Schema.Literals([
 export type LeftOutReason = typeof LeftOutReason.Type;
 
 export const searchMessages = defineFunction({
+  title: "Search mail",
   ...reads,
   description:
     "Searches Gmail with Gmail's own search language, such as from:ada is:unread newer_than:7d, in every connected Google account unless one is named. Answers each message's account, sender, recipients, subject, date, labels and first words, newest first.",
@@ -187,6 +190,7 @@ export const searchMessages = defineFunction({
 });
 
 export const readMessage = defineFunction({
+  title: "Read a message",
   ...reads,
   description:
     "Reads one message of a Gmail account as text: headers, the body (HTML turned into text when there is no plain text) and the list of attachments.",
@@ -197,6 +201,7 @@ export const readMessage = defineFunction({
 });
 
 export const readThread = defineFunction({
+  title: "Read a conversation",
   ...reads,
   description:
     "Reads a whole Gmail conversation as text, oldest message first: each message's headers, body and attachments.",
@@ -210,6 +215,7 @@ export const readThread = defineFunction({
 });
 
 export const getAttachment = defineFunction({
+  title: "Open an attachment",
   ...reads,
   description:
     "Reads a file attached to a message, as listed by gmail::messages::read or gmail::threads::read: its bytes as base64, up to the worker's maxAttachmentMegabytes setting, and a text file (text/*, JSON, CSV, XML) as text too.",
@@ -250,6 +256,7 @@ export const Label = Schema.Struct({
 });
 
 export const listLabels = defineFunction({
+  title: "List labels",
   ...reads,
   description:
     "Lists the labels of every connected Google account, or of one: the system ones such as INBOX and the person's own, with how many messages each has and how many are unread when counts is true.",
@@ -281,6 +288,7 @@ const deletable = Schema.NullOr(Deletable).annotate({
 });
 
 export const listDrafts = defineFunction({
+  title: "List drafts",
   ...reads,
   description:
     "Lists the drafts of a Gmail account, newest first, with each one's recipients, subject and first words.",
@@ -311,6 +319,7 @@ export const listDrafts = defineFunction({
 });
 
 export const getDraft = defineFunction({
+  title: "Read a draft",
   ...reads,
   description:
     "Reads a draft of a Gmail account: its message's headers, text and attachments, and its HTML when it fits. A sendable draft includes the whole text for approval even when message.text is cut. Fails with DraftNotFound when it is gone.",
@@ -355,6 +364,7 @@ export const getDraft = defineFunction({
 });
 
 export const getOriginal = defineFunction({
+  title: "Show the original message",
   ...reads,
   description:
     "Reads a message as it arrived, as Gmail's Show original does: every header and MIME part as RFC 5322 text (read as UTF-8), cut at the worker's maxBodyChars setting.",

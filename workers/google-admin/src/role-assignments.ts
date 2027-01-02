@@ -36,6 +36,7 @@ export const RoleAssignment = Schema.Struct({
 });
 
 export const listRoleAssignments = defineFunction({
+  title: "List who has which admin role",
   ...reads,
   description:
     "Lists who holds which admin role: all assignments, one user's, or one role's.",
@@ -60,6 +61,7 @@ export const listRoleAssignments = defineFunction({
 });
 
 export const getRoleAssignment = defineFunction({
+  title: "Show who holds an admin role",
   ...reads,
   description: "Reads one role assignment.",
   error: Failure,
@@ -69,6 +71,7 @@ export const getRoleAssignment = defineFunction({
 });
 
 export const createRoleAssignment = defineFunction({
+  title: "Give someone an admin role",
   ...administers("google-admin::role-assignments::create", {
     capability: "giving somebody admin power",
     does: "Gives a user or group an admin role, across the Workspace or in one org unit.",
@@ -96,6 +99,7 @@ export const describeCreateRoleAssignment =
   describeContract(createRoleAssignment);
 
 export const deleteRoleAssignment = defineFunction({
+  title: "Take an admin role away",
   ...administers("google-admin::role-assignments::delete", {
     capability: "taking admin power from somebody",
     does: "Takes an admin role away.",

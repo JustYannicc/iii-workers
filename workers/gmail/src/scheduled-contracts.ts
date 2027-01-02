@@ -128,6 +128,7 @@ export const Scheduled = Schema.Struct({
 export type Scheduled = typeof Scheduled.Type;
 
 export const listScheduled = defineFunction({
+  title: "List scheduled mail",
   ...reads,
   description:
     "Lists scheduled sends, soonest first: the ones waiting, being sent, failed and changed, or with all the finished ones too, sent and cancelled, for as many days as keepFinishedDays says. One that did not go out stays until the person is known to have been told, or for the month in which they are told again and again.",
@@ -141,6 +142,7 @@ export const listScheduled = defineFunction({
 });
 
 export const cancelScheduled = defineFunction({
+  title: "Cancel scheduled mail",
   ...writes,
   description:
     "Cancels a scheduled send that is still waiting, or dismisses a failed or changed one, or one left sending ten minutes after it began (which may have gone out). The draft stays in Gmail. One being sent cannot be stopped: the answer says sending, sent or gone.",

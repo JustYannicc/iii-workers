@@ -30,6 +30,7 @@ import {
 const { account, Failure } = service;
 
 export const listBlocks = defineFunction({
+  title: "List users you blocked",
   description:
     "The Twitch users the person blocks, the most recently blocked first.",
   error: Failure,
@@ -43,6 +44,7 @@ export const listBlocks = defineFunction({
 });
 
 export const setBlocked = defineFunction({
+  title: "Block or unblock a user",
   description:
     "Blocks a Twitch user for the person, or unblocks them: a blocked user cannot whisper them or gift them subs, and the person no longer sees their messages in chat.",
   error: Failure,
@@ -72,6 +74,7 @@ export const ChatColor = Schema.String.check(
 });
 
 export const getChatColor = defineFunction({
+  title: "Show your chat colour",
   description:
     "The colour of the person's name in Twitch chat, as a hex code; empty when they never chose one.",
   error: Failure,
@@ -82,6 +85,7 @@ export const getChatColor = defineFunction({
 });
 
 export const setChatColor = defineFunction({
+  title: "Set your chat colour",
   approvalDescribe: describeId({ id: "twitch::chat-color::set" }),
   description:
     "Sets the colour of the person's name in Twitch chat, which everyone in a chat they write in sees, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing changes.",
@@ -113,6 +117,7 @@ export const Emote = Schema.Struct({
 });
 
 export const listEmotes = defineFunction({
+  title: "List your emotes",
   description:
     "The emotes the person can use in Twitch chat, everywhere or in one channel: Twitch's own, and those their subs, follows and Bits unlock.",
   error: Failure,
@@ -151,6 +156,7 @@ export const bio = asked(
 );
 
 export const setProfile = defineFunction({
+  title: "Change your bio",
   approvalDescribe: describeId({ id: "twitch::profile::set" }),
   description:
     "Sets the bio on the person's Twitch profile, which anyone visiting their channel reads, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing changes.",

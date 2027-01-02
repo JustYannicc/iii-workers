@@ -75,6 +75,7 @@ export const { contract: blockUser, describe: describeBlockUser } = refused({
 });
 
 export const listSpam = defineFunction({
+  title: "List files marked as spam",
   ...reads,
   ...planned(
     "google-drive::spam::list",
@@ -138,6 +139,7 @@ const Settings = Schema.Struct({
 });
 
 export const getSettings = defineFunction({
+  title: "Show Drive settings",
   ...reads,
   ...planned(
     "google-drive::settings::get",
@@ -184,6 +186,7 @@ export const updateSettings = change({
 });
 
 export const listComputers = defineFunction({
+  title: "List computers backed up to Drive",
   ...reads,
   ...planned(
     "google-drive::computers::list",

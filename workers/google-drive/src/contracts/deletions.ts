@@ -91,6 +91,7 @@ const binLine = (input: {
 };
 
 export const previewEmptyTrash = defineFunction({
+  title: "Preview emptying the trash",
   ...reads,
   description:
     "Says what google-drive::files::empty-trash would delete for good, as that function has to be told: how many files, the names of the three changed last, and a fingerprint of all of them. With drive_id, files and fingerprint are also what google-drive::drives::delete has to be told.",

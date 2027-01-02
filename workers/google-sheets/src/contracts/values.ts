@@ -30,6 +30,7 @@ import {
 } from "./shared.ts";
 
 export const getValues = defineFunction({
+  title: "Read a range",
   ...reads,
   description: "Reads the values of one range of a spreadsheet.",
   error: Failure,
@@ -46,6 +47,7 @@ export const getValues = defineFunction({
 });
 
 export const batchGetValues = defineFunction({
+  title: "Read several ranges",
   ...reads,
   description:
     "Reads the values of several ranges of a spreadsheet at once, answered in the order asked. The cell cap is shared by all of them.",
@@ -63,6 +65,7 @@ export const batchGetValues = defineFunction({
 });
 
 export const batchGetValuesByDataFilter = defineFunction({
+  title: "Read selected values",
   ...reads,
   description:
     "Reads the values that data filters select: an A1 range, a grid range by numbers, or the rows, columns or tabs developer metadata is attached to. Answered in Google's order, one range per match; the cell cap is shared.",

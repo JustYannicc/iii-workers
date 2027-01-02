@@ -96,6 +96,7 @@ const NameNow = now("Its name: displayName in google-admin::printers::get,");
 const There = Schema.Struct({ id: PrinterId, name_now: NameNow });
 
 export const listPrinters = defineFunction({
+  title: "List printers",
   ...reads,
   description:
     "Lists the Workspace's printers, optionally of one org unit or matching a filter.",
@@ -116,6 +117,7 @@ export const listPrinters = defineFunction({
 });
 
 export const getPrinter = defineFunction({
+  title: "Show a printer",
   ...reads,
   description: "Reads one printer's configuration.",
   error: Failure,
@@ -136,6 +138,7 @@ const createLine = lineOf(
   ) => printerLines.create([printer], most)
 );
 export const createPrinter = defineFunction({
+  title: "Add a printer",
   ...asks(
     "google-admin::printers::create",
     "Adds a printer for ChromeOS devices and users: their documents go to its address."
@@ -163,6 +166,7 @@ const changeLine = lineOf(
   ) => printerLines.change(id, name_now, changes, most)
 );
 export const updatePrinter = defineFunction({
+  title: "Change a printer",
   ...asks(
     "google-admin::printers::update",
     `Changes a printer's name, description, address or model, for everyone who prints to it. Fields left out stay as they are. ${HANDS_BACK}`
@@ -191,6 +195,7 @@ const deleteLine = lineOf(
   }) => printerLines.delete([{ id, name_now }])
 );
 export const deletePrinter = defineFunction({
+  title: "Delete a printer",
   ...asks(
     "google-admin::printers::delete",
     "Removes a printer for good, for everyone who prints to it."
@@ -216,6 +221,7 @@ const createManyLine = lineOf(
   ) => printerLines.create(printers, most)
 );
 export const createPrinters = defineFunction({
+  title: "Add several printers",
   ...asks(
     "google-admin::printers::create-many",
     "Adds several printers at once; each that fails is listed with why. The person reads all of each, so as many go in one call as fit in their line."
@@ -240,6 +246,7 @@ const deleteManyLine = lineOf(
   }) => printerLines.delete(printers)
 );
 export const deletePrinters = defineFunction({
+  title: "Delete several printers",
   ...asks(
     "google-admin::printers::delete-many",
     "Removes several printers at once, for good; each that fails is listed with why. The person reads the name of each, so as many go in one call as fit in their line."

@@ -9,6 +9,7 @@ import { defineFunction } from "iii-effect/contract";
 import { account, Failure, site } from "./shared.ts";
 
 export const downloadAttachment = defineFunction({
+  title: "Download an attachment",
   description:
     "Downloads a file attached to a Confluence page or blog post, or one of its earlier versions: the file as base64, with its name, type and size. confluence::api::get-page-attachments lists a page's files and their ids.",
   error: Failure,

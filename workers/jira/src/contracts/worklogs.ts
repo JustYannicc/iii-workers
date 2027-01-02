@@ -33,6 +33,7 @@ export const Worklog = Schema.Struct({
 export type Worklog = typeof Worklog.Type;
 
 export const listWorklogs = defineFunction({
+  title: "List work logged on an issue",
   description: `Lists the work logged on a Jira issue, oldest first: who, when, how long and the comment as text, where ${READ_AS_WORDS}`,
   error: Failure,
   id: "jira::worklogs::list",

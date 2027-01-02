@@ -28,6 +28,7 @@ const appOnly = (what: string) =>
   `${what} Withings shows it only in its own app and its public API does not give it, so this always fails with NotOffered naming that app as the route.`;
 
 export const healthScore = defineFunction({
+  title: "Show the health score (not offered)",
   description: appOnly("The Health Improvement Score Withings' app shows."),
   error: NotOffered,
   id: "withings::health-improvement-score::get",
@@ -37,6 +38,7 @@ export const healthScore = defineFunction({
 });
 
 export const readiness = defineFunction({
+  title: "Show readiness (not offered)",
   description: appOnly("The Readiness score Withings' app shows for a day."),
   error: NotOffered,
   id: "withings::readiness::get",
@@ -46,6 +48,7 @@ export const readiness = defineFunction({
 });
 
 export const scores = defineFunction({
+  title: "List other scores (not offered)",
   description: appOnly(
     "The other scores Withings' app shows (recovery, cardio and the ones it adds), beyond a night's sleep score in withings::sleep::list."
   ),
@@ -61,6 +64,7 @@ export const scores = defineFunction({
 });
 
 export const sleepScore = defineFunction({
+  title: "Explain the sleep score (not offered)",
   description: appOnly(
     "What a night's sleep score is made of (duration, depth, regularity, interruptions); the score itself is sleep_score in withings::sleep::list."
   ),
@@ -75,6 +79,7 @@ export const sleepScore = defineFunction({
 });
 
 export const programs = defineFunction({
+  title: "List programs (not offered)",
   description: refuses(
     "The programs a person follows in Withings' app, with Withings+."
   ),
@@ -86,6 +91,7 @@ export const programs = defineFunction({
 });
 
 export const coaching = defineFunction({
+  title: "List coaching (not offered)",
   description: refuses(
     "The coaching and Withings+ content Withings' app shows a person."
   ),
@@ -97,6 +103,7 @@ export const coaching = defineFunction({
 });
 
 export const addMeasure = defineFunction({
+  title: "Add a measurement (not offered)",
   description:
     "Adding a weight, blood pressure or other measurement by hand, as Withings' app lets a person do. Withings' public API takes no measurement from an app, so this always fails with NotPossible.",
   error: NotPossible,
@@ -115,6 +122,7 @@ export const addMeasure = defineFunction({
 });
 
 export const setGoals = defineFunction({
+  title: "Set a goal (not offered)",
   description:
     "Setting a steps, sleep or weight goal, as Withings' app lets a person do. Withings' public API only reads goals (withings::goals::get), so this always fails with NotPossible.",
   error: NotPossible,
@@ -134,6 +142,7 @@ export const setGoals = defineFunction({
 });
 
 export const workoutRoute = defineFunction({
+  title: "Show a workout's route (not offered)",
   description: appOnly(
     "A workout's route on a map, as Withings' app draws it from the phone's GPS; the workout itself, with its distance, is in withings::workouts::list."
   ),
@@ -158,6 +167,7 @@ export const workoutRoute = defineFunction({
 });
 
 export const watchChanges = defineFunction({
+  title: "Hear of new data at once (not offered)",
   description:
     "Being told the moment Withings' data changes, as Withings' Notify calls an app back. Notify needs an address on the internet for Withings to call, which the engine does not have, so this always fails with NotOffered: changes reach other workers through the health layer, as health::changes::list and the health::on-changed event after each sync.",
   error: NotOffered,
@@ -176,6 +186,7 @@ export const watchChanges = defineFunction({
  * it refuses first (`refuses`), and keeps its describe line for when one does.
  */
 export const share = defineFunction({
+  title: "Share your data (not offered)",
   approvalDescribe: describeId({ id: "withings::shares::create" }),
   description:
     "Sharing a person's Withings data with a doctor or a family member, as Withings' app lets a person do. Withings' public API shares nothing with anyone, so this always fails with NotPossible saying where a person does it.",
@@ -192,6 +203,7 @@ export const share = defineFunction({
 export const describeShare = describeContract(share);
 
 export const exportData = defineFunction({
+  title: "Export all your data (not offered)",
   description:
     "An archive of everything in a Withings account, as Withings' app makes one. Withings' public API makes no archive, so this always fails with NotPossible; the data an archive holds is read through this worker's reads.",
   error: NotPossible,
@@ -204,6 +216,7 @@ export const exportData = defineFunction({
 });
 
 export const setReminders = defineFunction({
+  title: "Set a reminder (not offered)",
   description:
     "Setting the reminders Withings' app sends (to weigh in, to go to bed, to measure blood pressure). Withings' public API neither reads nor sets them, so this always fails with NotPossible.",
   error: NotPossible,

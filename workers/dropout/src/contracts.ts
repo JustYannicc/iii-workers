@@ -96,6 +96,7 @@ const SeriesRef = Schema.String.check(
 });
 
 export const listSeries = defineFunction({
+  title: "List series",
   description: `Dropout's series in its own order, each as a show with a link to it, a page at a time.${PUBLIC} left_out counts those whose link could not be read.`,
   error: ProviderFailure,
   id: "dropout::series::list",
@@ -109,6 +110,7 @@ export const listSeries = defineFunction({
 });
 
 export const getSeries = defineFunction({
+  title: "Show a series",
   description: `One Dropout series with what it says about itself and its seasons, newest season last.${PUBLIC} A series Dropout does not have fails with not_found.`,
   error: ProviderFailure,
   id: "dropout::series::get",
@@ -125,6 +127,7 @@ export const getSeries = defineFunction({
 });
 
 export const listEpisodes = defineFunction({
+  title: "List a season's episodes",
   description: `What one season of a Dropout series holds, in the page's order. Episodes have kind episode and their number under show; the behind-the-scenes and other videos among them have kind video and no number.${PUBLIC} A series or season Dropout does not have fails with not_found.`,
   error: ProviderFailure,
   id: "dropout::episodes::list",
@@ -144,6 +147,7 @@ export const listEpisodes = defineFunction({
 });
 
 export const listProfiles = defineFunction({
+  title: "List viewer profiles",
   description: `The viewer profiles on a Dropout account. Each keeps its own My List, Continue Watching and history; the dropout setting profiles says which one is the person's, per account. This read is not implemented and returns NotOffered.`,
   error: ProviderFailure,
   id: "dropout::profiles::list",
@@ -164,6 +168,7 @@ export const listProfiles = defineFunction({
 });
 
 export const searchVideos = defineFunction({
+  title: "Search Dropout",
   description: `Searches Dropout's series and videos, as its own search does, in its order. No items means Dropout itself said there are no results.${PUBLIC}`,
   error: ProviderFailure,
   id: "dropout::videos::search",
@@ -213,6 +218,7 @@ const CHANGE_MEMBERSHIP = "dropout::membership::change";
  * describe function says what, from which account, and for how much.
  */
 export const changeMembership = defineFunction({
+  title: "Change your membership (not offered)",
   approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
   description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. Membership changes are not implemented and return NotOffered before asking for approval.`,
   error: Schema.Union([

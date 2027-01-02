@@ -34,6 +34,7 @@ export const EasyRideTrip = Schema.Struct({
 });
 
 export const easyRideTrips = defineFunction({
+  title: "List EasyRide trips (not offered)",
   ...needs({
     capability: "EasyRide trips and what each cost",
     does: "The person's EasyRide trips: where they checked in and out, and what each cost once SBB has billed it.",
@@ -47,6 +48,7 @@ export const easyRideTrips = defineFunction({
 });
 
 export const easyRideStatus = defineFunction({
+  title: "Check EasyRide (not offered)",
   ...needs({
     capability: "whether the person is checked in with EasyRide",
     does: "Whether the person is checked in with EasyRide right now, and since where.",
@@ -60,6 +62,7 @@ export const easyRideStatus = defineFunction({
 });
 
 export const easyRideCheckIn = defineFunction({
+  title: "Check in with EasyRide (not offered)",
   ...needs({
     capability: "checking in with EasyRide",
     does: "Checks the person in with EasyRide, starting a trip that SBB bills afterwards. EasyRide tracks the trip from the phone's location and motion, so only the app on the phone they carry can do it; a server cannot check anyone in. It spends money, so it runs only after the person approved exactly this call (NeedsPersonApproval otherwise).",
@@ -77,6 +80,7 @@ export const easyRideCheckIn = defineFunction({
 });
 
 export const easyRideCheckOut = defineFunction({
+  title: "Check out with EasyRide (not offered)",
   ...needs({
     capability: "checking out of EasyRide",
     does: "Checks the person out of EasyRide where they are, ending the trip so SBB can price it. Only the app on their phone can do it.",
@@ -106,6 +110,7 @@ export const ParkingQuote = Schema.Struct({
 export type ParkingQuote = typeof ParkingQuote.Type;
 
 export const quoteParking = defineFunction({
+  title: "Price parking (not offered)",
   ...needs({
     capability: "quoting parking at a station (P+Rail)",
     does: "Prices P+Rail parking at a station for a day or a month and returns a quote: the station, the period, the plate and the price. Changes nothing at SBB; pass the quote to sbb::parking::buy.",
@@ -130,6 +135,7 @@ export const quoteParking = defineFunction({
 });
 
 export const buyParking = defineFunction({
+  title: "Pay for parking (not offered)",
   ...needs({
     capability: "buying parking at a station (P+Rail)",
     does: "Buys the parking a quote describes. It spends money, so it buys only after the person approved exactly this call in approval-gate (NeedsPersonApproval otherwise), and only the quote offered for it, unused, unexpired and unchanged (QuoteRefused otherwise).",
@@ -146,6 +152,7 @@ export const buyParking = defineFunction({
 });
 
 export const claimCompensation = defineFunction({
+  title: "Claim money for a delay (not offered)",
   ...needs({
     capability: "claiming compensation for a late train",
     does: "Claims SBB's compensation for a journey that arrived an hour or more late, for a ticket bought on the account. It sends a claim in the person's name, so it runs only after the person approved exactly this call (NeedsPersonApproval otherwise).",
@@ -169,6 +176,7 @@ export const claimCompensation = defineFunction({
 });
 
 export const reportLostProperty = defineFunction({
+  title: "Report something lost (not offered)",
   ...needs({
     capability: "reporting something lost on a train",
     does: "Reports an item lost on a train or at a station to SBB's lost property service, with where and when. It sends a report in the person's name, so it runs only after the person approved exactly this call (NeedsPersonApproval otherwise).",

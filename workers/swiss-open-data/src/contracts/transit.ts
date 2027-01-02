@@ -124,6 +124,7 @@ export const Departure = Schema.Struct({
 const failures = Schema.Union([SourceFailure, NotFound]);
 
 export const findStations = defineFunction({
+  title: "Find a stop",
   description:
     "Finds stops by name, or the stops nearest a point. Use it when a name is ambiguous, then pass the exact name or id on.",
   error: failures,
@@ -153,6 +154,7 @@ export const findStations = defineFunction({
 });
 
 export const departures = defineFunction({
+  title: "Show departures",
   description:
     "The departure board of a station, every operator: lines, directions, platforms, delays and cancellations, as the station's screens show them.",
   error: failures,
@@ -183,6 +185,7 @@ export const departures = defineFunction({
 });
 
 export const journeys = defineFunction({
+  title: "Plan a journey",
   description:
     "Journeys from A to B by public transport, with real-time delays, platform changes, occupancy and every leg. From and to may be stops, addresses or places. The source doesn't tell here whether a train is cancelled, so cancelled is null: swiss-open-data::transit::departures tells.",
   error: failures,
@@ -229,6 +232,7 @@ export const journeys = defineFunction({
 });
 
 export const trip = defineFunction({
+  title: "Follow one train, bus or tram",
   description:
     "Every stop of one train, bus or tram run, with real-time times: where it is now and where it goes.",
   error: failures,
@@ -249,6 +253,7 @@ const Prices = Schema.Struct({
 });
 
 export const fare = defineFunction({
+  title: "Show what a journey costs",
   description:
     "The single-ticket price of a journey, first and second class, full and with Half Fare. Pick the journey with swiss-open-data::transit::journeys first, then pass its from, to and departure.",
   error: failures,
@@ -298,6 +303,7 @@ export const Disruption = Schema.Struct({
 export type Disruption = typeof Disruption.Type;
 
 export const disruptions = defineFunction({
+  title: "List rail disruptions",
   description:
     "Disruptions and planned work on Swiss railways from SBB's open rail traffic information: interruptions, replacement buses, construction. Filter by a line (S12, IC 5) or a place. SBB's list can stand still for weeks: then unknown says since when, and the answer is that nobody knows, never that there are none. A station's departures show cancellations as they happen.",
   error: SourceFailure,

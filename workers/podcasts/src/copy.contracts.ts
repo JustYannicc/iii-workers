@@ -75,6 +75,7 @@ export const copying = asked(
 );
 
 export const copyEpisode = defineFunction({
+  title: "Save an episode's recording",
   approvalDescribe: describeId({ id: COPY }),
   description:
     "Puts one episode's recording into iii's storage, a private feed's too, so it can be played, sought in and cut without anybody seeing the address that holds the listener's key. A long one takes a while: when it answers working, do not call it again; podcasts::episodes::copied says how far it is and gives the file. Look with that one first too, and call this only when it says none, or failed and the person wants another try: they may be asked at each call of this. One that is there already is not downloaded again, only kept longer.",
@@ -94,6 +95,7 @@ export const describeCopyEpisode = describeContract({
 });
 
 export const copiedEpisode = defineFunction({
+  title: "Check whether an episode is saved",
   description:
     "Whether an episode's recording is in iii's storage by now: the file once it is there, how much has come while podcasts::episodes::copy is at it, why the last copy failed, or none. It starts no copy, asks no host and keeps no copy longer. When it fails with storage_silent, that says nothing of the copy: look again.",
   error: Schema.Union([CopyFailed, NoSuchEpisode, StoreUnavailable]),

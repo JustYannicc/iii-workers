@@ -13,6 +13,7 @@ export const Source = Schema.Literals(["contacts", "other_contacts"]).annotate({
 });
 
 export const searchPeople = defineFunction({
+  title: "Search contacts",
   ...reads,
   description:
     "Finds people by the start of a name, email address, phone number or (for saved contacts) organization, in saved contacts and other contacts, across every connected Google account unless one is named. Each person says which account and which source it came from. For sources in possibly_more, try a longer name or query. Google offers no next page.",
@@ -61,6 +62,7 @@ export const searchPeople = defineFunction({
 });
 
 export const getPerson = defineFunction({
+  title: "Show a contact",
   ...reads,
   description:
     "Reads one person of a Google account by resource_name, a saved contact (people/c…) or a Workspace directory person (people/ and digits): names, email addresses, phone numbers, organizations, photo, postal addresses, birthdays, notes and the contact's etag.",
@@ -71,6 +73,7 @@ export const getPerson = defineFunction({
 });
 
 export const getPeople = defineFunction({
+  title: "Show several contacts",
   ...reads,
   description:
     "Reads several people of one Google account at once by resource_name, as google-contacts::people::get does. Names Google does not know are listed under missing.",
@@ -101,6 +104,7 @@ export const Sort = Schema.Literals([
 });
 
 export const listPeople = defineFunction({
+  title: "List contacts",
   ...reads,
   description:
     "Lists the saved contacts of a Google account, a page at a time. Pass next_page_token back as page_token with the same sort and limit.",

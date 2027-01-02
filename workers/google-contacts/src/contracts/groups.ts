@@ -56,6 +56,7 @@ const GroupLabel = Schema.String.check(
 ).annotate({ description: "Unique among the person's groups." });
 
 export const listGroups = defineFunction({
+  title: "List contact groups",
   ...reads,
   description:
     "Lists the contact groups (labels) of a Google account, the person's own and Google's system groups, with how many contacts each has.",
@@ -78,6 +79,7 @@ export const listGroups = defineFunction({
 });
 
 export const getGroup = defineFunction({
+  title: "Show a contact group",
   ...reads,
   description:
     "Reads one contact group of a Google account and the resource names of its members.",
@@ -92,6 +94,7 @@ export const getGroup = defineFunction({
 });
 
 export const getGroups = defineFunction({
+  title: "Show several contact groups",
   ...reads,
   description:
     "Reads several contact groups of one Google account at once, as google-contacts::groups::get does. Names Google does not know are listed under missing.",
@@ -114,6 +117,7 @@ export const getGroups = defineFunction({
 });
 
 export const createGroup = defineFunction({
+  title: "Create a contact group",
   ...writes,
   description: "Creates a contact group (a label) in a Google account.",
   error: WriteFailure,
@@ -124,6 +128,7 @@ export const createGroup = defineFunction({
 });
 
 export const updateGroup = defineFunction({
+  title: "Rename a contact group",
   ...writes,
   description: `Renames a contact group the person made. Pass the etag from google-contacts::groups::get or list to refuse a change made since. ${HANDS_BACK}`,
   error: Schema.Union([WriteFailure, Changed]),
@@ -142,6 +147,7 @@ export const updateGroup = defineFunction({
 });
 
 export const modifyMembers = defineFunction({
+  title: "Add or remove a group's contacts",
   ...writes,
   description:
     "Adds saved contacts to a contact group and removes others, up to 1000 in all. Of Google's system groups only myContacts and starred take members; taking a contact out of another one fails with NoWayBack, changing nothing, since it could not be put back.",

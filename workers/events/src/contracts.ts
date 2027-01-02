@@ -146,6 +146,7 @@ const TimeWindow = Schema.Struct({
 });
 
 export const search = defineFunction({
+  title: "Search what happened",
   description:
     'Finds wide events by what is known about them: a field that equals or contains a value, a number in a range, a time window, all combined. Newest first. "What happened to order 1042 yesterday?" is {"where":[{"equals":"1042"}],"from":"<yesterday 00:00>","to":"<today 00:00>"}; failures of one function are {"where":[{"field":"iii.function","equals":"shop::pay"},{"field":"outcome","equals":"failure"}]}. Each event carries its trace id. If from precedes stored history, incompleteHistory and retainedFrom report the gap.',
   error: Schema.Union([InvalidSearch, StoreUnavailable]),
@@ -199,6 +200,7 @@ export const search = defineFunction({
 });
 
 export const count = defineFunction({
+  title: "Count what happened",
   description:
     'Counts the wide events that match, and groups them by a field: "how many failures today" is {"where":[{"field":"outcome","equals":"failure"}],"from":"<today 00:00>"}; "which function fails most" adds "by":"iii.function". Takes the same where, from and to as events::search. If from precedes stored history, incompleteHistory and retainedFrom report the gap.',
   error: Schema.Union([InvalidSearch, StoreUnavailable]),
@@ -297,6 +299,7 @@ const FieldInfo = Schema.Struct({
 });
 
 export const fields = defineFunction({
+  title: "List what can be searched",
   description:
     "Lists the fields the stored wide events have, most used first, each with its most common values: what there is to search by. Call it before events::search when you do not know a field's name or what it holds.",
   error: StoreUnavailable,
@@ -335,6 +338,7 @@ export const fields = defineFunction({
 });
 
 export const session = defineFunction({
+  title: "Follow a session",
   description:
     "Follows a session in both directions: returns the session's own wide event (once the session has ended) and the invocation events that touched it, oldest first, with the ids of the session it continues and of the one that continues it. Takes the session id that every event of events::search carries under `sessions`.",
   error: Schema.Union([InvalidSearch, StoreUnavailable]),
@@ -410,6 +414,7 @@ export const RecorderCounts = Schema.Struct({
 });
 
 export const status = defineFunction({
+  title: "Check the event store",
   description:
     "Says how much is stored, since when, how close the store is to its limits, and what the recorder has stored, skipped and lost since it started. Read it when a search comes back empty and should not have.",
   error: StoreUnavailable,

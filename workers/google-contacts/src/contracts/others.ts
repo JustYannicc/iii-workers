@@ -23,6 +23,7 @@ const Page = {
 };
 
 export const listOtherContacts = defineFunction({
+  title: "List people collected from mail",
   ...reads,
   description:
     "Lists the other contacts of a Google account, the people Google collected from mail who were never saved, a page at a time: names, email addresses, phone numbers and photo.",
@@ -37,6 +38,7 @@ export const listOtherContacts = defineFunction({
 });
 
 export const copyOtherContact = defineFunction({
+  title: "Save someone collected from mail",
   ...writes,
   description:
     "Saves an other contact as a contact of the Google account, copying its name, email addresses and phone numbers. Answers the new saved contact.",

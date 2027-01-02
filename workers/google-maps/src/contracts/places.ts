@@ -110,6 +110,7 @@ const limit = optional(
 );
 
 export const searchPlaces = defineFunction({
+  title: "Search places",
   description: `Searches Google Maps for places by words, such as pizza near Gare de Lyon or the Louvre, optionally near a point. Returns names, addresses, locations and place ids; google-maps::places::get has ratings and opening hours. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::search",
@@ -161,6 +162,7 @@ export const searchPlaces = defineFunction({
 });
 
 export const nearbyPlaces = defineFunction({
+  title: "Find places nearby",
   description: `Places of some kinds around a point, as Maps' Explore and its restaurant, petrol and hotel buttons show them: only inside the circle, nearest or most popular first. If possibly_more is true, try a smaller circle. Google offers no next page. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::nearby",
@@ -213,6 +215,7 @@ const Suggestion = Schema.Struct({
 });
 
 export const autocomplete = defineFunction({
+  title: "Suggest places while typing",
   description: `What Maps' search box suggests for what a person has typed so far: places with their ids, and searches to run with google-maps::places::search. ${costs("about $0.003")}`,
   error: Failure,
   id: "google-maps::places::autocomplete",
@@ -242,6 +245,7 @@ const placeInput = Schema.Struct({
 });
 
 export const getPlace = defineFunction({
+  title: "Show a place",
   description: `One place by its place id, with rating, opening hours, local time, phone, website and price level, and with energy set its chargers or fuel prices, where Google has them. ${costs("about $0.02, or $0.025 with energy")}`,
   error: Failure,
   id: "google-maps::places::get",
@@ -272,6 +276,7 @@ const Review = Schema.Struct({
 });
 
 export const placeReviews = defineFunction({
+  title: "Read a place's reviews",
   description: `What people wrote about a place: its rating and up to five reviews, the ones Google shows first. Google gives no more through its API. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::reviews",
@@ -297,6 +302,7 @@ const Photo = Schema.Struct({
 export const MAX_PHOTOS = 10;
 
 export const placePhotos = defineFunction({
+  title: "Show photos of a place",
   description: `Photos of a place, as addresses a person can open, largest side up to max_pixels. Google offers up to ten per place. cut_off counts extra photos a higher limit can fetch. At ten, possibly_more means Google may have others. ${costs("about $0.01 for each photo")}`,
   error: Failure,
   id: "google-maps::places::photos",

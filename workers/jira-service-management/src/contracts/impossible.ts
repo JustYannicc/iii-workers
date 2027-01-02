@@ -44,6 +44,7 @@ const impossible = (spec: {
 };
 
 export const setPortalPassword = defineFunction({
+  title: "Set a customer's password (not offered)",
   ...impossible({
     capability: "Setting a customer's portal password",
     does: "Sets or resets a customer's password for the help center portal, or signs them up.",

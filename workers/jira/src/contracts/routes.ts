@@ -53,6 +53,7 @@ const refusingWrite = (description: string, refuses: string) => ({
 });
 
 export const exportIssues = defineFunction({
+  title: "Export issues (not offered)",
   ...refusing(
     "Exports the issues a JQL query finds as a file, as Jira's issue search does (Export > CSV, Word, XML or a printable page). jira::issues::search reads the same issues as data now."
   ),
@@ -77,6 +78,7 @@ export const exportIssues = defineFunction({
 });
 
 export const redactIssue = defineFunction({
+  title: "Redact an issue (not offered)",
   ...refusingWrite(
     "Redacts a passage from an issue's summary, description or a comment, as Jira's Redact does: the text is replaced by a marker for everyone, for good. Needs the Redact permission and a Premium or Enterprise site.",
     "Atlassian offers redaction to an API token only"
@@ -101,6 +103,7 @@ export const redactIssue = defineFunction({
 });
 
 export const getReport = defineFunction({
+  title: "Read a report (not offered)",
   ...refusing(
     "Reads a Jira Software report of a board: a sprint report, burndown or burnup, velocity, cumulative flow, control chart, epic or version report. jira::agile::get-reports-for-board lists which a board has."
   ),
@@ -134,6 +137,7 @@ export const getReport = defineFunction({
 });
 
 export const setBoardColumns = defineFunction({
+  title: "Change a board's columns (not offered)",
   ...refusingWrite(
     "Sets a board's columns, the statuses in each and their limits (Board settings > Columns). jira::agile::get-configuration reads them now.",
     "Jira's API reads a board's columns but does not change them"
@@ -158,6 +162,7 @@ export const setBoardColumns = defineFunction({
 });
 
 export const subscribeFilter = defineFunction({
+  title: "Subscribe to a filter (not offered)",
   ...refusingWrite(
     "Subscribes the person, or a group, to a saved filter: Jira emails its issues on a schedule (Filters > Subscribe).",
     "Jira's API cannot add a subscription"
@@ -182,6 +187,7 @@ export const subscribeFilter = defineFunction({
 });
 
 export const listNotifications = defineFunction({
+  title: "List notifications (not offered)",
   ...refusing(
     "Lists the person's Jira notifications, the bell in Jira's top bar: who did what on which issue, and whether it was read."
   ),
@@ -206,6 +212,7 @@ export const listNotifications = defineFunction({
 });
 
 export const setLanguage = defineFunction({
+  title: "Change your language (not offered)",
   ...refusing(
     "Sets the language Jira shows the person (Personal settings > Language), such as de_DE."
   ),
@@ -233,6 +240,7 @@ const Rule = Schema.Struct({
 });
 
 export const listRules = defineFunction({
+  title: "List automations (not offered)",
   ...refusing(
     "Lists the automation rules the person can see (Project settings > Automation, or Settings > System > Automation), each with its trigger and whether it is on."
   ),
@@ -251,6 +259,7 @@ export const listRules = defineFunction({
 });
 
 export const runRule = defineFunction({
+  title: "Run an automation (not offered)",
   ...refusingWrite(
     "Runs a manually triggered automation rule on issues, as the issue view's Automation menu does.",
     "Atlassian's Automation API refuses app sign-ins"
@@ -270,6 +279,7 @@ export const runRule = defineFunction({
 });
 
 export const setRuleEnabled = defineFunction({
+  title: "Switch an automation (not offered)",
   ...refusingWrite(
     "Turns an automation rule on or off.",
     "Atlassian's Automation API refuses app sign-ins"

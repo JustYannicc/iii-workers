@@ -178,6 +178,7 @@ const range = {
 };
 
 export const agenda = defineFunction({
+  title: "Show what's coming up",
   ...reads,
   description:
     "Lists events between two times (now to the agendaDays setting unless given) from every calendar shown in Google Calendar, of every connected Google account or the one named, sorted by when they start. Repeating events come as their single occurrences.",
@@ -224,6 +225,7 @@ export const agenda = defineFunction({
 });
 
 export const listCalendars = defineFunction({
+  title: "List calendars",
   ...reads,
   description:
     "Lists the calendars in Google Calendar of every connected Google account, or the one named, with their ids, time zones, what the account may do with each and whether it is shown.",
@@ -237,6 +239,7 @@ export const listCalendars = defineFunction({
 });
 
 export const freeBusy = defineFunction({
+  title: "See when someone is busy",
   ...reads,
   description:
     "When a person is busy between two times (now to the agendaDays setting unless given), across every connected Google account or the one named: the busy intervals of all of them merged, and each account's own. Event titles are not read.",

@@ -48,6 +48,7 @@ export {
 } from "./performance-contracts.ts";
 
 export const listOrganizations = defineFunction({
+  title: "List organizations",
   description:
     "Lists the PlanetScale organizations the account can see. Their names are what the other functions take as organization.",
   error: Failure,
@@ -61,6 +62,7 @@ export const listOrganizations = defineFunction({
 });
 
 export const listDatabases = defineFunction({
+  title: "List databases",
   description: "Lists the databases of a PlanetScale organization.",
   error: Failure,
   id: "planetscale::databases::list",
@@ -79,6 +81,7 @@ export const listDatabases = defineFunction({
 });
 
 export const getDatabase = defineFunction({
+  title: "Show a database",
   description: "Reads one PlanetScale database.",
   error: Failure,
   id: "planetscale::databases::get",
@@ -88,6 +91,7 @@ export const getDatabase = defineFunction({
 });
 
 export const listBranches = defineFunction({
+  title: "List branches",
   description: "Lists the branches of a PlanetScale database.",
   error: Failure,
   id: "planetscale::branches::list",
@@ -109,6 +113,7 @@ export const listBranches = defineFunction({
 });
 
 export const getBranch = defineFunction({
+  title: "Show a branch",
   description:
     "Reads one branch of a PlanetScale database: its state, cluster size, region and replicas.",
   error: Failure,
@@ -143,6 +148,7 @@ export const newBranch = asked(
 );
 
 export const createBranch = defineFunction({
+  title: "Create a branch",
   approvalDescribe: describeId({ id: "planetscale::branches::create" }),
   description:
     "Creates a development branch of a PlanetScale database, from its default branch unless parent_branch is given. PlanetScale can bill a branch for as long as it exists, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise). Needs an account whose sign-in granted writing branches.",
@@ -170,6 +176,7 @@ export const branchDeletion = asked(
 );
 
 export const deleteBranch = defineFunction({
+  title: "Delete a branch",
   approvalDescribe: describeId({ id: "planetscale::branches::delete" }),
   description:
     "Deletes one branch of a PlanetScale database with its data and access to its backups, for good and for everyone who uses it. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the branch is production and the call says it is not, or the other way round (NotAsApproved). Needs an account whose sign-in granted deleting branches.",
@@ -187,6 +194,7 @@ export const describeDeleteBranch = describeContract({
 });
 
 export const listChanges = defineFunction({
+  title: "List changes to a branch",
   description:
     "Lists the change requests of a PlanetScale branch: resizes, replica, version and parameter changes.",
   error: Failure,
@@ -200,6 +208,7 @@ export const listChanges = defineFunction({
 });
 
 export const getChange = defineFunction({
+  title: "Show a change to a branch",
   description:
     "Reads one change request of a PlanetScale branch, before and after.",
   error: Failure,
@@ -210,6 +219,7 @@ export const getChange = defineFunction({
 });
 
 export const listParameters = defineFunction({
+  title: "List database parameters",
   description:
     "Lists a PlanetScale Postgres branch's cluster parameters (Postgres, PgBouncer, Patroni) with their values.",
   error: Failure,
@@ -226,6 +236,7 @@ export const listParameters = defineFunction({
 });
 
 export const listRoles = defineFunction({
+  title: "List roles",
   description:
     "Lists the roles of a PlanetScale Postgres branch. Never their passwords.",
   error: Failure,
@@ -247,6 +258,7 @@ export const listRoles = defineFunction({
 });
 
 export const getRole = defineFunction({
+  title: "Show a role",
   description:
     "Reads one role of a PlanetScale Postgres branch. Never its password.",
   error: Failure,
@@ -257,6 +269,7 @@ export const getRole = defineFunction({
 });
 
 export const listBackups = defineFunction({
+  title: "List backups",
   description: "Lists the backups of a PlanetScale branch, newest first.",
   error: Failure,
   id: "planetscale::backups::list",
@@ -284,6 +297,7 @@ export const listBackups = defineFunction({
 });
 
 export const listDeployRequests = defineFunction({
+  title: "List deploy requests",
   description:
     "Lists the deploy requests (schema changes) of a PlanetScale database. Needs an account whose sign-in granted reading deploy requests.",
   error: Failure,
@@ -307,6 +321,7 @@ export const listDeployRequests = defineFunction({
 });
 
 export const getDeployRequest = defineFunction({
+  title: "Show a deploy request",
   description:
     "Reads one deploy request of a PlanetScale database by its number. Needs an account whose sign-in granted reading deploy requests.",
   error: Failure,
@@ -322,6 +337,7 @@ export const getDeployRequest = defineFunction({
 });
 
 export const listClusterSizes = defineFunction({
+  title: "List sizes and prices",
   description:
     "Lists the cluster sizes a PlanetScale organization can use, with prices when rates is true.",
   error: Failure,

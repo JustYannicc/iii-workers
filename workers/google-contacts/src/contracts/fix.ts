@@ -9,6 +9,7 @@ import { Called } from "../called.ts";
 import { account, ContactName, Failure } from "./shared.ts";
 
 export const findDuplicates = defineFunction({
+  title: "Find duplicate contacts",
   ...reads,
   description:
     "Finds saved contacts that look like the same person, as Google Contacts' Merge & fix suggests: the same email address, the same phone number or the same name. Reads every saved contact of the account, up to most_contacts.",

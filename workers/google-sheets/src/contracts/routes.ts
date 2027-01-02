@@ -83,6 +83,7 @@ export const nameVersion = change({
 });
 
 export const cellHistory = defineFunction({
+  title: "Show a cell's history (not offered)",
   ...reads,
   ...refusing(
     "Lists who changed a cell, when, and from what to what (Show edit history)."
@@ -114,6 +115,7 @@ const NamedFunction = Schema.Struct({
 });
 
 export const listNamedFunctions = defineFunction({
+  title: "List named functions (not offered)",
   ...reads,
   ...refusing(
     "Lists the spreadsheet's named functions (Data > Named functions)."
@@ -216,6 +218,7 @@ export const setNotifications = change({
 });
 
 export const checkSpelling = defineFunction({
+  title: "Check spelling (not offered)",
   ...reads,
   ...refusing(
     "Lists spelling suggestions for the spreadsheet (Tools > Spelling)."
@@ -271,6 +274,7 @@ export const extractChips = change({
 });
 
 export const exportSpreadsheet = defineFunction({
+  title: "Download a spreadsheet",
   ...reads,
   description:
     "Downloads a Google Sheet as a file, base64-encoded, through the google-drive worker: xlsx or pdf of the whole spreadsheet, or csv of its first tab. One tab (sheet_id), ods, tsv and zipped HTML are not offered yet: they fail with NotOffered, which names the planned route. Larger than connect passes on is AnswerTooLarge; a first tab longer than 2,000,000 characters of CSV is refused.",
@@ -321,6 +325,7 @@ export const {
 });
 
 export const getActivity = defineFunction({
+  title: "Show who viewed it (not offered)",
   ...reads,
   ...refusing(
     "Lists who viewed the spreadsheet and when, and its view trends (Tools > Activity dashboard)."

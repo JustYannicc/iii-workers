@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 export const status = defineFunction({
+  title: "Check private access",
   id: "access::status",
   description:
     "Check whether the private access worker can reach its active directory.",

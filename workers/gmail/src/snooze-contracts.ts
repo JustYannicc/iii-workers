@@ -62,6 +62,7 @@ export const Snoozed = Schema.Struct({
 export type Snoozed = typeof Snoozed.Type;
 
 export const createSnoozed = defineFunction({
+  title: "Snooze a conversation",
   ...writes,
   description:
     "Snoozes a Gmail conversation: takes it out of the inbox now and puts it back, unread, at a time.",
@@ -82,6 +83,7 @@ export const createSnoozed = defineFunction({
 });
 
 export const listSnoozed = defineFunction({
+  title: "List snoozed conversations",
   ...reads,
   description:
     "Lists snoozed conversations, soonest back first: the ones waiting and failed, or with all the finished ones too, for as many days as keepFinishedDays says.",
@@ -95,6 +97,7 @@ export const listSnoozed = defineFunction({
 });
 
 export const cancelSnoozed = defineFunction({
+  title: "Bring a conversation back now",
   ...writes,
   description:
     "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed. When it cannot be put back it stays listed as failed, to be cancelled again; when the conversation no longer exists it is dismissed.",

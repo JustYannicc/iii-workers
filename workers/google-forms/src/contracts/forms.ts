@@ -60,6 +60,7 @@ export const MayAnswer = Schema.NullOr(
 export type MayAnswer = typeof MayAnswer.Type;
 
 export const getForm = defineFunction({
+  title: "Read a form",
   ...reads,
   description:
     "Reads one Google Form: its title, description, whether it is published and taking answers, where people answer it, and its questions, sections and other items, each with what is in it: choices, points and right answers too. Not what people answered.",
@@ -214,6 +215,7 @@ export class QuestionNotFound extends Schema.TaggedError<QuestionNotFound>()(
 }
 
 export const prefilledLink = defineFunction({
+  title: "Make a link with answers filled in",
   ...reads,
   description:
     "Makes a link that opens a Google Form with some answers already filled in, as the form editor's Get pre-filled link does. Answers are by question id (an item's question_ids in google-forms::forms::get); a checkbox question takes several values.",

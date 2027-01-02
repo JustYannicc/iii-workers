@@ -124,6 +124,7 @@ const placesIt = <A>(
   });
 
 export const listBuildings = defineFunction({
+  title: "List buildings",
   ...reads,
   description: "Lists the Workspace's buildings.",
   error: Failure,
@@ -140,6 +141,7 @@ export const listBuildings = defineFunction({
 });
 
 export const getBuilding = defineFunction({
+  title: "Show a building",
   ...reads,
   description: "Reads one building: its name, floors, address and coordinates.",
   error: Failure,
@@ -149,6 +151,7 @@ export const getBuilding = defineFunction({
 });
 
 export const createBuilding = defineFunction({
+  title: "Add a building",
   ...asks(
     "google-admin::buildings::create",
     "Adds a building, with its floors, address or coordinates, for everyone who books rooms."
@@ -174,6 +177,7 @@ export const createBuilding = defineFunction({
 export const describeCreateBuilding = describeContract(createBuilding);
 
 export const updateBuilding = defineFunction({
+  title: "Change a building",
   ...asks(
     "google-admin::buildings::update",
     `Changes a building's name, description, floors, address or coordinates. Fields left out stay as they are, and so do parts of the address. floorNames and addressLines are whole lists: every floor or line that stays is in them, and floors_gone and address_lines_gone name the others. Another address places the building anew where that is, unless coordinates_source is CLIENT_SPECIFIED with coordinates. ${HANDS_BACK}`
@@ -230,6 +234,7 @@ export const updateBuilding = defineFunction({
 export const describeUpdateBuilding = describeContract(updateBuilding);
 
 export const deleteBuilding = defineFunction({
+  title: "Delete a building",
   ...asks(
     "google-admin::buildings::delete",
     "Removes a building for good. Google does not say what becomes of its rooms."

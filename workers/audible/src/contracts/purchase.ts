@@ -90,6 +90,7 @@ export const purchase = asked(
 );
 
 export const buyBook = defineFunction({
+  title: "Buy a book",
   approvalDescribe: describeId({ id: "audible::book::buy" }),
   description:
     "Buys an Audible title for the person with a credit or with the card on their account. Name the exact title and cost from audible::book::get. Spends their credit or money: it buys only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise, with its reason; nothing was bought), and nothing is bought if Audible's title or price differs (PriceChanged), or if it cannot be bought that way (CannotBuy: owned, no credits, not sold).",
@@ -160,6 +161,7 @@ const onTheWeb = optional(
 );
 
 export const previewReturn = defineFunction({
+  title: "Preview returning a book",
   description:
     "Reads what returning a book would give back, from Audible's website as the account, for the reason given: the title and what was paid from the purchase history, and the refund the return form shows. Opens the form and chooses the reason, which nobody else sees, and stops before the confirm click: nothing is returned. Then call audible::book::return with exactly these. Goes to the website of the marketplace given, us unless given. Fails with NeedsPerson when the account's web session needs its person, or was never signed in to that marketplace's website (why never_signed_in; show its fix), PageChanged when the purchase is not on the page or Audible's page changed.",
   error: Web,
@@ -193,6 +195,7 @@ export const giveBack = asked(
 );
 
 export const returnBook = defineFunction({
+  title: "Return a book",
   approvalDescribe: describeId({ id: "audible::book::return" }),
   description:
     "Returns a book the person bought, for the credit or money it cost, on Audible's website: the book leaves their library, and Audible takes back a title bought with a credit within a year. Read audible::returns::preview first, with the reason, and pass its account, marketplace, title, paid, refund and reason exactly. It returns only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise; nothing was returned), and only while Audible's pages show exactly that purchase and refund right before the confirm click (NotAsAgreed otherwise: preview again and ask again). PageChanged: Audible's page did not look as expected before the confirm click, so nothing was returned. MaybeDone: the return was confirmed but did not finish as expected, or got no answer in time, and the book is still in the library or the library could not be read; check audible::library::get later, never ask again as if nothing happened. NeedsPerson: show its fix; never retry.",
@@ -222,6 +225,7 @@ export const describeReturn = describeContract({
 });
 
 export const getCredits = defineFunction({
+  title: "Show your credits",
   description:
     "Reads how many credits the person has to spend now, from Audible's website as the account (Audible's app API has no balance). Goes to the website of the marketplace given, us unless given. Fails with NeedsPerson when the account's web session needs its person, or was never signed in to that marketplace's website (why never_signed_in; show its fix).",
   error: Web,

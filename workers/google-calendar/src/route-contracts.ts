@@ -14,6 +14,7 @@ import {
 import { Instant } from "./shapes.ts";
 
 export const importIcs = defineFunction({
+  title: "Import events from a file",
   ...writes,
   description:
     "Imports the events of an .ics file (iCalendar text) into a Google Calendar, as Google Calendar's Import does, without their guests, alarms and attachments; one the file marks private stays private. It never changes one: an event whose UID the calendar or its bin has already is left as it is and named in already_there, so importing the same file again doubles nothing; one Google does not say this of is in failed. Somebody else's primary calendar fails with SomebodyElsesPrimary, importing nothing: no function imports there. A calendar everyone on the internet can see fails with AsksFirst, importing nothing: google-calendar::events::create-any makes single events there, once the person approved it.",
@@ -58,6 +59,7 @@ export const importIcs = defineFunction({
 });
 
 export const exportCalendar = defineFunction({
+  title: "Export a calendar as a file",
   ...reads,
   description:
     "Exports a Google Calendar as an .ics file (iCalendar text), as Google Calendar's Export does: every event, repeating ones once with their rules, or those between two times.",

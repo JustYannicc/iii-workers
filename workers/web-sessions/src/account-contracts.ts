@@ -90,6 +90,7 @@ const Keeps = {
 };
 
 export const listAccounts = defineFunction({
+  title: "List website accounts",
   callerBound: true,
   description:
     "Signed-in web accounts of the sites the calling worker registered (every site for an account manager such as connect), with their state (connected, needs_person and why, signing_in), never their sessions.",
@@ -184,6 +185,7 @@ export const Login = Schema.Struct({
 export type Login = typeof Login.Type;
 
 export const signIn = defineFunction({
+  title: "Sign in to a website",
   callerBound: true,
   // Signs the person's own account in.
   onBehalf: "nobody_else",
@@ -246,6 +248,7 @@ export const signIn = defineFunction({
 });
 
 export const check = defineFunction({
+  title: "Check whether a website is signed in",
   callerBound: true,
   // Renews the person's own session.
   onBehalf: "nobody_else",
@@ -283,6 +286,7 @@ export const check = defineFunction({
 });
 
 export const canSignIn = defineFunction({
+  title: "Check whether a sign-in can start",
   callerBound: true,
   description:
     "Whether a sign-in to a site can start now, and if not, why in words: the site described to web-sessions, its route available, the browser answering. For an account manager (Connect) to offer a sign-in only when it can start. Changes nothing.",
@@ -343,6 +347,7 @@ export const canSignIn = defineFunction({
 });
 
 export const continueSignIn = defineFunction({
+  title: "Continue a waiting sign-in",
   callerBound: true,
   // Ends the person's own sign-in, as the Continue banner in its tab does.
   onBehalf: "nobody_else",
@@ -366,6 +371,7 @@ export const continueSignIn = defineFunction({
 });
 
 export const endSignIn = defineFunction({
+  title: "End an open sign-in",
   callerBound: true,
   // Ends the person's own open sign-in; nothing saved is lost, and nobody else is reached.
   onBehalf: "nobody_else",
@@ -391,6 +397,7 @@ export const endSignIn = defineFunction({
 });
 
 export const discard = defineFunction({
+  title: "Discard a sign-in that can't be checked",
   callerBound: true,
   // Drops the person's own unfinished sign-in; it reaches nobody else.
   keeps:
@@ -410,6 +417,7 @@ export const discard = defineFunction({
 });
 
 export const signOut = defineFunction({
+  title: "Forget a website sign-in",
   callerBound: true,
   // Forgets the person's own session; the site is not told.
   calledBy:
@@ -446,6 +454,7 @@ export const Seen = Schema.Struct({
 });
 
 export const discover = defineFunction({
+  title: "Explore a website while signed in",
   callerBound: true,
   // Opens the person's own account for them and keeps which endpoints its pages call.
   onBehalf: "nobody_else",
@@ -471,6 +480,7 @@ export const discover = defineFunction({
 });
 
 export const discoveries = defineFunction({
+  title: "Show what a website called",
   callerBound: true,
   description:
     "What the site's own pages called during the last web-sessions::discover for an account: method, host, path pattern, statuses. Never a body, a header or a query.",

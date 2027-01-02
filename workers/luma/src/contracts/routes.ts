@@ -174,6 +174,7 @@ const Approved = {
 };
 
 export const prepare = defineFunction({
+  title: "Prepare something on Luma",
   description:
     "Gets an action on Luma's own pages ready and stops before it changes anything: returns a quote with what the page shows the person is to approve (the event, the ticket, the price; the calendar; the guest) and, for buy, the total. Pass the quote, the shows and the total, unchanged, to the action's own function. Changes nothing on Luma, but runs the action's own steps up to that point, so it is not read-only.",
   error: Schema.Union([PageFailure, Failure]),
@@ -322,6 +323,7 @@ export const settingsChange = asked(
 );
 
 export const accountSettings = defineFunction({
+  title: "Change the Luma account (not offered)",
   approvalDescribe: describeId({ id: "luma::account::change" }),
   description:
     "Changes the Luma account itself: its email, how it signs in, or deleting it. An agent never does this, so it always fails with NotPossible.",

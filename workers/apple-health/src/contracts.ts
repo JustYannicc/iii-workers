@@ -168,6 +168,7 @@ const ImportId = Schema.String.annotate({
 });
 
 export const importExport = defineFunction({
+  title: "Import an Apple Health export",
   description:
     "Starts importing an Apple Health export (export.zip, or the export.xml inside it) into the health layer from an object in iii's storage worker, by bucket and key. Returns straight away; follow it with apple-health::imports::get. Records keep their keys, so importing the same export again changes nothing; importing never deletes, so a record deleted or edited in Apple Health stays (health::sources::forget, then a new import, starts clean).",
   error: Schema.Union([ImportRunning, ImportRefused, CallFailed]),
@@ -188,6 +189,7 @@ export const importExport = defineFunction({
 });
 
 export const cancelImport = defineFunction({
+  title: "Stop an import",
   description:
     "Stops a running import where it is and marks it cancelled. Records already handed in stay in the layer. A cancelled import cannot be resumed: import the export again, which starts at its beginning and hands in the same keys, so nothing is counted twice.",
   error: Schema.Union([NoSuchImport, ImportNotRunning, CallFailed]),
@@ -199,6 +201,7 @@ export const cancelImport = defineFunction({
 });
 
 export const getImport = defineFunction({
+  title: "Check an import",
   description:
     "An import's progress: status, bytes read, records seen and sent, sleep sessions, workouts, and failure and reason when it failed; while the worker that ran it runs, also per kind the count with its first and last day, and what was skipped by type.",
   error: Schema.Union([NoSuchImport, CallFailed]),
@@ -209,6 +212,7 @@ export const getImport = defineFunction({
 });
 
 export const listImports = defineFunction({
+  title: "List imports",
   description:
     "Every import this worker has run, newest first, with its progress.",
   error: CallFailed,

@@ -40,6 +40,7 @@ const Photo = Schema.Struct({
 const MOST_DATA = 4_000_000;
 
 export const getPhoto = defineFunction({
+  title: "Show a user's photo",
   ...reads,
   description: "Reads a user's photo, as Google keeps it (96x96).",
   error: Failure,
@@ -49,6 +50,7 @@ export const getPhoto = defineFunction({
 });
 
 export const setPhoto = defineFunction({
+  title: "Set a user's photo",
   ...asks(
     "google-admin::users::photos::set",
     "Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64. Google says it keeps earlier photos in the user's own account."
@@ -69,6 +71,7 @@ export const setPhoto = defineFunction({
 export const describeSetPhoto = describeContract(setPhoto);
 
 export const deletePhoto = defineFunction({
+  title: "Remove a user's photo",
   ...asks(
     "google-admin::users::photos::delete",
     "Removes a user's photo, for everyone. Google says it keeps earlier photos in the user's own account; google-admin::users::photos::set puts one back only from a copy, which google-admin::users::photos::get reads first."

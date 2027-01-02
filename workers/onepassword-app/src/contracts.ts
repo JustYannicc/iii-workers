@@ -66,6 +66,7 @@ const logins = {
 } as const;
 
 export const findLogins = defineFunction({
+  title: "Find logins for a website",
   callerBound: true,
   ...logins,
   description:
@@ -97,6 +98,7 @@ export const findLogins = defineFunction({
 });
 
 export const releaseLogin = defineFunction({
+  title: "Hand over a login for a website",
   callerBound: true,
   ...logins,
   description:

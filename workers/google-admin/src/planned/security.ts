@@ -28,6 +28,7 @@ export const Alert = Schema.Struct({
 });
 
 export const listAlerts = defineFunction({
+  title: "List alerts (not offered)",
   ...reads,
   ...refusing(
     "Lists the security alert center's alerts, optionally matching a filter."
@@ -57,6 +58,7 @@ export const Matter = Schema.Struct({
 });
 
 export const listVaultMatters = defineFunction({
+  title: "List Vault matters (not offered)",
   ...reads,
   ...refusing("Lists Vault matters, the cases holds and exports belong to."),
   id: "google-admin::vault::matters::list",
@@ -88,6 +90,7 @@ const Applies = {
 };
 
 export const listSettings = defineFunction({
+  title: "List settings (not offered)",
   ...reads,
   ...refusing(
     "Lists security and app settings and where each applies: two-step enforcement, password policy, Drive and Calendar sharing and more."
@@ -110,6 +113,7 @@ export const listSettings = defineFunction({
 });
 
 export const updateSettings = defineFunction({
+  title: "Change a setting (not offered)",
   ...administers("google-admin::settings::update", {
     capability:
       "changing a security, app or Gmail setting for everybody it applies to",
@@ -145,6 +149,7 @@ export const SsoProfile = Schema.Struct({
 });
 
 export const listSsoProfiles = defineFunction({
+  title: "List sign-on profiles (not offered)",
   ...reads,
   ...refusing(
     "Lists single sign-on profiles and the identity provider each uses."
@@ -158,6 +163,7 @@ export const listSsoProfiles = defineFunction({
 });
 
 export const updateAppAccess = defineFunction({
+  title: "Set what an app may reach (not offered)",
   ...administers("google-admin::app-access::update", {
     capability: "what an app may reach of everybody's data",
     does: "Sets whether a third-party app may reach the Workspace's data through OAuth: trusted, limited or blocked.",
@@ -180,6 +186,7 @@ export const AccessLevel = Schema.Struct({
 });
 
 export const listAccessLevels = defineFunction({
+  title: "List access levels (not offered)",
   ...reads,
   ...refusing("Lists the context-aware access levels of an access policy."),
   id: "google-admin::access-levels::list",
@@ -204,6 +211,7 @@ export const SamlApp = Schema.Struct({
 });
 
 export const listSamlApps = defineFunction({
+  title: "List SAML apps (not offered)",
   ...reads,
   ...refusing(
     "Lists the SAML apps the Workspace signs people in to, and whether each is on."

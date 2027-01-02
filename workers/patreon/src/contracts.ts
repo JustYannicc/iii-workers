@@ -108,6 +108,7 @@ export {
 const { account } = service;
 
 export const listMemberships = defineFunction({
+  title: "List your memberships",
   description:
     "The person's Patreon memberships, to every creator they support or supported: tier, what they pay and when, status, and what they have paid in all.",
   error: Failure,
@@ -130,6 +131,7 @@ export const listMemberships = defineFunction({
 });
 
 export const listCampaigns = defineFunction({
+  title: "List the creators you support",
   description:
     "The campaigns of the creators the person is or was a member of on Patreon: name, page, what they make, how they charge, whether they offer a podcast feed. An answer with neither the memberships list nor any member or campaign fails with UnexpectedAnswer.",
   error: Failure,
@@ -146,6 +148,7 @@ export const listCampaigns = defineFunction({
 });
 
 export const listPosts = defineFunction({
+  title: "List a creator's posts (not offered)",
   description: refusing(
     "A creator's posts that the person can see, newest first.",
     POSTS

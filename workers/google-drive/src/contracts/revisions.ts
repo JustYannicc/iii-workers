@@ -38,6 +38,7 @@ export const Revision = Schema.Struct({
 });
 
 export const listRevisions = defineFunction({
+  title: "List a file's versions",
   ...reads,
   description:
     "Lists the versions of a file of a Google Drive account, oldest first. Their content is bytes and is not read here.",
@@ -51,6 +52,7 @@ export const listRevisions = defineFunction({
 });
 
 export const getRevision = defineFunction({
+  title: "Show a version's details",
   ...reads,
   description: "Reads what is known about one version of a file.",
   error: Failure,

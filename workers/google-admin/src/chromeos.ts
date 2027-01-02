@@ -84,6 +84,7 @@ const Annotations = {
 };
 
 export const listChromeOs = defineFunction({
+  title: "List Chromebooks",
   ...reads,
   description:
     "Lists the Workspace's ChromeOS devices, optionally matching a device search or under one org unit.",
@@ -119,6 +120,7 @@ export const listChromeOs = defineFunction({
 });
 
 export const getChromeOs = defineFunction({
+  title: "Show a Chromebook",
   ...reads,
   description: "Reads one ChromeOS device.",
   error: Failure,
@@ -128,6 +130,7 @@ export const getChromeOs = defineFunction({
 });
 
 export const updateChromeOs = defineFunction({
+  title: "Change a Chromebook's details",
   ...asks(
     "google-admin::chromeos::update",
     `Changes a ChromeOS device's annotations (user, location, asset id, notes) or moves it to an org unit, whose policies then apply. ${HANDS_BACK}`
@@ -149,6 +152,7 @@ export const updateChromeOs = defineFunction({
 export const describeUpdateChromeOs = describeContract(updateChromeOs);
 
 export const moveChromeOs = defineFunction({
+  title: "Move Chromebooks to another unit",
   ...asks(
     "google-admin::chromeos::move",
     "Moves ChromeOS devices into one org unit, whose policies then apply. The person reads every serial number, so as many go in one call as fit in their line."
@@ -163,6 +167,7 @@ export const moveChromeOs = defineFunction({
 export const describeMoveChromeOs = describeContract(moveChromeOs);
 
 export const changeChromeOsStatus = defineFunction({
+  title: "Disable or enable Chromebooks",
   ...asks(
     "google-admin::chromeos::change-status",
     "Disables ChromeOS devices, such as lost ones, or enables them again, which uses a licence each. A disabled device goes on using its licence, and without forced re-enrollment disabling can fail. The person reads every serial number, so as many go in one call as fit in their line. Deprovisioning is not among them: google-admin::chromeos::deprovision says why."
@@ -186,6 +191,7 @@ export const describeChangeChromeOsStatus =
   describeContract(changeChromeOsStatus);
 
 export const deprovisionChromeOs = defineFunction({
+  title: "Stop managing a Chromebook",
   ...administers("google-admin::chromeos::deprovision", {
     capability:
       "deprovisioning a device, which has to be wiped before it can be managed again",
@@ -214,6 +220,7 @@ export const describeDeprovisionChromeOs =
   describeContract(deprovisionChromeOs);
 
 export const countChromeOs = defineFunction({
+  title: "Count Chromebooks",
   ...reads,
   description:
     "Counts the ChromeOS devices matching a device search, or under one org unit.",

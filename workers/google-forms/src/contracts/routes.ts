@@ -325,6 +325,7 @@ export const setEmailNotifications = change({
 });
 
 export const shortLink = defineFunction({
+  title: "Make a short link (not offered)",
   ...refusingRead({
     capability: "the short forms.gle link",
     does: "Answers the short link to a form.",

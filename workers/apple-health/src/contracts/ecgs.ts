@@ -26,6 +26,7 @@ export const EcgEntry = Schema.Struct({
 });
 
 export const listEcgs = defineFunction({
+  title: "List ECGs",
   description:
     "The ECGs (electrocardiograms) an Apple Watch recorded, as an Apple Health export.zip in iii's storage worker holds them: each one's name and day, by name, a page at a time. Reads only the zip's directory, by ranged reads, however large the export. The health layer has no kind for ECGs, so this, with apple-health::ecgs::get, is where they are read.",
   error: Schema.Union([ExportUnreadable]),
@@ -60,6 +61,7 @@ const optionalText = (description: string) =>
   Schema.optionalKey(Schema.String.annotate({ description }));
 
 export const getEcg = defineFunction({
+  title: "Read an ECG",
   description:
     "One ECG from an Apple Health export.zip in iii's storage worker: when it was recorded, Apple's classification (such as Sinus Rhythm or Atrial Fibrillation), the symptoms the person noted, the device, the sampling rate, and every voltage sample in order. The CSV's name and date of birth lines are never returned. Fields Apple wrote in another language than English are left out; the voltages are always there.",
   error: Schema.Union([ExportUnreadable, NoSuchEcg]),

@@ -60,6 +60,7 @@ export const planned = (id: string, does: string, plan: Plan) => {
 };
 
 export const downloadFolder = defineFunction({
+  title: "Download a folder (not offered)",
   ...reads,
   ...planned(
     "google-drive::folders::download",
@@ -86,6 +87,7 @@ export const downloadFolder = defineFunction({
 });
 
 export const listActivity = defineFunction({
+  title: "See what happened to a file",
   ...reads,
   ...planned(
     "google-drive::activity::list",
@@ -149,6 +151,7 @@ export const listActivity = defineFunction({
 });
 
 export const listLabelDefinitions = defineFunction({
+  title: "List the labels on offer",
   ...reads,
   ...planned(
     "google-drive::label-definitions::list",

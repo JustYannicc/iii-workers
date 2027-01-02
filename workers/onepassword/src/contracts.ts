@@ -36,6 +36,7 @@ const backend = {
 } as const;
 
 export const put = defineFunction({
+  title: "Keep a secret in 1Password",
   callerBound: true,
   ...backend,
   description:
@@ -51,6 +52,7 @@ export const put = defineFunction({
 });
 
 export const get = defineFunction({
+  title: "Read a kept secret from 1Password",
   callerBound: true,
   ...backend,
   description:
@@ -69,6 +71,7 @@ export const get = defineFunction({
 });
 
 export const remove = defineFunction({
+  title: "Delete a kept secret from 1Password",
   callerBound: true,
   ...backend,
   description:
@@ -143,6 +146,7 @@ export const StatusReason = Schema.Literals([
 ]);
 
 export const status = defineFunction({
+  title: "Check whether 1Password can keep secrets",
   description:
     "Whether the worker can keep secrets in 1Password: a token is set, a vault is configured, and that vault is reachable with the token, as a service account or through a 1Password Connect server (then through says so). Never a value or an item's title.",
   id: "onepassword::status",
@@ -199,6 +203,7 @@ export const status = defineFunction({
 export const PROBE_NAME = "IIIVERIFY_CALLER_CHECK_PROBE";
 
 export const callerCheck = defineFunction({
+  title: "Test that other workers are refused",
   description:
     "Proves the secrets worker refuses a worker that is not one of its managers: asks secrets::access to share a reserved name no secret has, and reports what secrets answered. A secrets worker that checks callers refuses (SECRET_FORBIDDEN); a secrets worker without this check answers SECRET_NOT_FOUND. Nothing is written either way, and nothing is tried while that name exists.",
   id: "onepassword::caller-check",
@@ -222,6 +227,7 @@ export const callerCheck = defineFunction({
 export const ROUND_TRIP_PREFIX = "IIIVERIFY_ONEPASSWORD_ROUND_TRIP";
 
 export const roundTrip = defineFunction({
+  title: "Test keeping a secret in 1Password",
   callerBound: true,
   description:
     "Proves the secrets worker keeps values in 1Password, end to end: as a worker of its own, this creates a probe secret of the run's own, IIIVERIFY_ONEPASSWORD_ROUND_TRIP_ and a random part, with itself as its only reader (compare-and-set), checks the record says this worker keeps it, reads it back (resolve), rotates it and reads it back again, deletes it, and waits until every 1Password item made for it is gone. Answers which step failed, never a value; a run that fails part way deletes the probe it made before it answers, and touches no other secret, so a probe an interrupted run left stays for a person to delete. Each run spends about six 1Password requests, so only `iii call` (a caller named iii-cli:…) runs it, refused otherwise (step caller, code CALLER_REFUSED), and one at a time (step busy while another runs).",
@@ -268,6 +274,7 @@ const logins = {
 } as const;
 
 export const findLogins = defineFunction({
+  title: "Find logins for a website",
   callerBound: true,
   ...logins,
   description:
@@ -301,6 +308,7 @@ export const findLogins = defineFunction({
 });
 
 export const releaseLogin = defineFunction({
+  title: "Hand over a login for a website",
   callerBound: true,
   ...logins,
   description:

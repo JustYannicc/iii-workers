@@ -65,6 +65,7 @@ export const Permission = Schema.Struct({
 const On = FileId.annotate({ description: "The file or shared drive's id." });
 
 export const listPermissions = defineFunction({
+  title: "List who has access",
   ...reads,
   description:
     "Lists who may see, comment on or change a file or shared drive of a Google Drive account, and how; with published_view also who may answer a Google Form once it is published.",
@@ -96,6 +97,7 @@ export const listPermissions = defineFunction({
 });
 
 export const getPermission = defineFunction({
+  title: "Show one person's access",
   ...reads,
   description: "Reads one permission of a file or shared drive.",
   error: Failure,
@@ -427,6 +429,7 @@ export const AccessProposal = Schema.Struct({
 });
 
 export const listAccessProposals = defineFunction({
+  title: "List requests for access",
   ...reads,
   description:
     "Lists the requests for access waiting on a file of a Google Drive account. Only someone who can share the file may list them.",
@@ -444,6 +447,7 @@ export const listAccessProposals = defineFunction({
 });
 
 export const getAccessProposal = defineFunction({
+  title: "Show a request for access",
   ...reads,
   description: "Reads one request for access to a file.",
   error: Failure,

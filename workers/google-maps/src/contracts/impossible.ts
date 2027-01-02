@@ -63,6 +63,7 @@ const wouldAsk = (spec: Impossible) => ({
 const optional = Schema.optionalKey;
 
 export const startNavigation = defineFunction({
+  title: "Start navigation (not offered)",
   ...wouldRun({
     capability: "Turn-by-turn navigation",
     does: "Starts spoken turn-by-turn guidance to a place.",
@@ -79,6 +80,7 @@ export const startNavigation = defineFunction({
 });
 
 export const downloadOfflineMap = defineFunction({
+  title: "Download an offline map (not offered)",
   ...wouldRun({
     capability: "Downloading an offline map",
     does: "Saves the map of an area for use without a connection.",
@@ -95,6 +97,7 @@ export const downloadOfflineMap = defineFunction({
 });
 
 export const shareLocation = defineFunction({
+  title: "Share your location (not offered)",
   ...wouldAsk({
     capability: "Sharing one's live location",
     does: "Shares the person's live location or trip progress with someone.",
@@ -113,6 +116,7 @@ export const shareLocation = defineFunction({
 });
 
 export const saveParking = defineFunction({
+  title: "Save where you parked (not offered)",
   ...wouldRun({
     capability: "Saving where one parked",
     does: "Marks where the person parked.",
@@ -125,6 +129,7 @@ export const saveParking = defineFunction({
 });
 
 export const openLiveView = defineFunction({
+  title: "Open Live View (not offered)",
   ...impossible({
     capability: "Live View and Immersive View",
     does: "Shows the way through the camera, or a place in 3D.",
@@ -139,6 +144,7 @@ export const openLiveView = defineFunction({
 });
 
 export const reportIncident = defineFunction({
+  title: "Report an incident (not offered)",
   ...wouldAsk({
     capability: "Reporting an incident on the road",
     does: "Reports a crash, a slowdown, a closure or a speed check on the road.",

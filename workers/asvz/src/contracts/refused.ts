@@ -44,6 +44,7 @@ export const courseRegistration = asked(
 
 export const registerForCourse = Object.assign(
   defineFunction({
+    title: "Book a course (not offered)",
     approvalDescribe: describeId({ id: "asvz::registrations::create" }),
     description: `Registers the member for a paid course. Not offered, so it always fails with NotOffered: ${PAYMENT}`,
     error: Schema.Union([...Failure.members, NeedsPersonApproval, NotOffered]),
@@ -77,6 +78,7 @@ export const renewal = asked(
 
 export const renewMembership = Object.assign(
   defineFunction({
+    title: "Renew a membership (not offered)",
     approvalDescribe: describeId({ id: "asvz::memberships::renew" }),
     description: `Renews, extends or applies for an ASVZ membership. Not offered, so it always fails with NotOffered: ${PAYMENT}`,
     error: Schema.Union([...Failure.members, NeedsPersonApproval, NotOffered]),
@@ -101,6 +103,7 @@ const AT_THE_DOOR =
 
 export const showCard = Object.assign(
   defineFunction({
+    title: "Show your card (not offered)",
     description: `Shows the member's ASVZ card to get in. Always fails with NotPossible: ${AT_THE_DOOR}`,
     error: Schema.Union([Failure, NotPossible]),
     id: "asvz::card::show",

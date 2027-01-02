@@ -34,6 +34,7 @@ export const DatasetSummary = Schema.Struct({
 });
 
 export const searchDatasets = defineFunction({
+  title: "Search open data",
   description:
     "Searches opendata.swiss, the national open-data catalogue (federal offices, cantons, cities, SBB and other public companies): what is published about a subject, by whom, in which formats.",
   error: SourceFailure,
@@ -78,6 +79,7 @@ export const Resource = Schema.Struct({
 });
 
 export const getDataset = defineFunction({
+  title: "Show a dataset",
   description:
     "Describes one dataset of opendata.swiss: what it holds, who publishes it, its licence, how often it changes, and its files with their formats.",
   error: Schema.Union([SourceFailure, NotFound]),
@@ -95,6 +97,7 @@ export const getDataset = defineFunction({
 });
 
 export const fetchDataset = defineFunction({
+  title: "Read a dataset's file",
   description:
     "Reads one file of an opendata.swiss dataset into rows: CSV, JSON or GeoJSON, filtered by column values and paged. Use swiss-open-data::datasets::get first to pick the file.",
   error: Schema.Union([SourceFailure, NotFound, TooLarge, UnreadableFormat]),

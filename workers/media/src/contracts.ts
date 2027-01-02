@@ -151,6 +151,7 @@ export const DetailsDone = Schema.Struct({ ...finished, details: Details });
 export type DetailsDone = typeof DetailsDone.Type;
 
 export const details = defineFunction({
+  title: "Show what a video or audio link is",
   description: `What a video or audio link is: title, author, length, kind, whether it is live, and which caption languages it has. Nothing is downloaded. ${polling} ${failures}`,
   error: MediaFailed,
   id: "media::details",
@@ -174,6 +175,7 @@ export const CaptionsDone = Schema.Struct({
 export type CaptionsDone = typeof CaptionsDone.Type;
 
 export const captions = defineFunction({
+  title: "Get a video's captions",
   description: `The captions a video's site has, as timed segments: the written ones in the language asked or spoken, else the site's automatic ones in the language spoken. Nothing is transcribed; a video without captions fails with reason no_captions (use media::transcript). ${polling} ${failures}`,
   error: MediaFailed,
   id: "media::captions",
@@ -206,6 +208,7 @@ export const TranscriptDone = Schema.Struct({
 export type TranscriptDone = typeof TranscriptDone.Type;
 
 export const transcript = defineFunction({
+  title: "Get what is said in a video or audio",
   description: `What is said in a video or audio, as timed segments: its captions where the site has them, else its audio put into words by a local Whisper model (minutes for an hour). Give a link, or a file in iii's storage worker. Check source and warnings before trusting the words. ${polling} A video without speech fails with reason no_text. ${failures}`,
   error: MediaFailed,
   id: "media::transcript",
@@ -255,6 +258,7 @@ export const DownloadDone = Schema.Struct({
 export type DownloadDone = typeof DownloadDone.Type;
 
 export const download = defineFunction({
+  title: "Download a video or its audio",
   description: `Downloads the video, or its audio alone, from a link into iii's storage worker, and answers with where it is. Get it with storage::presignUrl (method GET, a link a player can seek in) or storage::getObject in ranges. Files are deleted after a while (a setting). ${polling} ${failures}`,
   error: MediaFailed,
   id: "media::download",
@@ -293,6 +297,7 @@ const Ability = Schema.Struct({
 });
 
 export const status = defineFunction({
+  title: "Check what media can do",
   description:
     "Says what the media worker can do on this engine right now: ask sites about video and audio, fetch captions, put speech into words, keep downloads in storage. Each entry says, when it is not ready, what is missing. Call it when a media function fails with reason unavailable.",
   id: "media::status",

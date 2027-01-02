@@ -149,6 +149,7 @@ const Result = Schema.Struct({
 });
 
 export const listTools = defineFunction({
+  title: "List command-line tools",
   description:
     "Lists the command-line tools that work with the person's connected accounts, with the service and account of each and whether the tool itself last answered as it.",
   id: "command-line::tools::list",
@@ -179,6 +180,7 @@ export const listTools = defineFunction({
 });
 
 export const read = defineFunction({
+  title: "Run a command that only reads",
   description:
     "Runs one command of a command-line tool that only reads, as a connected account, and returns what it printed. A request that would change something is stopped, whatever the command is called.",
   error: Failure,
@@ -258,6 +260,7 @@ export const running = askedWithTotals(
 const RUN = "command-line::run";
 
 export const run = defineFunction({
+  title: "Run a command",
   approvalDescribe: describeId({ id: RUN }),
   description:
     "Runs one command of a command-line tool that may change something, as a connected account. It acts in the person's name, so it runs only after the person approves exactly this command. Every command, a short one too, needs somebody who was shown the whole call; otherwise it fails with NeedsPersonApproval, not_shown_in_full.",
@@ -275,6 +278,7 @@ export const describeRun = describeContract({
 });
 
 export const checkTools = defineFunction({
+  title: "Check the command-line tools",
   description:
     "Tries the tools as each connected account, so the lists say what works. It runs at start, on a timer and when connect says an account changed (it observes connect::accounts::on-changed); agents do not call it.",
   id: "command-line::check",

@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 import { account, Failure, NumericId, RequestKey, site } from "./shared.ts";
 
 export const downloadAttachment = defineFunction({
+  title: "Download an attachment",
   description:
     "Downloads an attachment of a customer request, or its thumbnail, as base64, by the id jira-service-management::api::get-attachments-for-request lists.",
   error: Failure,

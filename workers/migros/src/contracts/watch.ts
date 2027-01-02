@@ -34,6 +34,7 @@ export const SlotWatch = Schema.Struct({
 export type SlotWatch = typeof SlotWatch.Type;
 
 export const watchSlots = defineFunction({
+  title: "Watch for a free delivery slot",
   onBehalf: "nobody_else",
   ...writes,
   description:
@@ -62,6 +63,7 @@ export const watchSlots = defineFunction({
 });
 
 export const unwatchSlots = defineFunction({
+  title: "Stop watching for a slot",
   onBehalf: "nobody_else",
   guard: { facts: () => ({ effect: "write" as const }) },
   description: "Ends a slot watch.",
@@ -72,6 +74,7 @@ export const unwatchSlots = defineFunction({
 });
 
 export const listWatches = defineFunction({
+  title: "List the slots being watched",
   ...readOnly,
   description: "Lists the slot watches running.",
   id: "migros::watch::list",

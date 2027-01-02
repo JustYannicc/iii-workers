@@ -168,6 +168,7 @@ const jobReport = Schema.Struct({
 });
 
 export const downloadFile = defineFunction({
+  title: "Download a file",
   description:
     "Downloads one file from GitLab, by its kind: package_file, generic_package_file, upload (a file attached to a text or a comment, by its link) or upload_by_id, lfs_file (the file itself, not its pointer), avatar, or job_report (one report of a job by its type, from GitLab 19.4). Text comes back as text; anything else as base64. A project's or group's export is gitlab::export::download. What a job left behind (its artifacts) is not here either: gitlab::job::latest-artifacts by a branch and the job's name, gitlab::job::artifact and gitlab::job::artifacts by its number.",
   error: Refusal,
@@ -187,6 +188,7 @@ export const downloadFile = defineFunction({
 });
 
 export const downloadExport = defineFunction({
+  title: "Download an export",
   description:
     "Downloads the finished export of a GitLab project or group: the whole of it as one archive, base64 bytes. A project's has its repository and wiki, uploads, LFS files and snippets, its issues and merge requests with every comment, its members, pipelines and the vulnerabilities found in it, with people's names and addresses: public ones, those invited to the project and those of its commits. A group's has its members, epics, wiki and subgroups, not its projects. CI/CD variables, job logs and artifacts are not in it. 404 when there is none: this starts none, a person does in GitLab.",
   error: Refusal,

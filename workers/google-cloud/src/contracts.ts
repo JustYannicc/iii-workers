@@ -84,6 +84,7 @@ const Operation = Schema.Struct({
 });
 
 export const listProjects = defineFunction({
+  title: "List projects",
   ...reads,
   id: "google-cloud::projects::list",
   description:
@@ -105,6 +106,7 @@ export const listProjects = defineFunction({
 });
 
 export const getProject = defineFunction({
+  title: "Show a project",
   ...reads,
   id: "google-cloud::projects::get",
   description: "Reads the current state of one Google Cloud project.",
@@ -114,6 +116,7 @@ export const getProject = defineFunction({
 });
 
 export const createProject = defineFunction({
+  title: "Create a project",
   ...writes,
   readOnly: false,
   onBehalf: "nobody_else",
@@ -134,6 +137,7 @@ export const createProject = defineFunction({
 });
 
 export const getOperation = defineFunction({
+  title: "Check a running change",
   ...reads,
   id: "google-cloud::operations::get",
   description:
@@ -153,6 +157,7 @@ export const getOperation = defineFunction({
 });
 
 export const listServices = defineFunction({
+  title: "List services switched on",
   ...reads,
   id: "google-cloud::services::list",
   description: "Lists the services enabled on one project.",
@@ -165,6 +170,7 @@ export const listServices = defineFunction({
 });
 
 export const getService = defineFunction({
+  title: "Check whether a service is on",
   ...reads,
   id: "google-cloud::services::get",
   description:
@@ -179,6 +185,7 @@ export const getService = defineFunction({
 });
 
 export const enableServices = defineFunction({
+  title: "Switch services on",
   ...writes,
   readOnly: false,
   onBehalf: "nobody_else",
@@ -212,6 +219,7 @@ const Callback = Schema.Union([
 ]);
 
 export const setupOAuthClients = defineFunction({
+  title: "Show how to set up Google sign-in",
   ...reads,
   id: "google-cloud::oauth-clients::setup",
   description:

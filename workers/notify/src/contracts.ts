@@ -45,6 +45,7 @@ export const statusChanged = defineFunction({
   output: counts,
 });
 export const deliveryStatus = defineFunction({
+  title: "Check notifications",
   id: "notify::status",
   readOnly: true,
   description:
@@ -82,6 +83,7 @@ export const NotForCaller = deliveryFailure("NotForCaller");
 
 /** The notices iii shows until they are over: whole, with what a device never gets. */
 export const notices = defineFunction({
+  title: "List recent notices",
   callerBound: true,
   id: "notify::notices",
   readOnly: true,
@@ -118,6 +120,7 @@ export const notices = defineFunction({
 
 /** What iii's harness calls as its `notices.phone_function`. The words and the link are notify's. */
 export const chatNotice = defineFunction({
+  title: "Tell the person about a chat",
   // The harness takes a failure for a notice that may have rung, and never sends it again.
   answersUnnamed: true,
   callerBound: true,
@@ -189,6 +192,7 @@ export const tellWay = defineFunction({
  * different notices open the same page.
  */
 export const notify = defineFunction({
+  title: "Send yourself a notification",
   description:
     "Send one notice to the configured personal destination. The device route requires an approved producer and a stable deliveryId. Success confirms service acceptance only.",
   error: Failure,
@@ -231,6 +235,7 @@ export const notify = defineFunction({
 
 /** A relay restart can lose the cache. Only the producer knows if the item still waits. */
 export const delivery = defineFunction({
+  title: "Check whether a notice arrived",
   callerBound: true,
   id: "notify::delivery",
   readOnly: true,
@@ -245,6 +250,7 @@ export const delivery = defineFunction({
 
 /** A worker takes back its own notice once it is over. This never resolves what it was about. */
 export const withdraw = defineFunction({
+  title: "Take back a notice",
   callerBound: true,
   id: "notify::withdraw",
   onBehalf: "nobody_else",

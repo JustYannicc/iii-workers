@@ -189,6 +189,7 @@ export const WriteCheck = Schema.Struct({
 export type WriteCheck = typeof WriteCheck.Type;
 
 export const listServices = defineFunction({
+  title: "List watching services",
   description:
     "The watching services on this engine and what each can do through this layer.",
   id: "watching::services::list",
@@ -211,6 +212,7 @@ export const listServices = defineFunction({
 });
 
 export const listLists = defineFunction({
+  title: "List your lists",
   description:
     "The person's lists on every watching service: Watch Later, watchlists, playlists, On Deck and continue watching.",
   id: "watching::lists::list",
@@ -224,6 +226,7 @@ export const listLists = defineFunction({
 });
 
 export const listListItems = defineFunction({
+  title: "Show what's on a list",
   description: "The items on one of the person's lists, in the list's order.",
   error: One,
   id: "watching::list-items::list",
@@ -258,6 +261,7 @@ const listChange = {
 };
 
 export const addToList = defineFunction({
+  title: "Add to a list",
   description:
     "Puts an item on one of the person's lists in the service itself.",
   error: One,
@@ -268,6 +272,7 @@ export const addToList = defineFunction({
 });
 
 export const removeFromList = defineFunction({
+  title: "Remove from a list",
   description:
     "Takes an item off one of the person's lists in the service itself.",
   error: One,
@@ -280,6 +285,7 @@ export const removeFromList = defineFunction({
 });
 
 export const listSubscriptions = defineFunction({
+  title: "List what you follow or pay for",
   description:
     "What the person follows, subscribes to or pays for, on every watching service: channels, streamers, creators, memberships.",
   id: "watching::subscriptions::list",
@@ -293,6 +299,7 @@ export const listSubscriptions = defineFunction({
 });
 
 export const listReleases = defineFunction({
+  title: "List what's new",
   description:
     "What came out since a moment from everything the person follows, newest first, across every watching service.",
   id: "watching::releases::list",
@@ -306,6 +313,7 @@ export const listReleases = defineFunction({
 });
 
 export const getProgress = defineFunction({
+  title: "Show how far you got",
   description:
     "How far the person got in these items, as the service keeps it.",
   error: One,
@@ -328,6 +336,7 @@ export const getProgress = defineFunction({
 });
 
 export const setProgress = defineFunction({
+  title: "Set how far you got",
   description:
     "Sets where the person stands in an item, in the service itself, and reads it back to say whether the service has it so.",
   error: One,
@@ -345,6 +354,7 @@ export const setProgress = defineFunction({
 });
 
 export const setWatched = defineFunction({
+  title: "Mark as watched or not watched",
   description:
     "Marks an item watched or not watched in the service itself, and reads it back to say whether the service has it so. The history here is changed with watching::history::record or correct.",
   error: One,

@@ -46,6 +46,7 @@ export const refusing = <C extends object, R extends NotPossible | NotOffered>(
 
 export const consoleOpen = refusing(
   defineFunction({
+    title: "Open the AWS Console (not offered)",
     ...refuses,
     description:
       "Opens the AWS Management Console as an account and role, as the access portal's account link does. Always fails with NotPossible: the link is a console session.",
@@ -64,6 +65,7 @@ export const consoleOpen = refusing(
 
 export const credentialsGet = refusing(
   defineFunction({
+    title: "Get access keys (not offered)",
     ...refuses,
     description:
       "Gives the access keys of an account and role, as the access portal's 'Access keys' button does. Always fails with NotPossible: they are credentials.",
@@ -83,6 +85,7 @@ export const credentialsGet = refusing(
 
 export const mfaRegister = refusing(
   defineFunction({
+    title: "Register a second factor (not offered)",
     ...refuses,
     description:
       "Registers or removes an MFA device for the person's access portal sign-in. Always fails with NotPossible: it changes how the person signs in.",
@@ -102,6 +105,7 @@ export const mfaRegister = refusing(
 
 export const applicationsList = refusing(
   defineFunction({
+    title: "List other applications (not offered)",
     ...refuses,
     description:
       "Lists the applications the access portal shows besides AWS accounts (its Applications tab). Fails with NotOffered, naming what it needs.",
@@ -141,6 +145,7 @@ const objectInput = Schema.Struct({
 
 export const download = refusing(
   defineFunction({
+    title: "Download from S3 (not offered)",
     ...refuses,
     description:
       "Brings one object from S3 into iii's storage, as an AWS account and role. Fails with NotOffered, naming what it needs: the presigned link must not pass through a worker.",
@@ -158,6 +163,7 @@ export const download = refusing(
 
 export const upload = refusing(
   defineFunction({
+    title: "Upload to S3 (not offered)",
     ...refuses,
     description:
       "Puts an object from iii's storage into S3, as an AWS account and role. Fails with NotOffered, naming what it needs: the presigned link must not pass through a worker.",

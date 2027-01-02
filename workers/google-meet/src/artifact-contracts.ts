@@ -24,6 +24,7 @@ const TranscriptId = IdOf(
 );
 
 export const listRecordings = defineFunction({
+  title: "List recordings",
   ...reads,
   description:
     "Lists the recordings of a conference, oldest first, each with its MP4 file in Google Drive.",
@@ -42,6 +43,7 @@ export const listRecordings = defineFunction({
 });
 
 export const getRecording = defineFunction({
+  title: "Show a recording",
   ...reads,
   description: "Reads one recording of a conference and where its file is.",
   error: Failure,
@@ -57,6 +59,7 @@ export const getRecording = defineFunction({
 });
 
 export const listTranscripts = defineFunction({
+  title: "List transcripts",
   ...reads,
   description:
     "Lists the transcripts of a conference, oldest first, each with its Google Doc. Read the words with google-meet::transcript-entries::list, or the Doc with google-drive::files::read.",
@@ -75,6 +78,7 @@ export const listTranscripts = defineFunction({
 });
 
 export const getTranscript = defineFunction({
+  title: "Show a transcript's details",
   ...reads,
   description: "Reads one transcript of a conference and where its Doc is.",
   error: Failure,
@@ -88,6 +92,7 @@ export const getTranscript = defineFunction({
 });
 
 export const listTranscriptEntries = defineFunction({
+  title: "Read what was said",
   ...reads,
   description:
     "Reads what was said in a transcript, in order: each entry is one person speaking, with when and in which language. Each entry's text is cut at the entryTextLimit setting.",
@@ -107,6 +112,7 @@ export const listTranscriptEntries = defineFunction({
 });
 
 export const getTranscriptEntry = defineFunction({
+  title: "Read one thing that was said",
   ...reads,
   description: "Reads one entry of a transcript: who spoke, when, and what.",
   error: Failure,
@@ -123,6 +129,7 @@ export const getTranscriptEntry = defineFunction({
 });
 
 export const listSmartNotes = defineFunction({
+  title: "List Gemini's notes",
   ...reads,
   description:
     "Lists the notes Gemini took in a conference, oldest first, each with its Google Doc for google-drive::files::read.",
@@ -141,6 +148,7 @@ export const listSmartNotes = defineFunction({
 });
 
 export const getSmartNote = defineFunction({
+  title: "Show Gemini's notes of a meeting",
   ...reads,
   description:
     "Reads one of Gemini's notes of a conference and where its Doc is.",

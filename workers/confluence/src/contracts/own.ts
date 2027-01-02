@@ -122,6 +122,7 @@ export class MadeNotDraft extends Schema.TaggedError<MadeNotDraft>()(
 }
 
 export const createDraft = defineFunction({
+  title: "Create a draft",
   description:
     "Creates an unpublished draft of a new Confluence page or blog post, from text or storage format. Only the person can find it until they share or publish it, and nobody it mentions is told before that. Publishing it asks the person: confluence::api::update-page or confluence::api::update-blog-post with body.status current. So does changing the draft: the same with body.status draft and version 1.",
   error: Schema.Union([Failure, MadeNotDraft]),

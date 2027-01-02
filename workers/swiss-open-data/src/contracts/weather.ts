@@ -13,6 +13,7 @@ const where = {
 };
 
 export const forecast = defineFunction({
+  title: "Show the weather forecast",
   description:
     "MeteoSwiss's daily forecast for a postcode or a point, up to nine days: low and high temperature, rain, and MeteoSwiss's weather symbol. It is the forecast of the station that fits the place best by distance and height; caution says when that one still lies much higher, lower or further away.",
   error: Schema.Union([SourceFailure, NotFound]),
@@ -101,6 +102,7 @@ export const Warning = Schema.Struct({
 export type Warning = typeof Warning.Type;
 
 export const warnings = defineFunction({
+  title: "List weather warnings",
   description:
     "MeteoSwiss's official weather warnings in force or announced (see onset), for a postcode, a point or all of Switzerland, the highest level first: storms, thunderstorms, heavy rain and snow, heat, frost, black ice, forest fire.",
   error: Schema.Union([SourceFailure, NotFound]),

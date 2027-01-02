@@ -45,6 +45,7 @@ export const CodeHit = Schema.Struct({
 });
 
 export const searchCode = defineFunction({
+  title: "Search code",
   description:
     "Searches the code of GitLab repositories. Within a project it works on every GitLab; across a group or all of GitLab only where the instance has advanced or exact code search.",
   error: Failure,
@@ -64,6 +65,7 @@ export const searchCode = defineFunction({
 });
 
 export const searchIssues = defineFunction({
+  title: "Search issues",
   description: "Searches GitLab issues by words in their title or description.",
   error: Failure,
   id: "gitlab::search::issues",
@@ -76,6 +78,7 @@ export const searchIssues = defineFunction({
 });
 
 export const searchMrs = defineFunction({
+  title: "Search merge requests",
   description:
     "Searches GitLab merge requests by words in their title or description.",
   error: Failure,
@@ -89,6 +92,7 @@ export const searchMrs = defineFunction({
 });
 
 export const searchRepos = defineFunction({
+  title: "Search projects",
   description: "Searches GitLab projects by name, across GitLab or in a group.",
   error: Failure,
   id: "gitlab::search::repos",
@@ -106,6 +110,7 @@ export const searchRepos = defineFunction({
 });
 
 export const searchCommits = defineFunction({
+  title: "Search commits",
   description:
     "Searches commit messages. Within a project it works on every GitLab; across a group or all of GitLab only with advanced search.",
   error: Failure,
@@ -129,6 +134,7 @@ export const Release = Schema.Struct({
 });
 
 export const listReleases = defineFunction({
+  title: "List releases",
   description: "Lists a GitLab project's releases, newest first.",
   error: Failure,
   id: "gitlab::release::list",
@@ -141,6 +147,7 @@ export const listReleases = defineFunction({
 });
 
 export const viewRelease = defineFunction({
+  title: "Read a release",
   description: "Reads one GitLab release by its tag, with its notes.",
   error: Failure,
   id: "gitlab::release::view",

@@ -59,6 +59,7 @@ export const LibraryItem = Schema.Struct({
 export type LibraryItem = typeof LibraryItem.Type;
 
 export const listLibrary = defineFunction({
+  title: "List your books",
   description:
     "Lists the books in the person's Audible library, newest purchase first, with how far they are in each and the marketplace each is in. Without a marketplace it reads every marketplace the account reaches and merges them; page and limit then apply in each marketplace, so a page holds up to limit items from each. One page is rarely the whole library: next_page says that more books may follow, cut_off that some may be missing which no page has. Pre-orders are not in it until they are released: audible::orders::list has them.",
   error: Failure,
@@ -113,6 +114,7 @@ export const listLibrary = defineFunction({
 });
 
 export const getLibraryItem = defineFunction({
+  title: "Show a book you own",
   description:
     "Reads one book in the person's Audible library: whether it is theirs, how far they are, whether it can still be returned.",
   error: Failure,
@@ -131,6 +133,7 @@ export const Position = Schema.Struct({
 });
 
 export const getPositions = defineFunction({
+  title: "Show where you stopped listening",
   description:
     "Where the person stopped listening in each of up to 25 books, as their Audible app would resume.",
   error: Failure,
@@ -168,6 +171,7 @@ export const BOOKMARKS_PLAN: Plan = {
 
 export const listBookmarks = Object.assign(
   defineFunction({
+    title: "List bookmarks (not offered)",
     description: `Lists the bookmarks, notes and clips the person made in one book. Not possible yet: ${BOOKMARKS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     id: "audible::bookmarks::list",
@@ -193,6 +197,7 @@ export const Order = Schema.Struct({
 });
 
 export const listOrders = defineFunction({
+  title: "List your orders",
   description:
     "Lists the person's Audible orders of about the last six months in one marketplace (us unless given), pre-orders among them: the only place a pre-order shows before it is released.",
   error: Failure,
@@ -217,6 +222,7 @@ export const POSITION_PLAN: Plan = {
 
 export const setPosition = Object.assign(
   defineFunction({
+    title: "Set where you stopped (not offered)",
     description: `Sets where listening stopped in a book, as the person's Audible apps will resume. Not possible yet: ${POSITION_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     guard: {
@@ -257,6 +263,7 @@ export const Collection = Schema.Struct({
 
 export const listCollections = Object.assign(
   defineFunction({
+    title: "List collections (not offered)",
     description: `Lists the person's Audible collections with the books in each. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     id: "audible::collections::list",
@@ -269,6 +276,7 @@ export const listCollections = Object.assign(
 
 export const addToCollection = Object.assign(
   defineFunction({
+    title: "Add to a collection (not offered)",
     description: `Puts a book into one of the person's Audible collections. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     id: "audible::collections::add",
@@ -306,6 +314,7 @@ export const FINISHED_PLAN: Plan = {
 
 export const markFinished = Object.assign(
   defineFunction({
+    title: "Mark a book as finished (not offered)",
     description: `Marks a book in the person's library finished, or not finished. Not possible yet: ${FINISHED_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     guard: writes,
@@ -362,6 +371,7 @@ export const rating = asked(
 
 export const rateBook = Object.assign(
   defineFunction({
+    title: "Rate a book (not offered)",
     description: `Rates a book the person owns, overall, for the performance and for the story, with an optional review. Not possible yet: ${RATING_PLAN.reason} It fails with NotOffered, naming the route.`,
     approvalDescribe: describeId({ id: "audible::book::rate" }),
     error: Schema.Union([...Refusal.members, NeedsPersonApproval]),
@@ -392,6 +402,7 @@ export const PLUS_PLAN: Plan = {
 
 export const addPlusTitle = Object.assign(
   defineFunction({
+    title: "Add an included title (not offered)",
     description: `Adds a title the person's membership includes (audible::book::get says in_plus_catalog) to their library, while the membership lasts. Not possible yet: ${PLUS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     guard: writes,
@@ -406,6 +417,7 @@ export const addPlusTitle = Object.assign(
 
 export const removePlusTitle = Object.assign(
   defineFunction({
+    title: "Remove an included title (not offered)",
     description: `Takes a title of the Plus catalogue out of the person's library. Not possible yet: ${PLUS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     guard: writes,
@@ -424,6 +436,7 @@ export const removePlusTitle = Object.assign(
 
 export const createCollection = Object.assign(
   defineFunction({
+    title: "Create a collection (not offered)",
     description: `Creates a collection in the person's Audible library. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     guard: writes,
@@ -444,6 +457,7 @@ export const createCollection = Object.assign(
 
 export const removeFromCollection = Object.assign(
   defineFunction({
+    title: "Remove from a collection (not offered)",
     description: `Takes a book out of one of the person's Audible collections. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     guard: writes,
@@ -476,6 +490,7 @@ export const STATS_PLAN: Plan = {
 
 export const getStats = Object.assign(
   defineFunction({
+    title: "Show how long you listened",
     description: `Reads how long the person listened, by day or month, as the Audible app's statistics show. Not possible yet: ${STATS_PLAN.reason} It fails with NotOffered, naming the route.`,
     error: Refusal,
     id: "audible::stats::get",

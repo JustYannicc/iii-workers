@@ -58,6 +58,7 @@ const Message = Schema.optionalKey(
 const Target = { account, file_id: FileId, id: Id };
 
 export const listApprovals = defineFunction({
+  title: "List a file's approvals",
   ...reads,
   description: "Lists the approvals on a file of a Google Drive account.",
   error: Failure,
@@ -70,6 +71,7 @@ export const listApprovals = defineFunction({
 });
 
 export const getApproval = defineFunction({
+  title: "Show an approval",
   ...reads,
   description:
     "Reads one approval on a file: its status and each reviewer's answer.",

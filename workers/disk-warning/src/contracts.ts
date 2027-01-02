@@ -10,6 +10,7 @@ export const Report = Schema.Struct({
 });
 
 export const status = defineFunction({
+  title: "Check free disk space",
   id: "disk-warning::status",
   readOnly: true,
   description:

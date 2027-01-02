@@ -125,6 +125,7 @@ export const {
 });
 
 export const exportPresentation = defineFunction({
+  title: "Download a presentation",
   ...reads,
   description:
     "Downloads a presentation as PowerPoint (pptx), PDF or plain text (txt), base64-encoded, through the google-drive worker; larger than connect passes on is AnswerTooLarge, text longer than 2,000,000 characters is refused. ODP fails with NeedsAnotherRoute: google-drive does not export it yet. A slide as a picture is google-slides::pages::thumbnail.",

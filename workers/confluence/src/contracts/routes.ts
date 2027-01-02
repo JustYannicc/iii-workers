@@ -47,6 +47,7 @@ const AccountId = Schema.String.check(
 ).annotate({ description: "An Atlassian account id." });
 
 export const exportPage = defineFunction({
+  title: "Export a page (not offered)",
   ...refusing(
     "Exports a page as a PDF or a Word document, as its ••• menu > Export does."
   ),
@@ -62,6 +63,7 @@ export const exportPage = defineFunction({
 });
 
 export const exportSpace = defineFunction({
+  title: "Export a space (not offered)",
   ...refusing(
     "Exports a whole space as PDF, HTML, CSV or XML (Space settings > Export space)."
   ),
@@ -77,6 +79,7 @@ export const exportSpace = defineFunction({
 });
 
 export const unarchivePage = defineFunction({
+  title: "Unarchive a page (not offered)",
   ...refusingWrite(
     "Restores an archived page to the page tree (Space > Archived pages > Restore). Archiving is offered: api-v1::archive-pages.",
     "the API archives pages and has no way back"
@@ -87,6 +90,7 @@ export const unarchivePage = defineFunction({
 });
 
 export const sharePage = defineFunction({
+  title: "Share a page (not offered)",
   ...refusingWrite(
     "Shares a page or blog post with people or teams, with a note, as its Share button does: Confluence tells them by email and in their notifications.",
     "the API does not offer the Share button's notice"
@@ -103,6 +107,7 @@ export const sharePage = defineFunction({
 });
 
 export const setPublicLink = defineFunction({
+  title: "Set a public link (not offered)",
   ...refusingWrite(
     "Turns a page's public link on or off, for anyone on the internet to read it (Share > Public link), where the site allows public links.",
     "the API does not offer public links"
@@ -113,6 +118,7 @@ export const setPublicLink = defineFunction({
 });
 
 export const setReaction = defineFunction({
+  title: "React to something (not offered)",
   ...refusingWrite(
     "Likes a page, blog post or comment, or adds an emoji reaction to it, or takes either back. Who liked it is read now through the generated likes functions.",
     "the API says who liked something, and does not like"
@@ -133,6 +139,7 @@ export const setReaction = defineFunction({
 });
 
 export const listNotifications = defineFunction({
+  title: "List notifications (not offered)",
   ...refusing(
     "Lists the person's Confluence notifications, the bell's list: mentions, comments, shares and edits on what they watch."
   ),
@@ -156,6 +163,7 @@ export const listNotifications = defineFunction({
 });
 
 export const listRecent = defineFunction({
+  title: "List recent pages (not offered)",
   ...refusing(
     "Lists what the person viewed, edited or was mentioned on lately, as Confluence's Home and Recent lists do."
   ),
@@ -179,6 +187,7 @@ export const listRecent = defineFunction({
 });
 
 export const editWhiteboard = defineFunction({
+  title: "Edit a whiteboard (not offered)",
   ...refusingWrite(
     "Adds to a whiteboard: sticky notes, shapes, text, connectors or cards, described in words. Creating, reading and deleting whiteboards is offered through the generated functions.",
     "the API does not draw on a whiteboard"
@@ -200,6 +209,7 @@ export const editWhiteboard = defineFunction({
 });
 
 export const setDatabaseEntry = defineFunction({
+  title: "Change a database entry (not offered)",
   ...refusingWrite(
     "Adds a row to a Confluence database, or changes one's fields. Reading its fields, views and entries is offered through the generated functions.",
     "Atlassian's API writes entries only on sites it enrolled for that; there confluence::api::create-database-entries and confluence::api::update-database-entries do it"
@@ -222,6 +232,7 @@ export const setDatabaseEntry = defineFunction({
 });
 
 export const updateFolder = defineFunction({
+  title: "Change a folder (not offered)",
   ...refusingWrite(
     "Renames a folder in a space's page tree, or moves it under another folder or page.",
     "the API offers no change of a folder"
@@ -238,6 +249,7 @@ export const updateFolder = defineFunction({
 });
 
 export const spaceAnalytics = defineFunction({
+  title: "Show a space's visits (not offered)",
   ...refusing(
     "Reads a space's analytics: views and readers over time, and its most read pages (Space > Analytics). One page's views and viewers are offered now: api-v1::get-views, api-v1::get-viewers."
   ),
@@ -263,6 +275,7 @@ export const spaceAnalytics = defineFunction({
 });
 
 export const setPersonalSettings = defineFunction({
+  title: "Change a setting (not offered)",
   ...refusing(
     "Changes the person's own Confluence settings: email notifications and their frequency, language, time zone, editor and keyboard shortcuts (Profile > Settings)."
   ),
@@ -286,6 +299,7 @@ export const setPersonalSettings = defineFunction({
 });
 
 export const getUserEmails = defineFunction({
+  title: "List email addresses (not offered)",
   ...refusing(
     "Answers the email addresses of Atlassian accounts, where their privacy settings let the person see them."
   ),
@@ -307,6 +321,7 @@ export const getUserEmails = defineFunction({
 });
 
 export const getAdminKey = defineFunction({
+  title: "Check the admin key (not offered)",
   ...refusing(
     "Says whether the person holds an admin key, which lets a site admin see restricted content, and until when."
   ),
@@ -317,6 +332,7 @@ export const getAdminKey = defineFunction({
 });
 
 export const setAdminKey = defineFunction({
+  title: "Switch the admin key (not offered)",
   ...refusingWrite(
     "Takes an admin key for some minutes, or gives it up. Only a site or organization admin can hold one.",
     "Atlassian offers the admin key to an API token only",

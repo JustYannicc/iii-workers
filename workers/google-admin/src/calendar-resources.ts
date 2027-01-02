@@ -79,6 +79,7 @@ const onResource = {
 };
 
 export const listCalendarResources = defineFunction({
+  title: "List rooms and resources",
   ...reads,
   description:
     "Lists the Workspace's rooms and other bookable resources, optionally matching a search.",
@@ -107,6 +108,7 @@ export const listCalendarResources = defineFunction({
 });
 
 export const getCalendarResource = defineFunction({
+  title: "Show a room or resource",
   ...reads,
   description:
     "Reads one room or other bookable resource, with its calendar address.",
@@ -117,6 +119,7 @@ export const getCalendarResource = defineFunction({
 });
 
 export const createCalendarResource = defineFunction({
+  title: "Add a room or resource",
   ...asks(
     "google-admin::calendar-resources::create",
     "Adds a room or other bookable resource, for everyone to book."
@@ -136,6 +139,7 @@ export const describeCreateCalendarResource = describeContract(
 );
 
 export const updateCalendarResource = defineFunction({
+  title: "Change a room or resource",
   ...asks(
     "google-admin::calendar-resources::update",
     `Changes a bookable resource's name, building, floor, capacity, features or descriptions. Fields left out stay as they are. featureInstances is the whole list: every feature that stays is in it, and features_gone names the others. ${HANDS_BACK}`
@@ -179,6 +183,7 @@ export const describeUpdateCalendarResource = describeContract(
 );
 
 export const deleteCalendarResource = defineFunction({
+  title: "Delete a room or resource",
   ...asks(
     "google-admin::calendar-resources::delete",
     "Removes a room or other bookable resource for good. Google does not say what becomes of its bookings."

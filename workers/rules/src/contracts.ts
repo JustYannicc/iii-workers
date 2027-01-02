@@ -30,6 +30,7 @@ export const outsideDocumentsRule = outsideDocuments.contract;
  * setting): the rules' answer for a caller of kind agent.
  */
 export const check = defineFunction({
+  title: "Check a call against the rules",
   // Only the gate asking for itself is answered from a conversation, never a call it runs for a client.
   callerBound: true,
   description:
@@ -127,6 +128,7 @@ export const countAnswer = defineFunction({
 });
 
 export const list = defineFunction({
+  title: "List the rules",
   description:
     "Lists the rules as a person reads them: each rule's sentence, its examples, which functions it looks at and whether it is on, with what happens when no rule answers and what runs while the rules are not running.",
   // Before the rules have read their settings it fails, rather than show the defaults as a person's.

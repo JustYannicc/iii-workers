@@ -35,6 +35,7 @@ export const Domain = Schema.Struct({
 });
 
 export const listDomains = defineFunction({
+  title: "List domains",
   ...reads,
   description: "Lists the Workspace's domains, primary and secondary.",
   error: Failure,
@@ -44,6 +45,7 @@ export const listDomains = defineFunction({
 });
 
 export const getDomain = defineFunction({
+  title: "Show a domain",
   ...reads,
   description:
     "Reads one domain: verified or not, primary or not, its aliases.",
@@ -54,6 +56,7 @@ export const getDomain = defineFunction({
 });
 
 export const createDomain = defineFunction({
+  title: "Add a domain",
   ...administers("google-admin::domains::create", {
     capability: "another domain of the Workspace",
     does: "Adds a secondary domain to the Workspace.",
@@ -65,6 +68,7 @@ export const createDomain = defineFunction({
 export const describeCreateDomain = describeContract(createDomain);
 
 export const deleteDomain = defineFunction({
+  title: "Remove a domain",
   ...administers("google-admin::domains::delete", {
     capability: "removing a domain, with every address and site in it",
     does: "Removes a secondary domain from the Workspace.",
@@ -76,6 +80,7 @@ export const deleteDomain = defineFunction({
 export const describeDeleteDomain = describeContract(deleteDomain);
 
 export const listDomainAliases = defineFunction({
+  title: "List domain aliases",
   ...reads,
   description: "Lists the Workspace's domain aliases, or one domain's.",
   error: Failure,
@@ -85,6 +90,7 @@ export const listDomainAliases = defineFunction({
 });
 
 export const getDomainAlias = defineFunction({
+  title: "Show a domain alias",
   ...reads,
   description: "Reads one domain alias.",
   error: Failure,
@@ -94,6 +100,7 @@ export const getDomainAlias = defineFunction({
 });
 
 export const createDomainAlias = defineFunction({
+  title: "Add a domain alias",
   ...administers("google-admin::domain-aliases::create", {
     capability: "another address for everybody in a domain",
     does: "Adds a domain alias: another domain whose addresses deliver to the parent domain's users.",
@@ -105,6 +112,7 @@ export const createDomainAlias = defineFunction({
 export const describeCreateDomainAlias = describeContract(createDomainAlias);
 
 export const deleteDomainAlias = defineFunction({
+  title: "Remove a domain alias",
   ...administers("google-admin::domain-aliases::delete", {
     capability: "taking an address from everybody in a domain",
     does: "Removes a domain alias.",

@@ -36,6 +36,7 @@ const VacationInput = Schema.Struct({
   startTime: Time("When it starts answering"),
 });
 export const updateVacation = defineFunction({
+  title: "Set the automatic reply",
   ...writes,
   ...VACATION,
   approvalDescribe: describeId(VACATION),
@@ -58,6 +59,7 @@ const ImapInput = Schema.Struct({
   now: Now(Imap, "gmail::settings::imap::get"),
 });
 export const updateAnyImap = defineFunction({
+  title: "Let mail programs delete mail for good",
   ...writes,
   ...IMAP,
   approvalDescribe: describeId(IMAP),
@@ -80,6 +82,7 @@ const PopInput = Schema.Struct({
   now: Now(Pop, "gmail::settings::pop::get"),
 });
 export const updateAnyPop = defineFunction({
+  title: "Let fetched mail be deleted",
   ...writes,
   ...POP,
   approvalDescribe: describeId(POP),

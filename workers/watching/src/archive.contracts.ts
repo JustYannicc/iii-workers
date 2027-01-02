@@ -100,6 +100,7 @@ export const PlaysBrought = Schema.Struct({
 export type PlaysBrought = typeof PlaysBrought.Type;
 
 export const importArchive = defineFunction({
+  title: "Import history from another tracker",
   description:
     "Brings what another tracker kept into the watch history: plays, ratings and lists, up to 500 of each a call, under the archive's name. The same call again adds nothing. A play the history already has from a service is not doubled. dry_run answers the same counts and writes nothing. Raises no watching::on-watch.",
   error: HistoryUnavailable,
@@ -146,6 +147,7 @@ export const Archive = Schema.Struct({
 export type Archive = typeof Archive.Type;
 
 export const listArchives = defineFunction({
+  title: "List imported histories",
   description:
     "The archives of other trackers in the watch history, and how much each brought.",
   error: HistoryUnavailable,
@@ -156,6 +158,7 @@ export const listArchives = defineFunction({
 });
 
 export const removeArchive = defineFunction({
+  title: "Remove an imported history",
   calledBy:
     "A person at the engine, who undoes an import with archives/bring.ts: it takes a whole archive at once, so it is no agent's to call.",
   description:
@@ -186,6 +189,7 @@ export const removeArchive = defineFunction({
 });
 
 export const listRatings = defineFunction({
+  title: "List your ratings",
   description:
     "The person's own ratings kept here, from 0 to 10, newest first; today those an archive brought.",
   error: HistoryUnavailable,

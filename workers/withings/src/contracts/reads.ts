@@ -39,6 +39,7 @@ export const Device = Schema.Struct({
 export type Device = typeof Device.Type;
 
 export const listDevices = defineFunction({
+  title: "List your devices",
   description:
     "The devices on the Withings account, with model, battery and when each last sent data.",
   error: Failure,
@@ -74,6 +75,7 @@ export const MeasureGroup = Schema.Struct({
 export type MeasureGroup = typeof MeasureGroup.Type;
 
 export const listMeasures = defineFunction({
+  title: "List weight and other measurements",
   description:
     "Measure groups (one weigh-in, one blood pressure reading) between two moments, every type Withings has: weight and body composition, blood pressure, temperature, SpO2, pulse wave velocity, vascular age, ECG intervals, AFib.",
   error: Failure,
@@ -115,6 +117,7 @@ export const ActivityDay = Schema.Struct({
 });
 
 export const listActivity = defineFunction({
+  title: "Show daily activity",
   description:
     "Days of activity between two days: steps, distance, floors, active time and calories, heart rate zones, per device.",
   error: Failure,
@@ -138,6 +141,7 @@ export const Night = Schema.Struct({
 });
 
 export const listSleep = defineFunction({
+  title: "List nights of sleep",
   description:
     "Nights between two days, each with every number Withings gives: durations per stage, score, heart and breathing rate, snoring, breathing disturbances.",
   error: Failure,
@@ -150,6 +154,7 @@ export const listSleep = defineFunction({
 const Point = Schema.Struct({ at: Instant, value: Schema.Finite });
 
 export const sleepSeries = defineFunction({
+  title: "Show one night in detail",
   description:
     "One night at full resolution, at most 24 hours: its sleep states in order, and the minute-by-minute heart rate, breathing rate, snoring, RMSSD, SDNN and movement Withings recorded.",
   error: Schema.Union([...Failure.members, RangeRefused]),
@@ -195,6 +200,7 @@ export const WorkoutOut = Schema.Struct({
 });
 
 export const listWorkouts = defineFunction({
+  title: "List workouts",
   description:
     "Workouts between two days, with their category and every number Withings recorded.",
   error: Failure,
@@ -212,6 +218,7 @@ const Moment = Schema.Struct({
 export type Moment = typeof Moment.Type;
 
 export const intraday = defineFunction({
+  title: "Show a day's activity in detail",
   description:
     "Activity at full resolution over at most 24 hours: per moment steps, elevation, calories, distance, duration, heart rate, SpO2 and HRV where the device records them.",
   error: Schema.Union([...Failure.members, RangeRefused]),

@@ -33,6 +33,7 @@ const KeptAt = SecretReference.annotate({
 });
 
 export const getReport = defineFunction({
+  title: "Read a report (not offered)",
   ...refusing(
     "Reads an Explore report or dashboard as Zendesk shows it: its tables, with their rows."
   ),
@@ -56,6 +57,7 @@ export const getReport = defineFunction({
 });
 
 export const getBilling = defineFunction({
+  title: "Show the bill (not offered)",
   ...refusing(
     "Reads the account's Zendesk plan, its agent seats and when it renews, as Admin Center's billing page shows them."
   ),
@@ -77,6 +79,7 @@ const Conversation = Schema.Struct({
 });
 
 export const listConversations = defineFunction({
+  title: "List live chats (not offered)",
   ...refusing(
     "Lists messaging and live chat conversations, as the agent workspace shows them before they become tickets."
   ),
@@ -118,6 +121,7 @@ export const {
 });
 
 export const ticketViewers = defineFunction({
+  title: "See who has a ticket open (not offered)",
   ...refusing(
     "Says who else has a ticket open right now, as the agent workspace's collision notice does, before replying over someone."
   ),
@@ -132,6 +136,7 @@ export const ticketViewers = defineFunction({
 });
 
 export const readApp = defineFunction({
+  title: "Read an app in Zendesk (not offered)",
   ...refusing(
     "Reads what a Marketplace app shows in the ticket sidebar, such as an order lookup, for a ticket."
   ),
@@ -275,6 +280,7 @@ export const {
 });
 
 export const storeWebhookSecret = defineFunction({
+  title: "Keep a webhook's secret (not offered)",
   ...refusing(
     "Keeps a webhook's signing secret in the secret store under store_as, so whatever checks the webhook's deliveries can read it there; returns only where it is kept."
   ),

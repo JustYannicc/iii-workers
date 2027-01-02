@@ -157,6 +157,7 @@ const Watched = Schema.Struct({
 });
 
 export const startWatchingIssue = defineFunction({
+  title: "Watch an issue",
   description:
     "Has the person themselves watch a Jira issue, so that Jira mails them about it. Takes nobody else: jira::api::add-watcher does that, and asks.",
   error: Failure,
@@ -167,6 +168,7 @@ export const startWatchingIssue = defineFunction({
 });
 
 export const stopWatchingIssue = defineFunction({
+  title: "Stop watching an issue",
   description:
     "Has the person themselves stop watching a Jira issue. Takes nobody else: jira::api::remove-watcher does that, and asks.",
   error: Failure,
@@ -177,6 +179,7 @@ export const stopWatchingIssue = defineFunction({
 });
 
 export const createOwnFilter = defineFunction({
+  title: "Save a private filter",
   description: `Saves a Jira filter shared with nobody. ${MAKES}`,
   error: Made,
   id: "jira::filters::create",
@@ -186,6 +189,7 @@ export const createOwnFilter = defineFunction({
 });
 
 export const updateOwnFilter = defineFunction({
+  title: "Change a private filter",
   description: `Changes the name or description of the person's own private Jira filter; what is left out stays. Its query is changed by jira::api::update-filter, which asks: an automation rule may run on it. ${RUNS}`,
   error: Alone,
   id: "jira::filters::update",
@@ -208,6 +212,7 @@ export const updateOwnFilter = defineFunction({
 });
 
 export const setOwnFilterColumns = defineFunction({
+  title: "Choose a filter's columns",
   description: `Sets the columns of the person's own private Jira filter; an empty list removes them all. ${RUNS}`,
   error: Alone,
   id: "jira::filters::set-columns",
@@ -232,6 +237,7 @@ export const setOwnFilterColumns = defineFunction({
 });
 
 export const createOwnDashboard = defineFunction({
+  title: "Create a private dashboard",
   description: `Makes a Jira dashboard shared with nobody. ${MAKES}`,
   error: Made,
   id: "jira::dashboards::create",
@@ -241,6 +247,7 @@ export const createOwnDashboard = defineFunction({
 });
 
 export const copyToOwnDashboard = defineFunction({
+  title: "Copy a dashboard",
   description: `Copies a Jira dashboard the person can see, also one others share with them, into a new one shared with nobody; the one copied stays as it is. ${MAKES}`,
   error: Made,
   id: "jira::dashboards::copy",
@@ -256,6 +263,7 @@ export const copyToOwnDashboard = defineFunction({
 });
 
 export const updateOwnDashboard = defineFunction({
+  title: "Change a private dashboard",
   description: `Changes the name or description of the person's own private Jira dashboard; what is left out stays. ${RUNS}`,
   error: Alone,
   id: "jira::dashboards::update",
@@ -274,6 +282,7 @@ export const updateOwnDashboard = defineFunction({
 });
 
 export const addOwnGadget = defineFunction({
+  title: "Add a gadget to a dashboard",
   description: `Adds a gadget to the person's own private Jira dashboard. jira::api::get-all-available-dashboard-gadgets lists them, each with the module_key or uri to give. ${RUNS}`,
   error: Alone,
   id: "jira::dashboards::add-gadget",
@@ -306,6 +315,7 @@ export const addOwnGadget = defineFunction({
 });
 
 export const updateOwnGadget = defineFunction({
+  title: "Change a gadget",
   description: `Changes the title or colour of a gadget on the person's own private Jira dashboard; what is left out stays. ${RUNS}`,
   error: Alone,
   id: "jira::dashboards::update-gadget",

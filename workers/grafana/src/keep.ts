@@ -35,6 +35,7 @@ export const Invite = Schema.Struct({
 });
 
 export const listInvites = defineFunction({
+  title: "List open invitations",
   description:
     "Lists the organisation's pending invitations: who, with which role, by whom, and whether the email went out. Never their codes or links, which let anyone holding them join.",
   error: Failure,
@@ -125,6 +126,7 @@ export const ContactPoint = Schema.Struct({
 });
 
 export const listContactPoints = defineFunction({
+  title: "List where alerts go",
   description:
     "Lists the contact points alerts notify: each integration's type and settings, with its secrets (the addresses it posts to, keys, passwords, headers) blanked and named.",
   error: Failure,
@@ -163,6 +165,7 @@ const waiting = (id: string, does: string) => ({
 });
 
 export const keepContactPointSecrets = defineFunction({
+  title: "Keep the secrets alerts need",
   ...waiting(
     "grafana::contact-points::secrets::keep",
     "Keeps a contact point's secrets in iii's secret store and returns a secret:// name for each, so another worker can use them."

@@ -16,6 +16,7 @@ export const AssetObject = Schema.Struct({
 });
 
 export const searchAssets = defineFunction({
+  title: "Search assets",
   description:
     'Finds Assets objects (laptops, services, people, anything the site keeps in Assets) with an AQL query such as objectType = Laptop AND Owner = "Ada", in the site\'s Assets workspace.',
   error: Failure,

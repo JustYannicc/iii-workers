@@ -74,6 +74,7 @@ const leftOut = {
 };
 
 export const saveForLater = defineFunction({
+  title: "Save for later",
   description:
     "Keeps a thing for later, of any service, with why and a place in the queue when given. Saving it again changes only what is given; one that was finished or taken off waits again.",
   error: HistoryUnavailable,
@@ -99,6 +100,7 @@ export const saveForLater = defineFunction({
 });
 
 export const removeFromLater = defineFunction({
+  title: "Remove from Later",
   description:
     "Takes a thing off Later and the queue. A service's own list keeps it, and it no longer shows here because of that.",
   error: HistoryUnavailable,
@@ -119,6 +121,7 @@ export const removeFromLater = defineFunction({
 });
 
 export const listLater = defineFunction({
+  title: "Show what's saved for later",
   description:
     "Everything that waits, each thing once: the queue in its order, then Later with the newest first, taking in every service's Watch Later and watchlists. What was finished since is left out. A whole show leaves only by hand.",
   error: HistoryUnavailable,
@@ -182,6 +185,7 @@ export const Suggestion = Schema.Struct({
 export type Suggestion = typeof Suggestion.Type;
 
 export const playNext = defineFunction({
+  title: "Suggest what to watch next",
   description:
     "A few things to play next, with what is known for choosing: the queue in its order, then Later with the newest first. It scores nothing and plays nothing.",
   error: HistoryUnavailable,

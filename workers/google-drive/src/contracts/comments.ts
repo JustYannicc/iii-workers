@@ -55,6 +55,7 @@ const IncludeDeleted = Schema.optionalKey(
 );
 
 export const listComments = defineFunction({
+  title: "List a file's comments",
   ...reads,
   description:
     "Lists the comments on a file of a Google Drive account, with their replies.",
@@ -76,6 +77,7 @@ export const listComments = defineFunction({
 });
 
 export const getComment = defineFunction({
+  title: "Read a comment",
   ...reads,
   description: "Reads one comment on a file, with its replies.",
   error: Failure,
@@ -168,6 +170,7 @@ export const { contract: deleteComment, describe: describeDeleteComment } =
 const OnComment = { account, comment_id: Id, file_id: FileId };
 
 export const listReplies = defineFunction({
+  title: "List replies to a comment",
   ...reads,
   description: "Lists the replies to a comment on a file.",
   error: Failure,
@@ -184,6 +187,7 @@ export const listReplies = defineFunction({
 });
 
 export const getReply = defineFunction({
+  title: "Read a reply",
   ...reads,
   description: "Reads one reply to a comment on a file.",
   error: Failure,

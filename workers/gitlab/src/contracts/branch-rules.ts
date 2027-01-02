@@ -93,6 +93,7 @@ const OTHERS =
   "Every other rule that matches some of the same branches, the group's too, as gitlab::branch::rules gives them in other_rules. The person reads what they make of it, and nothing changes when they are others.";
 
 export const viewRules = defineFunction({
+  title: "Show what protects a branch",
   description:
     "Reads what protects a GitLab branch, or a pattern of branches: the project's own rule of exactly that name, and every other rule that matches some of the same branches. When several match, the most permissive counts, so read it before protecting, changing or unprotecting one.",
   error: Refusal,

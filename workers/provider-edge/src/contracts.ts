@@ -143,6 +143,7 @@ export const SpeakOutput = Schema.Struct({
 });
 
 export const speak = defineFunction({
+  title: "Turn text into speech with Edge",
   description:
     "Text to speech in Microsoft Edge's online voices, behind router::speak: text and an Edge voice in, base64 audio out with its exact duration and, when asked, the time of each word.",
   error: Schema.Union([
@@ -176,6 +177,7 @@ export const Voice = Schema.Struct({
 });
 
 export const voices = defineFunction({
+  title: "List Edge voices",
   description:
     "The voices Microsoft Edge offers now, behind router::voices::list, narrowed to a language (en matches en-US and en-GB).",
   error: Schema.Union([EdgeRefused, EdgeUnavailable]),

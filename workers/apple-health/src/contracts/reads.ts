@@ -63,6 +63,7 @@ const STREAMS =
   "Streams export.xml from its start through an import's caps, one read at a time per worker, and stops once the page is full: every page, the next one included, is a pass from the start, so on a large export a page from the end of the file takes as long as an import takes to read it. Give the call a long timeout and a large limit; the worker stops a read after read_seconds (15 minutes unless set) or read_max_mib of XML (2 GiB unless set) with ExportUnreadable. A page holds at most about 4 million characters of attributes: one that would hold more ends early, with next_offset, and one element larger than that alone fails with ExportUnreadable.";
 
 export const getCharacteristics = defineFunction({
+  title: "Show your personal details",
   description:
     "The Me characteristics in an Apple Health export: date of birth, biological sex, blood type and skin type as Apple wrote them, with every other attribute of Me. Me is near the start of export.xml, so this reads only the first part of the export. found is false when the export has none.",
   error: ExportUnreadable,
@@ -80,6 +81,7 @@ export const getCharacteristics = defineFunction({
 });
 
 export const listAudiograms = defineFunction({
+  title: "List hearing tests",
   description: `The hearing tests (Audiogram) in an Apple Health export: each test's attributes (dates, source) and its points (SensitivityPoint: frequency, and each ear's threshold, unit and masking), with any metadata, in the export's order. ${STREAMS}`,
   error: ExportUnreadable,
   id: "apple-health::audiograms::list",
@@ -92,6 +94,7 @@ export const listAudiograms = defineFunction({
 });
 
 export const listVisionPrescriptions = defineFunction({
+  title: "List glasses and lens prescriptions",
   description: `The glasses and contact lens prescriptions (VisionPrescription) in an Apple Health export: each one's attributes (type, date issued, expiry) and its parts (RightEye, LeftEye: sphere, cylinder, axis, add and the rest; attachments; metadata), in the export's order. ${STREAMS}`,
   error: ExportUnreadable,
   id: "apple-health::vision-prescriptions::list",
@@ -104,6 +107,7 @@ export const listVisionPrescriptions = defineFunction({
 });
 
 export const listHrvBeats = defineFunction({
+  title: "List heartbeats behind the variability",
   description: `The beat-to-beat lists behind an Apple Watch's heart rate variability readings (HeartRateVariabilityMetadataList): per HRV Record its attributes (dates, SDNN value and unit, source, device) and every beat (InstantaneousBeatsPerMinute: bpm, and the time of day as Apple wrote it). The layer keeps the SDNN value as hrv_sdnn; the beats are only here. ${STREAMS}`,
   error: ExportUnreadable,
   id: "apple-health::hrv-beats::list",
@@ -118,6 +122,7 @@ export const listHrvBeats = defineFunction({
 });
 
 export const listWorkoutEvents = defineFunction({
+  title: "List what happened in workouts",
   description: `What happened inside each workout of an Apple Health export: its events (WorkoutEvent: pauses, resumes, laps, segments, markers) and activities (WorkoutActivity: the legs of a multisport workout, each with its own events, statistics and metadata), with the workout's attributes to place them. The layer keeps the workout's totals; these are only here. ${STREAMS}`,
   error: ExportUnreadable,
   id: "apple-health::workout-events::list",
@@ -132,6 +137,7 @@ export const listWorkoutEvents = defineFunction({
 });
 
 export const listMetadata = defineFunction({
+  title: "List details Apple keeps on records",
   description: `The metadata Apple keeps on records, workouts and correlations (MetadataEntry: motion context, whether a person entered it, indoor or outdoor, weather, average METs, a food's name and the rest), with the element's attributes to place it. Only elements that carry metadata, HKTimeZone included. type narrows it to one Apple type or workout activity, such as HKQuantityTypeIdentifierHeartRate. ${STREAMS}`,
   error: ExportUnreadable,
   id: "apple-health::metadata::list",
@@ -163,6 +169,7 @@ export const listMetadata = defineFunction({
 });
 
 export const listOtherRecords = defineFunction({
+  title: "List records of other kinds",
   description: `Records of Apple types the health layer has no kind for (nutrition, hearing exposure, cycle tracking, symptoms, stand hours, walking metrics, medications, state of mind and any other), which an import counts in skipped_by_type and leaves: each one's attributes (type, value, unit, dates, source, device) and what is inside it (metadata, nested lists), in the export's order. type narrows it to one Apple type, mapped or not. ${STREAMS}`,
   error: ExportUnreadable,
   id: "apple-health::other-records::list",

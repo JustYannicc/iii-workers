@@ -32,6 +32,7 @@ export const getBits = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "Show your Bits (not offered)",
       ...parts,
       id: "twitch::bits::get",
       input: Schema.Struct({ account }),
@@ -50,6 +51,7 @@ export const buyBits = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Buy Bits (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::bits::buy" }),
@@ -80,6 +82,7 @@ export const buyTurbo = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Buy Turbo (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::turbo::buy" }),
@@ -103,6 +106,7 @@ export const primeSubscribe = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Subscribe with Prime (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::subscriptions::prime" }),
@@ -129,6 +133,7 @@ export const donateToCharity = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Donate to charity (not offered)",
       ...parts,
       refuses,
       approvalDescribe: describeId({ id: "twitch::charity::donate" }),
@@ -176,6 +181,7 @@ export const listDrops = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "List Drops (not offered)",
       ...parts,
       id: "twitch::drops::list",
       input: Schema.Struct({ account }),
@@ -194,6 +200,7 @@ export const claimDrop = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Claim a Drop (not offered)",
       ...parts,
       guard: asWrite,
       id: "twitch::drops::claim",
@@ -221,6 +228,7 @@ export const listPrimeLoot = gapped(
   },
   (parts) =>
     defineFunction({
+      title: "List Prime loot (not offered)",
       ...parts,
       id: "twitch::prime-loot::list",
       input: Schema.Struct({ account }),
@@ -249,6 +257,7 @@ export const claimPrimeLoot = gapped(
   },
   (parts, refuses) =>
     defineFunction({
+      title: "Claim Prime loot (not offered)",
       ...parts,
       guard: asWrite,
       id: "twitch::prime-loot::claim",

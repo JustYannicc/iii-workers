@@ -160,6 +160,7 @@ const TurnSchema = Schema.Struct({
 export type Turn = typeof TurnSchema.Type;
 
 export const onTurn = defineFunction({
+  title: "Note that a chat's turn began or ended",
   callerBound: true,
   id: "agent-activity::on-turn",
   description:

@@ -26,6 +26,7 @@ const paging = {
 };
 
 export const getEvent = defineFunction({
+  title: "Show an event",
   ...reads,
   description:
     "Reads one event of a Google Calendar: when, title, place, description, guests and what each answered, the video link.",
@@ -42,6 +43,7 @@ export const getEvent = defineFunction({
 });
 
 export const listEvents = defineFunction({
+  title: "List a calendar's events",
   ...reads,
   description:
     "Lists the events of one calendar of one account, a page at a time. Repeating events come once, with their recurrence rules, unless single_events asks for each occurrence. For a day's plans across every account, google-calendar::agenda is the one to call.",
@@ -97,6 +99,7 @@ export const listEvents = defineFunction({
 });
 
 export const listInstances = defineFunction({
+  title: "List the dates of a repeating event",
   ...reads,
   description:
     "Lists the occurrences of one repeating event, a page at a time: each its own event, with its id and recurring_event_id.",

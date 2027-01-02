@@ -110,6 +110,7 @@ export type ThroughGroups = typeof ThroughGroups.Type;
 export const Visibility = Schema.Literals(["private", "internal", "public"]);
 
 export const viewMember = defineFunction({
+  title: "Show a project member",
   description:
     "Reads one person in a GitLab project: their own role there and when it ends, what a group gives them besides, and who can open the project. Read it before changing a member. gitlab::member::list finds their username.",
   error: Failure,
@@ -144,6 +145,7 @@ export const InProject = Schema.Struct({
 });
 
 export const listMembers = defineFunction({
+  title: "List project members",
   description:
     "Lists who is in a GitLab project, through a group too, or finds one of them by a part of their name: their username, full name, id and role. Use it to turn a name into the username that assignees, reviewers, a mention or gitlab::member::view take. Somebody it does not find is not in the project, or is in a group this account may not see.",
   error: Failure,

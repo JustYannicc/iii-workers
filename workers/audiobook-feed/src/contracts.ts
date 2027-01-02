@@ -262,6 +262,7 @@ export class WrongFile extends Schema.TaggedError<WrongFile>()("WrongFile", {
 }
 
 export const listBooks = defineFunction({
+  title: "List books in the feeds",
   description:
     "Lists the books in the audiobook feeds and those being copied, failed or taken out, in the order of their ASINs, with each ready book's feed address. Answers 50 at a time unless limit is given: while next_cursor is not null there are more. audiobook-feed::books::get has one book's files, chapters, narrators and summary.",
   id: "audiobook-feed::books::list",
@@ -296,6 +297,7 @@ export const listBooks = defineFunction({
 });
 
 export const getBook = defineFunction({
+  title: "Show a book in the feeds",
   description:
     "Reads one book of the feeds whole: its files, the chapters inside, its cover, narrators and summary, and the book kept beside a copy under way or failed. Its feed's address is in audiobook-feed::books::list.",
   error: NotInFeed,
@@ -306,6 +308,7 @@ export const getBook = defineFunction({
 });
 
 export const addBook = defineFunction({
+  title: "Add a book to the feeds",
   description:
     "Copies one book the person owns on Audible into storage and puts it in the feeds. One that was taken out comes back as it was, without a new copy, while its files are in storage and no other copy or import has replaced it; naming another account copies it from there instead. Takes minutes for a long book: it answers status copying after wait_seconds, and the same call again joins the copy under way. Don't repeat it for an imported book that is in the feeds: that copies it from Audible and replaces the import.",
   error: Schema.Union([CopyFailed, CallFailed]),
@@ -337,6 +340,7 @@ export const addBook = defineFunction({
 });
 
 export const removeBook = defineFunction({
+  title: "Take a book out of the feeds",
   description:
     "Takes a book out of the feeds, and the sync does not copy it again. Its files stay in storage, and what the feeds had of it stays on its record, which the answer hands back: audiobook-feed::books::add puts it in again as it was, an imported one too, until another copy or import replaces it. A copy under way ends without putting it back.",
   error: Schema.Union([NotInFeed, CallFailed]),
@@ -353,6 +357,7 @@ export const removeBook = defineFunction({
 });
 
 export const importBook = defineFunction({
+  title: "Add a book from storage",
   description:
     "Puts a book whose audio is already in storage into the feeds, without Audible: for files brought over from another server, one file per book or one per chapter. Takes audio of any type, video/mp4, and a file stored without a type whose name ends as audio does (.mp3, .m4b, …); the cover is an image. Refuses a book that is in the feeds already or being copied, any other file, and any bucket but those the importBuckets setting names. A book that was taken out, or kept beside a copy that failed, is replaced, and handed back as before.",
   error: Schema.Union([
@@ -407,6 +412,7 @@ export const importBook = defineFunction({
 });
 
 export const sync = defineFunction({
+  title: "Copy new books now",
   description:
     "Copies what is due now: books whose copy is under way and failed ones after an hour, each only for the account and marketplace it was started for, and, when the copy setting is all, every book in the account's Audible library not yet copied for that account and marketplace. What the schedule runs. Answers when every copy has started, not finished.",
   error: Schema.Union([CallFailed, AudibleFailure]),
@@ -426,6 +432,7 @@ export const sync = defineFunction({
 
 /** The observation `audible::on-purchase` hands this worker: the event as its `input`. */
 export const onNewBook = defineFunction({
+  title: "Copy a book just bought",
   callerBound: true,
   description:
     "Copies a book Audible says was just bought into the feeds, when the copy setting is new or all. Observes audible::on-purchase; agents do not call it.",
@@ -458,6 +465,7 @@ export class FeedHasToken extends Schema.TaggedError<FeedHasToken>()(
 }
 
 export const mintToken = defineFunction({
+  title: "Make a new feed address",
   description:
     "Mints a token for one feed, the library's unless a book is named, and returns it this once: the person adds the feed in their podcast app with it. Only its hash is kept, so it is never shown again. A feed that has a token refuses with FeedHasToken unless replace is true, which ends the one before. For a person to call: agents are denied it.",
   error: FeedHasToken,
@@ -495,6 +503,7 @@ export const mintToken = defineFunction({
 });
 
 export const revokeToken = defineFunction({
+  title: "Revoke a feed address",
   description:
     "Revokes one feed's token, the library's unless a book is named: that feed opens for nobody until a new token is minted. Other feeds keep theirs.",
   id: "audiobook-feed::feeds::revoke",

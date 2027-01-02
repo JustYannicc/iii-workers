@@ -31,6 +31,7 @@ const asGiven = (what: string, by: string) => `${what}, as ${by} gives it.`;
 const DRAFT = { id: "gmail::drafts::delete" };
 const DraftInput = Schema.Struct({ ...Deletable.fields, account, id: Id });
 export const deleteDraft = defineFunction({
+  title: "Delete a draft",
   ...writes,
   ...DRAFT,
   approvalDescribe: describeId(DRAFT),
@@ -54,6 +55,7 @@ const LabelInput = Schema.Struct({
   }),
 });
 export const deleteLabel = defineFunction({
+  title: "Delete a label",
   ...writes,
   ...LABEL,
   approvalDescribe: describeId(LABEL),
@@ -81,6 +83,7 @@ const OneSender = Schema.String.check(
 });
 const BlockInput = Schema.Struct({ account, address: OneSender });
 export const blockSender = defineFunction({
+  title: "Block a sender",
   ...writes,
   ...BLOCK,
   approvalDescribe: describeId(BLOCK),
@@ -112,6 +115,7 @@ const SmimeInput = Schema.Struct({
   sendAsEmail: AddressInPath,
 });
 export const deleteSmime = defineFunction({
+  title: "Delete a signing certificate",
   ...writes,
   ...SMIME,
   approvalDescribe: describeId(SMIME),
@@ -135,6 +139,7 @@ const KeysInput = Schema.Struct({
   }),
 });
 export const obliterateCseKeyPair = defineFunction({
+  title: "Delete an encryption key for good",
   ...writes,
   ...KEYS,
   approvalDescribe: describeId(KEYS),

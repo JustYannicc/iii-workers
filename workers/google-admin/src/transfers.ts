@@ -55,6 +55,7 @@ const UserId = Schema.String.check(Schema.isPattern(/^[0-9]+$/u)).annotate({
 });
 
 export const listApplications = defineFunction({
+  title: "List apps with transferable data",
   ...reads,
   description:
     "Lists the applications whose data can be transferred between users, with the choices each takes.",
@@ -72,6 +73,7 @@ export const listApplications = defineFunction({
 });
 
 export const getApplication = defineFunction({
+  title: "Show an app with transferable data",
   ...reads,
   description:
     "Reads one application whose data can be transferred, with its choices.",
@@ -82,6 +84,7 @@ export const getApplication = defineFunction({
 });
 
 export const listTransfers = defineFunction({
+  title: "List data transfers",
   ...reads,
   description:
     "Lists data transfers, optionally from or to one user or by status.",
@@ -102,6 +105,7 @@ export const listTransfers = defineFunction({
 });
 
 export const getTransfer = defineFunction({
+  title: "Check a data transfer",
   ...reads,
   description: "Reads one data transfer and how far it got.",
   error: Failure,
@@ -111,6 +115,7 @@ export const getTransfer = defineFunction({
 });
 
 export const createTransfer = defineFunction({
+  title: "Transfer a user's data to someone else",
   ...administers("google-admin::transfers::create", {
     capability:
       "handing one person's files and calendars, private ones too, to another for good",

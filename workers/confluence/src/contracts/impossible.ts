@@ -43,6 +43,7 @@ const impossible = (spec: {
 };
 
 export const updateAccountSecurity = defineFunction({
+  title: "Change account security (not offered)",
   ...impossible({
     capability: "Changing the Atlassian account's security",
     does: "Changes the person's Atlassian password, turns two-step verification on or off, or creates or revokes an API token.",

@@ -7,6 +7,7 @@ import { takesOnly } from "person-approval/line";
 import { account, Failure, optional } from "./shared.ts";
 
 export const getGoals = defineFunction({
+  title: "Show your goals",
   description:
     "The goals the person set in Withings: steps a day, sleep a night, and a target weight.",
   error: Failure,
@@ -21,6 +22,7 @@ export const getGoals = defineFunction({
 });
 
 export const confirmMeasures = defineFunction({
+  title: "Say whether a measurement is yours",
   description:
     "Answers Withings' question whether a measure group the scale could not attribute (attrib 1 in withings::measures::list) is the person's, as its app asks after someone else steps on the scale. Changes their record in Withings; what Withings does with a group answered false is its own.",
   error: Failure,

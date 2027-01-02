@@ -84,6 +84,7 @@ export const identityLine = (input: Pointed): Line => ({
 const CREATE = { id: "gmail::cse::identities::create" };
 const CreateInput = Schema.Struct(pointed);
 export const createCseIdentity = defineFunction({
+  title: "Let an address send encrypted mail",
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
@@ -107,6 +108,7 @@ const UpdateInput = Schema.Struct({
   }),
 });
 export const updateCseIdentity = defineFunction({
+  title: "Change an address's encryption key",
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),

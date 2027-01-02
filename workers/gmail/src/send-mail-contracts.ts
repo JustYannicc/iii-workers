@@ -78,6 +78,7 @@ const send = askedWithTotals(
 );
 
 export const sendMessage = defineFunction({
+  title: "Send an email",
   ...writes,
   ...SEND,
   approvalDescribe: describeId(SEND),

@@ -104,6 +104,7 @@ const ModifyFailure = Schema.Union([
 ]);
 
 export const modifyMessages = defineFunction({
+  title: "Archive, star or label messages",
   ...writes,
   description: `Changes messages of a Gmail account: archive, mark read or unread, star, mark important, move to an inbox tab, report not spam, move to or out of the trash, add or remove labels by id or name. ${BEFORE} ${NOT_SPAM}`,
   error: ModifyFailure,
@@ -117,6 +118,7 @@ export const modifyMessages = defineFunction({
 });
 
 export const modifyThreads = defineFunction({
+  title: "Archive, star or label conversations",
   ...writes,
   description: `Changes whole conversations of a Gmail account, every message in them, drafts aside: archive, mark read or unread, star, mark important, move to an inbox tab, report not spam, move to or out of the trash, add or remove labels by id or name. ${BEFORE} ${NOT_SPAM}`,
   error: ModifyFailure,

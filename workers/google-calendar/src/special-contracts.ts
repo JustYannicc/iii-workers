@@ -67,6 +67,7 @@ const OutInput = Schema.Struct({
 });
 const away = asked(OutInput, outOfOfficeLine);
 export const createOutOfOffice = defineFunction({
+  title: "Set out of office",
   ...writes,
   ...OUT,
   approvalDescribe: describeId(OUT),
@@ -84,6 +85,7 @@ const chat_status = Schema.optionalKey(
 );
 
 export const createFocusTime = defineFunction({
+  title: "Block time to focus",
   ...writes,
   description:
     "Blocks focus time between two times on the account's primary calendar, optionally muting Google Chat. A Google Workspace feature. Declining invitations and a calendar everyone on the internet can see fail with AsksFirst, making nothing: google-calendar::focus-time::create-declining does those, once the person approved it.",
@@ -126,6 +128,7 @@ const DecliningInput = Schema.Struct({
 });
 const focus = asked(DecliningInput, decliningFocusLine);
 export const createDecliningFocusTime = defineFunction({
+  title: "Block time to focus and decline others",
   ...writes,
   ...DECLINING,
   approvalDescribe: describeId(DECLINING),
@@ -137,6 +140,7 @@ export const createDecliningFocusTime = defineFunction({
 });
 
 export const createBirthday = defineFunction({
+  title: "Add a birthday",
   ...writes,
   description:
     "Adds a birthday to a Google Calendar: a yearly all-day event, private and shown as free, as Google Calendar keeps birthdays. One on 29 February falls on the last day of February in other years. Somebody else's primary calendar fails with SomebodyElsesPrimary, adding nothing: no function adds a birthday there.",
@@ -182,6 +186,7 @@ const LocationInput = Schema.Struct({
 });
 const location = asked(LocationInput, workingLocationLine);
 export const setWorkingLocation = defineFunction({
+  title: "Set where you work",
   ...writes,
   ...LOCATION,
   approvalDescribe: describeId(LOCATION),

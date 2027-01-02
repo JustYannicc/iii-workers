@@ -78,6 +78,7 @@ const group = (found: typeof GoogleGroup.Type): Group => {
 const Description = Schema.String.check(Schema.isMaxLength(4096));
 
 export const listGroups = defineFunction({
+  title: "List groups",
   ...reads,
   description:
     "Lists the groups of the Workspace the account administers, or the groups one user belongs to.",
@@ -114,6 +115,7 @@ export const listGroups = defineFunction({
 });
 
 export const getGroup = defineFunction({
+  title: "Show a group",
   ...reads,
   description:
     "Reads one group of the Workspace the account administers, by id or email address.",
@@ -124,6 +126,7 @@ export const getGroup = defineFunction({
 });
 
 export const createGroup = defineFunction({
+  title: "Create a group",
   ...asks(
     "google-admin::groups::create",
     "Creates a group with its own email address, empty at first."
@@ -139,6 +142,7 @@ export const createGroup = defineFunction({
 export const describeCreateGroup = describeContract(createGroup);
 
 export const updateGroup = defineFunction({
+  title: "Change a group",
   ...asks(
     "google-admin::groups::update",
     `Changes a group's address, name or description. Fields left out stay as they are. For another address Google's API does not say whether mail to the old one still arrives; google-admin::groups::aliases::add keeps it. ${HANDS_BACK}`
@@ -162,6 +166,7 @@ export const updateGroup = defineFunction({
 export const describeUpdateGroup = describeContract(updateGroup);
 
 export const deleteGroup = defineFunction({
+  title: "Delete a group",
   ...asks(
     "google-admin::groups::delete",
     "Deletes a group for good. Its members stay, and lose whatever was shared with the group; mail to its address stops. A group that holds an admin role, or is in one that does, is refused."

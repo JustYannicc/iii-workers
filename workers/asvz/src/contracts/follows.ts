@@ -9,6 +9,7 @@ import { Failure, NoSuchLesson } from "../failures.ts";
 import { Follow, Lesson, LessonId, optional } from "../shapes.ts";
 
 export const follow = defineFunction({
+  title: "Follow a lesson or class",
   description:
     "Follows a lesson, or with whole_class every coming lesson of its class, so the asvz::on-* events are raised for it.",
   error: Schema.Union([Failure, NoSuchLesson]),
@@ -27,6 +28,7 @@ export const follow = defineFunction({
 });
 
 export const listFollows = defineFunction({
+  title: "List lessons you follow",
   description: "The lessons and classes being followed.",
   id: "asvz::follows::list",
   input: Schema.Struct({}),
@@ -35,6 +37,7 @@ export const listFollows = defineFunction({
 });
 
 export const unfollow = defineFunction({
+  title: "Stop following a lesson or class",
   description:
     "Stops following a lesson, or the class followed from it, and hands back what was followed. No more events are raised for it. asvz::follows::add follows it again while ASVZ still has the lesson.",
   id: "asvz::follows::remove",
@@ -57,6 +60,7 @@ export const CHECK_DESCRIPTION =
 
 /** The job that watches followed lessons, to call by hand. It is served by its schedule. */
 export const checkFollowsNow = defineFunction({
+  title: "Check the lessons you follow",
   description: CHECK_DESCRIPTION,
   id: "asvz::follows::check",
   onBehalf: "nobody_else",

@@ -16,6 +16,7 @@ import { service } from "./service.ts";
 const { account, Failure } = service;
 
 export const listFilters = defineFunction({
+  title: "List mail filters",
   ...reads,
   description:
     "Lists the filters of a Gmail account: what each matches as mail arrives, and the labels it adds or removes.",
@@ -26,6 +27,7 @@ export const listFilters = defineFunction({
 });
 
 export const createFilter = defineFunction({
+  title: "Create a mail filter",
   ...writes,
   description: `Adds a filter to a Gmail account: every message that arrives and matches (from, to, subject, a Gmail search, size, attachments) is archived, marked read, starred or labelled. It acts on mail that arrives later, not on mail already there. One that forwards, or puts mail in the bin or in Spam, fails with AsksFirst, changing nothing: ${createAnyFilter.id} adds it.`,
   error: Schema.Union([RunFailure, LabelNotFound, ConflictingChanges]),
@@ -50,6 +52,7 @@ export const createFilter = defineFunction({
 });
 
 export const deleteFilter = defineFunction({
+  title: "Delete a mail filter",
   ...writes,
   description: `Deletes a filter of a Gmail account. Messages it already labelled keep their labels. ${HANDS_BACK} One that forwards mail fails with AsksFirst, changing nothing: ${deleteForwardingFilter.id} deletes it.`,
   error: RunFailure,

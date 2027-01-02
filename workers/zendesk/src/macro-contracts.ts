@@ -68,6 +68,7 @@ const macroOn = {
 };
 
 export const previewMacro = defineFunction({
+  title: "Preview what a macro does to a ticket",
   description:
     "Works out what a Zendesk macro would do to a ticket, changing nothing: the comment it would add, what it would change, and whom the ticket reaches. zendesk::macros::apply takes this answer as it is.",
   error: AskFailure,

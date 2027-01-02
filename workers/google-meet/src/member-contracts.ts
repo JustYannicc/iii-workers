@@ -33,6 +33,7 @@ const MemberId = IdOf(
 );
 
 export const listMembers = defineFunction({
+  title: "List a meeting room's members",
   ...reads,
   description:
     "Lists the members of a Meet space this app made: people given a role in it, such as co-host.",
@@ -51,6 +52,7 @@ export const listMembers = defineFunction({
 });
 
 export const getMember = defineFunction({
+  title: "Show a meeting room's member",
   ...reads,
   description: "Reads one member of a Meet space.",
   error: Failure,

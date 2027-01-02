@@ -19,6 +19,7 @@ const Done = Schema.Struct({ done: Schema.Boolean });
 
 export const rootManage = refusing(
   defineFunction({
+    title: "Change the root user (not offered)",
     ...refuses,
     description:
       "Changes the account's root user: its email address, password, access keys or MFA. Always fails with NotPossible: only the root user does it, in the console.",
@@ -38,6 +39,7 @@ export const rootManage = refusing(
 
 export const accountClose = refusing(
   defineFunction({
+    title: "Close an account (not offered)",
     ...refuses,
     description:
       "Closes an AWS account. Always fails with NotPossible: a standalone or management account is closed only in the console.",
@@ -57,6 +59,7 @@ export const accountClose = refusing(
 
 export const billingAccess = refusing(
   defineFunction({
+    title: "Change who sees the bill (not offered)",
     ...refuses,
     description:
       "Turns on IAM users' and roles' access to the Billing and Cost Management console. Always fails with NotPossible: only the root user does it.",
@@ -75,6 +78,7 @@ export const billingAccess = refusing(
 
 export const paymentMethodsChange = refusing(
   defineFunction({
+    title: "Change how it's paid (not offered)",
     ...refuses,
     description:
       "Adds, changes or removes a payment method. Always fails with NotPossible: AWS has no API that changes one.",
@@ -94,6 +98,7 @@ export const paymentMethodsChange = refusing(
 
 export const supportPlan = refusing(
   defineFunction({
+    title: "Change the support plan (not offered)",
     ...refuses,
     description:
       "Changes the account's AWS Support plan. Always fails with NotPossible: AWS documents it only in the console.",

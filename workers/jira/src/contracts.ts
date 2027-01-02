@@ -150,6 +150,7 @@ export const Issue = Schema.Struct({
 export type Issue = typeof Issue.Type;
 
 export const listSites = defineFunction({
+  title: "List sites",
   description:
     "Lists the Jira sites an Atlassian account reaches, with the name, address and cloud id a call can pass as site.",
   error: Failure,
@@ -160,6 +161,7 @@ export const listSites = defineFunction({
 });
 
 export const searchIssues = defineFunction({
+  title: "Search issues",
   description:
     "Finds Jira issues by JQL, such as assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC. Answers each issue's key, summary, status, type, priority, assignee and project; read one with jira::issues::get.",
   error: Failure,
@@ -188,6 +190,7 @@ export const searchIssues = defineFunction({
 });
 
 export const getIssue = defineFunction({
+  title: "Read an issue",
   description: `Reads one Jira issue: summary, description as text, status, type, priority, people, labels, dates, parent and subtasks. In the description ${READ_AS_WORDS}`,
   error: Failure,
   id: "jira::issues::get",
@@ -197,6 +200,7 @@ export const getIssue = defineFunction({
 });
 
 export const listTransitions = defineFunction({
+  title: "List the next steps for an issue",
   description:
     "Lists the transitions a Jira issue can take now, each with the status it moves to.",
   error: Failure,
@@ -207,6 +211,7 @@ export const listTransitions = defineFunction({
 });
 
 export const listComments = defineFunction({
+  title: "Read an issue's comments",
   description: `Lists the comments on a Jira issue, newest first, as text, where ${READ_AS_WORDS}`,
   error: Failure,
   id: "jira::comments::list",
@@ -225,6 +230,7 @@ export const listComments = defineFunction({
 });
 
 export const listProjects = defineFunction({
+  title: "List projects",
   description:
     "Lists the Jira projects the account can see, optionally those whose key or name contains query.",
   error: Failure,
@@ -263,6 +269,7 @@ const More = Schema.Boolean.annotate({
 });
 
 export const listIssueTypes = defineFunction({
+  title: "List kinds of issues",
   description:
     "Lists the issue types a person can create in a Jira project, for jira::issues::create.",
   error: Failure,
@@ -293,6 +300,7 @@ export const CreateField = Schema.Struct({
 });
 
 export const listCreateFields = defineFunction({
+  title: "List what a new issue asks for",
   description:
     "Lists the fields of one issue type of a Jira project when creating an issue: which are required, what each holds and the values it allows.",
   error: Failure,
@@ -310,6 +318,7 @@ export const listCreateFields = defineFunction({
 });
 
 export const searchUsers = defineFunction({
+  title: "Find people",
   description:
     "Finds Jira users by name or email, for their account id to assign or mention. When several fit, or next_start_at is not null, give more of the name or ask the person whom they mean.",
   error: Failure,

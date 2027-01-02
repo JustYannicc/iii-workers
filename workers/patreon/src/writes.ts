@@ -41,6 +41,7 @@ const amount = optional(
 );
 
 export const joinMembership = defineFunction({
+  title: "Join a creator (not offered)",
   ...inTheirName("spends", "patreon::memberships::create"),
   refuses: REFUSALS.join.reason,
   description: refusing(
@@ -62,6 +63,7 @@ export const joinMembership = defineFunction({
 });
 
 export const changeTier = defineFunction({
+  title: "Change a membership (not offered)",
   ...inTheirName("spends", "patreon::memberships::update"),
   refuses: REFUSALS.changeTier.reason,
   description: refusing(
@@ -83,6 +85,7 @@ export const changeTier = defineFunction({
 });
 
 export const cancelMembership = defineFunction({
+  title: "End a membership (not offered)",
   ...inTheirName("spends", "patreon::memberships::delete"),
   refuses: REFUSALS.cancel.reason,
   description: refusing(
@@ -100,6 +103,7 @@ export const cancelMembership = defineFunction({
 });
 
 export const pay = defineFunction({
+  title: "Pay what you owe (not offered)",
   ...inTheirName("spends", "patreon::payments::create"),
   refuses: REFUSALS.pay.reason,
   description: refusing(
@@ -117,6 +121,7 @@ export const pay = defineFunction({
 });
 
 export const buy = defineFunction({
+  title: "Buy from a creator's shop (not offered)",
   ...inTheirName("spends", "patreon::purchases::create"),
   refuses: REFUSALS.buy.reason,
   description: refusing(
@@ -136,6 +141,7 @@ export const buy = defineFunction({
 });
 
 export const giftMembership = defineFunction({
+  title: "Gift a membership (not offered)",
   ...inTheirName("spends", "patreon::gifts::create"),
   refuses: REFUSALS.gift.reason,
   description: refusing(
