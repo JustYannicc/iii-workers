@@ -95,6 +95,7 @@ const followed = (
             {
               files: installed.layoutFor().files,
               key: `${model}|${threads}`,
+              ...(input.terms?.length ? { terms: input.terms } : {}),
               pcm16: pcm.toString("base64"),
               rate,
               threads,

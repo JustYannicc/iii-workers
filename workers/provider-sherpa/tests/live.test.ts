@@ -421,6 +421,7 @@ test("the sound becomes the answer, its words stay out of the wide event, and th
       model: null,
       partials,
       sample_rate: 16_000,
+      terms: ["Flinkwart"],
     }),
     { calls, catalog: [KITTEN, PARAKEET], events, folder }
   );
@@ -430,13 +431,17 @@ test("the sound becomes the answer, its words stay out of the wide event, and th
     model: PARAKEET.id,
     text: "24000 bytes.",
   });
+  assert.deepEqual(
+    calls.map(({ args }) => args.terms),
+    [["Flinkwart"], ["Flinkwart"]]
+  );
   assert.equal(calls.at(-1)?.op, "follow");
   assert.equal(calls.at(-1)?.args.rate, 16_000);
   assert.equal(seen.closed, true);
   assert.deepEqual(seen.sent, [{ text: "16000 bytes" }]);
   const event = JSON.stringify(eventOf(events, follow.id));
   assert.match(event, /"characters":12/u);
-  assert.doesNotMatch(event, /24000 bytes/u);
+  assert.doesNotMatch(event, /24000 bytes|Flinkwart/u);
 });
 
 test("sound that breaks off has no text, a voice cannot listen, and both end the partials", async ({

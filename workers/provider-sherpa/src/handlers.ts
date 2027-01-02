@@ -168,6 +168,7 @@ export const transcribeLive = implement(transcribe, (input) =>
         audio: input.audio_base64,
         files: installed.layoutFor().files,
         key: `${model}|${threads}`,
+        ...(input.terms?.length ? { terms: input.terms } : {}),
         threads,
       },
       model

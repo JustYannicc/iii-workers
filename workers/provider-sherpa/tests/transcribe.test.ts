@@ -44,6 +44,7 @@ test("a recording becomes text with timed segments, and its words stay out of th
       language: null,
       mime: "audio/wav",
       prompt: "Flint",
+      terms: ["Flinkwart", "ship it"],
     }),
     { calls, catalog, events, folder }
   );
@@ -56,9 +57,10 @@ test("a recording becomes text with timed segments, and its words stay out of th
   });
   assert.equal(calls[0]?.op, "transcribe");
   assert.equal(calls[0]?.args.audio, "UklGRg==");
+  assert.deepEqual(calls[0]?.args.terms, ["Flinkwart", "ship it"]);
   const event = JSON.stringify(eventOf(events, transcribe.id));
   assert.match(event, /"characters":13/u);
-  assert.doesNotMatch(event, /Milch|kaufen|UklGRg/u);
+  assert.doesNotMatch(event, /Milch|kaufen|UklGRg|Flinkwart|ship it/u);
 });
 
 test("a recording that is no WAV is refused with iii's code", async ({

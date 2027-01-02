@@ -46,7 +46,7 @@ run.processors = real_processors
 
 # Every reading has one word, which begins half a second in.
 run.words_of = lambda result, offset, end: [{"text": result.text.strip(), "start_secs": offset + 0.5, "end_secs": end}] if result.text else []
-run.recognizer_for = lambda args: Recognizer()
+run.recognizer_for = lambda args, vocab=None: Recognizer()
 said = np.full(45 * rate, 8000, dtype="<i2")
 said[15 * rate : 16 * rate] = 0
 pcm = lambda samples: base64.b64encode(samples.tobytes()).decode("ascii")
