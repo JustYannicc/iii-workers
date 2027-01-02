@@ -1,0 +1,27 @@
+name: The devices worker and a proxy
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+jobs:
+  proxy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1e5ef2db8797a45fd940fdad8028fc4fe5f690f8 && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1; cp ../proof/proxy.rs devices/tests/proxy.rs
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" devices
+      - run: |
+          cd code/devices && cargo test --locked --test proxy --no-run 2>&1 | tee build.txt | tail -3; T=$(grep -o 'target/debug/deps/proxy-[0-9a-f]*' build.txt | tail -1); [ -x "$T" ] || exit 1
+          ask() { env "$@" strace -f -qq -e trace=connect -o calls.txt "$T" --ignored --nocapture 2>&1 | grep -E "^(pool|expo):"; echo "connected to: $(grep -oE 'sin6?_port=htons\((443|9)\)' calls.txt | sort | uniq -c | tr '\n' ' ')"; }
+          sudo apt-get install -y strace >/dev/null
+          echo "--- without a proxy"; ask A=1 | tee without.txt
+          echo "--- with one that isn't there"; ask HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY= | tee with.txt
+          grep -q 'htons(443)' without.txt && ! grep -q 'htons(443)' with.txt && grep -q 'htons(9)' with.txt && grep -q "pool: Unreachable" with.txt && ! grep -q "pool: Unreachable" without.txt && echo "ALL AS EXPECTED"
