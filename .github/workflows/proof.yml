@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 40fc154257a07b9a5b32486e5a18ea0b5364ed4d
+  COMMIT: 03b524315ecb1a371c05ca8631ed2b939dea0004
   BASE: fb931819dc326953c7d49b62fd730d5d1566d763
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -29,12 +29,25 @@ jobs:
               F=$(git diff --name-only --diff-filter=d --relative $BASE $COMMIT -- . | grep -E '[.]tsx?$')
               pnpm exec biome check $F && exit 0
               pnpm exec biome check --write $F > /dev/null; echo PATCH-BEGINS; git diff; echo PATCH-ENDS; exit 1
-          - name: the new tests are red without the change
+          - name: each new test is red without the change
             run: |
-              T="src/hooks/use-conversations.draft-places.test.tsx src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.save-draft.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/components/chat/ChatView.queue-read.test.tsx"
-              pnpm exec vitest run $T || exit 1
+              cat > /tmp/new <<'END'
+              src/hooks/use-conversations.draft-places.test.tsx|costs the other files neither their places nor themselves
+              src/hooks/use-conversations.draft-elsewhere.test.tsx|files that stand in another order than they were attached are no news
+              src/hooks/use-conversations.save-draft.test.tsx|saves a file where it is about to stand, and is through when one is gone
+              src/hooks/use-conversations.new-draft.test.tsx|follows a file to where another tab has it, and keeps its bytes
+              src/components/chat/ChatView.queue-read.test.tsx|a Stop saves the files of the draft where they stand in it
+              END
+              one() { pnpm exec vitest run "$1" -t "$2" < /dev/null > /tmp/out 2>&1; }
+              bad=0
+              while IFS='|' read -r file name; do
+                one "$file" "$name" && grep -q "1 passed" /tmp/out && echo "green with it: $name" || { echo "NOT GREEN WITH THE CHANGE: $name"; cat /tmp/out; bad=1; }
+              done < /tmp/new
               git checkout -q $BASE -- src/lib/attachments/save-draft.ts src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/hooks/use-unsent-chats.ts src/components/chat/ChatView.tsx
-              for t in $T; do if pnpm exec vitest run $t > /tmp/out; then echo "$t is green without the change"; exit 1; fi; grep -a "Tests " /tmp/out; done
+              while IFS='|' read -r file name; do
+                if one "$file" "$name"; then echo "PROVES NOTHING, green without the change: $name"; bad=1; else grep -q "1 failed" /tmp/out || bad=1; echo "red without it: $name"; grep -aE "AssertionError|Error:" /tmp/out | head -2; fi
+              done < /tmp/new
+              exit $bad
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
