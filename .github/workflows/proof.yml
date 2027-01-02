@@ -16,14 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "server pages: mcp-client memory pdf image-resize", at: 7a895575c8d9406c269934401a3ffbb519a8d696, folder: ".", run: "code=0; for w in mcp-client memory pdf image-resize; do echo \"== $w\"; pnpm --dir $w/ui build && pnpm --dir $w/ui run --if-present test || { echo \"RED $w\"; code=1; }; done; exit $code" }
-          - { name: "server pages: ide, voice and cron fail only where the base does", at: 7a895575c8d9406c269934401a3ffbb519a8d696, folder: ".", run: "for w in ide voice cron; do (cd $w/ui && pnpm exec vitest run --reporter=json --outputFile=/tmp/ours-$w.json >/dev/null 2>&1 || true); done; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3b10da3d52dd0823dabfa6192b4dfad4e2b1eff5 && git checkout -q FETCH_HEAD || exit 1; for w in ide voice cron; do (cd $w/ui && pnpm exec vitest run --reporter=json --outputFile=/tmp/base-$w.json >/dev/null 2>&1 || true); done; node -e \"const r=(s,w)=>{const j=JSON.parse(require('fs').readFileSync('/tmp/'+s+'-'+w+'.json'));const f=new Set();for(const t of j.testResults){const n=t.name.split('/ui/').pop();if(t.status==='failed'&&!t.assertionResults.some(a=>a.status==='failed'))f.add(n);for(const a of t.assertionResults)if(a.status==='failed')f.add(n+' > '+a.fullName)}return [f,j.numPassedTests]};let bad=0;for(const w of ['ide','voice','cron']){const [o,p]=r('ours',w),[b,q]=r('base',w);console.log(w,'ours failed',o.size,'passed',p,'| base failed',b.size,'passed',q);for(const x of b)console.log('  base too:',x);for(const x of o)if(!b.has(x)){bad=1;console.log('  ONLY OURS:',x)}}process.exit(bad)\"" }
+          - { name: "iii's main: the first visit's size", cold: true, at: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33, folder: "ade", run: "(cd web && pnpm test:cold-start; r=$?; f=$(find .. -name cold-start.json -not -path \"*/node_modules/*\" | head -1); echo \"report $f\"; node -e \"const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const r of j.rows){console.log('VISIT',r.build,r.visit,'app kB',JSON.stringify(r.appKilobytes),'files',r.files.median);if(r.visit==='first')for(const f of r.served.slice(0,70))console.log('  SENT',Math.round(f.bytes/1000),f.name)}\" \"$f\"; exit $r)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
