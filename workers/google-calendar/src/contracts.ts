@@ -292,11 +292,11 @@ export const freeBusy = defineFunction({
     ),
     busy: Schema.Array(Interval).annotate({
       description:
-        "Every busy interval of every calendar Google could read, overlapping ones merged, in UTC, by start. A calendar with errors is left out: check complete before reading a gap as free.",
+        "Every busy interval of every calendar Google could read, overlapping ones merged, in UTC, by start. A calendar with errors and an account in missed are left out: check complete before reading a gap as free.",
     }),
     complete: Schema.Boolean.annotate({
       description:
-        "Every calendar asked was read. When false, a calendar in accounts has errors and its busy times are not in busy.",
+        "Every calendar asked was read. When false, a calendar in accounts has errors or an account is in missed, and its busy times are not in busy: a gap is not proof of free time.",
     }),
     from: Schema.String,
     missed: Schema.Array(Missed),
