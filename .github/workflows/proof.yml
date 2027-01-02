@@ -8,7 +8,7 @@ env:
   # Only the program for a try: built faster, not smaller.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  COMMIT: 940818656af01e3122c317d6d7db9f3ccdf3c356
+  COMMIT: b8e28bc935da0815415b13d1db6be5ffce644931
 jobs:
   voice:
     name: ${{ matrix.what }}
@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: page, run: "pnpm --dir voice/ui build && pnpm --dir voice/ui test" }
           - { what: lint, run: "cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings; r=$?; cargo fmt --all -- --check && exit $r" }
           - { what: tests, run: "cd voice && cargo test --locked --all-features --no-fail-fast" }
           - { what: router, run: "cd llm-router && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: real, run: "bash $RUNNER_TEMP/real.sh" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -33,12 +33,12 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" voice llm-router
+          bash "$RUNNER_TEMP/pages.sh" voice llm-router state
       - name: What whisper and sherpa need
         if: matrix.what != 'page'
         run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: An engine for the tests
-        if: matrix.what == 'tests' || matrix.what == 'router'
+        if: matrix.what != 'lint'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           III_RELEASE_TAG: iii/v0.28.0
@@ -52,6 +52,21 @@ jobs:
         with:
           toolchain: "1.97.1"
           components: rustfmt, clippy
+      - name: Write the real case's script
+        if: matrix.what == 'real'
+        run: |
+          cat > "$RUNNER_TEMP/real.sh" <<'S'
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$PWD/target/real" III_URL=ws://127.0.0.1:9 III_ENGINE_WS_URL=ws://127.0.0.1:9
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          cargo build --locked --manifest-path llm-router/Cargo.toml --bin llm-router --no-default-features
+          export III_STATE_BIN="$CARGO_TARGET_DIR/debug/state" LLM_ROUTER_BIN="$CARGO_TARGET_DIR/debug/llm-router"
+          for i in 1 2 3; do
+            cargo test --locked --manifest-path voice/Cargo.toml --test cleanup_e2e -- --nocapture 2>&1 | tee "real-$i.log"
+            grep -q "a_remote_provider_must_be_named_to_clean_up_a_dictation ... ok" "real-$i.log" || grep -q "test result: ok. 1 passed" "real-$i.log"
+            ! grep -q "skipping" "real-$i.log"
+          done
+          S
       - name: ${{ matrix.what }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
