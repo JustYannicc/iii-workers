@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: "7774d8ea1b3572b358c45ded4fc8d280f4134d0b"
+  COMMIT: "daac2015c3eee4a15aa7a461fe60500f0b1fcc16"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -23,7 +23,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$COMMIT"
       - name: Build the page
         run: |
@@ -32,11 +32,11 @@ jobs:
       - name: The page's tests, types and style
         run: |
           (cd iii-directory/ui && pnpm test && pnpm exec tsc --noEmit)
-          git diff --name-only --diff-filter=d HEAD~1 HEAD | grep -E '^iii-directory/ui/.*\.(ts|tsx|css)$' | xargs npx --yes @biomejs/biome@2.4.10 check
+          git diff --name-only --diff-filter=d HEAD~3 HEAD | grep -E '^iii-directory/ui/.*\.(ts|tsx|css)$' | xargs npx --yes @biomejs/biome@2.4.10 check
       - name: iii's word check
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep >/dev/null
-          git diff --name-only --diff-filter=d HEAD~1 HEAD | xargs -d '\n' scripts/check-terminology.sh
+          git diff --name-only --diff-filter=d HEAD~3 HEAD | xargs -d '\n' scripts/check-terminology.sh
       - name: ONNX Runtime, as iii's CI brings it
         run: |
           root="$(ORT_LIB_PATH="$RUNNER_TEMP/onnxruntime" iii-directory/scripts/provision-onnxruntime.sh)"
@@ -47,6 +47,15 @@ jobs:
       - name: All tests of the worker
         working-directory: iii-directory
         run: cargo test --locked --all-features --no-fail-fast
+      - name: iii's engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: The list against the released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          (cd iii-directory && cargo build --locked) && timeout 900 iii-directory/tests/e2e/my-setup.sh
   policy:
     name: "what reads iii-permissions.yaml"
     runs-on: ubuntu-24.04
