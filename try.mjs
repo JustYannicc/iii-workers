@@ -34,9 +34,9 @@ const clean = async (when, ms = 6000) => { const r = await until(ms, () => files
 
 /** Opens the picture and takes it apart as the page does. */
 const KINDS = { 1: 'description', 2: 'key', 3: 'delta', 5: 'meta' }
-const watch = async () => {
+const watch = async (holder) => {
   const v = { counts: {}, sizes: [], all: [], last: 0, over: null, why: null }
-  const opened = Date.now(), answer = await ask('video', { udid }, 40_000)
+  const opened = Date.now(), answer = await ask('video', { udid, ...(holder && { holder }) }, 40_000)
   v.stop = () => answer.picture.cancel()
   void (async () => {
     let held = Buffer.alloc(0)
@@ -84,7 +84,7 @@ try {
 
   // Control, then a finger on the picture. Taking control ends the picture, and the page opens it again at once.
   const took = await call('control', { holder, seconds: 60 }); await until(4000, () => v.over); is('taking control starts the picture anew', !!v.over && !took.no, [took, v.why]); await v.stop(); await clean('after control')
-  v = await watch(); await call('control', { holder, seconds: 60 }); const before = await look(holder), size = { width: v.sizes[0].width, height: v.sizes[0].height }, x = size.width / 2, had = v.counts.delta ?? 0
+  v = await watch(holder); await call('control', { holder, seconds: 60 }); const before = await look(holder), size = { width: v.sizes[0].width, height: v.sizes[0].height }, x = size.width / 2, had = v.counts.delta ?? 0
   const finger = (phase, y) => call('touch', { phase, x, y, picture: size, holder })
   const said_ = [await finger('down', size.height * 0.8)]; for (let i = 1; i <= 12; i++) { said_.push(await finger('move', size.height * (0.8 - i * 0.045))); await wait(16) } said_.push(await finger('up', size.height * 0.26)); await wait(1500)
   is('a finger drawn over the picture is taken', said_.every((s) => s.ok), said_.find((s) => !s.ok)); is('Settings moved with it', before !== '' && (await look(holder)) !== before); is(`and the picture showed it (${(v.counts.delta ?? 0) - had} more pictures)`, (v.counts.delta ?? 0) - had >= 5, v.counts)
@@ -135,7 +135,7 @@ try {
   })
   if ((await state()) !== 'Shutdown') await call('devices::shutdown', {}, 60_000)
   is('it is off', (await state()) === 'Shutdown', await state())
-  is('no emulator runs any more', !execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').some((l) => /qemu-system|sdk\/emulator\/emulator/.test(l))); is('and the worker has no note of a picture left', !existsSync(join(R, 'data/video/try.scid')))
+  is('no emulator runs any more', !execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').some((l) => /qemu-system|sdk\/emulator\/emulator/.test(l))); const left = join(R, 'data/video/try.scid'); is('and the worker has no note of a picture left', !existsSync(left), existsSync(left) && readFileSync(left, 'utf8'))
 } catch (e) { is('went through', false, said(e)) }
 const log = readFileSync(join(R, 'android.log'), 'utf8'); is('the worker did not panic', !log.includes('panicked'), log.match(/.*panicked.*/)?.[0])
 worker.kill('SIGTERM'); console.log(failed ? `${failed} failed` : 'all good'); process.exit(failed ? 1 : 0)
