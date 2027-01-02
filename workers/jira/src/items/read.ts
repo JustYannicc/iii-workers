@@ -386,8 +386,8 @@ export const readItemLive = implement(
               refresh_after_ms: yield* refreshAfter([who], wait, isList),
               unread: missing,
             };
-            const { console_changes: isOn } = yield* settings.get;
-            return isOn ? offered(answer, throughClick) : answer;
+            const { console_changes: may } = yield* settings.get;
+            return offered(answer, throughClick(answer.item.state.name, may));
           })
         );
       // An earlier part of the comments is not what a page has open.

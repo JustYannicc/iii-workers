@@ -7,6 +7,7 @@ import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { change, clicked, readBy } from "item-pages";
+import type { Steps } from "item-pages";
 import { ChangeRefused } from "item-pages/click";
 
 import { acts as comments } from "../comments.ts";
@@ -14,6 +15,7 @@ import {
   changeItem,
   createComment,
   deleteComment,
+  listClicks,
   transitionIssue,
   updateComment,
   updateIssue,
@@ -25,6 +27,7 @@ import { settings } from "../settings.ts";
 import { siteOf } from "../site.ts";
 import { CUSTOMER } from "../visibility.ts";
 import { offeredFor, takenBy } from "./moves.ts";
+import { clicks, holdsSmall, isSmall, itemOf } from "./small.ts";
 
 type Given = Readonly<Record<string, Schema.Json>>;
 const fieldsIn = Schema.decodeUnknownOption(
@@ -137,9 +140,9 @@ const asOffered = (input: typeof transitionIssue.input.Type) =>
 
 const CHANGES = {
   assignees: ofIssue("assignee_id", "unchanged_since"),
-  comment: (given: Given, keep: Parameters<typeof adds>[1]) =>
+  comment: <E, R>(given: Given, steps: Steps<E, R>) =>
     isForColleagues(given)
-      ? adds(given, keep)
+      ? adds(given, steps)
       : Effect.fail(
           new ChangeRefused({
             code: "invalid",
@@ -170,16 +173,33 @@ const CHANGES = {
 
 export const changeItemLive = implement(changeItem, (input) =>
   clicked(input, {
-    isOn: settings.get.pipe(Effect.map(({ console_changes: isOn }) => isOn)),
+    change: settings.get.pipe(Effect.map(({ console_changes: may }) => may)),
+    check: holdsSmall,
+    clicks,
+    isSmall,
+    item: itemOf,
     // A site can be given by any name of it: only a host, as the page has it, stays.
     names: {
       id: /^\d{1,20}$/u,
       key: /^(?:[A-Za-z]\w*-)?\d+$/u,
       site: /^[\w-]+(?:\.[\w-]+)+$/u,
     },
-    run: (given, keep) =>
+    run: (given, steps) =>
       Effect.gen(function* runOne() {
-        return yield* CHANGES[input.do](given, keep);
+        return yield* CHANGES[input.do](given, steps);
       }),
   })
+);
+
+/** For the page: what was changed from it, so that they can look at it. */
+export const listClicksLive = implement(listClicks, () =>
+  clicks.list.pipe(
+    Effect.mapError(
+      () =>
+        new ChangeRefused({
+          code: "unavailable",
+          said: "What was changed from the console could not be read just now.",
+        })
+    )
+  )
 );

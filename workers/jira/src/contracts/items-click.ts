@@ -4,7 +4,12 @@
 import { NotWhatWasApproved } from "atlassian";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { ChangeRefused, changeInput, changeOutput } from "item-pages/click";
+import {
+  ChangeRefused,
+  changeInput,
+  changeOutput,
+  clicksOutput,
+} from "item-pages/click";
 
 import {
   ChangedSince,
@@ -29,12 +34,22 @@ export const DOES = [
 ] as const;
 export type Do = (typeof DOES)[number];
 
+/**
+ * What a click may do where the setting console_changes is small: everybody sees it, all of it can be taken
+ * back, and none of it starts anything. Whatever is not here, by its exact name, needs an approval there.
+ */
+export const SMALL = [
+  "assignees",
+  "comment",
+  "labels",
+] as const satisfies readonly Do[];
+
 export const changeItem = defineFunction({
   calledBy:
     "The person, by a click on the issues page of iii's console; serve refuses every other worker, an agent's chat among them, and the function every call that is not a page's own.",
   callers: "app",
   description:
-    "Only iii's console may call this, on a person's click; no agent and no other worker can. Carries out one change that jira::items::read offered, in the person's name and without an approval, by the same code and the same checks as the function that asks for one. Refuses every call unless the setting console_changes is on.",
+    "Only iii's console may call this, on a person's click; no agent and no other worker can. Carries out one change that jira::items::read offered, in the person's name and without an approval, by the same code and the same checks as the function that asks for one. The setting console_changes says what it may do: nothing, which is the default, only small changes such as a comment or a label, or all. Each is written down before it is made.",
   error: Schema.Union([
     ChangeRefused,
     ChangedSince,
@@ -53,5 +68,17 @@ export const changeItem = defineFunction({
   observable: false,
   onBehalf: "sends",
   output: changeOutput,
+  visibility: ["app"],
+});
+
+export const listClicks = defineFunction({
+  callers: "app",
+  description:
+    "What was changed from iii's console through jira::items::change, the newest first, at most 200: which change, of what, when, and whether the service took it, never what was written. A page shows it, so that a person can look at what was changed. Only iii's console may call this.",
+  error: ChangeRefused,
+  id: "jira::items::clicks",
+  input: Schema.Struct({}),
+  output: clicksOutput,
+  readOnly: true,
   visibility: ["app"],
 });

@@ -32,7 +32,7 @@ Entry `default-jira` in the default Compose namespace (`jira` when started direc
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `console_changes` | `false` | Whether a click on the pages of iii's console changes things in Jira [without asking for an approval](#a-click-in-the-console). Whoever may call `configuration::set` can turn it on |
+| `console_changes` | `off` | What a click on the pages of iii's console changes in Jira [without asking for an approval](#a-click-in-the-console): `off` nothing, `small` a new comment, labels and who has it, `all` everything the page offers. Whoever may call `configuration::set` can change it |
 | `default_site` | empty | The site a call uses when it names none and the account reaches several |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
 | `poll_seconds` | `60` | Seconds between two looks at an account while something observes its [event](#events) (30 to 3600) |
@@ -271,6 +271,7 @@ An issue somebody made in such a project without a request type may be none for 
 | `jira::items::read` | One issue whole: text, newest comments, ties, and in `can` what the account can do now | 6: the issue, its comments, what the account may do, its web links, its moves, and once more the fields the moves demand, where they demand some. 7 where Jira does not say with the issue what kind of project it is in, kept for a day. An earlier part of the comments is 1, and the issue again when it was read more than five minutes ago or changed since |
 | `jira::items::choices` | People or labels to choose from | one for each site, then none for five minutes; three where a project is not there for the account |
 | `jira::items::change` | One change that `can` offered, on the person's click. Only iii's console may call it ([below](#a-click-in-the-console)) | what the function behind it takes, and one for each person it gives the issue to or mentions |
+| `jira::items::clicks` | What was changed from the console through it, the newest first, without what was written. Only iii's console may call it ([below](#a-click-in-the-console)) | none |
 
 The sites an account reaches are asked for at most once a minute beside that.
 
@@ -294,7 +295,7 @@ The sites an account reaches are asked for at most once a minute beside that.
 
 ### A click in the console
 
-With the setting `console_changes` on, which it is not by itself, a click on the issues page of iii's console changes things in Jira without an approval of its own. Every action that would be `blocked` with `needs_approval` then names `jira::items::change`, and its fixed input is `{ do, fixed }`. The page sends what somebody fills in beside them:
+With the setting `console_changes` at `all` or `small`, which is `off` by itself, a click on the issues page of iii's console changes things in Jira without an approval of its own. Every action that would be `blocked` with `needs_approval`, with `small` only [the small ones](#small-changes), then names `jira::items::change`, and its fixed input is `{ do, fixed }`. The page sends what somebody fills in beside them:
 
 ```json
 {
@@ -322,9 +323,18 @@ With the setting `console_changes` on, which it is not by itself, a click on the
 
 - **A move** sets only the fields that very transition demands and the issue holds nothing in, asked of Jira again right before. Any other is refused by its name, and a move that is no longer offered with `changed`.
 - **On a service desk's request** a new comment is no click: it goes through `jira-service-management::comments::create`, whose approval says whether the customer reads it, and stays `blocked` with `needs_approval` here. Where Jira does not say what kind of project it is, the action is `blocked` too, and a call adds nothing. **A move takes no comment** in either of the two, since a move cannot say who reads it: one that demands a comment is `blocked` there.
-- **Who may call it.** Only a page of the console. Another worker, an agent's chat, `mcp-apps`, `approval-gate`, `iii call` and the worker itself are refused, and so are a call through an observer, one with any metadata, one without a name, and every call while the engine does not say who made it. **The engine says that a page of the console called, not which one or who sat at it. Turn it on only where nobody else can connect to the engine.**
+- **Who may call it.** Only a page of the console. Another worker, an agent's chat, `mcp-apps`, `approval-gate`, `iii call` and the worker itself are refused, and so are a call through an observer, one with any metadata, one without a name, and every call while the engine does not say who made it. **The engine says that a page of the console called, not which one or who sat at it. Choose `all` only where nobody else can connect to the engine.**
+- **What was changed from the console** the worker writes down before it makes the change, in a scope of its own in iii's state worker (`jira.clicks`), and `jira::items::clicks` answers it, for a page alone: which change, of what, when, and whether Jira took it, the newest 200. Never what was written, nor a title. What cannot be written down is not done (`unavailable`). So you can look at what was changed.
 - **What stays of it.** The call's wide event has `change`: `do`, the site, the issue's key and a comment's id once the function's contract read them, for a move the ids of the fields it set, and for one that failed `failed` with the failure's name and `code` or `status`. Its time and `outcome` stand beside it. No text, title or description is on it. The engine keeps its newest 1,000 log records, for an hour. For longer, run [events](https://github.com/JustYannicc/iii-workers/tree/main/workers/events), which keeps wide events and searches them.
 - Agents are denied it by name, in `agent-guard`'s default list and in `iii-permissions.yaml`. approval-gate never holds it.
+
+#### Small changes
+
+With `small` these alone are clicks, by their exact names in `src/contracts/items-click.ts`: `comment`, `labels` and `assignees`. Everybody sees them, and each can be taken back. Everything else stays `blocked` with `needs_approval`, and a call for it is refused. No setting adds to the list. Right before a small change the worker looks whether it may be made by a click alone:
+
+- **It starts nothing**, as far as Jira says. Needs an approval: a line that begins with a slash, a dollar sign or an exclamation mark and a word, blanks before it or not, as bots read commands, and everybody it names, in the text or as the assignee, whose `accountType` is not `atlassian`: an app, or a customer. What an automation of the site listens to beyond that, nobody here can know. More than ten names are not looked up, and need one too.
+- **The item is as it was shown:** the same key, and in the status the page showed it in (`state_shown` in `fixed`). Otherwise, and where a call does not say how it was shown, nothing is changed (`changed`).
+- **Not too many.** After twenty within ten minutes each needs an approval for an hour. Going on makes that no longer.
 
 ### Generated: every documented operation
 
@@ -587,7 +597,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `CommentNotAdded` | The issue is a customer's request. Nothing was added | Call `jira-service-management::comments::create`, as the message says |
 | `WouldLoseFormatting` | The new text would have lost formatting of a description or comment that says something; `lost` names it. Nothing was changed | Send the document that is there with only its words changed; or say in `names.dropped` what the person agrees to lose |
 | `PartsNotKept` | The new text has other pictures or other parts no line can show than what stands there now, in another order, or none because it is plain. Nothing was changed | Read the document again, change only the words around them and send it whole |
-| `ChangeRefused` | A click in the console was not even tried: `forbidden`, the call is not a page's own; `unsupported`, `console_changes` is off; `invalid`, this change does not take that input; `changed`, Jira no longer offers that move. Nothing was changed | Its message says which |
+| `ChangeRefused` | A click in the console was not even tried: `forbidden`, the call is not a page's own; `unsupported`, `console_changes` is off; `needs_approval`, with `small` a click alone is not enough for it; `unavailable`, it could not be written down; `invalid`, this change does not take that input; `changed`, Jira no longer offers that move. Nothing was changed | Its message says which |
 | `ChangedSince` | Somebody changed the issue after the `unchanged_since` given. Nothing was changed | Read it again |
 | `NothingChanged` | A function that runs without asking could not read what it would replace: a preference, or the person's own columns. Nothing was sent | Try again |
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `before` is what the change replaces, and `rest_unreadable` what it leaves out and cannot send back; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew; for `rest_unreadable`, make the change in Jira itself |

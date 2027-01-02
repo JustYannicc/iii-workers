@@ -7,7 +7,9 @@ import type { WideEvent } from "evlog";
 import { call, CallFailed, eventText } from "iii-effect";
 import type { CallOptions } from "iii-effect";
 import { ChangeRefused } from "item-pages/click";
+import type { ClicksChange } from "item-pages/click";
 import type { Action } from "item-pages/format";
+import { stateStandIn } from "item-pages/testing";
 import { test } from "vitest";
 
 import {
@@ -47,17 +49,26 @@ const SHARED: Answers = {
 const clicking = (
   item: Fields = detail(),
   answers: Answers = SHARED,
-  { caller = PAGE, clicks = true } = {}
+  {
+    caller = PAGE,
+    clicks = "all",
+    state = stateStandIn("gitlab"),
+  }: {
+    readonly caller?: string;
+    readonly clicks?: ClicksChange;
+    readonly state?: ReturnType<typeof stateStandIn>;
+  } = {}
 ) => {
   const events: WideEvent[] = [];
   const gitlab = theirs(item, answers, thread, {
     caller: { worker: caller },
     clicks,
+    state,
     onEvent: (event) => {
       events.push(event);
     },
   });
-  return { ...gitlab, events };
+  return { ...gitlab, events, state };
 };
 type Clicking = ReturnType<typeof clicking>;
 
@@ -101,7 +112,7 @@ const refusedAs = async (
 };
 
 test("turned off, the page gets what it got before, and the function refuses its call", async () => {
-  const gitlab = clicking(detail(), SHARED, { clicks: false });
+  const gitlab = clicking(detail(), SHARED, { clicks: "off" });
   const { all } = await readAs(gitlab);
   assert.ok(!all.some(isClick));
   const merge = all.find(({ action }) => action === "merge");
@@ -112,8 +123,10 @@ test("turned off, the page gets what it got before, and the function refuses its
 
 test("it is off unless somebody turned it on", () => {
   const read = Schema.decodeUnknownSync(settings.schema);
-  assert.equal(read({}).console_changes, false);
-  assert.equal(read({ console_changes: "yes" }).console_changes, false);
+  assert.equal(read({}).console_changes, "off");
+  for (const console_changes of ["yes", true, false, "ALL"]) {
+    assert.equal(read({ console_changes }).console_changes, "off");
+  }
 });
 
 /** Somebody else, whole as GitLab gives an author. */
@@ -571,7 +584,7 @@ const onLine = {
     })),
   },
 };
-const threadsOf = async (clicks: boolean) => {
+const threadsOf = async (clicks: ClicksChange) => {
   const gitlab = theirs(detail(), SHARED, onLine, {
     caller: { worker: PAGE },
     clicks,
@@ -584,9 +597,9 @@ const threadsOf = async (clicks: boolean) => {
 };
 
 test("the threads beside the code are clicks as those in the conversation are", async () => {
-  const off = await threadsOf(false);
+  const off = await threadsOf("off");
   assert.ok(off.length > 0 && !off.some(isClick));
-  const on = await threadsOf(true);
+  const on = await threadsOf("all");
   assert.deepEqual(on.map(doing), [
     "mr_reply",
     "mr_resolve",
@@ -778,7 +791,7 @@ test.each([
 });
 
 test("a tab without a name of its own, and the worker itself, are refused", async () => {
-  for (const caller of ["browser:", "test-worker"]) {
+  for (const caller of ["browser:", "gitlab"]) {
     // oxlint-disable-next-line no-await-in-loop -- one after another.
     await refusedAs(clicking(detail(), SHARED, { caller }), "forbidden");
   }
@@ -804,7 +817,7 @@ test.each(["unanswered", "elsewhere", "unidentified"] as const)(
   async (recognised) => {
     const gitlab = theirs(detail(), SHARED, thread, {
       caller: { recognised, worker: PAGE },
-      clicks: true,
+      clicks: "all",
     });
     const result = await gitlab.run(call(changeItem, CALL));
     assert.ok(
@@ -820,7 +833,7 @@ test.each(["unanswered", "elsewhere", "unidentified"] as const)(
 );
 
 test("a call nobody made is refused", async () => {
-  const gitlab = theirs(detail(), SHARED, thread, { clicks: true });
+  const gitlab = theirs(detail(), SHARED, thread, { clicks: "all" });
   const result = await gitlab.run(call(changeItem, CALL));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(gitlab.sent, []);

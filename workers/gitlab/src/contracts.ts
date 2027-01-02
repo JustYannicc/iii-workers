@@ -216,7 +216,7 @@ export {
   listVariables,
 } from "./contracts/inbox.ts";
 export { Item, ItemsFailed, Problem, type Kind } from "item-pages/format";
-export { changeItem } from "./contracts/items-click.ts";
+export { changeItem, listClicks } from "./contracts/items-click.ts";
 export {
   itemsChanged,
   ItemsChanged,

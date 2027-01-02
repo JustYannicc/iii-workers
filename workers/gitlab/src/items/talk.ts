@@ -30,6 +30,8 @@ export interface Room {
   readonly mayResolve: boolean;
   /** The account's own username there. */
   readonly me: string;
+  /** As GitLab writes it: opened, closed, locked or merged. */
+  readonly state: string;
   /** Why nobody can write there now; `no` when it is not offered at all. */
   readonly writes: "locked" | "no" | "yes";
 }

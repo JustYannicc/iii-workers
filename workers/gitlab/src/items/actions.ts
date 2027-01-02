@@ -3,7 +3,8 @@
 // of exactly that call. A page cannot ask for that yet, so what needs it is shown, and says so.
 import type { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { asClick } from "item-pages";
+import { asClick, SHOWN_STATE } from "item-pages";
+import type { ClicksChange } from "item-pages/click";
 import type { Action, Need } from "item-pages/format";
 
 import {
@@ -36,7 +37,12 @@ import {
   watchIssue,
   watchMr,
 } from "../contracts.ts";
-import { changeItem, DOES, SHOWN_AUTO } from "../contracts/items-click.ts";
+import {
+  changeItem,
+  DOES,
+  SHOWN_AUTO,
+  SMALL,
+} from "../contracts/items-click.ts";
 import type { Do } from "../contracts/items-click.ts";
 import { quickActionIn } from "../texts.ts";
 import type { Auto } from "./also.ts";
@@ -192,18 +198,29 @@ const CLICKS = new Map(
   )
 );
 
-/** The same action once the person lets their clicks change things: what needed an approval is a click. */
+/**
+ * The same action once the person lets their clicks change things: what needed an approval is a click, with
+ * `small` only what is one of the small changes. Any other stays as it is, with why.
+ */
 export const throughClick =
-  ({ auto }: { readonly auto: Auto }) =>
+  (
+    { auto, state }: { readonly auto: Auto; readonly state: string },
+    may: ClicksChange
+  ) =>
   (action: Action): Action => {
     const does = CLICKS.get(`${action.function_id} ${action.action}`);
-    return does === undefined
+    return does === undefined ||
+      may === "off" ||
+      (may === "small" && !SMALL.some((one) => one === does))
       ? action
       : asClick(action, {
           asks: ASKS_ONCE_MORE.has(does),
           do: does,
           functionId: changeItem.id,
-          ...(BY_AUTO.has(does) && { shown: { [SHOWN_AUTO]: auto } }),
+          shown: {
+            [SHOWN_STATE]: state,
+            ...(BY_AUTO.has(does) && { [SHOWN_AUTO]: auto }),
+          },
         });
   };
 

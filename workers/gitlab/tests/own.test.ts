@@ -566,6 +566,10 @@ const hasNoRule = (id: string) =>
 /** For the ide worker alone, once the person asked for a project to be cloned: closed to agents. */
 const FOR_THE_IDE = ["gitlab::relay::close", "gitlab::relay::open"];
 
+/** What the person changed by their clicks, for their own eyes on the page: closed to agents. */
+const FOR_THE_PAGE = ["gitlab::items::clicks"];
+const CLOSED = [...FOR_THE_IDE, ...FOR_THE_PAGE];
+
 /** What concerns nobody else in any project, so it has none beside it that asks. */
 const ASKS_NOWHERE = [
   "gitlab::project::create",
@@ -598,7 +602,7 @@ test("the permissions let an agent call only what reads or runs without asking",
     new URL("../iii-permissions.yaml", import.meta.url),
     "utf-8"
   );
-  for (const id of FOR_THE_IDE) {
+  for (const id of CLOSED) {
     assert.ok(rules.includes(`\n  - "!${id}"\n`), `${id} is denied by name`);
   }
   const allowed = rules.matchAll(/^ {2}- (?<id>gitlab::\S+)$/gmu);
@@ -612,7 +616,7 @@ test("the permissions let an agent call only what reads or runs without asking",
     ])
   );
   const runsFreely = Object.values(contracts).flatMap((one) =>
-    isOpen(one) && !hasNoRule(one.id) && !FOR_THE_IDE.includes(one.id)
+    isOpen(one) && !hasNoRule(one.id) && !CLOSED.includes(one.id)
       ? [one.id]
       : []
   );

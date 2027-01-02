@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
 
-import { changeItem } from "../src/contracts/items-click.ts";
+import { changeItem, listClicks } from "../src/contracts/items-click.ts";
 import { marks } from "../src/marks.ts";
 
 const LIST = new URL(
@@ -23,6 +23,12 @@ const CLICK = {
   why: "A person's own click on the issues page: it moves, changes and comments without an approval. It answers only a page of the console anyway; an agent calls the function itself, which asks.",
 };
 
+/** What was changed that way. */
+const CLICKS = {
+  glob: listClicks.id,
+  why: "What the person changed by their own clicks on the issues page, for their own eyes there.",
+};
+
 /** What administers, in order. */
 export const denied = () =>
   Object.entries(marks)
@@ -34,7 +40,7 @@ export const denied = () =>
     .toSorted((one, other) => (one.glob < other.glob ? -1 : 1));
 
 /** All of Jira's entries, as the list holds them. */
-export const listed = () => [CLICK, ...denied()];
+export const listed = () => [CLICK, CLICKS, ...denied()];
 
 /** The list as it is. */
 export const denyList = () =>

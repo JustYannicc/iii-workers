@@ -2,6 +2,7 @@
 // which accounts report changes, how often, and how often a watch looks.
 import { Effect, Option, Schema } from "effect";
 import { defineSettings } from "iii-effect";
+import { CLICKS_CHANGE } from "item-pages/click";
 
 const isBroken = (what: string, so = "its default counts") =>
   Effect.logWarning(`${what} cannot be read, so ${so}`);
@@ -38,12 +39,12 @@ const withDefault = <
 const Fields = Schema.Struct({
   console_changes: withDefault(
     "console_changes",
-    Schema.Boolean.annotate({
+    Schema.Literals(CLICKS_CHANGE).annotate({
       description:
-        "Let your own click on the pull requests and issues pages of the iii console change things on GitLab right away, without asking you for an approval first.",
+        "Choose what your own click on the pull requests and issues pages of the iii console changes on GitLab right away, without asking you for an approval first: nothing (off), only comments, labels, assignees and reviewers (small), or everything, merging and closing too (all).",
       title: "Changes from the console",
     }),
-    false
+    "off"
   ),
   pollSeconds: withDefault(
     "pollSeconds",

@@ -25,7 +25,7 @@ import {
   transitionIssueLive,
   updateIssueLive,
 } from "./issues.ts";
-import { changeItemLive } from "./items/change.ts";
+import { changeItemLive, listClicksLive } from "./items/change.ts";
 import { itemChoicesLive } from "./items/choices.ts";
 import { listItemsLive } from "./items/list.ts";
 import { itemChanges } from "./items/on-change.ts";
@@ -72,6 +72,7 @@ export const implementations = [
   readItemLive,
   itemChoicesLive,
   changeItemLive,
+  listClicksLive,
   ...routes,
   ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
   ...generated.served,

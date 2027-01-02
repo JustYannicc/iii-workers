@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { Answer, Request } from "atlassian/stand-in";
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import type { ClicksChange } from "item-pages/click";
 
 import { readItem } from "../src/contracts.ts";
 import { PERMISSIONS } from "../src/items/can.ts";
@@ -48,7 +49,7 @@ export interface IssueOptions {
   /** Who calls; the agent harness unless given. */
   readonly caller?: string;
   /** The person lets their clicks in the console change things. */
-  readonly clicks?: boolean;
+  readonly clicks?: ClicksChange;
   readonly editable?: readonly string[];
   /** Of PROJ-1, over what the fake has. */
   readonly fields?: Fields;
@@ -65,7 +66,7 @@ const EDITABLE = ["assignee", "description", "labels", "summary"];
 
 export const theIssue = ({
   caller = "harness",
-  clicks = false,
+  clicks = "off",
   editable = EDITABLE,
   fields = {},
   instead,

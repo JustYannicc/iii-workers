@@ -4,8 +4,11 @@
 // and the one line that is kept of it.
 import { Effect, Predicate, Schema } from "effect";
 import { callerIs, CurrentInvocation, EvlogLogger } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 
 import { ChangeRefused } from "./click.ts";
+import type { ClicksChange } from "./click.ts";
+import type { Clicks, Made } from "./clicks.ts";
 import type { Action } from "./format.ts";
 
 type Given = Readonly<Record<string, Schema.Json>>;
@@ -66,8 +69,19 @@ interface Change<I, O, E, R, E2, R2, E3, R3> {
   readonly takes: readonly string[];
 }
 
-/** Puts on the call's one line where the change is made, once its fields were read by the contract. */
-type Keep = (given: Given) => Effect.Effect<void>;
+/**
+ * In `fixed`, the state the item was shown in, such as opened. A small change is made only while it is
+ * still in that one.
+ */
+export const SHOWN_STATE = "state_shown";
+
+/** What `clicked` does along the way of a change. */
+export interface Steps<E = never, R = never> {
+  /** The last thing before the change is made: what a small one is held to, and that it is written down. */
+  readonly begin: (given: Given) => Effect.Effect<void, E, R>;
+  /** Puts on the call's one line where the change is made, once its fields were read by the contract. */
+  readonly keep: (given: Given) => Effect.Effect<void>;
+}
 
 const asObject = Schema.decodeUnknownEffect(Schema.JsonObject);
 
@@ -83,13 +97,14 @@ export const change =
     spec,
     takes,
   }: Change<I, O, E, R, E2, R2, E3, R3>) =>
-  (
+  <E4, R4>(
     given: Given,
-    keep: Keep
-  ): Effect.Effect<Given, ChangeRefused | E | E2 | E3, R | R2 | R3> =>
+    { begin, keep }: Steps<E4, R4>
+  ): Effect.Effect<Given, ChangeRefused | E | E2 | E3 | E4, R | R2 | R3 | R4> =>
     Effect.gen(function* runChange() {
+      const aside = new Set([SHOWN_STATE, ...beside]);
       const other = Object.keys(given).find(
-        (field) => !takes.includes(field) && !beside.includes(field)
+        (field) => !takes.includes(field) && !aside.has(field)
       );
       if (other !== undefined) {
         return yield* invalid(
@@ -107,7 +122,7 @@ export const change =
         );
       }
       const own = Object.fromEntries(
-        Object.entries(given).filter(([field]) => !beside.includes(field))
+        Object.entries(given).filter(([field]) => !aside.has(field))
       );
       const input = yield* readBy(
         spec,
@@ -117,6 +132,7 @@ export const change =
       if (first !== undefined) {
         yield* first(input, given);
       }
+      yield* begin(given);
       const answer = yield* act(input);
       // It is done by now: an answer that can't be written is no refusal.
       return yield* Schema.encodeEffect(spec.json.output)(answer).pipe(
@@ -169,31 +185,56 @@ const codeOf = (failure: Tagged) => {
   };
 };
 
+const needsApproval = (said: string) =>
+  new ChangeRefused({ code: "needs_approval", said });
+
+/** Why a change is not made by a click alone, for a worker's own checks of a small one. */
+export const notSmall = (why: string) =>
+  needsApproval(
+    `${why} So a click is not enough for it: do it at the service itself, or ask an agent in a chat, which asks for your approval. Nothing was changed.`
+  );
+
 /**
- * Runs a click: only from a page, only while the setting is on. What stays of it is `change` on the wide
- * event: which one, how it failed, and the ids in `names` once the function's contract read them, since
- * before that they are whatever somebody sent. No text is ever on it.
+ * Runs a click: only from a page, only while the setting is on, and with `small` only a change that
+ * `isSmall` names and `check` lets through. Each is written down before it is made. What stays of it in the
+ * log is `change` on the wide event: which one, how it failed, and the ids in `names` once the function's
+ * contract read them, since before that they are whatever somebody sent. No text is ever on it, nor in
+ * what is written down.
  */
-export const clicked = <E extends Tagged, R, R2>(
+export const clicked = <E extends Tagged, R, R2, E3 extends Tagged, R3, R4>(
   { fixed, ...rest }: Given & { readonly do: string; readonly fixed: Given },
   {
-    isOn,
+    change: changes,
+    check,
+    clicks,
+    isSmall,
+    item,
     names,
     run,
   }: {
-    readonly isOn: Effect.Effect<boolean, never, R2>;
+    /** The setting console_changes. */
+    readonly change: Effect.Effect<ClicksChange, never, R2>;
+    /** Held to right before a small change: that it starts nothing, and the item is as it was shown. */
+    readonly check: (given: Given, does: string) => Effect.Effect<void, E3, R3>;
+    readonly clicks: Clicks;
+    /** The small changes, by their exact names. */
+    readonly isSmall: (does: string) => boolean;
+    /** What names the item in the record, as far as it is known. */
+    readonly item: (
+      given: Given,
+      does: string
+    ) => Effect.Effect<Omit<Made, "do" | "isSmall">, never, R4>;
     readonly names: Kept;
-    readonly run: (given: Given, keep: Keep) => Effect.Effect<Given, E, R>;
+    readonly run: (
+      given: Given,
+      steps: Steps<ChangeRefused | E3, IIIWorker | R3 | R4>
+    ) => Effect.Effect<Given, E, R>;
   }
 ) =>
   Effect.gen(function* runClick() {
     const log = yield* EvlogLogger;
     const given = fieldsOf({ ...rest, fixed });
     log.set({ change: { do: rest.do } });
-    const keep: Keep = (read) =>
-      Effect.sync(() => {
-        log.set({ change: plainly(read, names) });
-      });
     return yield* Effect.gen(function* checked() {
       if (!(yield* isFromPage)) {
         return yield* new ChangeRefused({
@@ -201,13 +242,46 @@ export const clicked = <E extends Tagged, R, R2>(
           said: "Only a page of iii's console may call this, on a person's click. Nothing was changed.",
         });
       }
-      if (!(yield* isOn)) {
+      const may = yield* changes;
+      if (may === "off") {
         return yield* new ChangeRefused({
           code: "unsupported",
           said: "Changes from the console are turned off in this worker's settings (console_changes). Nothing was changed.",
         });
       }
-      return { ...(yield* run(given, keep)), do: rest.do };
+      const small = isSmall(rest.do);
+      if (may === "small" && !small) {
+        return yield* notSmall("This is none of the small changes.");
+      }
+      let made = 0;
+      const steps: Steps<ChangeRefused | E3, IIIWorker | R3 | R4> = {
+        begin: (read) =>
+          Effect.gen(function* beginChange() {
+            const isHeld = may === "small";
+            const named = yield* item(read, rest.do);
+            if (isHeld) {
+              yield* check(read, rest.do);
+            }
+            made = yield* clicks.begin({
+              ...named,
+              do: rest.do,
+              isSmall: isHeld,
+            });
+          }),
+        keep: (read) =>
+          Effect.sync(() => {
+            log.set({ change: plainly(read, names) });
+          }),
+      };
+      const ended = (became: "done" | "failed") =>
+        Effect.suspend(() =>
+          made === 0 ? Effect.void : clicks.end(made, became)
+        );
+      const answer = yield* run(given, steps).pipe(
+        Effect.tapCause(() => ended("failed"))
+      );
+      yield* ended("done");
+      return { ...answer, do: rest.do };
     }).pipe(
       Effect.tapError((failure) =>
         Effect.sync(() => {

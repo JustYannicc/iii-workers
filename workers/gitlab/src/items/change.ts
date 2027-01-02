@@ -27,7 +27,7 @@ import {
   reviewMr,
   stopAutoMerge,
 } from "../contracts.ts";
-import { SHOWN_AUTO } from "../contracts/items-click.ts";
+import { listClicks, SHOWN_AUTO } from "../contracts/items-click.ts";
 import { isDraft } from "../follows.ts";
 import { acts as issues } from "../issue-changes.ts";
 import { acts as mrs } from "../mr-changes.ts";
@@ -38,6 +38,7 @@ import { get, mrAt } from "../requests.ts";
 import type { Which } from "../requests.ts";
 import { settings } from "../settings.ts";
 import type { Auto } from "./also.ts";
+import { clicks, holdsSmall, isSmall, itemOf } from "./small.ts";
 
 const NUMBER = /^\d{1,20}$/u;
 /** What every one of them names the item with. */
@@ -252,7 +253,11 @@ const CHANGES = {
 
 export const changeItemLive = implement(changeItem, (input) =>
   clicked(input, {
-    isOn: settings.get.pipe(Effect.map(({ console_changes: isOn }) => isOn)),
+    change: settings.get.pipe(Effect.map(({ console_changes: may }) => may)),
+    check: holdsSmall,
+    clicks,
+    isSmall,
+    item: itemOf,
     names: {
       comment_id: NUMBER,
       discussion_id: /^[0-9a-f]{1,64}$/u,
@@ -260,6 +265,19 @@ export const changeItemLive = implement(changeItem, (input) =>
       pipeline_id: NUMBER,
       project: /^[\w.-]+(?:\/[\w.-]+)+$/u,
     },
-    run: (given, keep) => CHANGES[input.do](given, keep),
+    run: (given, steps) => CHANGES[input.do](given, steps),
   })
+);
+
+/** For the page: what was changed from it, so that they can look at it. */
+export const listClicksLive = implement(listClicks, () =>
+  clicks.list.pipe(
+    Effect.mapError(
+      () =>
+        new ChangeRefused({
+          code: "unavailable",
+          said: "What was changed from the console could not be read just now.",
+        })
+    )
+  )
 );
