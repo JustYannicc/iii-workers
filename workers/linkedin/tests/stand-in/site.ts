@@ -211,16 +211,18 @@ const schoolForm = (path: string, form: string, s: School | undefined) =>
 const entries = (
   items: readonly { edit: string; lines: readonly string[] }[]
 ) =>
-  `<main><ul>${items
-    .map(
-      (i) =>
-        `<li class="pvs-list__paged-list-item"><div class="t-bold"><span aria-hidden="true">${esc(i.lines[0] ?? "")}</span></div>${
-          i.lines[1] === undefined
-            ? ""
-            : `<span class="t-14 t-normal"><span aria-hidden="true">${esc(i.lines[1])}</span></span>`
-        }${i.lines[2] === undefined ? "" : `<span class="t-14 t-normal t-black--light"><span aria-hidden="true">${esc(i.lines[2])}</span></span>`}<a href="${i.edit}">Edit</a></li>`
-    )
-    .join("")}</ul></main>`;
+  items.length === 0
+    ? '<main><div class="artdeco-empty-state">No entries</div></main>'
+    : `<main><ul>${items
+        .map(
+          (i) =>
+            `<li class="pvs-list__paged-list-item"><div class="t-bold"><span aria-hidden="true">${esc(i.lines[0] ?? "")}</span></div>${
+              i.lines[1] === undefined
+                ? ""
+                : `<span class="t-14 t-normal"><span aria-hidden="true">${esc(i.lines[1])}</span></span>`
+            }${i.lines[2] === undefined ? "" : `<span class="t-14 t-normal t-black--light"><span aria-hidden="true">${esc(i.lines[2])}</span></span>`}<a href="${i.edit}">Edit</a></li>`
+        )
+        .join("")}</ul></main>`;
 
 /** Where a server listening on TCP is: its port. */
 const Listening = Schema.Struct({ port: Schema.Int });

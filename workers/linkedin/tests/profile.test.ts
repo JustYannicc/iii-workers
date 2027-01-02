@@ -266,12 +266,23 @@ test("reads the profile: its address once, then the top and every list in one ru
   ]);
   assert.deepEqual(profile.skills, [{ id: "5", name: "Effect" }]);
   assert.equal(profile.education?.[0]?.id, "77");
-  // Each section has a page of its own: reading is going and reading, never a click.
+  assert.deepEqual(profile.possibly_more, [
+    "experience",
+    "education",
+    "skills",
+    "featured",
+  ]);
+  const lists = only(h.runs[1]);
+  assert.deepEqual(
+    lists.steps.map((step) => step.do),
+    profile.possibly_more.flatMap(() => ["go", "wait", "read"])
+  );
+  // Reading a list never clicks.
   for (const r of h.runs) {
     assert.equal(r.intent, "read");
     assert.deepEqual(
       [...new Set(r.steps.map((step) => step.do))],
-      ["go", "read"]
+      r === lists ? ["go", "wait", "read"] : ["go", "read"]
     );
   }
   // Nothing the profile says goes on the wide event.
@@ -306,6 +317,8 @@ test("reads only the lists asked for, the top from /in/me/, and learns the addre
   assert.equal(both[0].experience, undefined);
   assert.deepEqual(both[0].skills, []);
   assert.equal(both[1].skills, undefined);
+  assert.deepEqual(both[0].possibly_more, ["skills"]);
+  assert.deepEqual(both[1].possibly_more, []);
   assert.deepEqual(h.runs.map(paths), [
     ["/in/me/"],
     ["/in/example-person-000/details/skills/"],
@@ -319,8 +332,9 @@ test("with the address known, the top and the lists are one run", async () => {
     skills: [],
     top: blankTop,
   });
-  const h = harness((input, plain) =>
-    input.intent === "read" ? pages(input) : plain(input)
+  const h = harness(
+    (input, plain) => (input.intent === "read" ? pages(input) : plain(input)),
+    { save_wait_ms: 9000 }
   );
   success(
     await h.go(
@@ -330,10 +344,37 @@ test("with the address known, the top and the lists are one run", async () => {
       )
     )
   );
+  const wait = h.runs.at(-1)?.steps.at(-2);
+  assert.ok(wait?.do === "wait" && "css" in wait.target);
+  assert.equal(wait.timeout_ms, 9000);
+  assert.match(wait.target.css, /paged-list-item/u);
+  assert.match(wait.target.css, /empty-state/u);
   assert.deepEqual(h.runs.map(paths).at(-1), [
     "/in/me/",
     "/in/example-person-000/details/skills/",
   ]);
+});
+
+test("a list that shows neither an entry nor a known empty page is read as it is", async () => {
+  const pages = pagesShow({ featured: [], top: blankTop });
+  const h = harness((input) => {
+    const wait = input.steps.findIndex((step) => step.do === "wait");
+    return wait === -1
+      ? pages(input)
+      : Effect.fail(
+          new PageChanged({
+            expected: "an element",
+            site: "linkedin",
+            step: wait + 1,
+          })
+        );
+  });
+  const profile = success(
+    await h.go(call(getProfile, { sections: ["featured"] }))
+  );
+  assert.deepEqual(profile.featured, []);
+  assert.deepEqual(profile.possibly_more, ["featured"]);
+  assert.equal(h.runs.length, 3);
 });
 
 const ROLE = {
@@ -1242,6 +1283,24 @@ const maybeDone = new MaybeDone({
   committed: 5,
   site: "linkedin",
   step: 6,
+});
+
+test("a missing entry on a partial page cannot confirm a removal", async () => {
+  const input = { audience, id: "5", name: "Effect" } as const;
+  const h = harness((run, plain) => {
+    if (run.intent !== "read" && run.intent.approval !== undefined) {
+      return Effect.fail(maybeDone);
+    }
+    if (run.steps.some((step) => step.do === "read" && step.as === "skills")) {
+      return pagesShow({ skills: [], top: blankTop })(run);
+    }
+    return plain(run, { [SKILL.name]: input.name });
+  });
+  success(await h.go(call(previewRemoveSkill, input)));
+  h.gate.allow(removeSkill, input, SESSION);
+  const got = failure(await h.go(call(removeSkill, input, fromSession)));
+  assert.ok(got instanceof MaybeDone);
+  assert.equal(saves(h.runs).length, 1);
 });
 
 /** web-sessions where Save acts and the run fails after it, with the profile's top showing `headline`. */
