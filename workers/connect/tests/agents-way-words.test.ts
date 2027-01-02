@@ -18,28 +18,20 @@ const NORMAL: Way = {
 };
 const TOOLS: Way = { ...NORMAL, agents_use: "tools", without_tool: "refuse" };
 
-test("outstanding and unknown counts are both shown", () => {
+test("how many places still have the sign-in, and what could not be checked", () => {
   const unknown =
-    "iii couldn't check whether every copy has been taken back. It tries again.";
+    "iii couldn't check whether the normal sign-in is still somewhere else. It tries again.";
+  const one =
+    "The normal sign-in is still in 1 other place. iii tries again to take it back.";
+  const three =
+    "The normal sign-in is still in 3 other places. iii tries again to take it back.";
   assert.equal(stillOut({ copies: null, deliveries: null }), unknown);
   assert.equal(stillOut({ copies: null, deliveries: 0 }), unknown);
-  assert.equal(
-    stillOut({ copies: 1, deliveries: null }),
-    `1 copy is still out, iii tries again. ${unknown}`
-  );
-  assert.equal(
-    stillOut({ copies: null, deliveries: 2 }),
-    `2 deliveries are still out, iii tries again. ${unknown}`
-  );
+  assert.equal(stillOut({ copies: 1, deliveries: null }), `${one} ${unknown}`);
+  assert.equal(stillOut({ copies: null, deliveries: 1 }), `${one} ${unknown}`);
   assert.equal(stillOut({ copies: 0, deliveries: 0 }), undefined);
-  assert.equal(
-    stillOut({ copies: 2, deliveries: 0 }),
-    "2 copies are still out, iii tries again."
-  );
-  assert.equal(
-    stillOut({ copies: 0, deliveries: 1 }),
-    "1 delivery is still out, iii tries again."
-  );
+  assert.equal(stillOut({ copies: 1, deliveries: 2 }), three);
+  assert.equal(stillOut({ copies: 0, deliveries: 1 }), one);
 });
 
 test("the Swiss day before, the cutoff itself and the day after, for every kept answer", () => {

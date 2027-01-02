@@ -144,11 +144,15 @@ test("Set it again shows outstanding and unknown counts even when Got it fails",
   await page.press(AGAIN);
   await vi.waitFor(() => {
     assert.ok(page.row().includes(GENERIC));
-    assert.ok(page.row().includes("1 delivery is still out, iii tries again."));
+    assert.ok(
+      page.row().includes("The normal sign-in is still in 1 other place.")
+    );
     assert.ok(
       page
         .row()
-        .includes("iii couldn't check whether every copy has been taken back.")
+        .includes(
+          "iii couldn't check whether the normal sign-in is still somewhere else."
+        )
     );
     assert.ok(page.row().includes(TOOLS));
   });
