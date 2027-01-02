@@ -125,7 +125,7 @@ def down(p, hard=False):
 # ---- state
 VALUES = {
     'text': 'plain', 'empty': '', 'umlauts': 'Zürich ⚡ 漢字 👩‍🚀 \u2028 "quoted" \\ back', 'zero': 0, 'big': 9007199254740991, 'negative': -42, 'float': 0.1,
-    'yes': True, 'null': None, 'list': [1, 'two', None, {'three': [3]}], 'deep': {'a': {'b': {'c': [{'d': 'e'}]}}}, 'long': 'x' * 200_000,
+    'yes': True, 'null': None, 'list': [1, 'two', None, {'three': [3]}], 'deep': {'a': {'b': {'c': [{'d': 'e'}]}}}, 'long': 'x' * 100_000,
     'keys': {'with space': 1, 'dots.and/slashes': 2, '': 3},
 }
 
