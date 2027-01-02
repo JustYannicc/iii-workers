@@ -11,14 +11,14 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "ade tests 1", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "ade tests 2", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "types and style", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
-          - { name: "keyboard in a browser", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "cd ade/web && (node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/pictures-keys pnpm exec playwright test shared-controls" }
-          - { name: "traces and worker pages", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "pnpm --dir packages/traces-ui test && pnpm dlx @biomejs/biome@2.4.10 ci packages/traces-ui && touched a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
-          - { name: "pictures stories 0", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 0 2" }
-          - { name: "pictures stories 1", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 1 2" }
-          - { name: "pictures first load", commit: 9762064fbc383d5dc0140ab02e67dd2a2bc878ad, run: "weigh" }
+          - { name: "ade tests 1", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "ade tests 2", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "types and style", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
+          - { name: "keyboard in a browser", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "cd ade/web && (node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/pictures-keys pnpm exec playwright test shared-controls" }
+          - { name: "traces and worker pages", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "pnpm --dir packages/traces-ui test && pnpm dlx @biomejs/biome@2.4.10 ci packages/traces-ui && touched a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b" }
+          - { name: "pictures stories 0", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 0 2" }
+          - { name: "pictures stories 1", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "stories a2a4b22c84df3f5fc2d79e532bdedf02f6cc3c8b 1 2" }
+          - { name: "pictures first load", commit: 6285619d26f08c034cfeb2367ac7036be474f948, run: "weigh" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -68,3 +68,34 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always() && (contains(matrix.name, 'pictures') || contains(matrix.name, 'keyboard'))
         with: { name: "${{ matrix.name }}", path: "pictures-*" }
+  visit:
+    name: first visit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6285619d26f08c034cfeb2367ac7036be474f948 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ade llm-router; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: The ADE and a browser
+        run: |
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Run it
+        run: cd ade/web && pnpm test:cold-start
