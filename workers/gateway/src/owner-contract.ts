@@ -8,7 +8,7 @@ const Family = Schema.Struct({
   name: Schema.String,
   multi: Schema.Boolean,
   runs: Schema.Array(Schema.String),
-  sign_in: Schema.Tuple([]),
+  sign_in: Schema.Array(Schema.Never),
   can: Schema.Struct({
     add: Schema.Literal(false),
     set_default: Schema.Literal(false),
@@ -17,7 +17,7 @@ const Family = Schema.Struct({
     sign_out: Schema.Literal(false),
     rules: Schema.Literal(false),
     usage: Schema.Literal(true),
-    pin: Schema.Tuple([]),
+    pin: Schema.Array(Schema.Never),
   }),
 });
 
@@ -60,7 +60,7 @@ const Listing = Schema.Struct({
       default: Schema.Null,
       revision: Schema.Int,
       accounts: Schema.Array(Account),
-      sign_ins: Schema.Tuple([]),
+      sign_ins: Schema.Array(Schema.Never),
     })
   ),
 });
