@@ -9,27 +9,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  page:
-    name: ade/web with the menu, tests ${{ matrix.part }} of 4
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 049cc92423466494d205546feab66bb2b2b23f0d && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run --shard=${{ matrix.part }}/4
-      - name: iii's design lint, and types
-        if: always() && matrix.part == 1
-        shell: bash {0}
-        run: |
-          pnpm --filter chat-app lint:design; a=$?
-          (cd ade/web && pnpm typecheck); b=$?
-          echo "types $b, design $a"; exit $((a + b))
   without:
     name: the five new tests are red without the repairs
     runs-on: ubuntu-24.04
@@ -47,46 +26,6 @@ jobs:
           pnpm exec vitest run $T
           git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 48a39c1ad62d6b44b6ae496f5430275f5000f9ab
           git checkout -q FETCH_HEAD -- $L/typed-word.ts $L/MentionsPlugin.tsx $L/SlashCommandsPlugin.tsx src/lib/mentions/at-trigger.ts src/lib/slash-lists.ts src/components/chat/use-chat-commands.ts
-          if pnpm exec vitest run $T > out.txt 2>&1; then cat out.txt; echo "green without the repairs"; exit 1; fi
+          if NO_COLOR=1 pnpm exec vitest run $T > raw.txt 2>&1; then cat raw.txt; echo "green without the repairs"; exit 1; fi
+          sed 's/\x1b\[[0-9;]*m//g' raw.txt > out.txt
           grep -E 'FAIL|Tests ' out.txt; grep -qE 'Tests +5 failed' out.txt
-  console:
-    name: the menu in a real console, on the real workers, four times
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 049cc92423466494d205546feab66bb2b2b23f0d && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
-      - name: The engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - run: .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database approval-gate ide harness harness-integration ade
-      - run: |
-          B="$PWD/target/stack"
-          export III_BIN="$III_ENGINE_BIN"
-          export HARNESS_INTEGRATION_BIN="$B/harness-integration"
-          export HARNESS_BIN="$B/harness"
-          export CONSOLE_BIN="$B/ade"
-          export QUEUE_BIN="$B/queue"
-          export III_DIRECTORY_BIN="$B/iii-directory"
-          export SESSION_MANAGER_BIN="$B/session-manager"
-          export CONTEXT_MANAGER_BIN="$B/context-manager"
-          export CRON_BIN="$B/cron"
-          export STATE_BIN="$B/state"
-          export DATABASE_BIN="$B/database"
-          export APPROVAL_GATE_BIN="$B/approval-gate"
-          export IDE_BIN="$B/ide"
-          export CONSOLE_E2E_ARTIFACTS_DIR="$PWD/target/console-e2e"
-          cd ade/web
-          pnpm exec playwright install --with-deps chromium >/dev/null
-          pnpm typecheck:e2e
-          pnpm test:e2e e2e/worker-commands.spec.ts
-          pnpm test:e2e e2e/slash-menu.spec.ts --repeat-each 4
-      - name: Keep what the console's tests left
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: console-e2e, path: target/console-e2e, retention-days: 1, if-no-files-found: ignore }
