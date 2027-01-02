@@ -1,0 +1,66 @@
+name: Command and file cards in ACP agents
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 85a4fee54565713ebb20a40e9b58882c2588b1ba
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: acp-client, ${{ matrix.test }} ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: lint }
+          - { test: rust }
+          - { test: cline, version: pinned }
+          - { test: cline, version: latest }
+          - { test: qwen, version: pinned }
+          - { test: qwen, version: latest }
+          - { test: kimi, version: pinned }
+          - { test: kimi, version: latest }
+          - { test: vibe, version: pinned }
+          - { test: vibe, version: latest }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Build the console pages
+        run: |
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Rust
+        if: matrix.test == 'lint' || matrix.test == 'rust'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Commands and file changes with a local model
+        if: matrix.test != 'lint' && matrix.test != 'rust'
+        working-directory: acp-client
+        run: bash tests/real-profiles.sh ${{ matrix.version }} ${{ matrix.test }} ask
