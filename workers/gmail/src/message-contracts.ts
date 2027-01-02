@@ -9,7 +9,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { DraftNotFound } from "./compose-contracts.ts";
 import { Deletable } from "./deletable.ts";
-import { NotSendable, Sendable } from "./sendable.ts";
+import { fileBytes, NotSendable, Sendable } from "./sendable.ts";
 import { service } from "./service.ts";
 
 /** What any Gmail function can fail with. The first two say what a person has to do. */
@@ -318,6 +318,7 @@ export const getDraft = defineFunction({
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({
+    file_bytes: fileBytes,
     files: Schema.Array(
       Schema.Struct({
         in_text: Schema.Boolean.annotate({

@@ -543,6 +543,7 @@ test("a draft that is not what the person read is not sent", async () => {
     { bcc: ["cy@example.com"] },
     { from: null },
     { subject: null },
+    { file_bytes: [48_213] },
     { files: ["plan.pdf"] },
     { formatted: true },
     { is_answer: true },

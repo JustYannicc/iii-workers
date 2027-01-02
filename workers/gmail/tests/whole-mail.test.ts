@@ -310,6 +310,32 @@ test("whatever is changed in a mail, what was approved of the first does not sen
   }
 });
 
+const withSize = (size: number) => ({
+  ...MAIL,
+  files: [{ filename: "plan.pdf", mimeType: "application/pdf", size }],
+});
+
+test("a one-byte change in the same displayed KB stops sending", async () => {
+  const { line, sendable } = await saidOf(withSize(48_213));
+  assert.ok(sendable);
+  assert.match(line, /plan\.pdf \(47 KB\)/u);
+  assert.deepEqual(sendable.file_bytes, [48_213]);
+  const larger = await saidOf(withSize(48_214));
+  assert.equal(larger.line, line);
+  const approved = { ...sendable, id: "r1" };
+  const same = await allowed(sendDraft, approved, () =>
+    draftOf(withSize(48_213))
+  );
+  assert.equal(same.changes.length, 1);
+  const changed = await allowed(sendDraft, approved, () =>
+    draftOf(withSize(48_214))
+  );
+  assert.ok(changed.failure instanceof NotWhatWasApproved);
+  assert.deepEqual(changed.changes, []);
+  const megabytes = await saidOf(withSize(3_355_443));
+  assert.deepEqual(megabytes.sendable?.files, ["plan.pdf (3.2 MB)"]);
+});
+
 test("a reply with a quote and a signature is one to open in Gmail", async () => {
   const { sendable } = await saidOf({
     ...MAIL,

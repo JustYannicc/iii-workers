@@ -2,7 +2,7 @@
 // call does not name is taken over from the message there now as it is written: its other headers,
 // its text, its files and the pictures in its text. What cannot be taken over is refused by name.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/update
-import type { Compose } from "./compose-contracts.ts";
+import type { Ready } from "./attachments.ts";
 import {
   contentFields,
   contentIn,
@@ -161,7 +161,7 @@ const withoutFiles = (
 };
 
 /** The headers a call gives, worked out from a mail it answers or forwards included. */
-const namedBy = (input: Compose, message: Outgoing) => {
+const namedBy = (input: Ready, message: Outgoing) => {
   const isReply = input.reply_to_message_id !== undefined;
   const isForward = input.forward_message_id !== undefined;
   return new Map<keyof ReturnType<typeof headersOf>, boolean>([
@@ -193,7 +193,7 @@ interface Said {
 export const openIn = (
   raw: string,
   said: Said,
-  input: Compose,
+  input: Ready,
   dropped: string | null
 ) => {
   const tree = treeOf(raw);
@@ -238,7 +238,7 @@ export const openIn = (
 export const redrafted = (
   raw: string,
   html: string | null,
-  input: Compose,
+  input: Ready,
   message: Outgoing
 ) => {
   const tree = treeOf(raw);

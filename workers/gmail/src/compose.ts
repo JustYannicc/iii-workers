@@ -5,8 +5,8 @@ import { Effect } from "effect";
 import { readHtml } from "google-suite/html-text";
 import { EvlogLogger } from "iii-effect";
 
+import type { Ready } from "./attachments.ts";
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
-import type { Compose } from "./compose-contracts.ts";
 import { forwardOf } from "./forward.ts";
 import { everyHeader, header, ME, Message, SendAsList } from "./google.ts";
 import type { Header, SendAs } from "./google.ts";
@@ -103,7 +103,7 @@ const addressOf = (alias: SendAs, name?: string | null): Address => {
 
 /** The reply's recipients, subject and threading, from the message replied to. */
 const replyTo = (
-  { account, cc: givenCc, reply_all: all = false, to: givenTo }: Compose,
+  { account, cc: givenCc, reply_all: all = false, to: givenTo }: Ready,
   id: string,
   own: readonly SendAs[]
 ) =>
@@ -183,23 +183,6 @@ const replyTo = (
     };
   });
 
-const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/u;
-
-/** The files' bytes, from base64 in either alphabet. */
-const files = (attachments: Compose["attachments"]) =>
-  Effect.all(
-    (attachments ?? []).map((file, index) => {
-      const data = file.data.replaceAll(/\s/gu, "");
-      return BASE64.test(data)
-        ? Effect.succeed({
-            bytes: Buffer.from(data, "base64"),
-            filename: file.filename,
-            mime_type: file.mime_type,
-          })
-        : Effect.fail(invalid(`attachments[${index}].data is not base64`));
-    })
-  );
-
 /** The From address: one of the account's own, as Gmail's settings name it. */
 const senderOf = (written: string, own: readonly SendAs[]) => {
   const wanted = parseAddress(written);
@@ -237,7 +220,7 @@ export const linesAsHtml = (text: string) =>
   `<div dir="ltr">${asHtml(text)}</div>`;
 
 /** The message's text and files: the caller's, and a forwarded message's below them. */
-const contentOf = (input: Compose) =>
+const contentOf = (input: Ready) =>
   Effect.gen(function* content() {
     if (
       input.reply_to_message_id !== undefined &&
@@ -254,10 +237,7 @@ const contentOf = (input: Compose) =>
     const own =
       input.body ?? (input.html === undefined ? "" : readHtml(input.html).text);
     return {
-      attachments: [
-        ...(yield* files(input.attachments)),
-        ...(forwarded?.files ?? []),
-      ],
+      attachments: [...(input.attachments ?? []), ...(forwarded?.files ?? [])],
       forwarded,
       // The forwarded message goes into the HTML too, where mail programs that show HTML read it.
       html:
@@ -272,7 +252,7 @@ const contentOf = (input: Compose) =>
   });
 
 /** A call's message before it is written, and the conversation a reply stays in. */
-export const outgoingOf = (input: Compose) =>
+export const outgoingOf = (input: Ready) =>
   Effect.gen(function* outgoing() {
     const reply = input.reply_to_message_id;
     const own =
@@ -341,7 +321,7 @@ export const rawOf = Effect.fnUntraced(function* rawOf(write: () => string) {
 });
 
 /** Counts only: never who, nor what the message says. */
-export const counted = (input: Compose, message: Outgoing) =>
+export const counted = (input: Ready, message: Outgoing) =>
   Effect.gen(function* count() {
     const log = yield* EvlogLogger;
     log.set({
@@ -355,7 +335,7 @@ export const counted = (input: Compose, message: Outgoing) =>
   });
 
 /** The message as Gmail takes it: `raw`, and the conversation a reply stays in. */
-export const prepare = (input: Compose) =>
+export const prepare = (input: Ready) =>
   Effect.gen(function* prepared() {
     const { message, threadId } = yield* outgoingOf(input);
     yield* counted(input, message);

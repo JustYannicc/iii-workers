@@ -196,6 +196,18 @@ export const textBesideHtml = (payload: Part | undefined): string => {
   return payload === undefined ? "" : joined(beside(payload));
 };
 
+const KB = 1024;
+const MB = KB * KB;
+
+const sizeSaid = (size: number) => {
+  if (size < KB) {
+    return size === 1 ? "1 byte" : `${size} bytes`;
+  }
+  return size < MB
+    ? `${Math.round(size / KB)} KB`
+    : `${Math.round((10 * size) / MB) / 10} MB`;
+};
+
 /** A file by its name, or its type where it has none, and its size; one of several parts, by them. */
 export const fileSaid = (part: Part): string => {
   const name = part.filename ?? "";
@@ -203,7 +215,7 @@ export const fileSaid = (part: Part): string => {
   const size = part.body?.size ?? 0;
   const inside = isMultipart(part) ? (part.parts ?? []).map(fileSaid) : [];
   const more = [
-    size === 0 ? "" : `${size} bytes`,
+    size === 0 ? "" : sizeSaid(size),
     inside.length === 0 ? "" : `holds ${inside.join(", ")}`,
   ].filter((each) => each !== "");
   return more.length === 0 ? called : `${called} (${more.join(", ")})`;
@@ -220,6 +232,16 @@ export const fileParts = (payload: Part | undefined): readonly Part[] =>
 /** The same, each as it is said. */
 export const filesOf = (payload: Part | undefined): readonly string[] =>
   fileParts(payload).map(fileSaid);
+
+/** Keep the exact sizes in reading order whenever the line rounds one, even inside a bundle. */
+export const exactSizes = (payload: Part | undefined) => {
+  const sizes = (part: Part): number[] => [
+    part.body?.size ?? 0,
+    ...(isMultipart(part) ? (part.parts ?? []).flatMap(sizes) : []),
+  ];
+  const bytes = fileParts(payload).flatMap(sizes);
+  return bytes.some((size) => size >= KB) ? { file_bytes: bytes } : {};
+};
 
 /** Whether Gmail says what is in everything made of several parts. */
 export const areFilesClear = (payload: Part): boolean => {

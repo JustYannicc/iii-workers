@@ -2,11 +2,14 @@
 // over from the one there (redraft.ts). A change that takes a file, a picture, or a signature, a quoted
 // mail, links or formatting of its text out for good is left to the function that asks the person.
 import { Effect, Equal, Schema } from "effect";
-import { implement } from "iii-effect";
+import { callerConnection, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { AsksFirst, heldTo } from "./asks.ts";
+import { resolveAttachments } from "./attachments.ts";
+import type { Ready } from "./attachments.ts";
 import {
+  exactSizes,
   filesOf,
   htmlOf,
   isReadWhole,
@@ -14,7 +17,6 @@ import {
   textBesideHtml,
 } from "./body.ts";
 import { FormattingGoes, NotHandedBack, NotKept } from "./compose-contracts.ts";
-import type { DraftChange } from "./compose-contracts.ts";
 import { counted, linesAsHtml, outgoingOf, rawOf } from "./compose.ts";
 import { goneWith } from "./content-goes.ts";
 import {
@@ -117,6 +119,7 @@ const writtenOf = Effect.fnUntraced(function* writtenOf(
 
 /** What a change takes out of a draft for good, and which draft that is. */
 interface Goes {
+  readonly file_bytes?: readonly number[];
   readonly files_gone: readonly string[];
   /** What a new text takes out of the old one beside its wording, in the words of `goneWith`. */
   readonly formatting_gone: readonly string[];
@@ -129,11 +132,11 @@ interface Goes {
 
 /** Changes the draft, once `allows` lets go what the change takes out of it. */
 const change = <E>(
-  given: DraftChange,
+  id: string,
+  asked: Ready,
   allows: (goes: Goes) => Effect.Effect<void, E>
 ) =>
   Effect.gen(function* changeIt() {
-    const { id, ...asked } = given;
     yield* withoutHidden(asked);
     const { before, held, message_id, payload } = yield* beforeOf(
       asked.account,
@@ -179,6 +182,7 @@ const change = <E>(
     }
     const goes = held.filter((_, at) => places.includes(at));
     yield* allows({
+      ...exactSizes(payload),
       files_gone: goes.flatMap((each) => (each.in_text ? [] : [each.name])),
       formatting_gone,
       message_id,
@@ -238,7 +242,9 @@ const updateDraftLive = implement(updateDraft, (input) =>
             })
           );
     };
-    return yield* change(input, left);
+    const { id, ...requested } = input;
+    const ready = yield* resolveAttachments(requested, yield* callerConnection);
+    return yield* change(id, ready, left);
   })
 );
 
@@ -251,7 +257,9 @@ const updateAnyDraftLive = implement(updateAnyDraft, (input) =>
     yield* requirePersonApproval(updateAnyDraft);
     const {
       drop_formatting: _,
+      file_bytes,
       files_gone,
+      id,
       // The contract takes it with drop_formatting alone, and that not without it.
       formatting_gone = [],
       message_id,
@@ -259,11 +267,13 @@ const updateAnyDraftLive = implement(updateAnyDraft, (input) =>
       subject_now,
       ...asked
     } = input;
-    return yield* change(asked, (goes) =>
+    const ready = yield* resolveAttachments(asked, undefined);
+    return yield* change(id, ready, (goes) =>
       heldTo(
         "other_draft",
         goes.message_id === message_id &&
           goes.subject_now === subject_now &&
+          Equal.equals(goes.file_bytes, file_bytes) &&
           isSameList(goes.files_gone, files_gone) &&
           isSameList(goes.formatting_gone, formatting_gone) &&
           isSameList(goes.pictures_gone, pictures_gone)

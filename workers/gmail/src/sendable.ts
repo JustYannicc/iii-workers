@@ -27,7 +27,15 @@ const Addresses = (what: string) =>
     description: `${what}, each with the name the mail gives it.`,
   });
 
+export const fileBytes = Schema.optionalKey(
+  Schema.Array(Schema.Int).annotate({
+    description:
+      "When a file size is rounded, give file_bytes unchanged from the draft. It holds the exact sizes in order, including parts inside a file.",
+  })
+);
+
 export const Sendable = Schema.Struct({
+  file_bytes: fileBytes,
   bcc: Addresses("Blind copies"),
   cc: Addresses("Copies"),
   files: Schema.Array(Schema.String).annotate({

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import { test } from "vitest";
 
+import type { InlineCompose } from "../src/compose-contracts.ts";
 import {
   AsksFirst,
   FormattingGoes,
@@ -35,7 +36,7 @@ import {
   WITH_PICTURE,
 } from "./written-drafts.ts";
 
-type Change = Omit<typeof updateDraft.input.Type, "id">;
+type Change = typeof InlineCompose.Type;
 const alone = async (content: string, input: Change) =>
   await runs(updateDraft, { ...input, id: "r1" }, gmailWith(draftOf(content)));
 /** A change, by the function that asks the person where the other one leaves it to that. */

@@ -5,11 +5,12 @@ import { onItsWay } from "connect/tools";
 import { Effect } from "effect";
 import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { readHtml } from "google-suite/html-text";
-import { EvlogLogger, implement } from "iii-effect";
+import { callerConnection, EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { htmlOf, isReadWhole } from "./body.ts";
-import type { Compose } from "./compose-contracts.ts";
+import { resolveAttachments } from "./attachments.ts";
+import type { Ready } from "./attachments.ts";
+import { exactSizes, htmlOf, isReadWhole } from "./body.ts";
 import { prepare } from "./compose.ts";
 import {
   createDraft,
@@ -82,7 +83,7 @@ export const noted = (fields: Record<string, string>) =>
   });
 
 /** Fails with HasHiddenParts for HTML nobody could send from here, before anything is asked. */
-export const withoutHidden = ({ html = "" }: Compose) => {
+export const withoutHidden = ({ html = "" }: Ready) => {
   const places = hiddenIn(html);
   const parts =
     places.length === 0 && readHtml(html).isTooMuch ? [TOO_MUCH] : places;
@@ -92,7 +93,7 @@ export const withoutHidden = ({ html = "" }: Compose) => {
 };
 
 /** A new draft of the composed message. */
-const newDraft = (input: Compose) =>
+const newDraft = (input: Ready) =>
   Effect.gen(function* create() {
     yield* withoutHidden(input);
     const message = yield* prepare(input);
@@ -119,7 +120,11 @@ const newDraft = (input: Compose) =>
   });
 
 export const createDraftLive = implement(createDraft, (input) =>
-  takesAll(createDraft, input).pipe(Effect.andThen(newDraft(input)))
+  Effect.gen(function* create() {
+    yield* takesAll(createDraft, input);
+    const ready = yield* resolveAttachments(input, yield* callerConnection);
+    return yield* newDraft(ready);
+  })
 );
 
 export const sendDraftLive = implement(sendDraft, (input) =>
@@ -203,6 +208,7 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
       (html.length > maxBodyChars || !isReadWhole(draft.message.payload));
     return fitDraft({
       deletable: deletableOf(draft.message),
+      ...exactSizes(draft.message.payload),
       files: filesHeld(draft.message.payload),
       html: isLeftOut ? null : html,
       html_left_out: isLeftOut,

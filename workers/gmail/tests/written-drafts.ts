@@ -193,9 +193,10 @@ export const goingOf = async (
   const places = isFormatted ? failure.files : (failure.goes ?? []);
   const { result } = await runs(getDraft, { id: "r1" }, gmail);
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const { deletable, files, message } = result.success;
+  const { deletable, file_bytes, files, message } = result.success;
   const going = files.filter((_, at) => places.includes(at + 1));
   return {
+    ...(file_bytes !== undefined && { file_bytes }),
     files_gone: going.flatMap((file) => (file.in_text ? [] : [file.name])),
     message_id: message.id,
     pictures_gone: going.flatMap((file) => (file.in_text ? [file.name] : [])),
