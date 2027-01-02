@@ -59,12 +59,24 @@ const look = async () => (await call('observe')).content?.at(-1)?.text ?? ''
 const ref = (text, words) => text.split('\n').find((l) => l.includes(words))?.match(/\[ref=([^\]]+)\]/)?.[1]
 const unlock = async () => { sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'); await wait(1500) }
 
+/** One part; when it breaks off, the next ones still run. */
+const part = async (name, run) => { console.log(`--- ${name}`); try { await run() } catch (e) { is(`${name} went through`, false, said(e)) } }
+// The question of the worker's own lock check, word for word.
+const LOCK = "dumpsys window policy 2>/dev/null | grep -E '^ *(showing|screenState)='; dumpsys trust 2>/dev/null | grep -E 'deviceLocked='; exit 0"
+const timed = (line) => { const at = Date.now(), out = sh(line).trim(); return [Date.now() - at, out] }
 try {
   const boot = Date.now(); let on = await call('devices::boot', { anyway: true }, 200_000); if (on.no) note(`boot: ${on.no}`)
   const up = await until(300_000, async () => (await state()) === 'Booted'); if (!is(`Android runs (${Math.round((Date.now() - boot) / 1000)} s), ${up && sh('getprop ro.build.version.release').trim()}`, !!up, on)) throw new Error('no Android')
   is('the only device adb knows is the emulator', adb('devices').trim().split('\n').slice(1).length === 1)
   await wait(15_000); await unlock(); await call('apps::launch', { bundle_id: 'com.android.settings' }); await wait(3000)
 
+  await part('how Android answers about the lock', async () => {
+    note(JSON.stringify(timed(LOCK)[1])); note(`load: ${sh('cat /proc/loadavg').trim()}`)
+    for (const [what, line] of [['the whole question', LOCK], ['window policy alone', 'dumpsys window policy > /dev/null'], ['trust alone', 'dumpsys trust > /dev/null'], ['nothing but adb', 'true']]) { const all = []; for (let n = 0; n < 12; n++) { all.push(timed(line)[0]); await wait(200) } note(`${what}: ${all.join(', ')} ms`) }
+    sh('logcat -c; true'); await wait(30_000); note(`and half a minute later: ${[1, 2, 3, 4, 5, 6].map(() => timed(LOCK)[0]).join(', ')} ms; load ${sh('cat /proc/loadavg').trim()}`)
+  })
+
+  await part('live video', async () => {
   let v = await watch(); is(`a whole picture comes (${v.first} ms after the call)`, v.counts.key >= 1 && v.sizes.length === 1, [v.counts, v.why])
   note(`size ${JSON.stringify(v.sizes[0])}`); is('one process and one file of it on the emulator', running().length === 1 && files().length === 1, [running(), files()])
   const second = await watch(); is('a second viewer shares it', second.counts.key >= 1 && running().length === 1, [second.counts, running()]); await second.stop(); await wait(800); is('and its leaving ends nothing', v.over === null && running().length === 1, v.why)
@@ -94,11 +106,17 @@ try {
   // Ended in the ordinary way while somebody watches.
   worker.kill('SIGTERM'); await until(10_000, () => worker.exitCode !== null || worker.signalCode); await clean('after the worker ended while somebody watched'); worker = start(); await until(40_000, async () => (await state()) === 'Booted')
 
-  // The screen as text, and a tap by its name, on the same program.
+  })
+
+  if (worker.exitCode !== null || worker.signalCode) { worker = start(); await until(40_000, async () => (await state()) === 'Booted') }
+  await part('the screen as text', async () => {
   await unlock(); await call('apps::terminate', { bundle_id: 'com.android.settings' }); await call('apps::launch', { bundle_id: 'com.android.settings' }); await wait(3000); const text = await look(), net = ref(text, 'Network'); is(`Settings is read as text (${text.split('\n').length} lines)`, !!net, text.slice(0, 300))
   if (net) { const tap = await call('tap', { ref: net }); await wait(2000); const then = await look(); const went = tap.ok && then !== text && /Internet|SIM|Airplane/.test(then); if (API >= 36) is('a tap by its ref opens the page behind it', went, [tap, then.slice(0, 200)]); else note(`a tap by ref before Android 16: ${went ? 'works' : JSON.stringify(tap)}`) }
   is('no text of a screen stays on the emulator', sh('ls -a /data/local/tmp /sdcard | grep -iE "window_dump|iii-"; true').trim() === '', sh('ls -a /data/local/tmp /sdcard'))
 
+  })
+
+  await part('whose it is', async () => {
   // Which chat may use it: own_only_minutes is 60. A person started it, so at first none may.
   const accounts = sh(`dumpsys account | grep -oE '^ *Accounts: [0-9]+'; echo "id=$(settings get secure android_id)"`).trim(); note(`what Android says of accounts: ${JSON.stringify(accounts)}`)
   const key = { keys: ['home'] }, whose = (a) => a.no?.includes("didn't open this device")
@@ -113,6 +131,8 @@ try {
   const line = await ask('open::describe', { arguments: { udid } }).catch(said); is('the question says what the yes covers', line.summary?.includes("until it's closed"), line); note(line.summary)
   a = await by('chat-a', 'devices::shutdown'); is('its chat shuts it down', !a.no, a)
   a = await by('chat-a', 'key', key); is('and has it no longer', whose(a), a); await wait(1500)
+  })
+  if ((await state()) !== 'Shutdown') await call('devices::shutdown', {}, 60_000)
   is('it is off', (await state()) === 'Shutdown', await state())
   is('no emulator runs any more', !execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').some((l) => /qemu-system|sdk\/emulator\/emulator/.test(l))); is('and the worker has no note of a picture left', !existsSync(join(R, 'data/video/try.scid')))
 } catch (e) { is('went through', false, said(e)) }
