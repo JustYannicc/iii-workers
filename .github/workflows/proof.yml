@@ -12,13 +12,13 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   oauth:
-    name: "3360 oauth: its tests, end to end too"
+    name: "3360 oauth: its tests, clippy, format"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cf2d8f42c5693d4041145c7ff50a1483013d429a && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -33,6 +33,22 @@ jobs:
           cargo test --locked --no-fail-fast
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt -- --check
+  end-to-end:
+    name: "3360 oauth: end to end"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cf2d8f42c5693d4041145c7ff50a1483013d429a && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" secrets http oauth
       # From here on iii's own CI steps for oauth, word for word.
       - name: Install pinned iii engine and build secrets and http (oauth)
         env:
@@ -58,7 +74,7 @@ jobs:
         env:
           III_E2E_REQUIRE: '1'
         working-directory: oauth
-        run: cargo test --locked --test on_an_engine --test end_to_end
+        run: cargo test --locked --no-fail-fast --test on_an_engine --test end_to_end
   repository:
     name: "3360 oauth: the repository's tests"
     runs-on: ubuntu-latest
@@ -66,7 +82,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cf2d8f42c5693d4041145c7ff50a1483013d429a && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -80,7 +96,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cf2d8f42c5693d4041145c7ff50a1483013d429a && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
