@@ -109,8 +109,28 @@ class Comparison(unittest.TestCase):
         new = app({"MacOS/helper": b"#!/bin/sh\nhttps://example.net/api",
                    "Library/LaunchAgents/job.plist": plistlib.dumps({"Label": "other"})})
         changes = "\n".join(compare.bundle_changes(old, new))
-        for part in ("programs", "https://example.net/api", "background"):
+        for part in ("programs", "MacOS/helper example.net", "background"):
             self.assertIn(part, changes)
+
+    def test_only_new_hosts_count(self):
+        def hosts(*urls):
+            return [host for _, host in compare.new_hosts(
+                [("hex", "https://opencode.ai/v1"), ("hex", "https://example.org/v1one")],
+                [("hex", url) for url in urls])]
+
+        # The same hosts, with other text behind them, and a bare scheme with words behind it.
+        self.assertEqual(hosts("https://opencode.ai/v2/installcould", "https://opencode.aiYour",
+                               "https://example.org/v1two", "http://an", "http://wss://ws://Hex"), [])
+        # Other hosts, also those that only begin like a known one, and one behind another address.
+        self.assertEqual(hosts("https://opencode.ai.evil.example/v1"), ["opencode.ai.evil.example"])
+        self.assertEqual(hosts("https://opencode.airy.example"), ["opencode.airy.example"])
+        self.assertEqual(hosts("https://opencode.aix/v1"), ["opencode.aix"])
+        self.assertEqual(hosts("https://example.org/taghttps://evil.example/x"), ["evil.example"])
+        self.assertEqual(hosts("https://opencode.ai@evil.example/x"), ["opencode.ai@evil.example"])
+        self.assertEqual(hosts("ws://127.0.0.1:9", "http://localhost:80"), ["127.0.0.1", "localhost"])
+        # In another program of the app a known host is new, too.
+        self.assertEqual(compare.new_hosts([("hex", "https://a.example/")], [("helper", "https://a.example/")]),
+                         [("helper", "a.example")])
 
     def test_partial_report_and_failed_download(self):
         files = {path + "file" if path.endswith("/") else path: SHA for path in compare.WATCH}

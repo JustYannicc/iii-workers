@@ -6,7 +6,9 @@ without the arm64 ZIP or its SHA-256 fails selection. Use `--security-repair`
 to waive age only. An explicit `--version` can replay the baseline for a smoke test.
 
 `python3 compare.py v3.9.1 v3.9.2` prints JSON. Linux checks tagged source,
-bundle declarations, executable paths and literal HTTP(S) and WebSocket URLs.
+bundle declarations, executable paths and the hosts named in HTTP(S) and WebSocket
+URLs. Only a host the older app doesn't name counts: in the program, text runs on
+behind an address, so whole URLs differ in every release.
 On macOS it also checks the developer team, code signatures, entitlements,
 Gatekeeper assessment and stapled ticket. A Linux report has `complete: false`.
 Static inspection cannot see destinations assembled at runtime or registrations

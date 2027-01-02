@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tarfile
 from urllib.request import urlopen
@@ -76,14 +77,41 @@ def source_changes(before, after):
     return changes
 
 
+HOST = re.compile(r"(?i)(?:https?|wss?)://(\[[0-9a-f:.]+\]|[a-z0-9.-]+(?:@[a-z0-9.-]+)?)([/:?#]?)")
+
+
+def new_hosts(before, after):
+    """Hosts only the new app names. Rust packs its strings without an end, so text can run on behind a host."""
+    def hosts(rows):
+        found = set()
+        for name, url in rows:
+            # One address can hide behind another: "https://a.example/xhttps://b.example".
+            for match in HOST.finditer(url):
+                found.add((name, match[1].lower().rstrip("."), bool(match[2])))
+        return found
+
+    known = {(name, host) for name, host, ended in hosts(before) if ended}
+    loose = {(name, host) for name, host, ended in hosts(before) if not ended}
+    new = set()
+    for name, host, ended in hosts(after):
+        if (name, host) in known | loose:
+            continue
+        # A word without a dot is the text behind a bare "https://", unless the address really ends there.
+        if "." not in host and not host.startswith("[") and not (ended and host == "localhost"):
+            continue
+        # Run on: a known host with letters behind it, and no further dot that would make it another host.
+        if not ended and any(name == n and host.startswith(h) and "." not in host[len(h):] for n, h in known):
+            continue
+        new.add((name, host))
+    return sorted(new)
+
+
 def bundle_changes(before, after):
     changes = []
     for key in sorted(before.keys() | after.keys()):
         a, b = before.get(key), after.get(key)
         if key == "addresses":
-            for item in sorted(set(a) ^ set(b)):
-                change = "added" if item in b else "removed"
-                changes.append(f"address {change}: {item[0]} {item[1]}")
+            changes += [f"address added: {name} {host}" for name, host in new_hosts(a, b)]
         elif isinstance(a, dict) and isinstance(b, dict):
             for path in sorted(a.keys() | b.keys()):
                 if (path not in a or path not in b
