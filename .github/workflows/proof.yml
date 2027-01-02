@@ -1,0 +1,30 @@
+name: Grok Build ACP example gateway
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  grok:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare Grok Build 2.0.31 and tracing tools
+        run: docker build -t grok-trial .
+      - name: Try each protocol in a fresh loopback-only container
+        run: |
+          status=0
+          for api in chat_completions responses messages; do
+            echo "::group::$api"
+            if docker run --rm --network none grok-trial "$api"; then
+              echo "$api passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$api failed" >> "$GITHUB_STEP_SUMMARY"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
