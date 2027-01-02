@@ -1,4 +1,4 @@
-name: mcp-client, a server for workers only, second round
+name: mcp-client, a server for workers only, the program
 on:
   push:
     branches: ["proof/**"]
@@ -6,66 +6,32 @@ permissions:
   contents: read
 env:
   SOURCE: ed876e4923e94973bf2c22c829e591191154198a
-  BEFORE: 189f0b66c837d1bc5051f36c95142e77b0e84958
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_ENGINE_URL: ws://127.0.0.1:9
 jobs:
-  suite:
-    name: ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [all tests, red without the repair]
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 20 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
-          git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$SOURCE" ]
           rustup show active-toolchain || rustup toolchain install
-          rustup component add clippy rustfmt
-      - name: The pinned iii engine, as in iii's CI
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          III_RELEASE_TAG: 'iii/v0.27.0'
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o "$RUNNER_TEMP/install-iii.sh"
-          sh "$RUNNER_TEMP/install-iii.sh"
-          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); [ -x "$bin" ]; "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
       - name: The page
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" mcp-client
-      - name: Format, Clippy, words
-        if: matrix.part == 'all tests'
-        run: |
-          sudo apt-get install -y -qq ripgrep > /dev/null
-          result=0
-          git diff --name-only --diff-filter=d "$BEFORE" HEAD | xargs -d '\n' scripts/check-terminology.sh || result=1
-          cd mcp-client
-          cargo fmt --check || result=1
-          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
-          exit "$result"
-      - name: All tests, as iii's CI runs them
-        if: ${{ !cancelled() && matrix.part == 'all tests' }}
+      - name: Build
         working-directory: mcp-client
-        run: cargo test --locked --all-features --no-fail-fast
-      - name: The two new tests are red without the repair
-        if: matrix.part == 'red without the repair'
+        env: { SKIP_UI_BUILD: "1" }
         run: |
-          git checkout -q "$BEFORE" -- mcp-client/src/server.rs mcp-client/src/server/discovery.rs
-          cd mcp-client
-          cargo test --locked --all-features --no-run
-          red=0
-          for t in switching_off_before_the_replacement_lists_drops_the_previous_server failed_lists_on_the_replacement_drop_previous_prompts_and_templates; do
-            if cargo test --locked --all-features --test workers_only "$t" > out.txt 2>&1; then echo "$t is GREEN without the repair"; else grep -E "test .*$t .*FAILED|panicked at" out.txt | head -3; red=$((red+1)); fi
-          done
-          echo "red without the repair: $red of 2"; [ "$red" = 2 ]
+          cargo build --locked --bin mcp-client
+          strip target/debug/mcp-client
+          sha256sum target/debug/mcp-client
+      - uses: actions/upload-artifact@v4
+        with: { name: mcp-client-ed876e4923, path: mcp-client/target/debug/mcp-client, retention-days: 2, if-no-files-found: error }
