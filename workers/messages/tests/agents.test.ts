@@ -427,13 +427,15 @@ test("an account that is not connected is named beside its old chats, and a clos
             /^an account on WhatsApp is not connected just now/u
           );
         }
-        const found = yield* world.as(who, (sent) =>
-          call(c.search, { query: "parcel" }, sent)
-        );
-        assert.deepEqual(
-          found.unanswered.map(({ network }) => network),
-          ["WhatsApp"]
-        );
+        for (const named of [{}, { account: "mix:wa" }]) {
+          const found = yield* world.as(who, (sent) =>
+            call(c.search, { ...named, query: "parcel" }, sent)
+          );
+          assert.deepEqual(
+            found.unanswered.map(({ network }) => network),
+            ["WhatsApp"]
+          );
+        }
       }
       world.now.unconnected.clear();
       world.now.unconnected.add("tg");

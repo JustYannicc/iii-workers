@@ -8,7 +8,7 @@ import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
 import { LOGIN, PHONE } from "./bridge.ts";
-import { ALICE, ROOM } from "./homeserver.ts";
+import { ALICE, GROUP, ROOM } from "./homeserver.ts";
 import { world } from "./world.ts";
 import type { World } from "./world.ts";
 
@@ -232,19 +232,70 @@ test.each([{ state_event: "CONNECTED" }, { state_event: "BACKFILLING" }])(
   }
 );
 
-test("an account gone from its bridge is named, and asked for alone it needs a new sign-in", async () => {
+test("an account gone from its bridge is named without its chats, and asked for alone it needs a new sign-in", async () => {
   const w = await signedInAs();
   const { accounts, chats, found } = await listings(w);
+  assert.deepEqual([accounts.accounts, chats.chats], [[], []]);
   for (const answer of [accounts, chats, found]) {
     assert.deepEqual(answer.unconnected_networks, ["WhatsApp"]);
   }
   const asked = await w.run(call(c.chats, { account: ACCOUNT }));
   assert.ok(
-    asked._tag === "Failure" && asked.failure._tag === "BackendUnavailable",
+    asked._tag === "Failure" && asked.failure._tag === "Refused",
     JSON.stringify(asked)
   );
   assert.equal(
     asked.failure.reason,
     "WhatsApp is signed out here: it needs a new sign-in"
   );
+});
+
+test("an inbox these networks do not have still says that the account is not connected", async () => {
+  const w = await signedInAs({ state_event: "LOGGED_OUT" });
+  const asked = await w.run(
+    call(c.chats, { account: ACCOUNT, inbox: "archive" })
+  );
+  assert.ok(asked._tag === "Success", JSON.stringify(asked));
+  assert.deepEqual(asked.success, {
+    chats: [],
+    has_more: false,
+    unconnected_networks: ["WhatsApp"],
+  });
+});
+
+test("a chat that gets a message while somebody pages comes at the end, whatever time the message bears", async () => {
+  const w = await signedInAs({ state_event: "CONNECTED" });
+  const said = (room: string, minute: number, body: string) =>
+    w.hs.arriveAt(Date.UTC(2027, 0, 1, 10, minute), room, ALICE, {
+      body,
+      msgtype: "m.text",
+    });
+  w.hs.portal("!third:example.org", LOGIN, "Third");
+  said(ROOM, 30, "newest");
+  said(GROUP, 20, "second");
+  said("!third:example.org", 10, "oldest");
+  const page = async (cursor?: string) => {
+    const asked = await w.run(
+      call(c.chats, {
+        account: ACCOUNT,
+        limit: 1,
+        ...(cursor !== undefined && { cursor }),
+      })
+    );
+    assert.ok(asked._tag === "Success", JSON.stringify(asked));
+    return {
+      ids: asked.success.chats.map(({ id }) => id),
+      older: asked.success.older,
+    };
+  };
+  const first = await page();
+  const second = await page(first.older);
+  // Late: its time lies between the two chats already given.
+  said("!third:example.org", 25, "late");
+  const third = await page(second.older);
+  assert.deepEqual(
+    [first.ids, second.ids, third.ids],
+    [[ROOM], [GROUP], ["!third:example.org"]]
+  );
+  assert.equal(third.older, undefined);
 });

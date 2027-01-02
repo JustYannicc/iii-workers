@@ -1,8 +1,8 @@
 // Paging through chats whose order moves: a new message takes its chat to the front while somebody
-// pages. A cursor that counted places would then skip or repeat whatever crossed the edge. So it
-// names chats: the newest one the paging began with, and the last one given. A page goes on below
-// that last one; once nothing is left there, the chats that got something newer meanwhile come, so
-// none is missed. One that was given before its new message comes a second time, as it reads now.
+// pages. A cursor that counted places would skip or repeat whatever crossed the edge. So a page goes
+// on below the last chat given, which no other chat's coming or going changes. Once nothing is left
+// there, the homeserver says which chats changed since the first page: those come last, once each, so
+// none is missed and the paging ends. One that was given before comes a second time, as it reads now.
 import { Effect, Option, Order, Schema } from "effect";
 import type { Chat } from "messages/backend";
 import { Refused } from "messages/backend";
@@ -13,12 +13,12 @@ import { BACKEND } from "./http.ts";
 const Place = Schema.Tuple([Schema.String, Schema.String]);
 
 const Cursor = Schema.fromJsonString(
-  Schema.Struct({
-    /** The last chat given below `top`. */
-    last: Place,
-    /** The newest chat there was; on the last pages, the newest given of what came after it. */
-    top: Place,
-  })
+  Schema.Union([
+    /** The last chat given, and the homeserver's token of the first page. */
+    Schema.Struct({ last: Place, since: Schema.String }),
+    /** What is left of the chats that changed meanwhile. */
+    Schema.Struct({ rest: Schema.Array(Schema.String) }),
+  ])
 );
 const encode = Schema.encodeSync(Cursor);
 const decode = Schema.decodeUnknownOption(Cursor);
@@ -30,69 +30,92 @@ const placeOf = (chat: Chat): typeof Place.Type => [
 const order = Order.Tuple([Order.String, Order.String]);
 const isNewer = Order.isGreaterThan(order);
 
-/** A count of chats given, as the cursors of the version before were. */
+/** A count of chats given, as the cursors of the version before are: paged by to its end. */
 const COUNT = /^\d+$/u;
 
-const startOf = (cursor: string | undefined, sorted: readonly Chat[]) => {
-  const [first] = sorted;
-  if (first === undefined) {
-    return Effect.succeed(undefined);
-  }
-  if (cursor === undefined) {
-    return Effect.succeed({ last: undefined, top: placeOf(first) });
-  }
-  if (COUNT.test(cursor)) {
-    const last = sorted[Math.min(Number(cursor), sorted.length) - 1];
-    return Effect.succeed({
-      last: last === undefined ? undefined : placeOf(last),
-      top: placeOf(first),
-    });
-  }
-  return Option.match(decode(cursor), {
-    onNone: () =>
-      Effect.fail(
-        new Refused({
-          backend: BACKEND,
-          reason: "that cursor is none a page of chats gave: start without it",
-          status: 400,
-        })
-      ),
-    onSome: Effect.succeed,
-  });
+const counted = (chats: readonly Chat[], from: number, most: number) => {
+  const sorted = chats.toSorted((a, b) =>
+    (b.last_activity ?? "").localeCompare(a.last_activity ?? "")
+  );
+  const to = from + most;
+  return {
+    chats: sorted.slice(from, to),
+    older: to < sorted.length ? String(to) : undefined,
+  };
 };
 
-/** One page of `chats`, newest first, from where `cursor` says the last one ended. */
-export const pageOfChats = (
-  chats: readonly Chat[],
-  cursor: string | undefined,
+/** The next of `ids` that are still among the chats, and the cursor to the others. */
+const nextOf = (
+  sorted: readonly Chat[],
+  ids: readonly string[],
   most: number
+) => {
+  const byId = new Map(sorted.map((each) => [each.id, each]));
+  const there = ids.flatMap((id) => byId.get(id) ?? []);
+  const rest = there.slice(most).map(({ id }) => id);
+  return {
+    chats: there.slice(0, most),
+    older: rest.length === 0 ? undefined : encode({ rest }),
+  };
+};
+
+/**
+ * One page of `chats`, newest first, from where `cursor` says the last one ended. `token` is the
+ * homeserver's of the moment `chats` were read, and `changedSince` the chats that changed after one.
+ */
+export const pageOfChats = <E, R>(
+  chats: readonly Chat[],
+  page: { readonly cursor: string | undefined; readonly most: number },
+  homeserver: {
+    readonly token: string;
+    readonly changedSince: (
+      token: string
+    ) => Effect.Effect<ReadonlySet<string>, E, R>;
+  }
 ) =>
   Effect.gen(function* paging() {
-    const sorted = chats.toSorted((a, b) => order(placeOf(b), placeOf(a)));
-    const start = yield* startOf(cursor, sorted);
-    if (start === undefined) {
-      return { chats: [], older: undefined };
+    const { cursor, most } = page;
+    if (cursor !== undefined && COUNT.test(cursor)) {
+      return counted(chats, Number(cursor), most);
     }
-    const { last, top } = start;
-    const below = sorted.filter(
-      (each) => last === undefined || isNewer(last, placeOf(each))
+    const sorted = chats.toSorted((a, b) => order(placeOf(b), placeOf(a)));
+    const from = cursor === undefined ? undefined : decode(cursor);
+    if (from !== undefined && Option.isNone(from)) {
+      return yield* new Refused({
+        backend: BACKEND,
+        reason: "that cursor is none a page of chats gave: start without it",
+        status: 400,
+      });
+    }
+    const start = from?.value;
+    if (start !== undefined && "rest" in start) {
+      return nextOf(sorted, start.rest, most);
+    }
+    const below =
+      start === undefined
+        ? sorted
+        : sorted.filter((each) => isNewer(start.last, placeOf(each)));
+    const given = below.slice(0, most);
+    const last = given.at(-1);
+    if (below.length > most && last !== undefined) {
+      return {
+        chats: given,
+        older: encode({
+          last: placeOf(last),
+          since: start?.since ?? homeserver.token,
+        }),
+      };
+    }
+    // A list that fits on its first page had no time to change.
+    if (start === undefined) {
+      return { chats: given, older: undefined };
+    }
+    const changed = yield* homeserver.changedSince(start.since);
+    const here = new Set(given.map(({ id }) => id));
+    const again = sorted.filter(({ id }) => changed.has(id) && !here.has(id));
+    return nextOf(
+      sorted,
+      [...given, ...again].map(({ id }) => id),
+      most
     );
-    // Oldest first, so that what comes while these are given is still ahead.
-    const since = sorted
-      .filter((each) => isNewer(placeOf(each), top))
-      .toReversed();
-    const page = [...below, ...since].slice(0, most);
-    const lastBelow = below[Math.min(most, below.length) - 1];
-    const newest = page.length > below.length ? page.at(-1) : undefined;
-    const end = lastBelow === undefined ? last : placeOf(lastBelow);
-    return {
-      chats: page,
-      older:
-        end === undefined || page.length === below.length + since.length
-          ? undefined
-          : encode({
-              last: end,
-              top: newest === undefined ? top : placeOf(newest),
-            }),
-    };
   });

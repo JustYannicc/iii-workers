@@ -42,6 +42,7 @@ import type { RoomEvent } from "./matrix.ts";
 import { accountOf, chatOf, namesOf } from "./portals.ts";
 import { settings } from "./settings.ts";
 import {
+  changedSince,
   everyKeptLogin,
   keptAccount,
   keptAccountIn,
@@ -53,6 +54,7 @@ import {
   refuse,
   silentNetworks,
   snapshot,
+  snapshotNow,
   unconnectedNetworks,
 } from "./shared.ts";
 import type { Portal } from "./shared.ts";
@@ -121,11 +123,15 @@ export const chatsLive = implement(chats, (input) =>
     if (input.account !== undefined) {
       yield* keptAccountIn(input.account, logins);
     }
+    const missing = {
+      ...(input.account === undefined && silentNetworks(logins.silent)),
+      ...unconnectedNetworks(logins.unconnected, input.account),
+    };
     // Matrix keeps no archive or low-priority inbox for these chats: those inboxes are empty.
     if (input.inbox === "archive" || input.inbox === "low_priority") {
-      return { chats: [], has_more: false };
+      return { chats: [], has_more: false, ...missing };
     }
-    const rooms = yield* snapshot();
+    const { rooms, token } = yield* snapshotNow;
     const every = Object.entries(rooms).flatMap(([id, joined]) => {
       const portal = portalOf(id, joined, logins, user);
       return portal === undefined ? [] : [chatOfPortal(portal)];
@@ -137,13 +143,16 @@ export const chatsLive = implement(chats, (input) =>
         (input.unread_only !== true || each.unread_count > 0) &&
         (input.query === undefined || matches(each, input.query))
     );
-    const page = yield* pageOfChats(chosen, input.cursor, input.limit ?? 25);
+    const page = yield* pageOfChats(
+      chosen,
+      { cursor: input.cursor, most: input.limit ?? 25 },
+      { changedSince, token }
+    );
     yield* note({ chats: page.chats.length, rooms: Object.keys(rooms).length });
     const answer: Building<Page> = {
       chats: page.chats,
       has_more: page.older !== undefined,
-      ...(input.account === undefined && silentNetworks(logins.silent)),
-      ...unconnectedNetworks(logins.unconnected, input.account),
+      ...missing,
     };
     if (page.older !== undefined) {
       answer.older = page.older;

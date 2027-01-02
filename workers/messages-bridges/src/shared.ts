@@ -83,6 +83,25 @@ export const snapshot = (rooms?: readonly string[]) =>
     since: undefined,
   }).pipe(Effect.map((answer) => answer.rooms?.join ?? {}));
 
+/** Every joined room, with the homeserver's token of that moment. */
+export const snapshotNow = sync({
+  filter: snapshotFilter(),
+  fullState: true,
+  seconds: 0,
+  since: undefined,
+}).pipe(
+  Effect.map(({ next_batch, rooms }) => ({
+    rooms: rooms?.join ?? {},
+    token: next_batch,
+  }))
+);
+
+/** The joined rooms something came to after a token of the homeserver's. */
+export const changedSince = (token: string) =>
+  sync({ filter: snapshotFilter(), seconds: 0, since: token }).pipe(
+    Effect.map(({ rooms }) => new Set(Object.keys(rooms?.join ?? {})))
+  );
+
 /**
  * The bridges' logins that an account here keeps, by bridge: all the hub is ever offered. A login
  * no account keeps (made some other way, or whose record was lost) is found, listed only by
@@ -170,9 +189,9 @@ const notAnswering = (network: string) =>
     reason: `${networkName(network)} did not answer just now`,
   });
 
-/** Of an account kept here that its bridge no longer has, and of its chats. */
+/** Of an account kept here that its bridge no longer has, and of its chats: no waiting helps. */
 const signedOut = (network: string) =>
-  new BackendUnavailable({
+  new Refused({
     backend: BACKEND,
     reason: `${networkName(network)} is signed out here: it needs a new sign-in`,
   });
@@ -360,8 +379,8 @@ const awayAt = (joined: Joined, { here, silent }: LoginsNow) =>
 /**
  * One room as a portal, judged against `logins`; a room the account
  * is not in, no bridge's, or a portal of a login no account keeps, is `Refused`. One whose bridge
- * does not answer, or no longer has its login, is `BackendUnavailable`: it is there, and nothing can
- * be said of it now.
+ * does not answer is `BackendUnavailable`: it is there, and nothing can be said of it now. One whose
+ * login its bridge no longer has is `Refused` with that reason.
  */
 export const onePortalWith = (id: string, logins: LoginsNow) =>
   Effect.gen(function* finding() {
@@ -392,7 +411,8 @@ export const onePortal = (id: string) =>
 /**
  * An account id the hub named, as its network and login, when an account here keeps it; else
  * `Refused` as an account this backend never gave out, as a found login's is. One that is kept and
- * whose bridge does not answer, or no longer has it, is `BackendUnavailable`.
+ * whose bridge does not answer is `BackendUnavailable`; one its bridge no longer has is `Refused`
+ * as signed out.
  */
 export const keptAccountIn = (
   account: string,

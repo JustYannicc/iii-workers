@@ -22,9 +22,25 @@ const chat = (id: string, minute?: number): Chat => ({
   unread_count: 0,
 });
 
-const page = (chats: readonly Chat[], cursor: string | undefined, most = 2) => {
+/** A page, the homeserver saying that `changed` changed since the first one. */
+const page = (
+  chats: readonly Chat[],
+  cursor: string | undefined,
+  most = 2,
+  changed: readonly string[] = []
+) => {
   const { chats: given, older } = Effect.runSync(
-    pageOfChats(chats, cursor, most)
+    pageOfChats(
+      chats,
+      { cursor, most },
+      {
+        changedSince: (token) => {
+          assert.equal(token, "first");
+          return Effect.succeed(new Set(changed));
+        },
+        token: cursor === undefined ? "first" : "later",
+      }
+    )
   );
   return { ids: given.map(({ id }) => id), older };
 };
@@ -63,7 +79,7 @@ test("chats of the same moment are each given once", () => {
   ]);
 });
 
-test("a chat that gets a message before it was given comes at the end, one page at a time", () => {
+test("the chats that changed since the first page come last, each once, however often they change", () => {
   const first = page(FIVE, undefined);
   const moved = [
     chat("a", 10),
@@ -72,42 +88,31 @@ test("a chat that gets a message before it was given comes at the end, one page 
     chat("d", 4),
     chat("e"),
   ];
-  const second = page(moved, first.older);
-  const third = page(moved, second.older);
-  // What was not given yet, then what is newer than the paging's start, oldest first.
-  assert.deepEqual(
-    [second.ids, third.ids],
-    [
-      ["e", "a"],
-      ["b", "c"],
-    ]
-  );
-  assert.equal(third.older, undefined);
+  const second = page(moved, first.older, 2, ["a", "b", "c"]);
+  assert.deepEqual(second.ids, ["e", "c"]);
+  // They go on changing: what is left was settled, so the paging ends.
+  const again = [
+    chat("a", 21),
+    chat("b", 20),
+    chat("c", 22),
+    chat("d", 23),
+    chat("e", 24),
+  ];
+  const third = page(again, second.older, 1);
+  const fourth = page(again, third.older, 1);
+  assert.deepEqual([third.ids, fourth.ids], [["b"], ["a"]]);
+  assert.equal(fourth.older, undefined);
 });
 
-test("a message that comes on the last page is still ahead", () => {
-  const start = page(FIVE, undefined, 4);
-  const moved = [
-    chat("a", 10),
-    chat("b", 11),
-    chat("c", 3),
-    chat("d", 4),
-    chat("e"),
-  ];
-  const second = page(moved, start.older, 2);
-  const third = page(
-    [chat("a", 10), chat("b", 13), chat("c", 12)],
-    second.older,
-    2
+test("a chat that moves between two already given is not missed", () => {
+  const first = page(FIVE, undefined, 3);
+  const second = page(
+    [chat("a", 3), chat("b", 2), chat("c", 3), chat("d", 4), chat("e")],
+    first.older,
+    3,
+    ["a"]
   );
-  assert.deepEqual(
-    [second.ids, third.ids],
-    [
-      ["e", "a"],
-      ["c", "b"],
-    ]
-  );
-  assert.equal(third.older, undefined);
+  assert.deepEqual(second.ids, ["e", "a"]);
 });
 
 test("a chat that is gone meanwhile costs no other one its place", () => {
@@ -119,9 +124,24 @@ test("a chat that is gone meanwhile costs no other one its place", () => {
   assert.deepEqual(second.ids, ["b", "a"]);
 });
 
-test("a cursor of the version before, a count, goes on from there, and any other is refused", () => {
-  assert.deepEqual(page(FIVE, "2").ids, ["b", "a"]);
-  const refused = Effect.runSync(Effect.result(pageOfChats(FIVE, "x", 2)));
+test("a count, the cursor of the version before, is paged by to its end, and any other cursor is refused", () => {
+  const same = ["a", "b", "c"].map((id) => chat(id, 1));
+  const second = page(same, "1", 1);
+  const third = page(same, second.older, 1);
+  assert.deepEqual([second.ids, third.ids], [["b"], ["c"]]);
+  assert.equal(third.older, undefined);
+  const refused = Effect.runSync(
+    Effect.result(
+      pageOfChats(
+        FIVE,
+        { cursor: "x", most: 2 },
+        {
+          changedSince: () => Effect.succeed(new Set<string>()),
+          token: "first",
+        }
+      )
+    )
+  );
   assert.ok(Result.isFailure(refused));
   assert.equal(refused.failure.status, 400);
 });
