@@ -7,7 +7,7 @@ import type { TestLayerOptions } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall } from "../src/contracts.ts";
 import { decide, keyOf } from "../src/decide.ts";
 import type { Choice, Known, Registered, Registry } from "../src/decide.ts";
@@ -240,13 +240,14 @@ const ask = async (
   const registry = Ref.makeUnsafe<Registry | undefined>(
     registryOf(fn(LIST), fn(SEND))
   );
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const events: WideEvent[] = [];
   const observed: unknown[] = [];
   const worker = hook(Ref.makeUnsafe(false)).pipe(
     Layer.provideMerge(serve(preCallLive(registry, classes))),
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         ...RULES,
         asks: [],
         changesNeedGate: false,

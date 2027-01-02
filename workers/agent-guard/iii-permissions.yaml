@@ -16,5 +16,8 @@ rules:
   # The target of the guard's observer of the engine's function list.
   - "!agent-guard::registry::refresh"
   - "!agent-guard::daily-usage"
+  # Only Connect may change which servers ask for approval.
+  - "!agent-guard::servers::hold"
+  - "!agent-guard::servers::release"
   - agent-guard::status
   - agent-guard::functions

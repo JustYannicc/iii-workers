@@ -17,7 +17,7 @@ import { test } from "vitest";
 
 import { namedContracts } from "../../../scripts/worker-contracts.ts";
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import {
   classify,
   functions,
@@ -721,7 +721,7 @@ const runWorker = async <A, E>(
   gateSeen?: GateSeen
 ) => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const hooked = Ref.makeUnsafe(false);
   const lock = Semaphore.makeUnsafe(1);
   const worker = following(registry, classes, lock).pipe(
@@ -741,6 +741,7 @@ const runWorker = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         changesNeedGate: false,
         ownSessionReads: [],
         rateLimits: [],

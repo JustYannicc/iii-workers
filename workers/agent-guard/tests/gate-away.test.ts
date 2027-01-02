@@ -5,10 +5,10 @@ import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall, status } from "../src/contracts.ts";
 import { keyOf } from "../src/decide.ts";
-import type { Choice, Registered, Registry } from "../src/decide.ts";
+import type { Registered, Registry } from "../src/decide.ts";
 import { GATE_AWAY, preCallLive, statusLive } from "../src/guard.ts";
 import { settings } from "../src/settings.ts";
 import {
@@ -153,7 +153,7 @@ const run = async <A, E>(
   const { changesNeedGate, mode = "default_deny" } = deployment;
   const connected = "connected" in deployment ? deployment.connected : MINUTE;
   const registry = Ref.makeUnsafe<Registry | undefined>(FUNCTIONS);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = serve(
     preCallLive(registry, classes),
     statusLive(Ref.makeUnsafe(true), registry, classes),
@@ -167,6 +167,7 @@ const run = async <A, E>(
   ).pipe(
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         asks: ["stock::ask"],
         changesNeedGate,
         deny: ["secrets::*"],

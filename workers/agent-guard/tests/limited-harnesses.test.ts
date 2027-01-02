@@ -8,10 +8,10 @@ import type { TestLayerOptions } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall } from "../src/contracts.ts";
 import { decide, keyOf } from "../src/decide.ts";
-import type { Call, Choice, Known, Registered } from "../src/decide.ts";
+import type { Call, Known, Registered } from "../src/decide.ts";
 import { hook, preCallLive } from "../src/guard.ts";
 import type { Asked } from "../src/limited-harnesses.ts";
 import type { Origin } from "../src/person-chats.ts";
@@ -199,13 +199,14 @@ const ask = async (
   caller: NonNullable<TestLayerOptions["caller"]>
 ) => {
   const registry = Ref.makeUnsafe<Known["registry"]>(REGISTRY);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const events: WideEvent[] = [];
   const { asks: _asks, ...rules } = RULES;
   const worker = hook(Ref.makeUnsafe(false)).pipe(
     Layer.provideMerge(serve(preCallLive(registry, classes))),
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         ...rules,
         asks: [],
         changesNeedGate: false,

@@ -8,7 +8,7 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { functions, preCall, status } from "../src/contracts.ts";
 import { decide, keyOf, SEVERAL_VERSIONS } from "../src/decide.ts";
 import type { Choice, Class, Known, Registered } from "../src/decide.ts";
@@ -325,7 +325,7 @@ const run = async <A, E>(
         : [fn(FIND, "mcp-client", "laptop")])
     )
   );
-  const classes = Ref.makeUnsafe(deployment.classes ?? new Map());
+  const classes = makeClasses(deployment.classes);
   const away = deployment.gate === "away";
   const worker = serve(
     preCallLive(registry, classes),
@@ -350,6 +350,7 @@ const run = async <A, E>(
   ).pipe(
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         asks: deployment.asks ?? [],
         changesNeedGate: deployment.changesNeedGate ?? false,
         deny: deployment.deny ?? [],

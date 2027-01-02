@@ -6,6 +6,7 @@ import { KeyValueStore } from "effect/persistence";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import type { Choice } from "./decide.ts";
+import { validServer } from "./mcp-names.ts";
 
 export const SCOPE = "agent-guard-classes";
 export const store = keyValueStore({ scope: SCOPE });
@@ -21,28 +22,58 @@ const Stored = Schema.fromJsonString(
 const decodeStored = Schema.decodeUnknownOption(Stored);
 const encodeStored = Schema.encodeSync(Stored);
 
-export type ClassesRef = Ref.Ref<ReadonlyMap<string, Choice>>;
+const SERVER = "server/";
+/** The server a key holds. A namespace may be called `server` too, but a function's id has a `::`. */
+const serverOf = (key: string): string | undefined => {
+  const server = key.startsWith(SERVER) ? key.slice(SERVER.length) : "";
+  return validServer(server) ? server : undefined;
+};
+// No class or worker: a guard that only knows function choices ignores this value.
+const Hold = Schema.fromJsonString(
+  Schema.Struct({ added: Schema.Array(Schema.String) })
+);
+const decodeHold = Schema.decodeUnknownOption(Hold);
+const encodeHold = Schema.encodeSync(Hold);
+
+interface Choices {
+  readonly functions: ReadonlyMap<string, Choice>;
+  readonly servers: ReadonlyMap<string, readonly string[]> | undefined;
+}
+export type ClassesRef = Ref.Ref<Choices>;
+
+export const makeClasses = (
+  functions: ReadonlyMap<string, Choice> = new Map()
+) => Ref.makeUnsafe<Choices>({ functions, servers: undefined });
 
 /** Every stored choice, by `namespace/id`. A value that does not decode is left out, so it allows nothing. */
 export const readClasses = Effect.gen(function* readAll() {
   const kv = yield* KeyValueStore.KeyValueStore;
   const keys = yield* kv.keys;
-  const classes = new Map<string, Choice>();
+  const functions = new Map<string, Choice>();
+  const servers = new Map<string, readonly string[]>();
   for (const key of keys) {
     // The rate counters share the scope (src/rates.ts): they are no choice.
     if (key.startsWith("rate/")) {
       continue;
     }
+    const server = serverOf(key);
+    if (server !== undefined) {
+      const hold = decodeHold(yield* kv.get(key));
+      if (hold._tag === "Some") {
+        servers.set(server, hold.value.added);
+      }
+      continue;
+    }
     const stored = decodeStored(yield* kv.get(key));
     if (stored._tag === "Some") {
-      classes.set(key, {
+      functions.set(key, {
         cls: stored.value.class,
         version: stored.value.version ?? undefined,
         worker: stored.value.worker,
       });
     }
   }
-  return classes;
+  return { functions, servers };
 });
 
 /** Stores one choice, or forgets it, and puts the result in memory. */
@@ -52,6 +83,10 @@ export const setClass = (
   choice: Choice | undefined
 ) =>
   Effect.gen(function* write() {
+    // A clear may name even an unregistered function. It must never erase a server hold.
+    if (serverOf(key) !== undefined) {
+      return;
+    }
     const kv = yield* KeyValueStore.KeyValueStore;
     yield* choice === undefined
       ? kv.remove(key)
@@ -64,12 +99,35 @@ export const setClass = (
           })
         );
     yield* Ref.update(ref, (current) => {
-      const next = new Map(current);
+      const next = new Map(current.functions);
       if (choice === undefined) {
         next.delete(key);
       } else {
         next.set(key, choice);
       }
-      return next;
+      return { ...current, functions: next };
+    });
+  });
+
+/** Remember the lists we changed, even when there were none. Only a release forgets them. */
+export const setServer = (
+  ref: ClassesRef,
+  server: string,
+  added: readonly string[] | undefined
+) =>
+  Effect.gen(function* writeServer() {
+    const kv = yield* KeyValueStore.KeyValueStore;
+    const key = SERVER + server;
+    yield* added === undefined
+      ? kv.remove(key)
+      : kv.set(key, encodeHold({ added }));
+    yield* Ref.update(ref, (current) => {
+      const servers = new Map(current.servers);
+      if (added === undefined) {
+        servers.delete(server);
+      } else {
+        servers.set(server, added);
+      }
+      return { ...current, servers };
     });
   });

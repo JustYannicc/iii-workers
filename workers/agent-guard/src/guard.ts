@@ -11,11 +11,12 @@ import type { ClassesRef } from "./classes.ts";
 import { preCall, status } from "./contracts.ts";
 import { decide, decideRegistered } from "./decide.ts";
 import type { Basis, Known, Verdict } from "./decide.ts";
-import { gateHolds, PAGE_SESSION } from "./gate.ts";
+import { gateAnswer, PAGE_SESSION } from "./gate.ts";
 import { firstMatch, inventoryMatcher } from "./globs.ts";
 import { isNamed } from "./limited-harnesses.ts";
 import type { Asked, AskedBy } from "./limited-harnesses.ts";
 import { markOfFunction } from "./marks.ts";
+import { activeServers } from "./mcp-names.ts";
 import { holdsFile, otherSession, scopeOf, unchecked } from "./own-session.ts";
 import type { CallArguments } from "./own-session.ts";
 import { originOf, UNSAID } from "./person-chats.ts";
@@ -29,9 +30,11 @@ import { gateStanding, HARNESS, hooksNow } from "./standing.ts";
 export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
   Effect.gen(function* known() {
     const current = yield* settings.get;
+    const choices = yield* Ref.get(classes);
     return {
       asks: current.asks,
-      classes: yield* Ref.get(classes),
+      classes: choices.functions,
+      heldServers: activeServers(choices.servers?.keys() ?? [], current),
       deny: current.deny,
       limitedNever: current.limitedNever,
       limitedToTurns: current.limitedToTurns,
@@ -254,6 +257,11 @@ export const markRule = (
     : firstMatch(readOnlyOnly, functionId, namespace);
 };
 
+const gateRefusal = (functionId: string, answer: false | "earlier") =>
+  answer === "earlier"
+    ? "This server asks each time, so an earlier yes for the chat doesn't count."
+    : `${functionId} may be used by agents only with the person's approval of each call, and approval-gate would not hold it now, so it is refused.`;
+
 export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
   implement(
     preCall,
@@ -310,17 +318,19 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
         }
         // A function classified `asks` goes on only while the gate holds it for the person, or while
         // they approved it for this chat.
-        const held =
+        const answer =
           verdict.decision === "continue" && verdict.asks
-            ? yield* gateHolds(
+            ? yield* gateAnswer(
                 request.function_id,
                 {
+                  eachTime: verdict.eachTime === true,
                   implicit: request.implicit_namespace ?? undefined,
                   namespace: request.namespace ?? undefined,
                 },
                 session_id ?? PAGE_SESSION
               )
             : true;
+        const held = answer === true;
         log.set({
           guard: {
             basis: verdict.basis,
@@ -341,7 +351,7 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
         if (!held) {
           return {
             decision: "deny" as const,
-            reason: `${request.function_id} may be used by agents only with the person's approval of each call, and approval-gate would not hold it now, so it is refused.`,
+            reason: gateRefusal(request.function_id, answer),
           };
         }
         if (verdict.decision === "deny") {
@@ -465,6 +475,7 @@ export const statusLive = (
         changesNeedGate,
         deny: [...known.deny],
         gate: yield* gateStanding,
+        held_servers: [...known.heldServers].toSorted(),
         hooked: observers === 1 && (yield* Ref.get(registered)),
         limitedNever: [...limitedNever],
         limitedToTurns: [...limitedToTurns],

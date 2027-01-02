@@ -4,6 +4,8 @@
 // service, accounts added later included. `asks` alone also takes `mcp::<service>-*::*`, every tool
 // of those accounts. Any other text with a `*` in these settings names nothing.
 
+import { matchesGlob } from "./globs.ts";
+
 /** The worker that registers MCP servers' tools. An id like theirs from another worker is no such tool. */
 export const MCP_CLIENT = "mcp-client";
 
@@ -30,7 +32,7 @@ interface Listed {
   readonly worker: string;
 }
 
-const toolOf = (fn: Listed) =>
+const toolOf = (fn: Pick<Listed, "worker" | "function_id">) =>
   fn.worker === MCP_CLIENT ? TOOL_ID.exec(fn.function_id)?.groups : undefined;
 
 /** The first entry of `list` for accounts of this server's service that says `tool`, as written. */
@@ -86,3 +88,60 @@ export const trustsServer = (
       entry === server ||
       isAccountOf(SERVERS.exec(entry)?.groups?.service, server)
   );
+
+export const validServer = (server: string) =>
+  /^[a-z0-9][a-z0-9-]{0,23}$/u.test(server);
+
+export const toolServer = (fn: Pick<Listed, "worker" | "function_id">) => {
+  const id = toolOf(fn);
+  return id?.tool === INSTRUCTIONS ? undefined : id?.server;
+};
+
+export const heldTool = (held: ReadonlySet<string> | undefined, fn: Listed) => {
+  const server = toolServer(fn);
+  return server !== undefined && held?.has(server) === true;
+};
+
+interface Definition {
+  readonly asks: readonly string[];
+  readonly reads: readonly string[];
+  readonly deny: readonly string[];
+  readonly trustedMcpServers: readonly string[];
+}
+
+/** A hold spans namespaces. Reserve a service's own name as well as its accounts. */
+export const namedAlready = (server: string, definition: Definition) => {
+  const prefix = `mcp::${server}::`;
+  const covers = (entry: string) => {
+    const pattern = entry.slice(entry.indexOf("/") + 1);
+    return (
+      ENTRY.exec(entry)?.groups?.service === server ||
+      (pattern.endsWith("*") && matchesGlob(pattern, prefix, undefined))
+    );
+  };
+  return (
+    definition.deny.some(covers) ||
+    definition.reads.some(covers) ||
+    definition.asks.some(covers) ||
+    definition.trustedMcpServers.some((entry) => {
+      const service = SERVERS.exec(entry)?.groups?.service;
+      return service === server || isAccountOf(service, server);
+    })
+  );
+};
+
+/** A change of settings takes effect on the next call, even for a hold made before it. */
+export const activeServers = (
+  servers: Iterable<string>,
+  definition: Definition & { readonly mode: "list" | "default_deny" }
+) => {
+  const active = new Set<string>();
+  if (definition.mode === "default_deny") {
+    for (const server of servers) {
+      if (!namedAlready(server, definition)) {
+        active.add(server);
+      }
+    }
+  }
+  return active;
+};

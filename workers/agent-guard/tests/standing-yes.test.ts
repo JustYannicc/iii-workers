@@ -5,10 +5,10 @@ import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall } from "../src/contracts.ts";
 import { keyOf } from "../src/decide.ts";
-import type { Choice, Registry } from "../src/decide.ts";
+import type { Registry } from "../src/decide.ts";
 import { PAGE_SESSION } from "../src/gate.ts";
 import { preCallLive } from "../src/guard.ts";
 import { settings } from "../src/settings.ts";
@@ -123,7 +123,7 @@ const click = async (gate: Gate, chat: Chat = IN_CHAT) => {
       ],
     ])
   );
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = serve(
     preCallLive(registry, classes),
     standingGate(),
@@ -132,6 +132,7 @@ const click = async (gate: Gate, chat: Chat = IN_CHAT) => {
   ).pipe(
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         changesNeedGate: false,
         asks: [CLICK],
         deny: [],

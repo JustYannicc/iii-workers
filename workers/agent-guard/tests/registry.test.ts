@@ -15,9 +15,9 @@ import {
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { refresh } from "../src/contracts.ts";
-import type { Choice, Registry } from "../src/decide.ts";
+import type { Registry } from "../src/decide.ts";
 import { following, refreshLive } from "../src/registry.ts";
 
 const ListedFunction = Schema.Struct({
@@ -98,7 +98,7 @@ const started = (
   seen: unknown[] = [],
   registry = Ref.makeUnsafe<Registry | undefined>(undefined)
 ) => {
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const lock = Semaphore.makeUnsafe(1);
   return following(registry, classes, lock).pipe(
     Layer.provideMerge(

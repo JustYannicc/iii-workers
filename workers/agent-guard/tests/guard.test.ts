@@ -7,10 +7,10 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { store } from "../src/classes.ts";
+import { makeClasses, store } from "../src/classes.ts";
 import { preCall, status } from "../src/contracts.ts";
 import { decide as decideCall, keyOf } from "../src/decide.ts";
-import type { Choice, Known, Registered, Registry } from "../src/decide.ts";
+import type { Known, Registered, Registry } from "../src/decide.ts";
 import { firstMatch, matchesGlob } from "../src/globs.ts";
 import { hook, preCallLive, statusLive } from "../src/guard.ts";
 import { decodeMcpMetadata, functionInfo, markOf } from "../src/marks.ts";
@@ -98,7 +98,7 @@ const run = async <A, E>(
   const observers: unknown[] = [];
   const hooked = Ref.makeUnsafe(false);
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
-  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const classes = makeClasses();
   const worker = hook(hooked).pipe(
     Layer.provideMerge(
       serve(
@@ -110,6 +110,7 @@ const run = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        holdServersAlsoIn: [],
         changesNeedGate: false,
         ownSessionReads: [],
         rateLimits: [],
@@ -288,6 +289,9 @@ test("the default list covers every known way around step A", () => {
     "connect::mcp-accounts::add",
     "connect::mcp-accounts::remove",
     "connect::mcp-accounts::rename",
+    "connect::mcp-servers::add",
+    "connect::mcp-servers::remove",
+    "connect::mcp-servers::dismiss",
     "connect::web-sessions::session",
     "connect::web-sessions::on-changed",
     "connect::accounts::remove",
@@ -411,6 +415,7 @@ test("the default list covers every known way around step A", () => {
     "todoist::tasks::list",
     "harness::spawn",
     "connect::accounts::list",
+    "connect::mcp-servers::propose",
     "audiobook-feed::books::list",
     "smart-home::actions::call",
     "smart-home::states::list",

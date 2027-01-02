@@ -32,15 +32,15 @@ const getEntry = defineFunction({
   }),
 });
 
-const setEntry = defineFunction({
+export const setEntry = defineFunction({
   description: "Replaces a configuration entry's value.",
   id: "configuration::set",
   input: Schema.Struct({ id: Schema.String, value: Schema.Json }),
   output: Schema.Json,
 });
 
-const decodeFloor = Schema.decodeUnknownOption(Floor);
-const decodeEntry = Schema.decodeUnknownOption(
+export const decodeFloor = Schema.decodeUnknownOption(Floor);
+export const decodeEntry = Schema.decodeUnknownOption(
   Schema.Record(Schema.String, Schema.Json)
 );
 
@@ -119,7 +119,7 @@ const sessionSettings = defineFunction({
 /** The session agent-guard::functions asks the gate for: a fresh one, on the gate's defaults. */
 export const PAGE_SESSION = "agent-guard-page";
 
-const readGate = Effect.gen(function* read() {
+export const readGate = Effect.gen(function* read() {
   const { id } = yield* call(gateEntry, {});
   const { value } = yield* call(getEntry, { id, raw: true });
   return { id, value: value ?? null };
@@ -129,6 +129,8 @@ const readGate = Effect.gen(function* read() {
 export interface Where {
   readonly namespace: string | undefined;
   readonly implicit: string | undefined;
+  /** For a server hold, an earlier grant in this chat cannot replace this call's approval. */
+  readonly eachTime?: boolean;
 }
 
 /** Whether the gate's stored floor puts a function in always_ask and not in never. */
@@ -304,7 +306,7 @@ const HOLDS_WITHIN = Duration.seconds(4);
  * a deny, no gate or no answer: the guard refuses the call. `floor` is the gate's stored floor,
  * read at each call unless the caller asks about many functions and hands over one read.
  */
-export const gateHolds = (
+export const gateAnswer = (
   functionId: string,
   where: Where,
   session: string,
@@ -317,7 +319,11 @@ export const gateHolds = (
       }).pipe(
         Effect.flatMap(({ verdict }) =>
           verdict === "allow"
-            ? approvedAlways(functionId, where, session)
+            ? approvedAlways(functionId, where, session).pipe(
+                Effect.map((yes) =>
+                  yes && where.eachTime === true ? ("earlier" as const) : yes
+                )
+              )
             : Effect.succeed(verdict === "needs_approval")
         )
       ),
@@ -325,13 +331,15 @@ export const gateHolds = (
     ],
     { concurrency: 2 }
   ).pipe(
-    Effect.map(
-      ([probe, floored]) =>
-        probe && floored(functionId, where.namespace ?? where.implicit)
+    Effect.map(([probe, floored]) =>
+      floored(functionId, where.namespace ?? where.implicit) ? probe : false
     ),
     Effect.timeout(HOLDS_WITHIN),
     Effect.orElseSucceed(() => false)
   );
+
+export const gateHolds = (...args: Parameters<typeof gateAnswer>) =>
+  gateAnswer(...args).pipe(Effect.map((answer) => answer === true));
 
 /**
  * Adds exact ids to the gate's always_ask, keeping the rest of its entry as stored. An entry whose
