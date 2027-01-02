@@ -65,7 +65,7 @@ export interface Proposals {
   readonly rows: readonly Proposal[];
   readonly canAdd: boolean;
   readonly locked: boolean;
-  readonly connect: (id: string) => void;
+  readonly connect: (id: string, host: string) => void;
   readonly show: Reach["show"];
 }
 
@@ -124,7 +124,7 @@ export const McpProposals = ({
               disabled={disabled}
               onClick={() => {
                 pressed();
-                connect(id);
+                connect(id, host);
               }}
               size="sm"
             >

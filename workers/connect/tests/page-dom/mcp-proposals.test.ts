@@ -123,6 +123,8 @@ test("two panes send the proposal id and the current console once, without the a
     { proposal: proposal.id, console: "https://console.example.com/" },
   ]);
   assert.deepEqual(page.tabs, []);
+  // A press on the wrong row shows: the dialog names the server from the start.
+  assert.ok(dialog().textContent.includes(host));
   world.manual = [row];
   world.proposed = [];
   await act(async () => {
@@ -131,6 +133,7 @@ test("two panes send the proposal id and the current console once, without the a
   });
   await vi.waitFor(() => {
     assert.match(dialog().textContent, /Added\. It needs no sign-in\./u);
+    assert.ok(dialog().textContent.includes(host));
     for (const pane of [page, other]) {
       assert.equal(findButton(pane.container, `Dismiss ${host}`), undefined);
       assert.match(pane.container.textContent, /example-com-1/u);
