@@ -16,6 +16,8 @@ export interface Refusal {
   /** For the person: apps show it. It never repeats anything of the request. */
   readonly message: string;
   readonly retryAfter?: number;
+  /** Who would get the text, when the person has to say yes to it first. */
+  readonly service?: { readonly id: string; readonly name: string };
   readonly status: number;
 }
 

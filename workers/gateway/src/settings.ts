@@ -126,6 +126,15 @@ const GatewaySettings = Schema.Struct({
     })
   ),
   // Optional for the same reason.
+  readAloud: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      title: "Reading aloud",
+      description:
+        "Apps with a client key can have texts read aloud by the Voice worker, which sends each text to the service of the voice chosen there.",
+      default: false,
+    })
+  ),
+  // Optional for the same reason.
   notForChat: Schema.optionalKey(
     Schema.Array(
       Schema.String.check(
@@ -194,6 +203,7 @@ export const settings = defineSettings({
   sections: [
     { title: "Proxies", fields: ["instances", "listen"] },
     { title: "Dictation", fields: ["dictationCleanup"] },
+    { title: "Reading aloud", fields: ["readAloud"] },
     { title: "Model list", fields: ["notForChat"] },
     {
       title: "Usage history",

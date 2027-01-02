@@ -90,6 +90,7 @@ Entry `default-gateway` in the default Compose namespace (`gateway` when started
 | `instances` | `[]` | The instances, the first one the default and the one the front door relays to. Each has `name`, `url`, `managementKey` (`secret://NAME`), `labels` (account index to name) and, when model traffic goes elsewhere than `url`, `trafficUrl`. |
 | `caps` | `[]` | [Daily client key caps](#daily-client-key-caps) for requests, tokens or estimated list-price cost in USD, with required model and endpoint lists. Capped keys see only their listed models. Set `showPoolLimits` to `true` on an entry to let that key read the pool’s limits. |
 | `dictationCleanup` | `false` | Whether the front door answers the model `voice-cleanup` with the `voice` worker, for [dictation apps](#dictation-apps). |
+| `readAloud` | `false` | Whether the front door answers `/v1/audio/speech` with the `voice` worker, for [apps that read aloud](#apps-that-read-aloud). |
 | `notForChat` | picture, video, voice and editor models | Which models the front door [marks as not for chatting](#models-that-are-not-for-chatting), by name, with `*` for any text. `[]` leaves the list as the proxy wrote it. |
 | `listen` | `127.0.0.1:8317` | TCP address in `host:port` form. Clear it to stop TCP while keeping any Unix listener open. |
 | `connectSeconds` | `10` | How long the front door waits for the proxy to accept a connection |
@@ -519,6 +520,20 @@ Any other request gets 400 with `dictation_unclear`, since cleaning it up could 
 - **What is recorded.** Its `gateway::turn` has `cleanup`: the text's length before and after, the model Voice used, and `cleaned`, `unchanged` or `skipped`. The text is never logged or recorded.
 
 With the setting off, `voice-cleanup` is a model like any other and is relayed to the proxy, dictation included. Change the app's model before turning it off. Live audio through the door is not supported.
+
+### Apps that read aloud
+
+An app that can call OpenAI's speech API gets a text read by iii's `voice` worker. Turn on `readAloud` first. In the app, set the address to the front door (`/v1/audio/speech`) and the key to a client key of the proxy. The door calls `voice::speak` and answers with the sound as one file.
+
+**Voice's settings decide who reads.** Its presets hold a voice for each language, and it recognises the language itself. The app's `model`, `voice` and `instructions` are ignored, so change the voice on Voice's page and every app follows. If the chosen voice belongs to an online service, the text goes to that service and may cost what the service charges. Voice sends the text through `llm-router`, whose traces keep what they are sent unless it runs with `III_DISABLE_TRACE_PAYLOADS=1`.
+
+- **What goes in:** `input`, at most 4,000 characters, and `speed` from 0.25 to 4. Send a longer text in parts, one sentence or paragraph each: the first sound comes sooner too. If `tts.max_speak_chars` in Voice is set lower, a text over that limit gets a 503.
+- **Asking before a service gets the text:** an app can add `agreed`, a list of the providers its person said yes to (`[]` for none yet). If another one would read, Voice refuses before the text leaves, and the door answers 403 with `not_agreed` and that provider as `service: { id, name }`. The app asks, then sends the text again with the `id` in the list. Without `agreed` nobody is asked.
+- **What comes out:** the sound in the format the voice makes, named in `Content-Type`. `response_format` does not change it. Only `pcm` is refused (400, `format_unsupported`), since a caller that asks for it would play the file's header as noise. `stream_format: "sse"` is refused too (400, `stream_unsupported`).
+- **While the setting is on, the proxy gets no `POST /v1/audio/speech`,** whatever fails. The door only asks it for `/v1/models` with the caller's key, and allows 60 texts a minute per key. With the setting off, the request is relayed to the proxy like any other, text included.
+- **When it fails:** 503 with `speech_unavailable` and `Retry-After: 10` if the function is missing, fails or takes over 180 seconds. Voice's own message may repeat the text, so the door leaves it out. Voice's page shows what is wrong with a voice.
+- **A key for reading aloud alone:** give it a [cap](#daily-client-key-caps) with `/v1/audio/speech` in `endpoints`, the name the app sends in `models` and a limit on `requests`. It opens nothing else. Each text counts as one request, a failed one too. A key with a token or cost limit gets 403 with `cap_not_allowed`.
+- **What is recorded.** Its `gateway::turn` has `speech`: the text's length, the sound's size and length, and the model and provider Voice used. The text is never logged or recorded.
 
 ### Pictures and effort levels in the model list
 

@@ -43,7 +43,8 @@ export const doorBeside = (
   worker = testLayer(),
   dictationCleanup = false,
   notForChat?: readonly string[],
-  historyUrl?: string
+  historyUrl?: string,
+  readAloud = false
 ) =>
   Layer.mergeAll(
     Layer.succeed(AllowedDestinations)(
@@ -71,6 +72,7 @@ export const doorBeside = (
         },
       ],
       ...(notForChat && { notForChat }),
+      readAloud,
       listen: port === undefined ? "" : `127.0.0.1:${port}`,
       requestSeconds: 5,
       streamIdleSeconds: 60,

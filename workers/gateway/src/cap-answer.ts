@@ -38,11 +38,15 @@ export const refuse = (
 
 export const notAllowed = (
   reply: ServerResponse,
-  what: "model" | "path" | "cleanup"
+  what: "model" | "path" | "cleanup" | "speech"
 ) => {
+  const uncounted = {
+    cleanup: "Voice does not say what a clean-up used",
+    speech: "reading a text aloud uses no tokens to count",
+  };
   const message =
-    what === "cleanup"
-      ? "This key has a daily token or cost limit, and Voice does not say what a clean-up used. Use a key without one."
+    what === "cleanup" || what === "speech"
+      ? `This key has a daily token or cost limit, and ${uncounted[what]}. Use a key without one.`
       : `This ${what} isn't on this key's list.`;
   refuse(reply, 403, "cap_not_allowed", undefined, message);
 };

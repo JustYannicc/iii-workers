@@ -85,6 +85,19 @@ export const Turn = Schema.Struct({
         "The first 32 hex digits of the SHA-256 of the upstream response ID.",
     })
   ),
+  speech: Schema.optionalKey(
+    Schema.Struct({
+      bytes: Count,
+      characters: Count,
+      durationSecs: Schema.optionalKey(Schema.Finite),
+      fellBack: Schema.optionalKey(Schema.Boolean),
+      model: Schema.optionalKey(Schema.String),
+      provider: Schema.optionalKey(Schema.String),
+    }).annotate({
+      description:
+        "A text the voice worker read aloud: its length, the sound's size and length, the model and provider Voice used, and whether another voice had to stand in. Never the text.",
+    })
+  ),
   status: Schema.optionalKey(Schema.Int),
   streamed: Schema.Boolean,
   upstreamSent: Schema.optionalKey(
