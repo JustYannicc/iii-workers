@@ -1,7 +1,7 @@
 // What a flow does when nothing goes wrong, and when its code or its process changes under it.
 import assert from "node:assert/strict";
 
-import { Cause, Effect, PubSub, Schema, Stream } from "effect";
+import { Cause, Effect, Layer, PubSub, Schema, Stream } from "effect";
 import { CallFailed, memoryState } from "iii-effect";
 import { test } from "vitest";
 
@@ -497,6 +497,76 @@ test("a patch with a field the data does not have fails the move, and startMany 
       flow.startMany("s", [{ data: { n: 1 }, key: "s/1" }]).pipe(Effect.exit)
     );
     assert.equal(exit._tag, "Failure");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a patch of the wrong type gives up after the one try, without what it held", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const runs = { caught: 0, first: 0 };
+  const stage = (run: "caught" | "first") => ({
+    label: "Patches",
+    next: ["done" as const],
+    run: () =>
+      Effect.sync(() => {
+        runs[run] += 1;
+        return goto("done", { n: "someone@example.com" });
+      }),
+  });
+  const shared = {
+    data: Schema.Struct({ n: Schema.Int }),
+    description: "Patches a number with words",
+    flush: false,
+    leaseFor: "300 millis" as const,
+    retryStateFor: "200 millis" as const,
+    start: "first" as const,
+    worker: "test-flow",
+  };
+  const flow = defineFlow({
+    ...shared,
+    id: "mistyped",
+    stages: {
+      done: "end",
+      first: { ...stage("first"), backoff: "1 millis" },
+    },
+  });
+  const caught = defineFlow({
+    ...shared,
+    id: "mistyped-caught",
+    stages: {
+      done: "end",
+      failed: "end",
+      first: { ...stage("caught"), backoff: "1 millis", onFail: "failed" },
+    },
+  });
+  const app = await boot(Layer.mergeAll(flow.layer, caught.layer), {
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("p", { n: 1 }));
+    await until(
+      "it gave up",
+      () => stored(state, "flow.mistyped", "p")?.failed !== undefined,
+      () => stored(state, "flow.mistyped", "p")
+    );
+    assert.match(
+      String(stored(state, "flow.mistyped", "p")?.failed),
+      /the patch does not fit the data \(n\)$/u
+    );
+    await app.run(caught.start("p", { n: 1 }));
+    await until(
+      "it moved to onFail",
+      () => stored(state, "flow.mistyped-caught.ended", "p") !== undefined,
+      () => stored(state, "flow.mistyped-caught", "p")
+    );
+    assert.equal(
+      stored(state, "flow.mistyped-caught.ended", "p")?.stage,
+      "failed"
+    );
+    assert.deepEqual(runs, { caught: 1, first: 1 });
   } finally {
     await app.close();
   }
