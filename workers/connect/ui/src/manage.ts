@@ -17,7 +17,7 @@ export interface UsesChange {
 /** Each takes the account's row: connect's name for it is sent, its identity named. */
 export interface Manage {
   readonly makeDefault: (suite: SuiteRow, row: AccountRow) => void;
-  readonly rename: (suite: SuiteRow, row: AccountRow, to: string) => void;
+  readonly rename: (suite: SuiteRow, row: AccountRow, given: string) => void;
   /** Takes the name the person gave it off: it goes by its email again, or whatever else it has. */
   readonly unname: (suite: SuiteRow, row: AccountRow) => void;
   readonly saveUses: (

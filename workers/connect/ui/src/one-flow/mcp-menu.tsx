@@ -77,8 +77,11 @@ export const McpMenu = ({
       onUnname={() => {
         void calls.run(async () => {
           await rename(account);
-          // connect knows nothing of whose an account of such a server is.
-          say(calledAgain("The account", undefined, live));
+          say(
+            called.given === "original"
+              ? "The account goes by its original name again."
+              : calledAgain("The account", undefined, live)
+          );
         });
       }}
       removal={{

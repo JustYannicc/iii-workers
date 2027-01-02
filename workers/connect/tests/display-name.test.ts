@@ -8,12 +8,15 @@ import { onTestFinished, test } from "vitest";
 import { airQuality, geocoding } from "../../google-maps/src/service.ts";
 import {
   deleteAccount,
+  findAccount,
+  keepingGiven,
+  namedBy,
   saveAccount,
   services,
   unnamedId,
 } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
-import { Account } from "../src/contracts.ts";
+import { Account, listAccounts } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   getAccountLive,
@@ -23,6 +26,7 @@ import {
 import { linkNewKeyLive } from "../src/keys.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
+import { caller, PAGE } from "./refusal-fixture.ts";
 
 const exa: Service = {
   api: { base_url: "https://api.example.com" },
@@ -273,4 +277,74 @@ test("connect's own name is never the person's, even where its form sent it as o
       ["work", "work", true],
     ]
   );
+});
+
+test("only the page learns that a title came from an email, until it changes", async () => {
+  const run = opened();
+  const exit = await run(
+    Effect.gen(function* typedEmail() {
+      yield* services.set(exa.id, exa);
+      yield* saveAccount(key("main", 1));
+      const account = { account: "main", service: exa.id };
+      const page = listAccountsLive
+        .handler({})
+        .pipe(caller(listAccounts.id, PAGE));
+      yield* renameAccountLive.handler({
+        ...account,
+        to: "typed-example-com",
+        from_email: true,
+      });
+      const stored = yield* findAccount(exa.id, "main");
+      const marked = yield* page;
+      const other = yield* listAccountsLive
+        .handler({})
+        .pipe(caller(listAccounts.id, "notes"));
+      const publicRow = yield* getAccountLive.handler(account);
+      yield* renameAccountLive.handler({ ...account, to: "work-example-com" });
+      const changed = yield* page;
+      yield* renameAccountLive.handler({
+        ...account,
+        to: "other-example-com",
+        from_email: true,
+      });
+      yield* renameAccountLive.handler(account);
+      return {
+        stored,
+        marked,
+        other,
+        publicRow,
+        changed,
+        removed: yield* page,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { stored, marked, other, publicRow, changed, removed } = exit.value;
+  assert.equal(stored.from_email, true);
+  assert.equal(namedBy(stored, false).from_email, true);
+  assert.equal(marked.accounts[0]?.from_email, true);
+  for (const row of [
+    other.accounts[0],
+    publicRow,
+    changed.accounts[0],
+    removed.accounts[0],
+  ]) {
+    assert.ok(row);
+    assert.equal("from_email" in row, false);
+  }
+});
+
+test("a new record takes the name as stored now, and whether it came from an email with it", () => {
+  const made = key("ada", 1);
+  const title = "ada-example-com";
+  assert.equal(
+    keepingGiven(made, { title, from_email: true }).from_email,
+    true
+  );
+  const renamed = keepingGiven(
+    { ...made, title, from_email: true },
+    { title: "work" }
+  );
+  assert.equal(renamed.title, "work");
+  assert.equal("from_email" in renamed, false);
 });

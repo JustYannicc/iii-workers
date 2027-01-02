@@ -1,3 +1,4 @@
+import { isEmail } from "../../src/identity-filter.ts";
 import { isDetail, isMadeFrom } from "./personal.ts";
 import type { Account, ServiceEntry } from "./suites.ts";
 
@@ -34,13 +35,15 @@ type Displayed = Account & { readonly display_name?: string };
 
 /**
  * An account's email, or its phone number, which counts as one here: the page reads it nowhere else.
- * connect says an email by itself, else as who the account is. One the person gave beside a key can
- * stand only in what it displays, which is theirs to choose once they gave the account a name.
+ * Older lists may give an email only as the user beside a key. A title replaces display_name.
  */
 export const emailOf = (account: Displayed): string | undefined =>
   [
     account.identity.email,
     identityName(account),
+    account.user !== undefined && isEmail(account.user)
+      ? account.user
+      : undefined,
     account.named === true || account.title !== undefined
       ? undefined
       : account.display_name,
@@ -112,6 +115,7 @@ export const accountNames = (
       : 0;
   const names = {
     displayName: display,
+    ...(account.from_email === true && { fromEmail: true }),
     email: emailOf(account) ?? emailAtApp(account, atApp),
     serviceName: earlier === 0 ? service : `${service} ${earlier + 1}`,
     named,

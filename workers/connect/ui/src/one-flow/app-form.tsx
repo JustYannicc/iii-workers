@@ -299,8 +299,7 @@ const SavedField = ({
   readonly label: string;
   readonly name: string;
   readonly own: string | undefined;
-  /** emptied: only once what was typed in it went, so that it is not left out with nothing said. */
-  readonly required?: "always" | "emptied";
+  readonly required?: boolean;
   readonly spellCheck?: boolean;
 }) => {
   const id = useId();
@@ -321,12 +320,14 @@ const SavedField = ({
           onText(value === "" && hides && !isGone ? (own ?? "") : value);
         }}
         placeholder={isGone ? TYPE_AGAIN : hint}
-        required={
-          required === "always" ? !isCovered : required === "emptied" && isGone
-        }
+        required={required === true && !isCovered}
         spellCheck={spellCheck}
         value={isCovered ? "" : text}
       />
+      {/* Native required would block Save even when Remove this client is ticked. */}
+      {isGone && name === "agents-client-id" && (
+        <input type="hidden" name="agents-client-id-cleared" value="yes" />
+      )}
       {children}
     </Field>
   );
@@ -384,7 +385,6 @@ const ForAgents = ({
           label="Client ID for agents"
           name="agents-client-id"
           own={agents.clientId}
-          required="emptied"
           spellCheck={false}
         />
         <SecretInput
@@ -426,7 +426,9 @@ const agentsIdTyped = (
     return;
   }
   const clientId = givenIn(form, "agents-client-id", editing.agents.clientId);
-  return !isFilled && clientId === (editing.agents.clientId ?? "")
+  return !isFilled &&
+    !form.has("agents-client-id-cleared") &&
+    clientId === (editing.agents.clientId ?? "")
     ? undefined
     : clientId;
 };
@@ -445,7 +447,7 @@ const whyNotAgents = (
   }
   const { agents } = editing ?? {};
   if (clientId === "") {
-    return isFilled
+    return isFilled || agents?.clientId === undefined
       ? "Give the Client ID for agents too."
       : "Give the Client ID for agents, or tick Remove this client.";
   }
@@ -490,11 +492,15 @@ export const AppForm = ({
         const isFilled = forAgents.isFilled();
         const removes = form.has(REMOVES_AGENTS);
         const agentsId = agentsIdTyped(form, editing, isFilled);
-        const why =
-          whyNotSaved(given) ??
-          (!removes && !isFilled && forAgents.wasCleared()
+        const agentProblem =
+          !removes && !isFilled && forAgents.wasCleared()
             ? CLEARED
-            : whyNotAgents(agentsId, editing, isFilled));
+            : whyNotAgents(agentsId, editing, isFilled);
+        const why = whyNotSaved(given) ?? agentProblem;
+        const part = forAgents.fieldRef.current?.closest("details");
+        if (agentProblem !== undefined && part !== null && part !== undefined) {
+          part.open = true;
+        }
         setWrongSite(whySite);
         setProblem(why);
         if (whySite !== undefined || why !== undefined) {
@@ -546,7 +552,7 @@ export const AppForm = ({
           label="Client ID"
           name="client-id"
           own={editing?.clientId}
-          required="always"
+          required
           spellCheck={false}
         >
           {editing?.inUse === true && (

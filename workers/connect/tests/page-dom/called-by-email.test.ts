@@ -456,3 +456,24 @@ test("one with nothing else to go by goes back to its service's name, an MCP ser
     );
   });
 });
+
+test("an older list with the email only beside the key keeps it after Rename", async () => {
+  const { container } = await show({
+    accounts: [
+      {
+        ...ADA,
+        account: "main",
+        identity: { id: "u1", name: "desk-login" },
+        user: "desk@example.com",
+        title: "Office",
+        named: true,
+        display_name: "Office",
+      },
+    ],
+  });
+  assert.match(lineOf(container, "Office").textContent, /desk@example\.com/u);
+  await choose(container, "Office", "Rename");
+  buttonIn(dialog(), "Use the email again");
+  await broadcast();
+  assert.doesNotMatch(heldNow(), /desk@example\.com|desk-login/u);
+});

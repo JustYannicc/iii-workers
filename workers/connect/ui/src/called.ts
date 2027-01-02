@@ -1,6 +1,6 @@
 // What an account goes by on the page, worked out once for every kind of service, for its row, a
 // label and what the page says. On a console of the person's own that is the name they gave it, else
-// its email, else who it is, else its service. On a stream or a shared screen (`live`) no email and no
+// its email, else who it is, else its service. On a stream or a shared screen (`live`) no email, login or
 // phone number is readable: a stand-in takes the place of a name that is one or was made from one, and
 // the details are only drawn covered (one-flow/covered.tsx).
 import { isOwnLabel } from "../../src/own-label.ts";
@@ -20,6 +20,9 @@ export interface Listed {
   readonly email?: string | undefined;
   /** Whether the person gave it its name. */
   readonly isGiven?: boolean | undefined;
+  readonly fromEmail?: boolean | undefined;
+  /** An older MCP account goes back to its typed label when its title comes off. */
+  readonly originalLabel?: boolean;
   /** Where nothing names it: what stands in on a console of one's own, its service's name. */
   readonly service?: string | undefined;
   /** Its site, which tells it from another one of the same email. */
@@ -27,18 +30,23 @@ export interface Listed {
 }
 
 /** What an account goes by while nobody gave it a name: `name` is whatever its service calls it. */
-export type OwnName = "email" | "name" | "phone number" | "service";
+export type OwnName =
+  | "original"
+  | "email"
+  | "name"
+  | "phone number"
+  | "service";
 
 export interface Called {
   /** What stands readable for it, and tells it from the others of its service. */
   readonly tag: string;
-  /** What stands beside it: who else it is; live, its emails and phone numbers, drawn covered. */
+  /** What stands beside it: who else it is; live, its personal details, drawn covered. */
   readonly details: readonly string[];
   /** Live: the tag stands for its name, which is one of these details or was made from one. */
   readonly hidden?: true;
   /**
    * Live: its names that were made from one of them, connect's fixed one among them: covered too.
-   * Where its email is known, so is a fixed one made from its login.
+   * The login itself is covered wherever it appears in a sentence about this account.
    */
   readonly made?: readonly string[];
   /** Live: those of them made from a login, which can be as short as ada: covered as a word alone. */
@@ -56,33 +64,47 @@ const NONE: readonly string[] = [];
 
 const partsOf = ({
   appNames = NONE,
+  fromEmail,
   email,
   id,
-  isGiven,
   name,
   who,
 }: Listed) => {
-  const details = [...new Set([name, who ?? ""])].filter(isPersonal);
-  const sources = [...details, email ?? "", ...appNames].filter(isPersonal);
-  // No login is readable where the email is known, so neither is connect's own name made from it. One
-  // the person chose is, and main is made from none.
-  const logins =
-    (email === undefined && details.length === 0) ||
-    isOwnLabel(id) ||
-    (isGiven === true && id === name)
-      ? NONE
-      : [who ?? "", ...appNames];
-  const fromDetails = [...new Set([id, name])].filter((each) =>
-    sources.some((detail) => isMadeFrom(each, detail))
+  // Where an email already stands beside the name, there is no need for a second cover for a login.
+  const details = [...new Set([name, who, email])].filter(
+    (text): text is string =>
+      text !== undefined &&
+      text !== "" &&
+      ((text === who && email === undefined) ||
+        text === email ||
+        isPersonal(text) ||
+        (text === name && fromEmail === true))
   );
-  const words =
-    !fromDetails.includes(id) && logins.some((login) => isMadeFrom(id, login))
-      ? [id]
-      : NONE;
+  const sources = [...details, ...appNames].filter(isPersonal);
+  const fromDetails = [...new Set([id, name])].filter(
+    (each) =>
+      (fromEmail === true && each === name) ||
+      sources.some((detail) => isMadeFrom(each, detail))
+  );
+  const logins = [who, ...appNames].filter(
+    (text): text is string =>
+      text !== undefined && text !== "" && !isPersonal(text)
+  );
+  const words = [
+    ...new Set([
+      ...(who !== undefined && logins.includes(who) ? [who] : []),
+      ...[id, name].filter(
+        (each) =>
+          !isOwnLabel(each) &&
+          !fromDetails.includes(each) &&
+          logins.some((login) => isMadeFrom(each, login))
+      ),
+    ]),
+  ];
   const made = [...fromDetails, ...words];
   return {
     details,
-    isHidden: isPersonal(name) || made.includes(name),
+    isHidden: details.includes(name) || made.includes(name),
     // The longer first: it can hold the other.
     made: made.toSorted((a, b) => b.length - a.length),
     words,
@@ -106,8 +128,13 @@ const kindOf = (own: string | undefined): OwnName =>
 
 /** What it would go by without the name the person gave it, where it has one that shows. */
 const givenOf = (listed: Listed, isShown: boolean): Pick<Called, "given"> =>
-  listed.isGiven === true && isShown
-    ? { given: kindOf(ownNameOf(listed)) }
+  listed.isGiven === true && (isShown || listed.originalLabel === true)
+    ? {
+        given:
+          listed.originalLabel === true
+            ? "original"
+            : kindOf(ownNameOf(listed)),
+      }
     : {};
 
 /** On a stream or a shared screen. One whose name is covered is numbered past those of the others. */

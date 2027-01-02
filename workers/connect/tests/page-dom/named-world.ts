@@ -107,12 +107,14 @@ export const show = async ({
   accounts = [ADA, BO],
   clients = [APP],
   cloud = "connected",
+  cloudTitle = "dana@example.com",
   phones = PHONES.accounts,
   services = [MUSIC],
 }: {
   readonly accounts?: readonly Account[];
   readonly clients?: readonly ClientEntry[];
   /** How the MCP server's account stands. */
+  readonly cloudTitle?: string;
   readonly cloud?: "connected" | "sign_in_again";
   readonly phones?: StepRow["accounts"];
   readonly services?: readonly ServiceEntry[];
@@ -157,7 +159,7 @@ export const show = async ({
                     label: "main",
                     server: "cloud-main",
                     state: cloud,
-                    title: "dana@example.com",
+                    title: cloudTitle,
                   },
                 ],
                 guard: "ready",

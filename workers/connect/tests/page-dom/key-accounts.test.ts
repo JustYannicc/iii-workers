@@ -423,7 +423,8 @@ test("on a shared screen what was given in a refused try is not filled in again,
     });
   });
   await broadcast();
-  await choose(container, "ada", "Sign in again");
+  // Her login is covered there, and the only account needs no number.
+  await choose(container, "Account", "Sign in again");
   type(beside("user"), "ada.new@example.com");
   type(beside("vault"), "Ada's vault");
   type(keyField(), "wrong-key");

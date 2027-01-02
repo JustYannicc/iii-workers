@@ -306,3 +306,32 @@ test("a declared service cannot say it: its worker registers nothing", async () 
     "connecting.without-declared"
   );
 });
+
+const checksOfNotes = (asked: readonly string[]) =>
+  asked.filter((id) => id === "notes::own").length;
+
+test("fresh changes neither the services nor the cached check for callers outside the page", async () => {
+  await onEngine({ "notes::own": words }, (asked) =>
+    Effect.gen(function* freshOnlyOnPage() {
+      yield* register(partly);
+      const first = yield* listedBy(PAGE);
+      assert.equal(first.get("notes")?.without?.state, "working");
+      assert.equal(checksOfNotes(asked), 1);
+      for (const worker of ["notes", "mcp-apps", ""]) {
+        const list = (fresh: boolean) =>
+          listServicesLive
+            .handler({ fresh })
+            .pipe(caller(listServices.id, worker));
+        const before = yield* list(false);
+        assert.deepEqual(yield* list(true), before);
+        assert.equal(
+          before.services.find(({ id }) => id === "notes")?.without,
+          undefined
+        );
+      }
+      assert.equal(checksOfNotes(asked), 1);
+      yield* listedBy(PAGE);
+      assert.equal(checksOfNotes(asked), 2);
+    })
+  );
+});

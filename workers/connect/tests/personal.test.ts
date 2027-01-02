@@ -18,6 +18,9 @@ const hidden = (text: string, made?: readonly string[]) =>
 
 test.each([
   ["ada@example.com", "email"],
+  ["@ada@example.com", "name"],
+  ["@ada:matrix.example.org", "name"],
+  ["@ada", "name"],
   ["ada.lovelace+news@example.com", "email"],
   ["jürgen@example.com", "email"],
   ["+41 79 000 00 01", "phone number"],
@@ -61,8 +64,6 @@ test.each([
   "Home 2",
   "Account 12",
   "Acme, Inc.",
-  "@ada@example.com",
-  "@ada:matrix.example.org",
   "1.2.3",
   "v2026.12.26",
   "2026-12-26",
@@ -174,7 +175,8 @@ test("a name the person gave stays, with who it is under a cover, unless it is a
     hidden: true,
     tag: "Account 1",
   });
-  assert.deepEqual(called.get("cleo"), openly("Studio"));
+  assert.equal(called.get("cleo")?.tag, "Studio");
+  assert.deepEqual(called.get("cleo")?.details, ["cleo-dev"]);
 });
 
 test("a fixed name made from an email is no name to show", () => {

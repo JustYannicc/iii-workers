@@ -1067,8 +1067,8 @@ export const AccountsPage = ({
           await drop(at);
         }
       },
-      rename: (suite, row, to) => {
-        rename(renameInput(suite, row, to));
+      rename: (suite, row, given) => {
+        rename(renameInput(suite, row, given));
       },
       unname: (suite, row) => {
         unname({ account: row.account, suite, who: whoAloud(suite, row) });

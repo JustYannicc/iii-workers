@@ -2,13 +2,7 @@
 // sign-in stands. The rules go by what the row and the step say, never by which service it is.
 import { isShared, withCalled } from "../called.ts";
 import { reportIsOld } from "../look.ts";
-import {
-  isHeld,
-  runs,
-  signInOf,
-  stepAccountTitle,
-  stepCalled,
-} from "../steps.ts";
+import { isHeld, runs, signInOf, stepCalled } from "../steps.ts";
 import type { Phase, StepAccountRow, StepRow } from "../steps.ts";
 import type { Mutable } from "../suites.ts";
 import { withEnd } from "./ends.ts";
@@ -160,13 +154,9 @@ export const stepAccountsFrom = (
     renaming = NONE,
   } = beside;
   return row.accounts.map((each) => {
-    const { who = "" } = stepAccountTitle(each, row.name);
     const called = stepCalled(row, each, live);
     const status = statusOf(row, each, kept[each.account], beside);
     const about = [
-      // Everywhere else it stands beside the name already, and no login does where an email or a phone
-      // number is known, be it the name the person gave it.
-      !live || who === "" || called.details.length > 0 ? undefined : who,
       status.state === "needs_sign_in" ? each.reason : undefined,
       renaming[each.account],
       each.account === linkedAgain &&

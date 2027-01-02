@@ -168,7 +168,7 @@ test("two with the same login are told apart by their workspace's address, else 
   );
 });
 
-test("on a shared screen a login is covered too where an email is known, and readable where none is", () => {
+test("on a shared screen a login is covered even when no email is known", () => {
   const accounts = [
     who("main", 1, { email: ADA, name: "ada-dev" }),
     who("bo-example-com", 2, { email: BO, name: "Bo" }, { title: "work" }),
@@ -177,18 +177,18 @@ test("on a shared screen a login is covered too where an email is known, and rea
   ];
   assert.deepEqual(calledOf(accounts, true), [
     ["Account 1", ADA],
-    ["work"],
+    ["work", BO],
     ["Account 2", "cleo@example.com"],
-    ["dana-dev"],
+    ["Account 3", "dana-dev"],
   ]);
   // Its fixed name gives the email away.
   assert.deepEqual(
     calledIn(suiteWith(accounts, true), { account: "bo-example-com" }).made,
-    ["bo-example-com"]
+    ["bo-example-com", "Bo"]
   );
 });
 
-test("on a shared screen connect's name made from a login is covered where the email is known, a chosen one never", () => {
+test("a login and its fixed label stay covered even when used as a title", () => {
   const madeOf = (account: Account) =>
     calledIn(
       suiteWith([account, who("main-2", 2, { name: BO })], true),
@@ -198,22 +198,29 @@ test("on a shared screen connect's name made from a login is covered where the e
   assert.deepEqual(madeOf(who("ada-dev", 1, known)), ["ada-dev"]);
   assert.deepEqual(madeOf(who("ada-dev-2", 1, known, { title: "work" })), [
     "ada-dev-2",
+    "ada-dev",
   ]);
-  assert.equal(madeOf(who("ada-dev", 1, { name: "ada-dev" })), undefined);
+  assert.deepEqual(madeOf(who("ada-dev", 1, { name: "ada-dev" })), ["ada-dev"]);
   // Typed by the person as they made it, or given in Rename.
-  assert.equal(madeOf(who("ada-dev", 1, known, { named: true })), undefined);
-  assert.equal(madeOf(who("main", 1, known, { title: "ada-dev" })), undefined);
-  // One of connect's own is made from nobody's login.
-  assert.equal(madeOf(who("main", 1, { email: ADA, name: "main" })), undefined);
+  assert.deepEqual(madeOf(who("ada-dev", 1, known, { named: true })), [
+    "ada-dev",
+  ]);
+  assert.deepEqual(madeOf(who("main", 1, known, { title: "ada-dev" })), [
+    "ada-dev",
+  ]);
+  // A login can also happen to match the default label.
+  assert.deepEqual(madeOf(who("main", 1, { email: ADA, name: "main" })), [
+    "main",
+  ]);
 });
 
-test("only connect's name made from a login is marked to be covered as a word alone", () => {
+test("a login is covered as a word even when the fixed name came from the email", () => {
   const wordsOf = (account: string, name: string) =>
     calledIn(suiteWith([who(account, 1, { email: ADA, name })], true), {
       account,
     }).words;
   assert.deepEqual(wordsOf("ada", "ada"), ["ada"]);
-  assert.equal(wordsOf("ada-example-com", "ada"), undefined);
+  assert.deepEqual(wordsOf("ada-example-com", "ada"), ["ada"]);
   assert.equal(wordsOf("ada-example-com", ADA), undefined);
 });
 

@@ -28,6 +28,7 @@ import {
 } from "./flow-dom.ts";
 import {
   ADA,
+  appNamed,
   BO,
   CONSENT,
   MUSIC,
@@ -538,4 +539,83 @@ test("so it is at a phone's account, in Needs you, its dialogs and what is said"
   holdsNone("Remove");
   await pressIn(dialog(), "Remove");
   holdsNone("after Remove");
+});
+
+test("an unrelated email typed in Rename stays covered after tidying and is never announced", async () => {
+  const { calls, container, said } = await showLive({
+    accounts: [{ ...ADA, account: "main" }, WORK],
+  });
+  await rename(container, "Account 1", "typed@example.com");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /has its new name/u);
+  });
+  assert.deepEqual(
+    calls.find(({ functionId }) => functionId === "connect::accounts::rename")
+      ?.payload,
+    {
+      account: "main",
+      service: "music",
+      to: "typed-example-com",
+      from_email: true,
+    }
+  );
+  assert.doesNotMatch([...said.values()].join(" "), /typed/u);
+});
+
+test("only a name marked as an email is covered when both look like domains", async () => {
+  const { container } = await showLive({
+    accounts: [
+      { ...ADA, account: "main", title: "typed-example-com", from_email: true },
+      { ...BO, title: "work-example-com" },
+    ],
+  });
+  lineOf(container, "work-example-com");
+  await choose(container, "Account 1", "Rename");
+  assert.doesNotMatch(heldNow(), /typed-example-com/u);
+  buttonIn(dialog(), "name of Account 1 hidden in broadcast mode");
+});
+
+test("logins alone are covered on the rows, in Rename, in apps and when a title comes off", async () => {
+  const { container, said, press } = await showLive({
+    accounts: [
+      signedIn("music", "ada-dev", 1),
+      signedIn("music", "bo-dev", 2, { title: "Studio" }),
+    ],
+    clients: [
+      appNamed("ada-dev app", { accounts_bound: ["ada-dev", "bo-dev"] }),
+    ],
+    phones: [
+      { account: "main", name: "phone-login", status: "needs_sign_in" },
+      { account: "main-2", name: "+41 79 000 00 04", status: "connected" },
+    ],
+  });
+  const none = () => {
+    assert.doesNotMatch(
+      heldNow() + [...said.values()].join(" "),
+      /ada-dev|bo-dev|phone-login|music@example/u
+    );
+  };
+  none();
+  await choose(container, "Studio", "Rename");
+  none();
+  await pressIn(dialog(), "Use the name from Music again");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /goes by/u);
+  });
+  none();
+  await press("OAuth apps");
+  none();
+  await onStream(false);
+  assert.match(heldNow(), /ada-dev/u);
+});
+
+test("an MCP account named with a federated login is covered in its row and dialogs", async () => {
+  const { container } = await showLive({ cloudTitle: "@music@example.com" });
+  assert.doesNotMatch(heldNow(), /music@example/u);
+  const cloud = [...container.querySelectorAll("section")].find((each) =>
+    each.textContent.startsWith("Cloud")
+  );
+  assert.ok(cloud);
+  await choose(cloud, "Account", "Rename");
+  assert.doesNotMatch(heldNow(), /music@example/u);
 });

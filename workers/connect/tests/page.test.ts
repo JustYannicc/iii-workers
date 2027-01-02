@@ -305,8 +305,11 @@ test("connect's account event ends the wait and is said out loud, naming who the
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.deepEqual(registry.get(announcement), {
     seq: 2,
-    // The row's identity (Ada), never connect's name for the account (main).
-    text: "Todoist: Ada is connected.",
+    // The row's identity (Ada), never connect's name for the account (main); on a shared screen neither.
+    text: {
+      live: "Todoist is connected.",
+      open: "Todoist: Ada is connected.",
+    },
     urgency: "polite",
   });
 });
