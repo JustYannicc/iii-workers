@@ -1,0 +1,82 @@
+name: Proof of harness commits of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  harness:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - name: "any provider-claude-code: tests"
+            commit: cda7bf3ef74ca18131dc76a7d74719f4bdccc5f9
+            dir: provider-claude-code
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "any provider-claude-code: clippy"
+            commit: cda7bf3ef74ca18131dc76a7d74719f4bdccc5f9
+            dir: provider-claude-code
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "provider-claude-code: one test fifteen times"
+            commit: cda7bf3ef74ca18131dc76a7d74719f4bdccc5f9
+            dir: provider-claude-code
+            run: "cargo test --locked --all-features --lib --no-run && for i in $(seq 15); do cargo test --locked --all-features --lib a_message_that_waited_is_not_typed_behind_their_words || exit 1; done"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's pages
+        run: |
+          more=; [ "${{ matrix.dir }}" != approval-gate ] || more="state queue session-manager"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness ${{ matrix.dir }} $more
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the workers the gate's tests start
+        if: matrix.dir == 'approval-gate' && endsWith(matrix.name, 'tests')
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          for w in state queue session-manager harness; do
+            (cd $w && cargo build --locked --bin $w) && [ -x $w/target/debug/$w ]
+            echo "III_$(echo $w | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find $w/target/debug -mindepth 1 -maxdepth 1 ! -name $w -exec rm -rf {} +
+          done
+      - name: Run it
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          ${{ matrix.run }}
+      - name: Keep the stack's programs
+        if: always() && matrix.name == 'console on the real stack'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: stack-programs, path: target/stack, retention-days: 1, if-no-files-found: ignore }
+      - name: Keep what the console's tests left
+        if: failure() && matrix.name == 'console on the real stack'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: console-e2e, path: target/console-e2e, retention-days: 1, if-no-files-found: ignore }
+      - name: Keep the program
+        if: matrix.name == 'binary'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-${{ matrix.commit }}
+          path: ${{ runner.temp }}/harness
+          retention-days: 3
