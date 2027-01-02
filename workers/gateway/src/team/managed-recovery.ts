@@ -15,12 +15,15 @@ import {
 import { refusing } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import { answering, both } from "iii-effect-adapters/questions";
 import type { Route } from "pool-routing";
 
 import {
   accountAudit,
   journalExclusions,
+  readCommitted,
   requireReadCommitted,
+  unresolvedAccounts,
 } from "../proxy/account-audit.ts";
 import { accountsOut } from "../proxy/accounts-out.ts";
 import { answers } from "../proxy/answers.ts";
@@ -38,7 +41,7 @@ import { StoreAway } from "../proxy/vault-probes.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { learnCosts } from "../routing/costs.ts";
 import { liveHolds } from "../routing/drain.ts";
-import { anyExclusion } from "../routing/exclusions.ts";
+import { anyExclusion, union } from "../routing/exclusions.ts";
 import { makeRouter, RoutingError } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import { changeCount, shareRead } from "../routing/shared-read.ts";
@@ -93,6 +96,16 @@ export const managedExclusions = (
         )
       )
     : Effect.fail(unavailable());
+
+// The same answers for each admission and last check, in one round trip.
+const managedQuestions = (
+  { pool }: Generation,
+  grants: GrantWiring["questions"]
+) =>
+  answering(
+    both(readCommitted, both(unresolvedAccounts({ pool }), grants)),
+    ([, feeds]) => union(feeds)
+  );
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
@@ -421,9 +434,11 @@ export const recover = (
       onDecided: progress.decided,
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
+      exclusions: managedQuestions(token, grants.questions),
       inactiveAccounts: config.inactiveAccounts,
       ...routerOptions,
       check: guard,
+      lease: token,
       key: config.routing,
       inventory: inventory.read,
       joinInventory: inventory.join,

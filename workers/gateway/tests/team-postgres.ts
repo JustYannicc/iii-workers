@@ -39,11 +39,13 @@ interface WireFaults {
   readonly withhold?: (response: Buffer) => boolean;
   readonly loseCommit?: () => boolean;
   readonly beforeRollbackReply?: () => void;
+  /** Sees each packet. The client waits for its answer before the next one. */
+  readonly onPacket?: (packet: Buffer) => void;
 }
 
 export const postgresWire = (
   db: PGlite,
-  { loseCommit, beforeRollbackReply, withhold }: WireFaults
+  { loseCommit, beforeRollbackReply, onPacket, withhold }: WireFaults
 ) => {
   let startup = true;
   const wire = new Duplex({
@@ -64,6 +66,7 @@ export const postgresWire = (
         done();
         return;
       }
+      onPacket?.(chunk);
       const response = Buffer.from(db.execProtocolRawSync(chunk));
       if (beforeRollbackReply && response.includes("ROLLBACK\0")) {
         beforeRollbackReply();

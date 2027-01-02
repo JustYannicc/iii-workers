@@ -4,6 +4,21 @@ import { Effect } from "effect";
 
 import type { Exclusion, RouterOptions } from "./types.ts";
 
+/** Each exact entry of these feeds once, as `anyExclusion` joins them. */
+export const union = (feeds: readonly (readonly Exclusion[])[]) => {
+  const entries = new Map<string, Exclusion>();
+  for (const { provider, account, renewing } of feeds.flat()) {
+    const key = JSON.stringify([provider, account]);
+    const known = entries.get(key);
+    entries.set(key, {
+      provider,
+      account,
+      ...(renewing && (!known || known.renewing) && { renewing }),
+    });
+  }
+  return [...entries.values()];
+};
+
 /** What `RouterOptions.grantExclusions` takes. */
 type Feed = NonNullable<RouterOptions["grantExclusions"]>;
 
@@ -21,18 +36,4 @@ type Feed = NonNullable<RouterOptions["grantExclusions"]>;
  * source, since configuring a feed marks the pool one way.
  */
 export const anyExclusion = (first: Feed, ...rest: readonly Feed[]): Feed =>
-  Effect.all([first, ...rest]).pipe(
-    Effect.map((feeds) => {
-      const union = new Map<string, Exclusion>();
-      for (const { provider, account, renewing } of feeds.flat()) {
-        const key = JSON.stringify([provider, account]);
-        const known = union.get(key);
-        union.set(key, {
-          provider,
-          account,
-          ...(renewing && (!known || known.renewing) && { renewing }),
-        });
-      }
-      return [...union.values()];
-    })
-  );
+  Effect.map(Effect.all([first, ...rest]), union);

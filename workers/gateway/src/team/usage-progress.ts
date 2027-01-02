@@ -1,6 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { atEnd } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { question } from "iii-effect-adapters/questions";
 import { bucketTime, quarter } from "ledger/contracts";
 import { day, retentionTime } from "ledger/ingest";
 
@@ -114,25 +116,14 @@ export const claimProgress = (
 
 type Progress = Effect.Success<ReturnType<typeof claimProgress>>;
 
-// Under the admission lock. Only the opening slot can still take calls
-// after a takeover. A second restart there inherits its original owner.
-// Answers with those the quarter takes. A closed or lost one takes none.
-export const admissible = (
+const recordAdmissions = (
+  sql: SqlClient.SqlClient,
   progress: Progress,
   bucket: number,
   deliveries: readonly string[]
-) =>
-  Effect.gen(function* recordAdmissions() {
-    if (bucket < progress.opening) {
-      return [];
-    }
-    if (bucket < progress.first) {
-      return deliveries;
-    }
-    const sql = yield* SqlClient.SqlClient;
-    const taken = yield* sql<{
-      delivery: string;
-    }>`INSERT INTO gateway_usage_admissions(delivery,bucket)
+) => sql<{
+  delivery: string;
+}>`INSERT INTO gateway_usage_admissions(delivery,bucket)
       SELECT given.id::uuid, ${bucket}::bigint FROM gateway_usage_progress p
       CROSS JOIN jsonb_array_elements_text(${JSON.stringify(deliveries)}::jsonb) AS given(id)
       WHERE p.generation=${progress.generation} AND p.first_bucket=${progress.first}
@@ -146,18 +137,49 @@ export const admissible = (
           WHERE r.opening AND r.first_bucket=${bucket} AND l.bucket=${bucket}
           AND r.generation <= p.generation AND r.finalized_at IS NULL)))
       RETURNING delivery`;
+
+// Under the admission lock. Only the opening slot can still take calls
+// after a takeover. A second restart there inherits its original owner.
+// Answers with those the quarter takes. A closed or lost one takes none.
+export const admissible = (
+  progress: Progress,
+  bucket: number,
+  deliveries: readonly string[]
+) =>
+  Effect.gen(function* admitOpen() {
+    if (bucket < progress.opening) {
+      return [];
+    }
+    if (bucket < progress.first) {
+      return deliveries;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const taken = yield* recordAdmissions(sql, progress, bucket, deliveries);
     return taken.map(({ delivery }) => delivery);
   });
 
+/** One delivery, which the quarter has to take or the transaction ends. */
 export const admitUsage = (
+  token: Generation,
   progress: Progress,
   bucket: number,
   delivery: string
 ) =>
   Effect.gen(function* recordAdmission() {
-    if ((yield* admissible(progress, bucket, [delivery])).length !== 1) {
+    if (bucket < progress.opening) {
       return yield* invalid;
     }
+    if (bucket < progress.first) {
+      return;
+    }
+    yield* atEnd(
+      token,
+      question(
+        (sql) => recordAdmissions(sql, progress, bucket, [delivery]),
+        Schema.Struct({ delivery: Schema.String }),
+        (taken) => (taken.length === 1 ? Effect.void : invalid)
+      )
+    );
   });
 
 // A failed certification is also a decision. Its hole must never be

@@ -1,5 +1,9 @@
 import { Cause, Context, Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { betweenChecks, leased } from "iii-effect-adapters/generation";
+import type { Ending } from "iii-effect-adapters/generation";
+import { nothing } from "iii-effect-adapters/questions";
+import type { Questions } from "iii-effect-adapters/questions";
 
 import { outage, rejected } from "./outage.ts";
 import type { Patience } from "./outage.ts";
@@ -52,13 +56,29 @@ export interface CommitObserver<A> {
   readonly committed: (value: A) => void;
 }
 
+type Fence = Pick<RouterOptions, "pool" | "generation" | "check" | "lease">;
+type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
+
 export const transaction = <A>(
-  {
-    pool,
-    generation,
-    check,
-  }: Pick<RouterOptions, "pool" | "generation" | "check">,
-  work: Effect.Effect<A, unknown, SqlClient.SqlClient>,
+  fence: Fence,
+  work: Work<A>,
+  observer?: CommitObserver<A>,
+  patience?: Patience<A>
+) =>
+  transactionWith(
+    fence,
+    nothing,
+    () => work.pipe(Effect.map((value) => ({ value }))),
+    observer,
+    patience
+  );
+
+/** The same, with questions that go out with the first lease check. They may
+ * lock but never write. */
+export const transactionWith = <Q, A>(
+  { pool, generation, check, lease }: Fence,
+  questions: Questions<Q, unknown, SqlClient.SqlClient>,
+  work: (answer: Work<Q>) => Work<Ending<A, unknown, SqlClient.SqlClient>>,
   observer?: CommitObserver<A>,
   patience?: Patience<A>
 ) =>
@@ -67,29 +87,34 @@ export const transaction = <A>(
     // Local to this execution, even when the same Effect is run again.
     const releases: (() => void)[] = [];
     let committing = false;
-    const attempts = outage(patience);
+    const attempts = outage(patience, lease);
+    // Runs once the first check was answered.
+    const begin = (answer: Work<Q>) =>
+      Effect.gen(function* afterCheck() {
+        // Only a fresh attempt gets here again. If the last one was saved after
+        // all, the seal misses its delivery and leaves a gap, never a wrong sum.
+        // Never release on the last failure or before rechecking the lease.
+        for (const release of releases.splice(0)) {
+          release();
+        }
+        const active = yield* Effect.serviceOption(sql.transactionService);
+        const attempt =
+          Option.isSome(active) && active.value[1] === 0
+            ? {
+                pool,
+                generation,
+                connection: active.value[0],
+                register: (release: () => void) => {
+                  releases.push(release);
+                },
+              }
+            : null;
+        return yield* Effect.provideService(work(answer), current, attempt);
+      });
     const fenced = Effect.gen(function* fenced() {
-      yield* check;
-      // Only a fresh attempt gets here again. If the last one was saved after
-      // all, the seal misses its delivery and leaves a gap, never a wrong sum.
-      // Never release on the last failure or before rechecking the lease.
-      for (const release of releases.splice(0)) {
-        release();
-      }
-      const active = yield* Effect.serviceOption(sql.transactionService);
-      const attempt =
-        Option.isSome(active) && active.value[1] === 0
-          ? {
-              pool,
-              generation,
-              connection: active.value[0],
-              register: (release: () => void) => {
-                releases.push(release);
-              },
-            }
-          : null;
-      const result = yield* Effect.provideService(work, current, attempt);
-      yield* check;
+      const result = yield* lease
+        ? leased(lease, questions, begin)
+        : betweenChecks(check, questions, begin);
       if (observer) {
         yield* sql.afterCommit(
           Effect.sync(() => {

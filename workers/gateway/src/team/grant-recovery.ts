@@ -1,6 +1,7 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import { ask, question } from "iii-effect-adapters/questions";
 
 export class GrantsUnavailable extends Data.TaggedError("GrantsUnavailable")<{
   readonly reason: "layout" | "database";
@@ -10,17 +11,19 @@ export class GrantsUnavailable extends Data.TaggedError("GrantsUnavailable")<{
 // Never let one appear under it, even outside the search path: run on
 // readiness and under the routing lock before admission. A restart takes
 // the new store up.
-export const requireNoGrantStore = Effect.gen(function* checkGrantStore() {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ found: boolean }>`SELECT EXISTS(
+export const noGrantStore = question(
+  (sql) => sql`SELECT EXISTS(
     SELECT 1 FROM pg_catalog.pg_class c
     WHERE c.relname IN ('watch_grant_attempts', 'watch_grant_decisions', 'watch_grant_feed')
       AND NOT pg_catalog.pg_is_other_temp_schema(c.relnamespace)
-  ) AS found`;
-  if (row?.found !== false) {
-    return yield* Effect.fail(new GrantsUnavailable({ reason: "layout" }));
-  }
-}).pipe(
+  ) AS found`,
+  Schema.Struct({ found: Schema.Boolean }),
+  ([row]) =>
+    row?.found === false
+      ? Effect.void
+      : Effect.fail(new GrantsUnavailable({ reason: "layout" }))
+);
+export const requireNoGrantStore = ask(noGrantStore).pipe(
   privateSql,
   Effect.mapError((failure) =>
     failure instanceof GrantsUnavailable

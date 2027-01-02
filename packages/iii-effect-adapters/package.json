@@ -28,6 +28,7 @@
     "./pool-runtime": "./src/pool-runtime.ts",
     "./postgres-transport": "./src/postgres-transport.ts",
     "./private-sql": "./src/private-sql.ts",
+    "./questions": "./src/questions.ts",
     "./queue": "./src/queue.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
     "./schedule": "./src/schedule.ts",

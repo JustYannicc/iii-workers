@@ -2,6 +2,7 @@ import { graceMs, releasedWeek, weekMs } from "@iii-workers/pools-tools/report";
 import { Clock, Data, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import { ask, question } from "iii-effect-adapters/questions";
 
 import type { Priced } from "./aggregate.ts";
 import { reportDay } from "./calendar.ts";
@@ -100,15 +101,16 @@ export const validate = (value: Delivery) =>
 
 // The writer and maintenance worker can have different local clocks. Read
 // the same database clock after locking, even inside an older transaction.
-export const retentionTime = Effect.gen(function* readDatabaseClock() {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ millis: number }>`SELECT
-    floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS millis`;
-  if (!row || !Number.isSafeInteger(row.millis)) {
-    return yield* new LedgerError({ reason: "incomplete" });
-  }
-  return row.millis;
-});
+export const databaseClock = question(
+  (sql) => sql`SELECT
+    floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS millis`,
+  Schema.Struct({ millis: Schema.Finite }),
+  ([row]) =>
+    row && Number.isSafeInteger(row.millis)
+      ? Effect.succeed(row.millis)
+      : Effect.fail(new LedgerError({ reason: "incomplete" }))
+);
+export const retentionTime = ask(databaseClock);
 
 type Observe = (millis: number) => undefined;
 

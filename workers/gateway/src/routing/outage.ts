@@ -3,6 +3,8 @@
 // that could reach a provider belongs in such a write.
 import { Cause, Effect, Schedule, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { whenFresh } from "iii-effect-adapters/generation";
+import type { Generation, LeaseLost } from "iii-effect-adapters/generation";
 import { databaseAway } from "iii-effect-adapters/pool-database-away";
 
 import { RoutingError } from "./types.ts";
@@ -93,8 +95,16 @@ const decided = (cause: Cause.Cause<unknown>) =>
       Cause.isFailReason(reason) && reason.error instanceof RoutingError
   );
 
-/** One write: its transaction, and whether its last failure was an outage. */
-export const outage = <A>(patience: Patience<A> | undefined) => {
+/** One write: its transaction, and whether its last failure was an outage. With
+ * `lease` that transaction is one `leased` opens. */
+export const outage = <A>(
+  patience: Patience<A> | undefined,
+  lease?: Generation
+) => {
+  const fresh = <B, E, R>(
+    write: Effect.Effect<B, E, R>
+  ): Effect.Effect<B, E | LeaseLost, R | SqlClient.SqlClient> =>
+    lease ? whenFresh(lease, write) : write;
   let reached: "nothing" | "body" | "commit" = "nothing";
   let lost = false;
   let result: { readonly value: A } | undefined;
@@ -118,11 +128,11 @@ export const outage = <A>(patience: Patience<A> | undefined) => {
       Effect.gen(function* attempt() {
         const sql = yield* SqlClient.SqlClient;
         if (!patience) {
-          return yield* sql.withTransaction(body);
+          return yield* fresh(sql.withTransaction(body));
         }
         reached = "nothing";
         lost = false;
-        return yield* sql.withTransaction(
+        const write = sql.withTransaction(
           Effect.suspend(() => {
             reached = "body";
             return body;
@@ -147,6 +157,7 @@ export const outage = <A>(patience: Patience<A> | undefined) => {
             )
           )
         );
+        return yield* fresh(write);
       }),
     /** Takes a sandboxed write, so that a defect of a dead connection counts. */
     repeat: <E, R>(write: Effect.Effect<A, Cause.Cause<E>, R>) =>

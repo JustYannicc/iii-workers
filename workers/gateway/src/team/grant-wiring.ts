@@ -7,8 +7,10 @@ import { fenced } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import { answering } from "iii-effect-adapters/questions";
 import {
   grantPhases,
+  grantQuestions,
   migrateGrantStore,
   recoverGrantAttempts,
   sweepGrantDrains,
@@ -21,6 +23,7 @@ import { liveHolds } from "../routing/drain.ts";
 import type { RouterOptions } from "../routing/types.ts";
 import {
   findGrantStore,
+  noGrantStore,
   requireNoGrantStore,
   requirePriorJournal,
 } from "./grant-recovery.ts";
@@ -35,6 +38,8 @@ export interface GrantWiring {
   readonly feed?: NonNullable<RouterOptions["grantExclusions"]>;
   /** Without a store: refuse admission once one appears. */
   readonly admissionCheck?: NonNullable<RouterOptions["admissionCheck"]>;
+  /** What an admission and a last check ask of the grant store, either way. */
+  readonly questions: NonNullable<RouterOptions["exclusions"]>;
   /** Run before the vault reports restored. */
   readonly restored: Effect.Effect<void, unknown, Sql>;
   /** Run after routing's initialize, with this generation's lease. */
@@ -52,6 +57,7 @@ export interface GrantWiring {
 
 const noStore: GrantWiring = {
   admissionCheck: requireNoGrantStore,
+  questions: answering(noGrantStore, () => []),
   restored: requireNoGrantStore,
   recover: Effect.void,
   sweep: () => Effect.void,
@@ -97,6 +103,7 @@ export const wireGrants = (
       );
     const wiring: GrantWiring = {
       feed: watchExclusions({ pool: lease.pool, generation: lease.generation }),
+      questions: grantQuestions(lease),
       // Readiness reads the store as routing finds it, beside the route
       // state and without row security, discarding what it read.
       restored: grantPhases(lease.pool).pipe(Effect.asVoid),

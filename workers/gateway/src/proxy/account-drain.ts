@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Exit, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { LeaseLost } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { ask, question } from "iii-effect-adapters/questions";
 import type { grantPhases } from "watch/grants";
 
 import type { liveHolds } from "../routing/drain.ts";
@@ -53,19 +54,17 @@ export const lockSlot = (token: Generation, account: string, drain: Drain) =>
 
 // Standalone writers use the lease schema. Managed startup may create the
 // journal before Routing creates its state, but a reservation cannot.
-export const journalTable = (
-  mode: "lease" | "bootstrap" | "route" | "reserve"
-) =>
-  Effect.gen(function* locateJournal() {
-    const sql = yield* SqlClient.SqlClient;
-    const anchor =
-      mode === "lease" || mode === "bootstrap"
-        ? "pool_leases"
-        : "gateway_route_state";
-    const [row] = yield* sql<{
-      qualified: string;
-      together: boolean | null;
-    }>`SELECT
+type JournalMode = "lease" | "bootstrap" | "route" | "reserve";
+
+/** The journal's qualified name, in PostgreSQL's own quoting. */
+export const journalPlace = (mode: JournalMode) =>
+  question(
+    (sql) => {
+      const anchor =
+        mode === "lease" || mode === "bootstrap"
+          ? "pool_leases"
+          : "gateway_route_state";
+      return sql`SELECT
       pg_catalog.quote_ident(n.nspname) || '.pool_account_audit' AS qualified,
       CASE WHEN ${mode === "reserve"} THEN
         r.relnamespace = (SELECT relnamespace FROM pg_catalog.pg_class
@@ -78,14 +77,25 @@ export const journalTable = (
       FROM pg_catalog.pg_class r
       JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
       WHERE r.oid = pg_catalog.to_regclass(${anchor})`;
-    if (row?.together !== true) {
-      return yield* blocked;
-    }
-    // PostgreSQL quotes the catalog identifier. Never interpolate a request value.
-    return {
-      table: sql.literal(row.qualified),
-      regclass: sql`pg_catalog.to_regclass(${row.qualified})`,
-    };
+    },
+    Schema.Struct({
+      qualified: Schema.String,
+      together: Schema.NullOr(Schema.Boolean),
+    }),
+    ([row]) =>
+      row?.together === true ? Effect.succeed(row.qualified) : blocked
+  );
+
+/** The journal by that name. Never interpolate a request value here. */
+export const journalNamed = (sql: SqlClient.SqlClient, qualified: string) => ({
+  table: sql.literal(qualified),
+  regclass: sql`pg_catalog.to_regclass(${qualified})`,
+});
+
+export const journalTable = (mode: JournalMode) =>
+  Effect.gen(function* locateJournal() {
+    const sql = yield* SqlClient.SqlClient;
+    return journalNamed(sql, yield* ask(journalPlace(mode)));
   });
 
 const move = (

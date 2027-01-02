@@ -1,15 +1,28 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, Effect, Option, Semaphore } from "effect";
+import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import { constUndefined } from "effect/Function";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
-import { check, fenced, lockCreation } from "iii-effect-adapters/generation";
+import {
+  atEnd,
+  check,
+  fenced,
+  lockCreation,
+  within,
+} from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import { ask, both, question, statement } from "iii-effect-adapters/questions";
 import type { Turn } from "ledger/contracts";
 import { bucketTime, quarter } from "ledger/contracts";
-import { day, ingestion, initialize, retentionTime } from "ledger/ingest";
+import {
+  databaseClock,
+  day,
+  ingestion,
+  initialize,
+  retentionTime,
+} from "ledger/ingest";
 
 import { onRouteRetry } from "../routing/transaction.ts";
 import { admissionQuarter, boundarySkewMs } from "./admission-quarter.ts";
@@ -126,8 +139,11 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         ) {
           return yield* invalid;
         }
-        const transaction = fenced(token, body);
-        return yield* hook ? transaction : serial.withPermits(1)(transaction);
+        // A hook that fails ends the route's transaction, whose own checks
+        // enclose it.
+        return yield* hook
+          ? within(token, body)
+          : serial.withPermits(1)(fenced(token, body));
       }).pipe(privateSql);
 
     const { first, progress, pendingWeeks } = yield* run(false, recover(token));
@@ -145,31 +161,52 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
     const lock = (bucket: number) =>
       sql`SELECT pg_advisory_xact_lock(173046, ${bucket / quarter}::integer)`;
 
-    const chooseQuarter = admissionQuarter(
-      history.time,
-      (bucket) =>
-        Effect.gen(function* openQuarter() {
-          yield* lock(bucket);
-          const closed =
-            yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${bucket}`;
-          return closed.length === 0;
-        }),
-      (bucket) => {
-        history.lose(bucket);
-      }
-    );
+    const sampled = (at: number) =>
+      Effect.sync(() => {
+        history.observe(at);
+        return at;
+      });
+    // The lock first: what a close saved while this waited for it shows in the
+    // next statement, which takes its snapshot only then.
+    const quarterOpen = (bucket: number) =>
+      both(
+        statement(() => lock(bucket)),
+        both(
+          question(
+            (client) =>
+              client`SELECT 1 FROM ledger_intervals WHERE bucket=${bucket}`,
+            Schema.Unknown,
+            (closed) => Effect.succeed(closed.length === 0)
+          ),
+          databaseClock
+        )
+      );
+    /** `now` is what this transaction read from the database's clock just before. */
+    const chooseQuarter = (now: number | undefined) =>
+      admissionQuarter(
+        now === undefined ? history.time : sampled(now),
+        (bucket) =>
+          Effect.gen(function* openQuarter() {
+            const [, [available, clock]] = yield* ask(quarterOpen(bucket));
+            return { available, at: yield* sampled(clock) };
+          }),
+        (bucket) => {
+          history.lose(bucket);
+        }
+      );
 
     const begin = (
       ticket: Admission,
       team: string,
       caller: string,
       waitMs: number,
-      evidence?: DirectoryEvidence
+      evidence?: DirectoryEvidence,
+      now?: number
     ) =>
       run(
         true,
         Effect.gen(function* admit() {
-          const bucket = yield* chooseQuarter;
+          const bucket = yield* chooseQuarter(now);
           const delivery = yield* provisional(ticket, team, bucket, waitMs);
           const confirm = history.reserve(
             delivery,
@@ -178,10 +215,15 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             yield* onRouteRetry(token)
           );
           if (progress) {
-            yield* admitUsage(progress, bucket, delivery.deliveryId);
+            yield* admitUsage(token, progress, bucket, delivery.deliveryId);
           }
-          yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
-          VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`;
+          yield* atEnd(
+            token,
+            statement(
+              () => sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
+          VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`
+            )
+          );
           yield* sql.afterCommit(confirm);
         })
       );
@@ -208,8 +250,14 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             stage !== "retried",
             answer
           );
-          yield* sql`UPDATE gateway_outbox SET ready=${stage !== "reselecting"},turn=${JSON.stringify(delivery.turn)}::jsonb
-        WHERE delivery=${id}`;
+          yield* atEnd(
+            token,
+            statement(
+              () =>
+                sql`UPDATE gateway_outbox SET ready=${stage !== "reselecting"},turn=${JSON.stringify(delivery.turn)}::jsonb
+        WHERE delivery=${id}`
+            )
+          );
           if (stage === "terminal" && caller !== undefined) {
             yield* sql.afterCommit(history.settle(delivery, caller));
           }

@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 import { bucketTime, quarter } from "ledger/contracts";
 
 import { InvalidAttempt } from "./usage-turn.ts";
@@ -12,14 +12,23 @@ export const boundarySkewMs = 1000;
 // crosses while we wait for the lock, take the next lock and check once.
 export const admissionQuarter = <E, R>(
   time: Effect.Effect<number, E, R>,
-  open: (bucket: number) => Effect.Effect<boolean, E, R>,
+  // May read the clock right behind its look, in the same round trip.
+  open: (
+    bucket: number
+  ) => Effect.Effect<
+    boolean | { readonly available: boolean; readonly at: number },
+    E,
+    R
+  >,
   lose: (bucket: number) => void
 ) =>
   Effect.gen(function* selectQuarter() {
     const first = bucketTime(yield* time);
     for (const bucket of [first, first + quarter]) {
-      const available = yield* open(bucket);
-      const sampled = yield* time;
+      const opened = yield* open(bucket);
+      const { available, at: sampled } = Predicate.isBoolean(opened)
+        ? { available: opened, at: yield* time }
+        : opened;
       const database = bucketTime(sampled);
       if (database === bucket) {
         const local = yield* Clock.currentTimeMillis;

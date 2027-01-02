@@ -1,12 +1,21 @@
 // What routing must not use while a grant attempt is open, and what an operator may see of it.
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import {
+  answering,
+  ask,
+  both,
+  named,
+  question,
+} from "iii-effect-adapters/questions";
 
 import {
   GrantUnavailable,
+  heldGeneration,
   locate,
+  place,
+  readCommitted,
   refuse,
-  requireGeneration,
 } from "./fence.ts";
 import type { GrantLease } from "./fence.ts";
 import { ACTIVE_STATES } from "./store.ts";
@@ -38,53 +47,7 @@ const active = (sql: SqlClient.SqlClient) => sql.in(ACTIVE_STATES);
 export const watchExclusions = (
   lease: Pick<GrantLease, "pool" | "generation">
 ) =>
-  Effect.gen(function* readExclusions() {
-    const sql = yield* SqlClient.SqlClient;
-    const [level] = yield* sql<{
-      level: string;
-    }>`SELECT pg_catalog.current_setting('transaction_isolation') AS level`;
-    if (level?.level !== "read committed") {
-      return yield* refuse("store");
-    }
-    yield* requireGeneration(lease);
-    const schema = yield* locate("locked");
-    const table = sql`${sql.literal(schema)}.watch_grant_attempts`;
-    const [owners] = yield* sql<{ newer: boolean; orphaned: boolean }>`SELECT
-      EXISTS (SELECT 1 FROM ${table}
-        WHERE pool = ${lease.pool} AND generation > ${lease.generation}) AS newer,
-      EXISTS (SELECT 1 FROM ${table}
-        WHERE pool IS NULL AND state IN ${active(sql)}) AS orphaned`;
-    if (owners?.newer !== false) {
-      return yield* refuse("lease");
-    }
-    if (owners.orphaned) {
-      return yield* refuse("store");
-    }
-    // Leave this generation's mark, once: drains refuse until a router of theirs read this feed.
-    const marks = sql`${sql.literal(schema)}.watch_grant_feed`;
-    const [mark] = yield* sql<{
-      generation: string;
-    }>`SELECT generation::text AS generation
-      FROM ${marks} WHERE pool = ${lease.pool}`;
-    const marked = mark === undefined ? undefined : Number(mark.generation);
-    if (marked !== undefined && marked > lease.generation) {
-      return yield* refuse("lease");
-    }
-    if (marked !== lease.generation) {
-      yield* sql`INSERT INTO ${marks} AS mark (pool, generation)
-        VALUES (${lease.pool}, ${lease.generation})
-        ON CONFLICT (pool) DO UPDATE SET generation = excluded.generation
-        WHERE mark.generation < excluded.generation`;
-    }
-    const rows = yield* sql<{
-      account_id: string;
-    }>`SELECT DISTINCT account_id FROM ${table}
-      WHERE pool = ${lease.pool} AND state IN ${active(sql)}`;
-    return rows.map(({ account_id }): Slot => ({
-      account: account_id,
-      provider: anyProvider,
-    }));
-  }).pipe(
+  ask(grantQuestions(lease)).pipe(
     Effect.withTracerEnabled(false),
     Effect.mapError((failure) =>
       failure instanceof GrantUnavailable
@@ -92,6 +55,74 @@ export const watchExclusions = (
         : new GrantUnavailable({ reason: "store" })
     )
   );
+
+/** The same as questions that travel behind the lock of the route state's row. Keep
+ * them: they remember where the store was. Reading the answer leaves the mark. */
+export const grantQuestions = ({
+  generation,
+  pool,
+}: Pick<GrantLease, "pool" | "generation">) => {
+  const readStore = (schema: string) => {
+    const table = (sql: SqlClient.SqlClient) =>
+      sql`${sql.literal(schema)}.watch_grant_attempts`;
+    const marks = (sql: SqlClient.SqlClient) =>
+      sql`${sql.literal(schema)}.watch_grant_feed`;
+    const owners = question(
+      (sql) => sql`SELECT
+      EXISTS (SELECT 1 FROM ${table(sql)}
+        WHERE pool = ${pool} AND generation > ${generation}) AS newer,
+      EXISTS (SELECT 1 FROM ${table(sql)}
+        WHERE pool IS NULL AND state IN ${active(sql)}) AS orphaned`,
+      Schema.Struct({ newer: Schema.Boolean, orphaned: Schema.Boolean }),
+      ([found]) => {
+        if (found?.newer !== false) {
+          return refuse("lease");
+        }
+        return found.orphaned ? refuse("store") : Effect.void;
+      }
+    );
+    // Leave this generation's mark, once: drains refuse until a router of theirs read this feed.
+    const mark = question(
+      (sql) => sql`SELECT generation::text AS generation
+      FROM ${marks(sql)} WHERE pool = ${pool}`,
+      Schema.Struct({ generation: Schema.String }),
+      ([row]) =>
+        Effect.gen(function* leaveMark() {
+          const marked = row === undefined ? undefined : Number(row.generation);
+          if (marked !== undefined && marked > generation) {
+            return yield* refuse("lease");
+          }
+          if (marked !== generation) {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`INSERT INTO ${marks(sql)} AS mark (pool, generation)
+        VALUES (${pool}, ${generation})
+        ON CONFLICT (pool) DO UPDATE SET generation = excluded.generation
+        WHERE mark.generation < excluded.generation`;
+          }
+        })
+    );
+    const slots = question(
+      (sql) => sql`SELECT DISTINCT account_id FROM ${table(sql)}
+      WHERE pool = ${pool} AND state IN ${active(sql)}`,
+      Schema.Struct({ account_id: Schema.String }),
+      (rows) =>
+        Effect.succeed(
+          rows.map(({ account_id }): Slot => ({
+            account: account_id,
+            provider: anyProvider,
+          }))
+        )
+    );
+    return both(owners, both(mark, slots));
+  };
+  return answering(
+    both(
+      both(readCommitted, heldGeneration({ generation, pool })),
+      named(place("locked"), readStore)
+    ),
+    ([, [, [, slots]]]) => slots
+  );
+};
 
 export interface GrantPhase {
   readonly slot: string;

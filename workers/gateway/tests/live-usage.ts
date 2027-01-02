@@ -24,6 +24,7 @@ import { proveLeaseLocks } from "./live-lease-locks.ts";
 import { proveLeaseLook } from "./live-lease-look.ts";
 import { proveLedgerPause } from "./live-ledger-pause.ts";
 import { proveLedgerRepairs } from "./live-ledger-stuck.ts";
+import { provePackets } from "./live-packets.ts";
 import { proveQuarterCloses } from "./live-quarter-close.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
@@ -177,6 +178,7 @@ const program = Effect.gen(function* proveUsage() {
 });
 await Effect.runPromise(program.pipe(Effect.provide(pg)));
 await proveLeaseLocks(connection);
+await provePackets(connection);
 
 // Give this one session a controllable database clock. The outbox, locks,
 // commit callbacks, delivery and seal all run on PostgreSQL.

@@ -9,6 +9,7 @@ import {
   ErrorReporter,
   Option,
   References,
+  Schema,
 } from "effect";
 import { constUndefined } from "effect/Function";
 import { SqlClient, SqlError } from "effect/sql";
@@ -17,9 +18,17 @@ import {
   recordAdminAudit,
 } from "events/admin";
 import { CurrentInvocation } from "iii-effect";
-import { fenced } from "iii-effect-adapters/generation";
+import { fencedWith } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import {
+  ask,
+  both,
+  named,
+  nothing,
+  question,
+} from "iii-effect-adapters/questions";
+import type { Named, Questions } from "iii-effect-adapters/questions";
 
 import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
@@ -29,6 +38,8 @@ import { AccountBusy } from "./account-busy.ts";
 import { disconnectJournal, disconnectSchema } from "./account-disconnect.ts";
 import {
   abandonUnsent,
+  journalNamed,
+  journalPlace,
   journalTable,
   lockSlot,
   reserveAndDrain,
@@ -62,15 +73,12 @@ const blocked = Effect.fail(new AccountBlocked());
 
 // The lease check has already taken a snapshot. A later route lock must
 // see any admission that committed while this transaction waited.
-export const requireReadCommitted = Effect.gen(function* isolation() {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    level: string;
-  }>`SELECT current_setting('transaction_isolation') AS level`;
-  if (row?.level !== "read committed") {
-    return yield* blocked;
-  }
-});
+export const readCommitted = question(
+  (sql) => sql`SELECT current_setting('transaction_isolation') AS level`,
+  Schema.Struct({ level: Schema.String }),
+  ([row]) => (row?.level === "read committed" ? Effect.void : blocked)
+);
+export const requireReadCommitted = ask(readCommitted);
 
 type Journal = Effect.Success<ReturnType<typeof journalTable>>;
 const prepareJournal = ({ table, regclass }: Journal) =>
@@ -127,18 +135,18 @@ const prepareJournal = ({ table, regclass }: Journal) =>
       WHERE outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)`;
   });
 
-const checkProducer = ({ regclass }: Journal) =>
-  Effect.gen(function* verifyProducer() {
-    const sql = yield* SqlClient.SqlClient;
-    const [access] = yield* sql<{ ready: boolean }>`SELECT
+const producer = ({ regclass }: Pick<Journal, "regclass">) =>
+  question(
+    (sql) => sql`SELECT
     has_column_privilege('events_admin_outbox','operation','INSERT')
     AND has_column_privilege('events_admin_outbox','outcome','INSERT')
     AND NOT row_security_active('events_admin_outbox')
-    AND NOT pg_catalog.row_security_active(${regclass}) AS ready`;
-    if (access?.ready !== true) {
-      return yield* blocked;
-    }
-  });
+    AND NOT pg_catalog.row_security_active(${regclass}) AS ready`,
+    Schema.Struct({ ready: Schema.NullOr(Schema.Boolean) }),
+    ([access]) => (access?.ready === true ? Effect.void : blocked)
+  );
+const checkProducer = (journal: Pick<Journal, "regclass">) =>
+  ask(producer(journal));
 
 const initialize = (token: Generation, managed: boolean) =>
   Effect.gen(function* recoverAccounts() {
@@ -180,19 +188,20 @@ const initialize = (token: Generation, managed: boolean) =>
  * READ COMMITTED (PostgreSQL runs READ UNCOMMITTED as it), any of which
  * could hide a row. A refusal closes admission and sends; settlement goes on.
  */
-export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
-  Effect.gen(function* readUnresolved() {
-    const sql = yield* SqlClient.SqlClient;
+export const journalExclusions = (options: Pick<RouterOptions, "pool">) =>
+  ask(unresolvedAccounts(options));
+
+/** The same as questions that travel behind the lock of the route state's row.
+ * Keep them: they remember where the journal was. */
+export const unresolvedAccounts = ({ pool }: Pick<RouterOptions, "pool">) =>
+  named(
     // Find the journal beside the route state this transaction locked, once,
     // and read it by that schema: a table of the same name created in an
     // earlier search path schema after this check cannot stand in for it.
     // Refuse a search path that finds another journal, where a vault may be
     // writing, and a route state this transaction holds no row lock on.
-    const [journal] = yield* sql<{
-      level: string;
-      ready: boolean;
-      schema: string;
-    }>`SELECT
+    question(
+      (sql) => sql`SELECT
       pg_catalog.current_setting('transaction_isolation') AS level,
       pg_catalog.quote_ident(n.nspname) AS schema,
       j.oid IS NOT NULL AND NOT pg_catalog.row_security_active(j.oid)
@@ -206,26 +215,42 @@ export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
       LEFT JOIN pg_catalog.pg_class j
         ON j.relnamespace = n.oid AND j.relname = 'pool_account_audit'
         AND j.relkind IN ('r', 'p')
-      WHERE r.oid = pg_catalog.to_regclass('gateway_route_state')`;
-    if (journal?.ready !== true || !snapshotPerStatement(journal.level)) {
-      return yield* blocked;
-    }
+      WHERE r.oid = pg_catalog.to_regclass('gateway_route_state')`,
+      Schema.Struct({
+        level: Schema.String,
+        ready: Schema.NullOr(Schema.Boolean),
+        schema: Schema.String,
+      }),
+      ([journal]) =>
+        journal?.ready === true && snapshotPerStatement(journal.level)
+          ? Effect.succeed(journal.schema)
+          : blocked
+    ),
     // The name is PostgreSQL's own quoting of the schema it just found.
-    const rows = yield* sql<{
-      account: string;
-      renewing: boolean;
-    }>`SELECT account, bool_and(operation='refresh' AND outcome IS NULL) AS renewing
-      FROM ${sql.literal(journal.schema)}.pool_account_audit
+    (schema) =>
+      question(
+        (
+          sql
+        ) => sql`SELECT account, bool_and(operation='refresh' AND outcome IS NULL) AS renewing
+      FROM ${sql.literal(schema)}.pool_account_audit
       WHERE pool=${pool}
       AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
         OR (outcome='uncertain' AND reconciled_at IS NULL))
-      GROUP BY account`;
-    return rows.map(({ account, renewing }): Exclusion => ({
-      provider: anyProvider,
-      account,
-      ...(renewing && { renewing }),
-    }));
-  });
+      GROUP BY account`,
+        Schema.Struct({
+          account: Schema.String,
+          renewing: Schema.NullOr(Schema.Boolean),
+        }),
+        (rows) =>
+          Effect.succeed(
+            rows.map(({ account, renewing }): Exclusion => ({
+              provider: anyProvider,
+              account,
+              ...(renewing === true && { renewing }),
+            }))
+          )
+      )
+  );
 
 /** Open outside an invocation on a private PgClient in a trusted schema.
  * Only an operator may reconcile an uncertain slot that lacks proof of commit.
@@ -239,8 +264,9 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
     if (sql.driver !== "pg") {
       return yield* blocked;
     }
-    const transaction = <A, E>(
-      body: Effect.Effect<A, E, SqlClient.SqlClient>
+    const asking = <Q, QE, A, E>(
+      questions: Questions<Q, QE, SqlClient.SqlClient>,
+      body: (answer: Q) => Effect.Effect<A, E, SqlClient.SqlClient>
     ) =>
       Effect.gen(function* durable() {
         // A nested savepoint would let the external write precede COMMIT.
@@ -253,9 +279,14 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         // Only retry a transaction PostgreSQL aborted for a serialization
         // conflict or deadlock. Reacquire the lease fence on each attempt.
         // The external swap is always outside this transaction.
-        return yield* fenced(
+        return yield* fencedWith(
           token,
-          requireReadCommitted.pipe(Effect.andThen(body))
+          both(readCommitted, questions),
+          (answer) =>
+            answer.pipe(
+              Effect.flatMap(([, asked]) => body(asked)),
+              Effect.map((value) => ({ value }))
+            )
         ).pipe(
           Effect.retry({
             times: 3,
@@ -266,35 +297,46 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           })
         );
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql), privateSql);
+    const transaction = <A, E>(
+      body: Effect.Effect<A, E, SqlClient.SqlClient>
+    ) => asking(nothing, () => body);
     const mode = drain ? "route" : "lease";
     yield* transaction(initialize(token, drain !== undefined));
 
-    const access = (account: string) =>
-      transaction(
-        Effect.gen(function* checkAccount() {
-          const journal = yield* journalTable(mode);
-          yield* checkProducer(journal);
-          const rows = yield* sql<{
-            phase: string;
-            open: boolean;
-          }>`SELECT phase, outcome IS NULL AS open FROM ${journal.table}
+    // An inventory asks this for every account at once.
+    const openRows = (account: string) => (qualified: string) =>
+      both(
+        producer(journalNamed(sql, qualified)),
+        question(
+          (
+            client
+          ) => client`SELECT phase, outcome IS NULL AS open FROM ${client.literal(qualified)}
           WHERE pool=${token.pool} AND account=${account}
           AND (phase IN ('disconnecting','disconnected') OR outcome IS NULL
-        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
+        OR (outcome='uncertain' AND reconciled_at IS NULL))`,
+          Schema.Struct({ phase: Schema.String, open: Schema.Boolean }),
+          (rows) => Effect.succeed(rows)
+        )
+      );
+    const place: Named = { known: undefined };
+    const access = (account: string) =>
+      asking(
+        named(journalPlace(mode), openRows(account), place),
+        ([, rows]) => {
           const held = rows.filter((row) => row.phase !== "disconnected");
           if (held.length > 0) {
             // A sign-out, or a write nobody can vouch for, is final here. A
             // change still under way is not.
-            return held.every(
-              (row) => row.open && row.phase !== "disconnecting"
-            )
-              ? ("busy" as const)
-              : ("blocked" as const);
+            return Effect.succeed(
+              held.every((row) => row.open && row.phase !== "disconnecting")
+                ? ("busy" as const)
+                : ("blocked" as const)
+            );
           }
-          return rows.length
-            ? ("disconnected" as const)
-            : ("available" as const);
-        })
+          return Effect.succeed(
+            rows.length ? ("disconnected" as const) : ("available" as const)
+          );
+        }
       );
 
     const isAvailable = (account: string) =>

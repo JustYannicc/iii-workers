@@ -187,8 +187,16 @@ export const store = (policy: Policy, fence: Fence, look: Fence = fence) => {
           if (initialize) {
             yield* prepare(policy.issuer);
           }
-          const [row] =
-            yield* sql<Snapshot>`SELECT document,issuer,fingerprint FROM access_directory WHERE singleton FOR UPDATE`;
+          // The version is read behind the lock, in the same round trip.
+          const [[row], [clock]] = yield* sql.batch([
+            sql<Snapshot>`SELECT document,issuer,fingerprint FROM access_directory WHERE singleton FOR UPDATE`,
+            sql<{
+              now: number;
+              version: string;
+            }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::float8 AS now,
+            (pg_postmaster_start_time(),tableoid,xmin)::text AS version
+            FROM access_directory WHERE singleton`,
+          ]);
           if (
             !row ||
             row.issuer !== policy.issuer ||
@@ -196,12 +204,6 @@ export const store = (policy: Policy, fence: Fence, look: Fence = fence) => {
           ) {
             return yield* Effect.fail(new DeniedError(503));
           }
-          const [clock] = yield* sql<{
-            now: number;
-            version: string;
-          }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::float8 AS now,
-            (pg_postmaster_start_time(),tableoid,xmin)::text AS version
-            FROM access_directory WHERE singleton`;
           if (!clock || !Schema.is(Schema.NonEmptyString)(clock.version)) {
             return yield* Effect.fail(new DeniedError(503));
           }

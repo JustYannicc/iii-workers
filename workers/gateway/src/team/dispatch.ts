@@ -184,21 +184,23 @@ const dispatch = (
   // a typed "unavailable" included. Only Routing's next try, made after a
   // database outage, can prove that it did not.
   // An owner stopped while admission waited writes nothing.
-  const begin = (state: Phase) => (ticket: Ticket, verified: Principal) =>
-    Effect.gen(function* beginAdmission() {
-      if (services.stopped()) {
-        return yield* Effect.fail(unavailable());
-      }
-      yield* arm(fault, state, "admission_deadline");
-      owners.set(ticket.id, verified.caller);
-      return yield* outbox.begin(
-        ticket,
-        verified.team,
-        verified.caller,
-        performance.now() - queued,
-        evidence.get(verified)
-      );
-    });
+  const begin =
+    (state: Phase) => (ticket: Ticket, verified: Principal, now?: number) =>
+      Effect.gen(function* beginAdmission() {
+        if (services.stopped()) {
+          return yield* Effect.fail(unavailable());
+        }
+        yield* arm(fault, state, "admission_deadline");
+        owners.set(ticket.id, verified.caller);
+        return yield* outbox.begin(
+          ticket,
+          verified.team,
+          verified.caller,
+          performance.now() - queued,
+          evidence.get(verified),
+          now
+        );
+      });
   // A settlement that fails or never returns leaves a hold this owner
   // cannot resolve. A stopped owner still settles a ticket it admitted whose
   // outcome it knows, fenced by its generation; it starts no new work.
@@ -290,7 +292,7 @@ const dispatch = (
               previous,
               result.outcome,
               request,
-              (next, verified) => {
+              (next, verified, now) => {
                 if (services.stopped()) {
                   // Stopped while the retry waited: write nothing more.
                   return Effect.fail(unavailable());
@@ -309,7 +311,7 @@ const dispatch = (
                   Effect.andThen(
                     outbox.finish(previous.id, first.status, usage, "retried")
                   ),
-                  Effect.andThen(begin(readmission)(next, verified))
+                  Effect.andThen(begin(readmission)(next, verified, now))
                 );
               },
               outbox.finish(previous.id, first.status, usage, "reselecting"),

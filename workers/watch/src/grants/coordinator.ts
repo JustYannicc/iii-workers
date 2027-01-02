@@ -16,6 +16,7 @@ export type { GrantLease } from "./fence.ts";
 export {
   grantPhases,
   observedGrantExclusions,
+  grantQuestions,
   watchExclusions,
 } from "./exclusions.ts";
 export type { GrantPhase, Slot } from "./exclusions.ts";

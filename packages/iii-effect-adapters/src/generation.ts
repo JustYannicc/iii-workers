@@ -13,7 +13,17 @@
 //   changed since. FOR UPDATE marks the change as one it must not overlook, or old
 //   work could pass its check on a lease that has a new owner.
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
+
+import {
+  ask,
+  both,
+  nothing,
+  question,
+  unexpected,
+  unread,
+} from "./questions.ts";
+import type { Questions } from "./questions.ts";
 
 // Local only. Object spreads used by the journal and outbox retain the guard.
 // Serialized tokens carry identity alone and never authorize an external act.
@@ -80,7 +90,11 @@ interface Row {
 }
 
 // Cast to text at the wire boundary. Drivers differ in how they encode int8.
-const tokenFrom = (pool: string, owner: string, rows: readonly Row[]) => {
+const tokenFrom = (
+  pool: string,
+  owner: string,
+  rows: readonly Row[]
+): Effect.Effect<Generation, LeaseLost> => {
   const generation = Number(rows[0]?.generation);
   return rows.length === 1 && Number.isSafeInteger(generation) && generation > 0
     ? Effect.succeed(Object.freeze({ generation, owner, pool }))
@@ -173,16 +187,18 @@ export const renew = (token: Generation, ttlMs: number) =>
 // Never delete a lease. Even an orderly restart needs a new generation.
 export const release = (token: Generation) => extend(token, 0);
 
-export const lookup = (pool: string, owner: string) =>
-  Effect.gen(function* readOwner() {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<Row>`
+const ownerRow = (sql: SqlClient.SqlClient, pool: string, owner: string) =>
+  sql<Row>`
       WITH held AS MATERIALIZED (
         SELECT generation, expires_at FROM pool_leases
         WHERE pool = ${pool} AND owner = ${owner} FOR KEY SHARE
       )
       SELECT generation::text FROM held WHERE expires_at > clock_timestamp()`;
-    return yield* tokenFrom(pool, owner, rows);
+
+export const lookup = (pool: string, owner: string) =>
+  Effect.gen(function* readOwner() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* tokenFrom(pool, owner, yield* ownerRow(sql, pool, owner));
   });
 
 export const withConfirmation = (
@@ -204,21 +220,26 @@ const databaseCheck = (token: Generation) =>
     token.generation === lease.generation ? Effect.void : lost
   );
 
+// Tells the writer once the lease is lost.
+const inspectOwner = (token: Generation) =>
+  databaseCheck(token).pipe(
+    Effect.tapError((failure) =>
+      failure instanceof LeaseLost
+        ? (token[local]?.fault ?? Effect.void)
+        : Effect.void
+    )
+  );
+
 // Never wait for a renewal while holding the row. The heartbeat does not need it
 // alone, but a successor does. A started transaction and its savepoints finish under
 // PostgreSQL's entry and exit checks. A new transaction must wait outside
 // the lock, including when suspension begins during the first lookup.
 export const check = (token: Generation) => {
   const guard = token[local];
-  const verify = databaseCheck(token);
+  const inspect = inspectOwner(token);
   if (!guard) {
-    return verify;
+    return inspect;
   }
-  const inspect = verify.pipe(
-    Effect.tapError((failure) =>
-      failure instanceof LeaseLost ? guard.fault : Effect.void
-    )
-  );
   return Effect.gen(function* checkWriter() {
     const sql = yield* SqlClient.SqlClient;
     const active = yield* Effect.serviceOption(sql.transactionService);
@@ -293,25 +314,241 @@ export const heldFor = (token: Generation, ms: number) =>
     }
   });
 
+// The first answer came during a pause. Nothing was written. The transaction is
+// rolled back, which drops its locks, and begins anew once the proof is fresh.
+const late = "checked_late" as const;
+
+// A transaction in which `leased` has passed its first check, and will make its last
+// one. The key is the one transaction, never its connection, which serves others next.
+interface Bound {
+  readonly token: Generation;
+  last: Questions<unknown, SqlError.SqlError>;
+}
+const bound = new WeakMap<Transaction, Bound>();
+
+const boundTo = (token: Generation) =>
+  Effect.gen(function* findBound() {
+    const sql = yield* SqlClient.SqlClient;
+    const active = yield* Effect.serviceOption(sql.transactionService);
+    const found = Option.isSome(active) ? bound.get(active.value) : undefined;
+    return found?.token.pool === token.pool &&
+      found.token.owner === token.owner &&
+      found.token.generation === token.generation
+      ? found
+      : undefined;
+  });
+
+// Another error type would reach everybody who opens a transaction.
+const refusing =
+  <E>(write: Questions<unknown, E>): Questions<unknown, SqlError.SqlError> =>
+  (sql) => {
+    const { answer, failed, statements } = write(sql);
+    return {
+      failed,
+      statements,
+      answer: (answers) => answer(answers).pipe(Effect.mapError(unexpected)),
+    };
+  };
+
+// Sent last, read first: who lost the lease hears that and nothing else.
+const checkedFirst =
+  <A, E, R, B, E2, R2>(
+    writes: Questions<A, E, R>,
+    verdict: Questions<B, E2, R2>
+  ): Questions<void, E | E2, R | R2> =>
+  (sql) => {
+    const before = writes(sql);
+    const last = verdict(sql);
+    const split = before.statements.length;
+    return {
+      failed: before.failed,
+      statements: [...before.statements, ...last.statements],
+      answer: (answers) =>
+        Effect.andThen(
+          last.answer(answers.slice(split)),
+          before.answer(answers.slice(0, split))
+        ).pipe(Effect.asVoid),
+    };
+  };
+
+/** What a transaction ends with. */
+export interface Ending<A, E = never, R = never> {
+  readonly value: A;
+  /** Its last writes. They go out with the last check, which comes behind them, and
+   * their answers are read before COMMIT. */
+  readonly last?: Questions<unknown, E, R>;
+}
+
+/** `body` between two checks, for a check that cannot travel with other statements. */
+export const betweenChecks = <
+  Q,
+  QE,
+  QR,
+  A,
+  E,
+  R,
+  E3,
+  R3,
+  E2 = never,
+  R2 = never,
+>(
+  guard: Effect.Effect<void, E3, R3>,
+  questions: Questions<Q, QE, QR>,
+  body: (
+    answer: Effect.Effect<Q, QE, QR>
+  ) => Effect.Effect<Ending<A, E2, R2>, E, R>
+) =>
+  Effect.gen(function* checkTwice() {
+    yield* guard;
+    const { last, value } = yield* body(yield* ask(unread(questions)));
+    if (last) {
+      yield* ask(last);
+    }
+    yield* guard;
+    return value;
+  });
+
+/**
+ * `body` under the lease, inside the transaction that is open. The first packet locks
+ * the lease and then asks `questions`, which may lock but never write: until its
+ * answer was read nobody knows whether this generation may. The last packet makes the last
+ * writes and then checks the lease, and COMMIT waits for both answers. In between the
+ * locked row lets nobody take over, and a lease that runs out cannot be renewed, so
+ * the last check refuses whatever a check in between would have.
+ * Inside a savepoint it checks as `check` does, before and after.
+ */
+export const leased = <Q, QE, QR, A, E, R, E2 = never, R2 = never>(
+  token: Generation,
+  questions: Questions<Q, QE, QR>,
+  body: (
+    answer: Effect.Effect<Q, QE, QR>
+  ) => Effect.Effect<Ending<A, E2, R2>, E, R>
+) =>
+  Effect.gen(function* holdLease() {
+    const sql = yield* SqlClient.SqlClient;
+    const active = yield* Effect.serviceOption(sql.transactionService);
+    if (Option.isNone(active)) {
+      return yield* lost;
+    }
+    const level = active.value;
+    if (level[1] > 0) {
+      return yield* betweenChecks(check(token), questions, body);
+    }
+    const guard = token[local];
+    const held = question(
+      () => ownerRow(sql, token.pool, token.owner),
+      Schema.Struct({ generation: Schema.String }),
+      (rows) =>
+        tokenFrom(token.pool, token.owner, rows).pipe(
+          Effect.flatMap(({ generation }) =>
+            generation === token.generation ? Effect.void : lost
+          ),
+          Effect.tapError(() => guard?.fault ?? Effect.void)
+        )
+    );
+    const [, answer] = yield* ask(both(held, unread(questions)));
+    if (guard) {
+      if (!guard.fresh()) {
+        return yield* Effect.fail(late);
+      }
+      guard.held.set(level[0], level);
+    }
+    const binding: Bound = { token, last: nothing };
+    bound.set(level, binding);
+    const { last, value } = yield* body(answer).pipe(
+      Effect.ensuring(Effect.sync(() => bound.delete(level)))
+    );
+    // The check is the last statement, and its answer the first one read.
+    yield* ask(checkedFirst(both(binding.last, last ?? nothing), held));
+    return value;
+  });
+
+/** Runs a transaction that `leased` opens, and begins it anew after a late answer.
+ * It waits for the proof with no transaction open. */
+export const whenFresh = <A, E, R>(
+  token: Generation,
+  transaction: Effect.Effect<A, E | typeof late, R>
+): Effect.Effect<A, E | LeaseLost, R | SqlClient.SqlClient> =>
+  Effect.gen(function* beginFresh() {
+    const sql = yield* SqlClient.SqlClient;
+    const guard = token[local];
+    if (
+      !guard ||
+      Option.isSome(yield* Effect.serviceOption(sql.transactionService))
+    ) {
+      // Without a proof to wait for, or inside a transaction, nothing is late.
+      const result = yield* Effect.result(transaction);
+      if (result._tag === "Success") {
+        return result.success;
+      }
+      return yield* result.failure === late
+        ? lost
+        : Effect.fail(result.failure);
+    }
+    while (yield* guard.wait) {
+      const result = yield* Effect.result(transaction);
+      if (result._tag === "Success") {
+        return result.success;
+      }
+      if (result.failure !== late) {
+        // PostgreSQL refused a statement, perhaps one beside the check, whose own
+        // answer is lost then. Who has no lease any more has to hear of it.
+        if (
+          SqlError.isSqlError(result.failure) &&
+          result.failure.reason._tag !== "ConnectionError"
+        ) {
+          yield* Effect.ignore(inspectOwner(token));
+        }
+        return yield* Effect.fail(result.failure);
+      }
+    }
+    return yield* lost;
+  });
+
 /** A short database-only transaction. Never retry an external act in here. */
 export const fenced = <A, E, R>(
   token: Generation,
   effect: Effect.Effect<A, E, R>
 ) =>
+  fencedWith(token, nothing, () =>
+    effect.pipe(Effect.map((value) => ({ value })))
+  );
+
+/** `fenced`, with questions that go out with the first check. */
+export const fencedWith = <Q, QE, QR, A, E, R>(
+  token: Generation,
+  questions: Questions<Q, QE, QR>,
+  body: (answer: Effect.Effect<Q, QE, QR>) => Effect.Effect<Ending<A>, E, R>
+) =>
   Effect.gen(function* guardTransaction() {
     const sql = yield* SqlClient.SqlClient;
-    const guard = token[local];
-    if (
-      guard &&
-      Option.isNone(yield* Effect.serviceOption(sql.transactionService)) &&
-      !(yield* guard.wait)
-    ) {
-      return yield* lost;
-    }
-    return yield* sql.withTransaction(
-      check(token).pipe(
-        Effect.andThen(effect),
-        Effect.tap(() => check(token))
-      )
+    return yield* whenFresh(
+      token,
+      sql.withTransaction(leased(token, questions, body))
     );
   });
+
+/**
+ * Work for a transaction that `leased` may have opened. There it needs no check and
+ * no savepoint of its own: its failure has to end the whole transaction. Anywhere
+ * else, also behind a bare `check` or in a savepoint, it is fenced by itself.
+ */
+export const within = <A, E, R>(
+  token: Generation,
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.flatMap(boundTo(token), (found) =>
+    found ? effect : fenced(token, effect)
+  );
+
+/** A write that nothing in this transaction reads any more. It goes out with the
+ * last ones where `leased` opened the transaction, and at once anywhere else. Its
+ * answer can refuse, which ends the transaction. */
+export const atEnd = <E>(token: Generation, write: Questions<unknown, E>) =>
+  Effect.flatMap(boundTo(token), (found) =>
+    found
+      ? Effect.sync(() => {
+          found.last = both(found.last, refusing(write));
+        })
+      : Effect.asVoid(ask(write))
+  );

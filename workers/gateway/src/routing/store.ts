@@ -5,13 +5,23 @@ import { createHmac } from "node:crypto";
 import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockCreation } from "iii-effect-adapters/generation";
+import type { Ending } from "iii-effect-adapters/generation";
+import {
+  ask,
+  both,
+  nothing,
+  question,
+  statement,
+  unread,
+} from "iii-effect-adapters/questions";
+import type { Questions } from "iii-effect-adapters/questions";
 
 import type { Patience } from "./outage.ts";
 import { unexpired } from "./settlements.ts";
 import type { CommitObserver } from "./transaction.ts";
-import { transaction as runTransaction } from "./transaction.ts";
+import { transactionWith } from "./transaction.ts";
 import { RoutingError, refusal } from "./types.ts";
-import type { RouterOptions } from "./types.ts";
+import type { Exclusion, RouterOptions } from "./types.ts";
 
 const Target = { provider: Schema.String, model: Schema.String };
 const Account = { provider: Schema.String, account: Schema.String };
@@ -95,6 +105,9 @@ export const decode = Schema.decodeUnknownEffect(
   Schema.fromJsonString(StateSchema)
 );
 type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
+type Closing<A> = Work<Ending<A, unknown, SqlClient.SqlClient>>;
+/** The exclusions this transaction asked for, if it did. */
+type Blocked = Work<readonly Exclusion[]>;
 
 export const prune = (state: State, now: number, maxAgeMs: number): State => ({
   ...state,
@@ -118,22 +131,32 @@ export const makeStore = (options: RouterOptions) => {
   const lock = Semaphore.makeUnsafe(1);
   // A patient write waits for the database while it holds the lock, so one
   // caller asks for it and the others queue behind that one.
-  const transaction = <A>(
-    work: Work<A>,
+  const asking = <Q, A>(
+    questions: Questions<Q, unknown, SqlClient.SqlClient>,
+    work: (answer: Work<Q>) => Closing<A>,
     observer?: CommitObserver<A>,
     patience?: Patience<A>
   ) =>
     guarded(
-      lock.withPermits(1)(runTransaction(options, work, observer, patience))
+      lock.withPermits(1)(
+        transactionWith(options, questions, work, observer, patience)
+      )
     );
+  const transaction = <A>(work: Work<A>) =>
+    asking(nothing, () => work.pipe(Effect.map((value) => ({ value }))));
 
-  const read = (mode: "read" | "write" | "initialize") =>
-    Effect.gen(function* load() {
-      const sql = yield* SqlClient.SqlClient;
-      const [row] = yield* sql<{
-        body: string;
-      }>`SELECT body FROM gateway_route_state
-      WHERE pool = ${pool} ${mode === "read" ? sql`` : sql`FOR UPDATE`}`;
+  const stored = (mode: "read" | "write" | "initialize") =>
+    question(
+      (sql) => sql`SELECT body FROM gateway_route_state
+      WHERE pool = ${pool} ${mode === "read" ? sql`` : sql`FOR UPDATE`}`,
+      Schema.Struct({ body: Schema.String }),
+      (rows) => load(mode, rows)
+    );
+  const load = (
+    mode: "read" | "write" | "initialize",
+    [row]: readonly { readonly body: string }[]
+  ) =>
+    Effect.gen(function* decodeState() {
       if (!row) {
         return yield* refusal("unavailable");
       }
@@ -150,6 +173,25 @@ export const makeStore = (options: RouterOptions) => {
       }
       return state;
     });
+
+  const separately: Questions<
+    readonly Exclusion[],
+    unknown,
+    SqlClient.SqlClient
+  > = () => ({
+    statements: [],
+    answer: () =>
+      Effect.gen(function* askOneByOne() {
+        if (admissionCheck) {
+          yield* admissionCheck;
+        }
+        return grantExclusions ? yield* grantExclusions : [];
+      }),
+  });
+  // Asked behind the row lock, or one that commits meanwhile could be missed.
+  const exclusions: Questions<Blocked> = unread(
+    options.exclusions ?? separately
+  );
 
   const createTables = transaction(
     Effect.gen(function* prepare() {
@@ -196,7 +238,7 @@ export const makeStore = (options: RouterOptions) => {
         yield* sql`INSERT INTO gateway_route_state(pool,body) VALUES(${pool},${JSON.stringify(empty)})
         ON CONFLICT(pool) DO NOTHING`;
       }
-      const state = yield* read("initialize");
+      const state = yield* ask(stored("initialize"));
       const [audit] = yield* sql<{
         revision: string;
       }>`SELECT COALESCE(MAX(revision),0)::text AS revision
@@ -204,20 +246,16 @@ export const makeStore = (options: RouterOptions) => {
       if (Number(audit?.revision) !== state.revision) {
         return yield* refusal("unavailable");
       }
-      if (admissionCheck) {
-        yield* admissionCheck;
-      }
-      if (grantExclusions) {
-        yield* grantExclusions;
-        if (state.keyId !== keyId) {
-          // The preflight, transition and final generation check commit together.
-          const marked = JSON.stringify({ ...state, keyId });
-          const [saved] = yield* sql<{
-            body: string;
-          }>`UPDATE gateway_route_state SET body = ${marked} WHERE pool = ${pool} RETURNING body`;
-          if (saved?.body !== marked) {
-            return yield* refusal("unavailable");
-          }
+      // The first admission then knows already where to ask.
+      yield* yield* ask(exclusions);
+      if (grantExclusions && state.keyId !== keyId) {
+        // The preflight, transition and final generation check commit together.
+        const marked = JSON.stringify({ ...state, keyId });
+        const [saved] = yield* sql<{
+          body: string;
+        }>`UPDATE gateway_route_state SET body = ${marked} WHERE pool = ${pool} RETURNING body`;
+        if (saved?.body !== marked) {
+          return yield* refusal("unavailable");
         }
       }
     })
@@ -225,66 +263,79 @@ export const makeStore = (options: RouterOptions) => {
 
   const initialize = createTables.pipe(Effect.andThen(initializeState));
 
-  const locked = <A>(
-    work: (state: State) => Work<A>,
-    recovering = false,
-    observer?: CommitObserver<A>,
-    patience?: Patience<A>
-  ) =>
-    transaction(
+  const clock = question(
+    (sql) =>
+      sql`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::text AS ms`,
+    Schema.Struct({ ms: Schema.String }),
+    ([sample]) => {
+      const now = Number(sample?.ms);
+      return Number.isSafeInteger(now)
+        ? Effect.succeed(now)
+        : Effect.fail(refusal("unavailable"));
+    }
+  );
+  const owned = (state: State, recovering: boolean) =>
+    recovering || state.generation === generation
+      ? Effect.void
+      : Effect.fail(refusal("unavailable"));
+
+  /** Decides on one account, so it asks for the exclusions as well. */
+  const inspect = <A>(work: (state: State, blocked?: Blocked) => Work<A>) =>
+    asking(both(stored("write"), exclusions), (answer) =>
       Effect.gen(function* underLock() {
-        const state = yield* read("write");
-        if (!recovering && state.generation !== generation) {
-          return yield* refusal("unavailable");
-        }
-        return yield* work(state);
-      }),
-      observer,
-      patience
+        const [state, blocked] = yield* answer;
+        yield* owned(state, false);
+        return { value: yield* work(state, blocked) };
+      })
     );
-  const inspect = <A>(work: (state: State) => Work<A>) => locked(work);
   const update = <A>(
-    change: (state: State, now: number) => Work<readonly [State, A]>,
+    change: (
+      state: State,
+      now: number,
+      blocked?: Blocked
+    ) => Work<readonly [State, A]>,
     recovering = false,
     observer?: CommitObserver<A>,
-    patience?: Patience<A>
+    patience?: Patience<A>,
+    choosing = false
   ) =>
-    locked(
-      (state) =>
+    asking(
+      both(
+        both(stored("write"), clock),
+        choosing ? exclusions : unread(separately)
+      ),
+      (answer) =>
         Effect.gen(function* write() {
-          const sql = yield* SqlClient.SqlClient;
-          const [clock] = yield* sql<{
-            ms: string;
-          }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::text AS ms`;
-          const now = Number(clock?.ms);
-          if (!Number.isSafeInteger(now)) {
-            return yield* refusal("unavailable");
-          }
-          const [next, result] = yield* change(
+          const [[state, now], blocked] = yield* answer;
+          yield* owned(state, recovering);
+          const [next, value] = yield* change(
             prune(state, now, options.maxAgeMs),
-            now
+            now,
+            blocked
           );
-          if (observer) {
-            const body = JSON.stringify(next);
-            const [saved] = yield* sql<{
-              body: string;
-            }>`UPDATE gateway_route_state SET body = ${body}
-              WHERE pool = ${pool} RETURNING body`;
-            if (saved?.body !== body) {
-              return yield* refusal("conflict");
-            }
-          } else {
-            yield* sql`UPDATE gateway_route_state SET body = ${JSON.stringify(next)} WHERE pool = ${pool}`;
-          }
-          return result;
+          const body = JSON.stringify(next);
+          const save = observer
+            ? question(
+                (sql) => sql`UPDATE gateway_route_state SET body = ${body}
+              WHERE pool = ${pool} RETURNING body`,
+                Schema.Struct({ body: Schema.String }),
+                ([saved]) =>
+                  saved?.body === body
+                    ? Effect.void
+                    : Effect.fail(refusal("conflict"))
+              )
+            : statement(
+                (sql) =>
+                  sql`UPDATE gateway_route_state SET body = ${body} WHERE pool = ${pool}`
+              );
+          return { last: save, value };
         }),
-      recovering,
       observer,
       patience
     );
   const readCurrent = Effect.gen(function* readUnderLease() {
     yield* check;
-    const state = yield* read("read");
+    const state = yield* ask(stored("read"));
     if (state.generation !== generation) {
       return yield* refusal("unavailable");
     }
