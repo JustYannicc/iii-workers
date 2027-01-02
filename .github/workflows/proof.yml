@@ -1,58 +1,26 @@
-name: proof
+name: First visit, sizes
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
 env:
-  COMMIT: 164adeac3675f09507ea4da4209d0956242d027c
-  BASE: e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
+  PAGE: JustYannicc/workers|a75c845a86b8092199d59ddbce8a60e14a2d42f3
+  PARENT: JustYannicc/workers|9c19f9ffa671463515879cc26db432960b5d08d7
+  MAIN: iii-hq/workers|e5b73bf8ff5ed43ddb152fe275ee75fdd8208c33
 jobs:
-  worker:
-    name: provider-claude-code, ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      matrix: { part: [style, tests, ten times, without the repair] }
+  sizes:
+    name: sizes ${{ matrix.part }}
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
-      - name: The commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - name: Without the repair, with its tests
-        if: ${{ matrix.part == 'without the repair' }}
-        run: git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git checkout -q FETCH_HEAD -- provider-claude-code/src/cli/pane.rs && git diff --cached --stat
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
+      - name: Measure
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-          rustup show active-toolchain || rustup toolchain install
-      - name: Format and Clippy
-        if: ${{ matrix.part == 'style' }}
-        run: cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: An engine for the tests
-        if: ${{ matrix.part == 'tests' }}
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: All tests
-        if: ${{ matrix.part == 'tests' }}
-        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
-      - name: The prompt's tests, ten times
-        if: ${{ matrix.part == 'ten times' }}
-        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-        run: |
-          cd provider-claude-code; cargo test --locked --all-features --lib --no-run; red=0
-          for i in $(seq 10); do
-            L="$RUNNER_TEMP/$i.log"; cargo test --locked --all-features --lib put_back > "$L" 2>&1 || red=$((red+1))
-            [ "$(grep -cE 'prompt_(drawn_late|that_stays_away).* \.\.\. ' "$L")" = 5 ] || { echo "not all five ran"; exit 1; }
-            grep -hE "\.\.\. FAILED|^ +left:|^ +right:" "$L" | cut -c1-300 | sed "s/^/$i: /" || true
-          done
-          echo "RESULT with the repair: $red red of 10" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$red" = 0 ]
-      - name: The five tests are red without it
-        if: ${{ matrix.part == 'without the repair' }}
-        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-        run: |
-          cd provider-claude-code; L="$RUNNER_TEMP/w.log"; cargo test --locked --all-features --lib --no-fail-fast prompt > "$L" 2>&1 || true
-          grep -hE "prompt_(drawn_late|that_stays_away).* \.\.\. |^ +left:|^ +right:" "$L" | cut -c1-400
-          n=$(grep -cE "prompt_(drawn_late|that_stays_away).* \.\.\. FAILED" "$L" || true)
-          echo "RESULT without the repair: $n of 5 red" | tee -a "$GITHUB_STEP_SUMMARY"; [ "$n" = 5 ]
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/sizes.py" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/sizes.py"
+          git init -q . && git config user.email a@b.c && git config user.name ci
+          case ${{ matrix.part }} in
+          1) python3 "$RUNNER_TEMP/sizes.py" "main|$MAIN|" "the page's parent|$PARENT|" "page|$PAGE|" ;;
+          2) python3 "$RUNNER_TEMP/sizes.py" "page, Workers at once|$PAGE|Workers" "page, both at once|$PAGE|Workers Configuration" "page, grouped|$PAGE|group" ;;
+          3) python3 "$RUNNER_TEMP/sizes.py" "page with 3887|$PAGE|3887" "page with 3887, both at once|$PAGE|3887 Workers Configuration" "page with 3887, grouped|$PAGE|3887 group" ;;
+          esac
