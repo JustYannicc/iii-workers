@@ -72,7 +72,7 @@ It needs `connect` running on the same engine and a Google account with Calendar
 To follow one event ("tell me when they answer the invitation"), use its watch. What the calls take and say is in their live descriptions; the order matters:
 
 1. Observe `google-calendar::event::on-event` first, with the filter `input.watch_id` on an id you make up, or a change right after the start is lost.
-2. Call `google-calendar::event::watch` with the same `watch_id`. If it fails, nothing was started: remove the observer.
+2. Call `google-calendar::event::watch` with the same `watch_id`. Even on accounts using Google's tools, the watch checks the Calendar API for times, status, last update, recurrence and replies without asking for the title or guest addresses. If it fails, nothing was started: remove the observer.
 3. When you are notified, act on each of `items` you have not seen. An event never says who answered: read it with `google-calendar::events::get`. Unless `final_event` is true, observe again the same way before your turn ends, then call `google-calendar::event::watch-status`.
 4. If the watch has ended meanwhile, act on what is in `untold`. After `no_observer` you were away too long: call `watch` again with the same `watch_id`, and skip what it names once more.
 5. After changing the event yourself, call `watch` again with the same `watch_id`, so your own change does not come back as an event.

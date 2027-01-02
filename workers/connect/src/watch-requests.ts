@@ -48,6 +48,21 @@ export const WATCH_REQUESTS: readonly WatchRequest[] = [
     path: "/gmail/v1/users/me/messages/{id}",
   },
   {
+    ...GMAIL,
+    fixed: {
+      fields:
+        "historyId,nextPageToken,history(id,messagesAdded(message(id,threadId,labelIds)),messagesDeleted(message(id,threadId)))",
+    },
+    free: ["startHistoryId"],
+    path: "/gmail/v1/users/me/history",
+  },
+  {
+    ...GMAIL,
+    fixed: { fields: "messages(id,labelIds)", format: "minimal" },
+    params: ["id"],
+    path: "/gmail/v1/users/me/threads/{id}",
+  },
+  {
     ...DRIVE,
     fixed: { fields: "startPageToken", supportsAllDrives: "true" },
     path: "/drive/v3/changes/startPageToken",
@@ -74,6 +89,15 @@ export const WATCH_REQUESTS: readonly WatchRequest[] = [
     free: ["maxResults", "pageToken", "syncToken"],
     params: ["calendarId"],
     path: "/calendar/v3/calendars/{calendarId}/events",
+  },
+  {
+    ...CALENDAR,
+    fixed: {
+      fields:
+        "status,start,end,updated,recurrence,attendees(responseStatus,self)",
+    },
+    params: ["calendarId", "eventId"],
+    path: "/calendar/v3/calendars/{calendarId}/events/{eventId}",
   },
 ];
 

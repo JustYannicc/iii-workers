@@ -43,6 +43,9 @@ export const WatchedEvent = Schema.Struct({
       "The event's id in its calendar. For one occurrence of a repeating event, the occurrence's own id.",
   }),
   calendar_id: calendarId,
+}).annotate({
+  description:
+    "The watch asks the Calendar API for times, status, recurrence, last update and replies, even when agents use Google's tools. It never asks for the title or guest addresses.",
 });
 export type WatchedEvent = typeof WatchedEvent.Type;
 

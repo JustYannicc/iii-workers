@@ -195,6 +195,8 @@ A Meet link is made by Google in the background: a new event may come back with 
 
 ## Events
 
+Even when agents use Google's own tools, `google-calendar::event::watch` asks the Calendar API only for status, start, end, last update, recurrence, invitation replies and which reply is yours.
+
 | Event | Reports |
 | --- | --- |
 | `google-calendar::on-event-changed` | An event created, changed or cancelled in a calendar `watchCalendars` names: `kind`, `calendar` (its label there, never the calendar's id, which for a shared calendar is often an email address), `calendar_event_id`, `recurring_event_id` (for an occurrence of a repeating event), `account`, `at` and `event_id`. Never its title, place, guests or description: read it with `google-calendar::events::get`. |
