@@ -12,11 +12,9 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "ide, all of it", os: ubuntu-24.04, commit: "8c11e0412d22fdd0346793c879e67227c199050c", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, worktrees on Btrfs", os: ubuntu-24.04, commit: "8c11e0412d22fdd0346793c879e67227c199050c", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast worktree" }
-          - { name: "ide, worktrees on macOS", os: macos-15, commit: "8c11e0412d22fdd0346793c879e67227c199050c", folder: ide, run: "cargo test --locked --no-fail-fast worktree" }
-          - { name: "ide, the page", os: ubuntu-24.04, commit: "8c11e0412d22fdd0346793c879e67227c199050c", folder: ide/ui, run: "red=0; pnpm exec tsc --noEmit || red=1; pnpm exec vitest run || red=1; [ $red = 0 ]" }
-          - { name: "ide, end to end", os: ubuntu-24.04, commit: "8c11e0412d22fdd0346793c879e67227c199050c", folder: ide, run: "e2e worktree_create" }
+          - { name: "harness, a worktree per chat: all of it", os: ubuntu-24.04, commit: "76ade3123aefbbeff83f6afa1c6f7828416e8a4a", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "76ade3123aefbbeff83f6afa1c6f7828416e8a4a", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "cockpit, every function has its line", os: ubuntu-24.04, commit: "76ade3123aefbbeff83f6afa1c6f7828416e8a4a", folder: cockpit, run: "(cd .. && curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/pages.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash $RUNNER_TEMP/pages.sh cockpit crates/widget-compiler) && cargo test --locked --no-fail-fast every_function_of_the_repository" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
