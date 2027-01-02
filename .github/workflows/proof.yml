@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 0639aec6b0978c8393f439c63649cdba46ceae72
+  COMMIT: a5a925533aaacca88949f090be48c4d93d22b8ff
   BASE: e247fb683070fe294c381576dd2a72a7829e059a
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -43,7 +43,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
       - working-directory: ide
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked --all-features --lib turn_snapshot
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked --all-features --bin ide turn_snapshot
   words:
     name: retired words
     runs-on: ubuntu-24.04
